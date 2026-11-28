@@ -149,7 +149,7 @@ ${r.out}`).toBe(code);
 
   it('the real recorded outcome evidence reaches the S8 row, and the same file with one hex digit of its bundle id changed is refused by name with no S8 row (EWA-F70)', async () => {
     expect(REAL).toContain(`"bundleId":"${REAL_BUNDLE_ID}"`);
-    const doc = file('{"contractIdentity":{}}');
+    const doc = file('{}');
     const ok = await cli('proof', 'verify-identity', `@${doc}`, '--outcome-file', file(REAL));
     expect(ok.out, ok.out).toContain('contract identity: ');
     expect(ok.out).not.toContain('outcome_bundle_id_mismatch');
