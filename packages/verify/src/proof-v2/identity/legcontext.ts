@@ -19,7 +19,7 @@ import { parseTx } from './context.js';
 import { CiMemberError, combineExit, judgeContractIdentity, memberText, type CiOutcome } from './cliflag.js';
 import * as N from './names.js';
 import {
-  OutcomeFileError, batchFactsFromOutcome, readOutcomeEvidence, registry9FromOutcome, settlementFromOutcome, type OutcomeEvidence,
+  OutcomeFileError, batchFactsFromOutcome, bindOutcomeBundleId, readOutcomeEvidence, registry9FromOutcome, settlementFromOutcome, type OutcomeEvidence,
 } from './outcomefile.js';
 import { verifyContractIdentity, type ManifestInput } from './surface.js';
 
@@ -134,6 +134,8 @@ export function legContextFromOutcome(ev: OutcomeEvidence, leg: { chain: bigint;
     return fail(`the outcome evidence settlement transaction does not decode: ${(e as Error).message}`);
   }
   const receipt = receiptFromBytes(s.receipt!.leafValue);
+  // EWA-F70: the stated anchor bundle id is the anchor the settled call consumed its leaf under, or the file is refused by name
+  bindOutcomeBundleId(ev, tx, receipt);
   const s6 = deriveS6({ headerRlp: s.headerRlp, txRlp: s.tx!.leafValue, txData: tx.data }, receipt, ev.member.replayGuardText);
   const registry9 = registry9FromOutcome(ev);
   return {

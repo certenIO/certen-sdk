@@ -73,10 +73,17 @@ describe('deriveS6 mirrors the Go deriver over every published replay-guard vect
 const fixture = JSON.parse(readFileSync(fileURLToPath(new URL('../fixtures/finality/doc_report1/settlements/outcome_84532.json', import.meta.url)), 'utf8')) as { chain: number; settlement: unknown };
 const original = parseSettlementJSON(JSON.stringify(fixture.settlement))!;
 const word = (n: number): string => '0x' + n.toString(16).padStart(2, '0').repeat(32);
+
+// EWA-F70: the file states the anchor bundle id the settled call consumed its leaf under (the receipt's LeafConsumed topic 1); a receipt without one leaves it unbound
+const bundleIdOf = (): string => {
+  const r = identity.receiptFromBytes(original.receipt!.leafValue);
+  const lc = r.logs.filter((l) => l.topics.length === 3 && hx(l.topics[0]!) === hx(identity.LEAF_CONSUMED_TOPIC0));
+  return lc.length === 1 ? hx(lc[0]!.topics[1]!) : word(6);
+};
 function outcome(over: (e: Record<string, any>) => void = () => undefined): string {
   const e: Record<string, any> = {
     chainId: fixture.chain,
-    anchor: { batchRoot: word(1), batchOperationId: word(2), accumulateSetRoot: word(3), incarnation: word(4), certenSetRoot: word(5) },
+    anchor: { bundleId: bundleIdOf(), batchRoot: word(1), batchOperationId: word(2), accumulateSetRoot: word(3), incarnation: word(4), certenSetRoot: word(5) },
     quorum: { thresholdNumerator: 2, thresholdDenominator: 3, validators: [{ address: '0x' + '11'.repeat(20), votingPower: '10', blsPublicKey: 'ab'.repeat(96) }] },
     member: {
       leaf: { status: 1, tx: hx(original.txHash), blockNumber: Number(readHeader(original.headerRlp).number), blockHash: hx(original.blockHash) }, adiUrl: 'acc://example.acme',

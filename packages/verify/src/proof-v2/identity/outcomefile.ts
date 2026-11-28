@@ -32,7 +32,8 @@ export interface OutcomeInclusion { header: Uint8Array; index: bigint; transacti
 /** The members of the file the S8 phase reads. `replayGuard` is the raw JSON of the member's S6 evidence (undefined: none carried). */
 export interface OutcomeEvidence {
   chainId: bigint;
-  anchor: { batchRoot: string; batchOperationId: string; accumulateSetRoot: string; incarnation: string; certenSetRoot: string };
+  /** `bundleId`: the anchor id the batch was anchored under; bound to the settled leg by bindOutcomeBundleId (EWA-F70), never taken on trust */
+  anchor: { bundleId: string; batchRoot: string; batchOperationId: string; accumulateSetRoot: string; incarnation: string; certenSetRoot: string };
   quorum: { thresholdNumerator: bigint; thresholdDenominator: bigint; validators: OutcomeQuorumValidator[] };
   member: { leaf: { status: number; tx: string; blockNumber: bigint; blockHash: string }; adiUrl: string; transaction?: OutcomeInclusion; replayGuardText?: string };
 }
@@ -75,7 +76,8 @@ export function readOutcomeEvidence(input: string | Uint8Array): OutcomeEvidence
   const chainId = uint(field(top, 'chainId', 'evidence'), 'chainId');
   if (chainId <= 0n) bad(`the outcome evidence names chain ${chainId}`);
   const a = obj(field(top, 'anchor', 'evidence'), 'anchor');
-  const anchor = Object.fromEntries(['batchRoot', 'batchOperationId', 'accumulateSetRoot', 'incarnation', 'certenSetRoot'].map((k) => [k, str(field(a, k, 'anchor'), `anchor.${k}`)])) as OutcomeEvidence['anchor'];
+  const anchor = Object.fromEntries(['bundleId', 'batchRoot', 'batchOperationId', 'accumulateSetRoot', 'incarnation', 'certenSetRoot'].map((k) => [k, str(field(a, k, 'anchor'), `anchor.${k}`)])) as OutcomeEvidence['anchor'];
+  hash32(anchor.bundleId, 'anchor.bundleId');
   const q = obj(field(top, 'quorum', 'evidence'), 'quorum');
   const vals = field(q, 'validators', 'quorum');
   if (!Array.isArray(vals)) bad('quorum.validators is not a list');
@@ -114,6 +116,28 @@ export function readOutcomeEvidence(input: string | Uint8Array): OutcomeEvidence
   }
   if (rg !== undefined) out.member.replayGuardText = rg;
   return out;
+}
+
+/** The account event that consumes a leaf under an anchor: `LeafConsumed(bytes32 indexed anchorId, bytes32 indexed leaf, bytes32)` (CertenAccountV7_3; the manifest's topics.LeafConsumed). */
+export const LEAF_CONSUMED_SIGNATURE = 'LeafConsumed(bytes32,bytes32,bytes32)';
+export const LEAF_CONSUMED_TOPIC0: Uint8Array = keccak_256(new TextEncoder().encode(LEAF_CONSUMED_SIGNATURE));
+
+/**
+ * EWA-F70: the file's `anchor.bundleId` is a statement of the validators, so it is bound to the chain like every other member: the settled call's receipt (proven into the header by
+ * deriveIncluded) carries exactly one LeafConsumed of the called account, and its anchor id (topic 1) MUST be the bundle id the file states; a different one is refused by name
+ * (`outcome_bundle_id_mismatch`). A receipt with no such single event (an indirect or infrastructure call) cannot bind the id here: the answer is `unbound`, and the S8 phase then
+ * never reaches VERIFIED or PENDING for that leg (step 3 refuses the path as unproven or not applicable), so a changed id can never ride on a verified leg.
+ */
+export function bindOutcomeBundleId(ev: OutcomeEvidence, tx: { to?: Uint8Array }, receipt: { logs: Array<{ address: Uint8Array; topics: Uint8Array[] }> }): 'bound' | 'unbound' {
+  const want = hash32(ev.anchor.bundleId, 'anchor.bundleId');
+  const same = (x: Uint8Array, y: Uint8Array): boolean => x.length === y.length && x.every((b, i) => b === y[i]);
+  const to = tx.to;
+  if (to === undefined) return 'unbound';
+  const consumed = receipt.logs.filter((l) => same(l.address, to) && l.topics.length === 3 && same(l.topics[0]!, LEAF_CONSUMED_TOPIC0));
+  if (consumed.length !== 1) return 'unbound';
+  const got = consumed[0]!.topics[1]!;
+  if (!same(got, want)) bad(`outcome_bundle_id_mismatch: the outcome evidence states anchor.bundleId 0x${toHex(want)}, and the settled call LeafConsumed names anchor 0x${toHex(got)}`);
+  return 'bound';
 }
 
 /** The Settlement of the file's MEMBER: the block and transaction that settled the leg, each proven into the header by the proofs the file carries (verified by deriveIncluded). */
