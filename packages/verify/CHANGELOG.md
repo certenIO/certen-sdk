@@ -1,6 +1,22 @@
 # Changelog — @certen.io/proof-verify
 
-## 0.4.3 — the fifteenth decision-log kind, intervention.recorded, and the specification's log refusal order (unreleased; tag verify-v0.4.3 publishes it)
+## 0.4.4 — the outcome evidence's anchor bundle id is bound to the settled call (unreleased; tag verify-v0.4.4 publishes it)
+
+A soundness fix (finding EWA-F70). In 0.4.3 the outcome evidence reader (`proof-v2/identity/outcomefile.ts` `readOutcomeEvidence`) never read
+`anchor.bundleId`, so a proof whose outcome evidence carried a changed bundle id was still answered verified (S8 pending): the field was bound to nothing.
+
+### Changed
+- `anchor.bundleId` in the outcome evidence is required and must be 32 bytes.
+- `bindOutcomeBundleId`: the bundle id must equal the anchor id of the single `LeafConsumed` event of the settled call's receipt (topic 1); a different id is
+  refused by name, `outcome_bundle_id_mismatch`, naming both ids, and the document judgement answers with no S8 row (exit 2), never verified.
+- A settled call with no single `LeafConsumed` (an indirect or infrastructure call) is answered `unbound`; S8 step 3 already refuses such a path as unproven or
+  not applicable, so it never reaches verified or pending.
+
+### Tests
+- `test/identity/outcome-bundle-id.test.ts` (6) on real outcome evidence (a recorded settled payment, gzipped fixture): accepted as recorded, a one-hex-digit
+  bundle id change refused by name.
+
+## 0.4.3 — the fifteenth decision-log kind, intervention.recorded, and the specification's log refusal order (released as verify-v0.4.3)
 
 No API change. The decision-log check `verifyAgentPack` applies to a pack's log slice is raised to the specification (transaction-controls docs/core/DECISION.md section 9, finding AGT-F135 / DE-109, transaction-controls pl/agt-7-raise 0fffc72).
 
