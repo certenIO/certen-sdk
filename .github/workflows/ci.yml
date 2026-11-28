@@ -33,15 +33,50 @@ jobs:
       # stops at the first workspace whose script reports failure, so a single spurious non-zero
       # exit silently reduces CI to "the SDK passed" while the CLI and MCP suites never run — a
       # green check that means much less than it appears to.
-      - run: npm test --workspace packages/sdk
-      - run: npm test --workspace packages/cli
-      - run: npm test --workspace packages/mcp
-      # The proof v2 verifier: the same conformance suite certen-validator's Go verifier runs.
-      - run: npm test --workspace packages/verify
-      # The counts README.md and AGENTS.md quote are measured from the suite, not typed (one run, on the newest line only).
+      #
+      # Each suite also writes vitest's JSON report, which the `counts` job measures instead of running the whole suite a second time.
+      - run: npm test --workspace packages/sdk -- --reporter=default --reporter=json --outputFile.json=$GITHUB_WORKSPACE/reports/sdk.json
+      - run: npm test --workspace packages/cli -- --reporter=default --reporter=json --outputFile.json=$GITHUB_WORKSPACE/reports/cli.json
+      - run: npm test --workspace packages/mcp -- --reporter=default --reporter=json --outputFile.json=$GITHUB_WORKSPACE/reports/mcp.json
+      - if: matrix.node == '24'
+        uses: actions/upload-artifact@v4
+        with: { name: test-reports-packages, path: reports/, if-no-files-found: error, retention-days: 7 }
+
+  # The proof v2 verifier: the same conformance suite certen-validator's Go verifier runs, ~39,000 tests of CPU-bound vector work that took 35 to 70
+  # minutes as one step on one runner. It runs WHOLE, split by test file into disjoint shards (vitest --shard) that run as parallel jobs; nothing is
+  # sampled or left out, and the `counts` job refuses a merged run in which a file is missing or present twice.
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: ["22", "24"]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test --workspace packages/verify -- --shard=${{ matrix.shard }}/8 --reporter=default --reporter=json --outputFile.json=$GITHUB_WORKSPACE/reports/verify-${{ matrix.shard }}.json
+      - if: matrix.node == '24'
+        uses: actions/upload-artifact@v4
+        with: { name: "test-reports-verify-${{ matrix.shard }}", path: reports/, if-no-files-found: error, retention-days: 7 }
+
+  # The counts README.md and AGENTS.md quote are measured from the suite, not typed: here from the JSON reports of the newest line's runs above (every
+  # package, every verify shard), merged. A missing package, a file in two reports or a red part fails this job (scripts/test-counts.mjs --reports).
+  counts:
+    needs: [test, verify]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc }
+      - uses: actions/download-artifact@v4
+        with: { pattern: test-reports-*, path: reports, merge-multiple: true }
       - name: Test counts quoted in the docs are current
-        if: matrix.node == '24'
-        run: npm run test:counts
+        run: node scripts/test-counts.mjs --reports reports/*.json
 
   # Generated agent context that has silently gone stale is worse than none, because an agent trusts
   # it. Everything derived from spec/openapi.json — the contract fixture, llms.txt, llms-full.txt —
