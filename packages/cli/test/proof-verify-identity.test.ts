@@ -5,6 +5,8 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
+import { identity } from '@certen.io/proof-verify';
 
 /**
  * `certen proof verify-identity <@document> --outcome-file <file>` (WP-S8-CLI, TypeScript half): the contract identity (S8) of a leg on its own exit path,
@@ -33,11 +35,24 @@ function headerNumber(headerHex: string): number {
 }
 
 const word = (n: number): string => '0x' + n.toString(16).padStart(2, '0').repeat(32);
+const hx = (b: Uint8Array): string => '0x' + Buffer.from(b).toString('hex');
+/**
+ * EWA-F70 (proof-verify 0.4.4): an outcome evidence states `anchor.bundleId`, the anchor the settled call consumed its leaf under (the one LeafConsumed of its receipt,
+ * topic 1). This settlement's receipt carries no LeafConsumed, so the id is unbound for it and any 32-byte id is a well-formed statement; were there one, its id is the only one.
+ */
+const bundleIdOf = (): string => {
+  const r = identity.receiptFromBytes(Buffer.from(fixture.settlement.receipt_inclusion_proof.leaf_value, 'base64'));
+  const lc = r.logs.filter((l) => l.topics.length === 3 && hx(l.topics[0]!) === hx(identity.LEAF_CONSUMED_TOPIC0));
+  return lc.length === 1 ? hx(lc[0]!.topics[1]!) : word(6);
+};
+/** The outcome evidence the validators recorded for a real FICTIONAL payment on Base Sepolia (DAX gate run 2, scene D-01): its settled call emits exactly one LeafConsumed. */
+const REAL = gunzipSync(readFileSync(join(HERE, '..', '..', 'verify', 'test', 'fixtures', 'identity', 'ewa-f70', 'd01-gate-run-2.outcome-evidence.json.gz'))).toString('utf8');
+const REAL_BUNDLE_ID = '0x2723c2455a7235f4c422b3b7ad8bba5dbd35b0ddd0ff34a1fa0a6c3ac16e04da';
 function outcome(over: (e: Record<string, any>) => void = () => undefined): string {
   const s = fixture.settlement;
   const e: Record<string, any> = {
     chainId: fixture.chain,
-    anchor: { batchRoot: word(1), batchOperationId: word(2), accumulateSetRoot: word(3), incarnation: word(4), certenSetRoot: word(5) },
+    anchor: { bundleId: bundleIdOf(), batchRoot: word(1), batchOperationId: word(2), accumulateSetRoot: word(3), incarnation: word(4), certenSetRoot: word(5) },
     quorum: { thresholdNumerator: 2, thresholdDenominator: 3, validators: [{ address: '0x' + '11'.repeat(20), votingPower: '10', blsPublicKey: 'ab'.repeat(96) }] },
     member: {
       leaf: { status: 1, tx: s.tx_hash, blockNumber: headerNumber(s.block_header_rlp), blockHash: s.block_hash },
@@ -120,6 +135,31 @@ ${r.out}`).toBe(code);
       const r = await cli('proof', 'verify-identity', `@${file('{}')}`, '--outcome-file', file(bad));
       expect([r.code, r.out.startsWith('proofverify: '), r.out.includes('contract identity:')]).toEqual([2, true, false]);
     }
+  });
+
+  it('an outcome evidence without anchor.bundleId, or with one that is not 32 bytes, is exit 2 with no report (EWA-F70)', async () => {
+    for (const [bad, text] of [
+      [outcome((e) => { delete e['anchor'].bundleId; }), 'proofverify: anchor.bundleId is missing'],
+      [outcome((e) => { e['anchor'].bundleId = '0x1234'; }), 'proofverify: anchor.bundleId is not 32 bytes of hex'],
+    ] as const) {
+      const r = await cli('proof', 'verify-identity', `@${file('{}')}`, '--outcome-file', file(bad));
+      expect([r.code, r.out.startsWith(text), r.out.includes('contract identity:')], r.out).toEqual([2, true, false]);
+    }
+  });
+
+  it('the real recorded outcome evidence reaches the S8 row, and the same file with one hex digit of its bundle id changed is refused by name with no S8 row (EWA-F70)', async () => {
+    expect(REAL).toContain(`"bundleId":"${REAL_BUNDLE_ID}"`);
+    const doc = file('{"contractIdentity":{}}');
+    const ok = await cli('proof', 'verify-identity', `@${doc}`, '--outcome-file', file(REAL));
+    expect(ok.out, ok.out).toContain('contract identity: ');
+    expect(ok.out).not.toContain('outcome_bundle_id_mismatch');
+    const at = REAL.indexOf(`"bundleId":"${REAL_BUNDLE_ID}"`) + '"bundleId":"0x'.length + 10;
+    const tampered = `${REAL.slice(0, at)}${REAL[at] === '0' ? '1' : '0'}${REAL.slice(at + 1)}`;
+    const r = await cli('proof', 'verify-identity', `@${doc}`, '--outcome-file', file(tampered));
+    expect(r.code, r.out).toBe(2);
+    expect(r.out).toMatch(new RegExp(`proofverify: outcome_bundle_id_mismatch: the outcome evidence states anchor.bundleId 0x[0-9a-f]{64}, and the settled call LeafConsumed names anchor ${REAL_BUNDLE_ID}`));
+    expect(r.out).not.toContain('contract identity:');
+    expect(r.out).not.toContain('VERIFIED at');
   });
 
   it('a document that is not one JSON object ends with the finality phase FAILED (exit 1) and no S8 row', async () => {
