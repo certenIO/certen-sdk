@@ -1,5 +1,19 @@
 # Changelog — @certen.io/sdk
 
+## 0.16.2 — a reset on a reused connection resends only an idempotent request, and a write without an Idempotency-Key is never repeated (unreleased; tag sdk-v0.16.2 publishes it)
+
+### Fixed
+- **buildReceipt keeps its explorer link under load (EWA-F97).** A request written to a pooled keep-alive connection the gateway had
+  already closed for idleness was answered with a reset and surfaced as `NETWORK_ERROR`, even with `maxRetries: 0`. An IDEMPOTENT
+  request (GET, HEAD, OPTIONS, PUT, DELETE) is now resent once on a new connection after such a reset; it does not count against
+  `maxRetries`.
+- **A write is never sent again outside the caller's attempt policy (EWA-F126).** A reset on a reused connection does not prove the
+  gateway never read the request, so a write carrying an Idempotency-Key is repeated only inside `maxRetries`, always with the same
+  key. A CLI spend (`maxRetries: 0`) stays one attempt.
+- **The counted retry no longer repeats a write without an Idempotency-Key** after no answer, a 5xx or a 408, where the work may
+  already have been done; only a 429 (refused before any work) is retried for such a write. Idempotent methods and keyed writes retry
+  as before.
+
 ## 0.16.1 — the optional verifier peer is raised to `@certen.io/proof-verify` `^0.4.4` (unreleased; tag sdk-v0.16.1 publishes it)
 
 No API change. `@certen.io/sdk/verify` re-exports the verifier, and `^0.4.3` let an install resolve 0.4.3, which does not bind an outcome
