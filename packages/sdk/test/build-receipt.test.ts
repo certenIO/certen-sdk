@@ -54,6 +54,11 @@ interface GatewayOptions {
   bundle?: 'ok' | '404' | '500' | 'drop';
   portable?: 'ok' | '404' | '500';
   chains?: 'ok' | '500';
+  /**
+   * Close a connection that has been idle this long (ms) while telling the client it may keep it for a minute, as a gateway behind a proxy with its
+   * own idle timeout does. Unset: Node's defaults (5 s, plus a 1 s grace, advertised to the client).
+   */
+  idleCloseMs?: number;
 }
 
 async function gateway(o: GatewayOptions = {}) {
@@ -66,6 +71,7 @@ async function gateway(o: GatewayOptions = {}) {
   const server = http.createServer((req, res) => {
     const path = (req.url ?? '').split('?')[0]!;
     seen.push(`${req.method} ${path}`);
+    if (o.idleCloseMs !== undefined) { res.setHeader('connection', 'keep-alive'); res.setHeader('keep-alive', 'timeout=60'); }
     const json = (status: number, body: unknown, type = 'application/json'): void => void res.writeHead(status, { 'content-type': type }).end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
     if (path === `/v1/transaction/${INTENT}`) return json(200, o.tx ?? completedTx);
     if (path === '/v1/chains') return o.chains === '500' ? json(500, { message: 'down' }) : json(200, registry);
@@ -78,6 +84,7 @@ async function gateway(o: GatewayOptions = {}) {
     if (path.startsWith('/v1/proof/tx/') && path.endsWith('/receipt')) return json(200, { tx_hash: ACCUM, status: 'delivered', anchored: true });
     json(404, { message: `no route ${path}` });
   });
+  if (o.idleCloseMs !== undefined) { server.keepAliveTimeout = o.idleCloseMs; server.keepAliveTimeoutBuffer = 0; }
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
@@ -161,6 +168,21 @@ describe('buildReceipt: a completed transfer', () => {
       expect(r.headline).toMatch(/^PARTIAL: /);
       // The bundle's own `verified` flag was reported to nobody as a verdict: nothing in the receipt says verified here.
       expect(r.verdict).not.toBe('verified');
+    } finally { await g.close(); }
+  });
+
+  // EWA-F97: checking the proof here is synchronous CPU work (about 1.4 s on an idle machine), and the event loop does nothing else while it runs.
+  // The gateway closes the pooled connection once it has been idle past its keep-alive timeout, but the client only learns that after the check,
+  // by which time the registry request has already been written to that socket: it is reset, and the explorer link was lost. A loaded machine
+  // stretched the check past the 6 s a Node server waits by default; a gateway that closes idle connections after 100 ms does it on every run.
+  it('a gateway that closes its idle connections while the proof is checked still yields the explorer link, with no retries allowed', async () => {
+    const g = await gateway({ idleCloseMs: 100 });
+    try {
+      for (let i = 0; i < 3; i++) {
+        const r = await buildReceipt(g.client, INTENT, { request: TRANSFER });
+        expect(r.links.destination_tx).toBe(`https://sepolia.basescan.org/tx/${component.tx_hash}`);
+        expect(r.proof.checked_here).toBe(true);
+      }
     } finally { await g.close(); }
   });
 
