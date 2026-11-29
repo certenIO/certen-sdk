@@ -88,6 +88,41 @@ const CODE_BY_STATUS: Record<number, string> = {
 
 interface RetryConfig extends AxiosRequestConfig {
   __retryCount?: number;
+  /** Set once the request has been resent after a reset on a reused keep-alive connection, so it is resent at most once for that cause. */
+  __staleSocketResent?: boolean;
+}
+
+const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE']);
+
+/**
+ * True when the request was written to a pooled keep-alive connection and the reset came before any response.
+ *
+ * A server (or the proxy before it) closes a connection it has held idle past its own timeout. When this process's event loop is busy for longer
+ * than that (a proof checked here, a loaded machine), the close is only noticed after the next request has been written to the dead socket, which
+ * the server answers with a reset. Node documents this case for `request.reusedSocket`. It does NOT prove the request never reached the server's
+ * application: a server that read the request and then dropped the connection looks the same (EWA-F126). So only an idempotent request is resent
+ * outside `maxRetries`. The Node request sits behind follow-redirects' wrapper when redirects are handled.
+ */
+function resetOnReusedSocket(error: AxiosError): boolean {
+  if (error.response || error.code !== 'ECONNRESET') return false;
+  const req = error.request as { reusedSocket?: unknown; _currentRequest?: { reusedSocket?: unknown } } | undefined;
+  return req?.reusedSocket === true || req?._currentRequest?.reusedSocket === true;
+}
+
+/** Whether repeating this request changes nothing further: an idempotent method. */
+function idempotentMethod(cfg: AxiosRequestConfig): boolean {
+  return IDEMPOTENT_METHODS.has((cfg.method ?? 'GET').toUpperCase());
+}
+
+/**
+ * Whether sending this request twice is safe: an idempotent method, or a write the gateway deduplicates by its Idempotency-Key (the gateway's
+ * retry-safety verdict `idempotent-with-key`). A write without a key is never safe to repeat once it may have reached the gateway.
+ */
+function safeToResend(cfg: AxiosRequestConfig): boolean {
+  if (idempotentMethod(cfg)) return true;
+  const headers = (cfg.headers ?? {}) as Record<string, unknown> & { get?: (name: string) => unknown };
+  const key = typeof headers.get === 'function' ? headers.get('Idempotency-Key') : headers['Idempotency-Key'] ?? headers['idempotency-key'];
+  return typeof key === 'string' && key.length > 0;
 }
 
 interface RateLimitState {
@@ -408,6 +443,16 @@ export class CertenClient {
           cause = (cause as { cause?: unknown }).cause;
         }
         const cfg = error.config;
+        // A reset on a pooled connection the server had most likely closed for idleness: an IDEMPOTENT request is resent once on a new
+        // connection. Repeating it changes nothing, so it does not count against `maxRetries`: with `maxRetries: 0` it used to surface as
+        // NETWORK_ERROR whenever the event loop had been busy past the gateway's keep-alive timeout (EWA-F97: buildReceipt lost the registry,
+        // and so the explorer link, after checking a proof on a loaded machine). A write is not resent here even with an Idempotency-Key: the
+        // reset does not prove the gateway never read it, and a caller's `maxRetries` is its declared attempt policy (the CLI's spends make
+        // one attempt). A keyed write is repeated only by the counted retry below (EWA-F126).
+        if (cfg && !cfg.__staleSocketResent && resetOnReusedSocket(error) && idempotentMethod(cfg)) {
+          cfg.__staleSocketResent = true;
+          return this.http.request(cfg);
+        }
         const status = error.response?.status ?? 0;
         // A non-JSON error body (an edge 502, an HTML error page) leaves `data` as a string, so
         // `data?.code` is undefined — fall back to the status map rather than to UNKNOWN_ERROR.
@@ -473,8 +518,10 @@ export class CertenClient {
           requestId, details, body: parsedBody,
         });
 
-        // Retry transient failures with exponential backoff + jitter.
-        if (cfg && wrapped.isRetryable) {
+        // Retry transient failures with exponential backoff + jitter: only a request that is safe to send twice (an idempotent method, or a
+        // write carrying an Idempotency-Key), or one the gateway refused before doing anything (429). A write without a key that failed with no
+        // answer, a 5xx or a 408 may have been done, and repeating it could do it twice (EWA-F126).
+        if (cfg && wrapped.isRetryable && (safeToResend(cfg) || status === 429)) {
           cfg.__retryCount = (cfg.__retryCount ?? 0) + 1;
           if (cfg.__retryCount <= this.maxRetries) {
             // The server's own `Retry-After` wins over the local curve.
