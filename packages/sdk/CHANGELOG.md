@@ -1,6 +1,12 @@
 # Changelog — @certen.io/sdk
 
-## 0.16.0 — each intervention hands the named person the seat's record (unreleased; tag sdk-v0.16.0 publishes it)
+## 0.16.1 — the optional verifier peer is raised to `@certen.io/proof-verify` `^0.4.4` (unreleased; tag sdk-v0.16.1 publishes it)
+
+No API change. `@certen.io/sdk/verify` re-exports the verifier, and `^0.4.3` let an install resolve 0.4.3, which does not bind an outcome
+evidence's `anchor.bundleId` to the settled call: a proof whose bundle id was changed was still answered verified (finding EWA-F70,
+fixed in proof-verify 0.4.4). The peer range is now `^0.4.4`, so no install of this release can pair it with a verifier that lacks the binding.
+
+## 0.16.0 — each intervention hands the named person the seat's record (released as sdk-v0.16.0)
 
 Requires `@certen.io/proof-verify` `^0.4.3`: an agent pack whose decision log holds `intervention.recorded` (the record below, once the
 seat accepts it) is refused by 0.4.2 as `log_kind_unknown`, and `@certen.io/sdk/verify` re-exports `verifyAgentPack`.

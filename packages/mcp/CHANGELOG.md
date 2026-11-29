@@ -1,6 +1,11 @@
 # Changelog — @certen.io/mcp
 
-## 0.11.0 — `certen_agent_cancel_by_reject_vote` names the agent and returns the seat's record (unreleased; tag mcp-v0.11.0 publishes it)
+## 0.11.1 — requires `@certen.io/proof-verify` `^0.4.4` (unreleased; tag mcp-v0.11.1 publishes it)
+
+Needs `@certen.io/sdk` `^0.16.1` and `@certen.io/proof-verify` `^0.4.4`. No tool changes. Under `^0.4.3` an install could resolve proof-verify
+0.4.3, which accepted a changed outcome evidence `anchor.bundleId` (finding EWA-F70); 0.4.4 refuses it.
+
+## 0.11.0 — `certen_agent_cancel_by_reject_vote` names the agent and returns the seat's record (released as mcp-v0.11.0)
 
 Needs `@certen.io/sdk` `^0.16.0` and `@certen.io/proof-verify` `^0.4.3` (the same release).
 
