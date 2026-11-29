@@ -1,6 +1,13 @@
 # Changelog — @certen.io/cli
 
-## 0.17.0 — `certen agent` prints the seat's record of each intervention (unreleased; tag cli-v0.17.0 publishes it)
+## 0.17.1 — requires `@certen.io/proof-verify` `^0.4.4` (unreleased; tag cli-v0.17.1 publishes it)
+
+Needs `@certen.io/sdk` `^0.16.1` and `@certen.io/proof-verify` `^0.4.4`. No command changes. `certen verify-identity` judges outcome evidence
+with the installed verifier; under `^0.4.3` an install could resolve 0.4.3, which accepted a changed `anchor.bundleId` (finding EWA-F70). With
+0.4.4 a missing, short or changed bundle id is refused (exit 2, `outcome_bundle_id_mismatch` for a changed one), as the tests of 0.17.0 already
+require.
+
+## 0.17.0 — `certen agent` prints the seat's record of each intervention (released as cli-v0.17.0)
 
 Needs `@certen.io/sdk` `^0.16.0` and `@certen.io/proof-verify` `^0.4.3` (the same release).
 
