@@ -105,9 +105,9 @@ export interface ProvisionParams {
 /** Common knobs on every proof-gated action. */
 interface ActionOpts {
   /**
-   * Extra header authorities (`acc://` key books, at most 8). The gateway refuses these by default
-   * (`HEADER_AUTHORITY_NOT_EXECUTABLE`) — use `governance.requireSigner` to make a book an account
-   * authority instead. See `HeaderFields`.
+   * Extra header authorities (`acc://` key books, at most 8), counted and proven by validators. A
+   * gateway whose operator has opted out refuses them (`HEADER_AUTHORITY_NOT_EXECUTABLE`); there, use
+   * `governance.requireSigner` to make a book an account authority instead. See `HeaderFields`.
    */
   additionalAuthorities?: string[];
   /** Deadline: a Date or RFC 3339 string. Unsigned past it, the intent ends `failed/expired`. */

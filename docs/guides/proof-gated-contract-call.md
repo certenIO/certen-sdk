@@ -101,10 +101,11 @@ to 7 days ahead (`EXPIRES_AT_OUT_OF_RANGE` otherwise); the SDK refuses under 90 
 still missing when it passes, the intent ends `failed` / `reason_code: expired`: nothing executes and no
 fee or gas is charged. Held (`pending`), denied (`policy_denied`) and expired (`expired`) are distinct.
 
-`additionalAuthorities` (`additional_authorities`) adds key books to the transaction header. **The gateway
-refuses it by default** with 422 `HEADER_AUTHORITY_NOT_EXECUTABLE`, because CERTEN validators do not yet
-count a header authority's signature, so such an intent would never execute. To require a co-signer, make
-its key book an authority on the account instead.
+`additionalAuthorities` (`additional_authorities`) adds key books to the transaction header. Accumulate
+holds the transaction until each signs, and CERTEN validators count and prove those signatures (proof v2
+role `header-authority`), so the call executes once all have signed. A gateway whose operator has opted out
+(`INTENT_HEADER_AUTHORITIES=reject`) refuses it with 422 `HEADER_AUTHORITY_NOT_EXECUTABLE`;
+there, make the co-signer's key book an authority on the account instead.
 
 ---
 

@@ -107,8 +107,8 @@ Check the intent again; do not open a second one.
 #### Refused header authorities carry guidance
 
 `HEADER_AUTHORITY_NOT_EXECUTABLE` (HTTP 422, from `--authority`) adds an additive `guidance` string saying
-what to do instead: header authorities are refused by default because validators do not yet execute
-intents that carry them, so put the co-signer on the account's authorities. Not retryable.
+what to do instead: this gateway's operator has opted out of header authorities, so ask the operator to allow
+them or put the co-signer on the account's authorities. Not retryable.
 
 #### Payment failures carry the fix
 

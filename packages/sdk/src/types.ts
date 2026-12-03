@@ -303,9 +303,10 @@ export interface HeaderFields {
    * Key books (`acc://…`, at most 8) added to the Accumulate transaction header as authorities that
    * must also sign. Lowercased and de-duplicated before sending.
    *
-   * **The gateway refuses this by default** with HTTP 422 `HEADER_AUTHORITY_NOT_EXECUTABLE`
-   * (`CertenHeaderAuthorityNotExecutableError`): validators do not yet count a header authority's
-   * signature, so the intent would collect every signature and still never execute. Make a party
+   * Accumulate holds the transaction until every named book signs; CERTEN validators count and prove
+   * those signatures (proof v2 role `header-authority`), so it executes once all have signed. A gateway
+   * whose operator has opted out (`INTENT_HEADER_AUTHORITIES=reject`) refuses this with HTTP 422
+   * `HEADER_AUTHORITY_NOT_EXECUTABLE` (`CertenHeaderAuthorityNotExecutableError`); there, make a party
    * that must co-sign an authority on the ACCOUNT instead.
    */
   additionalAuthorities?: string[];

@@ -26,18 +26,19 @@ export function collect(value: string, previous: string[] | undefined): string[]
 
 export const AUTHORITY_HELP =
   'Extra header authority (acc://… key book) that must also sign; repeatable, at most 8. '
-  + 'REFUSED BY DEFAULT by the gateway (HEADER_AUTHORITY_NOT_EXECUTABLE) — see below';
+  + 'counted and proven by validators; refused by a gateway whose operator has opted out — see below';
 
 export const EXPIRES_IN_HELP =
   'Deadline for signatures, from now: 90s to 7d, e.g. 30m, 2h. Unsigned past it, the intent ends failed/expired';
 
 export const HEADER_FIELDS_HELP = `
 Header authorities and deadlines:
-  --authority adds a key book to the Accumulate transaction header. The gateway refuses it by
-  default (HTTP 422, HEADER_AUTHORITY_NOT_EXECUTABLE) because CERTEN validators do not yet execute
-  intents that carry header authorities: the intent would collect every signature and still never
-  run. To require a co-signer, make its key book an authority on the ACCOUNT instead
-  (certen governance add-authority), or have it accept in a separate transaction first.
+  --authority adds a key book to the Accumulate transaction header. Accumulate holds the
+  transaction until that book signs, and CERTEN validators count and prove its signature (proof v2
+  role header-authority), so the intent runs once every book has signed. A gateway whose operator
+  opted out (INTENT_HEADER_AUTHORITIES=reject) refuses it (HTTP 422,
+  HEADER_AUTHORITY_NOT_EXECUTABLE); there, make the co-signer's key book an authority on the
+  ACCOUNT instead (certen governance add-authority), or have it accept in a separate transaction first.
 
   --expires-in sets expires_at = now + duration, measured when the intent is opened (after any
   passphrase prompt). Allowed: 90s to 7d (the gateway accepts 60s to 7d; the CLI keeps a margin for

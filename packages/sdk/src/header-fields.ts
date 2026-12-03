@@ -8,12 +8,11 @@ import { CertenError } from './errors.js';
  * before anything is signed — not after a round trip that names a snake_case field the caller never
  * typed.
  *
- * Header authorities are REFUSED by the gateway by default (HTTP 422,
- * `HEADER_AUTHORITY_NOT_EXECUTABLE`): the validators do not yet count a header authority's
- * signature, so an intent carrying one would sit pending, collect every signature, and then never
- * execute. Put a party that must co-sign on the ACCOUNT's authorities instead. The field is exposed
- * so a deployment that has turned the gateway guard off can use it, and so the SDK does not need a
- * release when the validator fix lands.
+ * Header authorities: Accumulate holds the transaction until every named book signs, and CERTEN
+ * validators count and prove those signatures (proof v2 role `header-authority`), so the intent
+ * executes once all have signed. A gateway whose operator has opted out
+ * (`INTENT_HEADER_AUTHORITIES=reject`) refuses them with HTTP 422 `HEADER_AUTHORITY_NOT_EXECUTABLE`;
+ * there, put a party that must co-sign on the ACCOUNT's authorities instead.
  */
 
 /** The gateway's limit on DISTINCT books, counted after normalisation. More is refused with a 400. */
