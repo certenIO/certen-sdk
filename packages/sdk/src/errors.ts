@@ -105,21 +105,23 @@ export const HEADER_AUTHORITY_NOT_EXECUTABLE = 'HEADER_AUTHORITY_NOT_EXECUTABLE'
 /**
  * The gateway refused `additional_authorities` on an intent. HTTP 422.
  *
- * Refused on purpose, and by default: CERTEN's validators do not yet count a signature from a
- * header authority, so an intent carrying one would sit pending, collect every signature, and then
- * never execute. Accepting it would turn a clear error now into a silent failure later.
+ * The gateway's operator has opted out of header authorities (`INTENT_HEADER_AUTHORITIES=reject`).
+ * CERTEN's validators do count a header authority's signature and prove it (proof v2 role
+ * `header-authority`), so on a gateway running `allow` the intent executes once every named book has
+ * signed; this one refuses the field by name rather than dropping a co-signer the caller asked for.
  *
- * The remedy is not a retry. Make the party that must co-sign an authority on the ACCOUNT (a key
- * book on the account's authority set, e.g. via `governance` `add_authority`), which validators do
- * enforce; or, for a per-payment participant, have it accept in a separate transaction first.
+ * The remedy is not a retry. Ask the gateway's operator to allow header authorities, or make the party
+ * that must co-sign an authority on the ACCOUNT (a key book on the account's authority set, e.g. via
+ * `governance` `add_authority`); or, for a per-payment participant, have it accept in a separate
+ * transaction first.
  */
 export class CertenHeaderAuthorityNotExecutableError extends CertenBadRequestError {
   /** What to do instead, in one paragraph. */
   get guidance(): string {
-    return 'Header authorities are refused by default because CERTEN validators do not yet execute '
-      + 'intents that carry them. Remove additional_authorities, and put the party that must co-sign '
-      + 'on the account\'s authorities instead (governance add_authority on the account), or have it '
-      + 'accept in a separate transaction before this intent is opened.';
+    return 'This gateway has turned off header authorities (INTENT_HEADER_AUTHORITIES=reject). '
+      + 'Ask its operator to set INTENT_HEADER_AUTHORITIES=allow, or remove additional_authorities and put '
+      + 'the party that must co-sign on the account\'s authorities instead (governance add_authority on the '
+      + 'account), or have it accept in a separate transaction before this intent is opened.';
   }
 }
 

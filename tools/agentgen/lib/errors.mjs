@@ -345,8 +345,8 @@ export const ERROR_CODES = [
     code: 'HEADER_AUTHORITY_NOT_EXECUTABLE',
     status: 422,
     retryable: false,
-    meaning: 'The intent names `additional_authorities`, which the gateway refuses by default: validators do not yet execute intents carrying header authorities.',
-    fix: 'Remove `additional_authorities`. Make a required co-signer an authority on the ACCOUNT instead (governance `add_authority`), or have it accept in a separate transaction first.',
+    meaning: 'The intent names `additional_authorities` on a gateway whose operator has opted out of them (`INTENT_HEADER_AUTHORITIES=reject`). Validators count and prove header authorities; this deployment does not accept them.',
+    fix: 'Ask the operator to set `INTENT_HEADER_AUTHORITIES=allow`, or remove `additional_authorities` and make a required co-signer an authority on the ACCOUNT instead (governance `add_authority`), or have it accept in a separate transaction first.',
   },
   {
     code: 'ADDITIONAL_AUTHORITIES_INVALID',
