@@ -8,7 +8,7 @@ import { assertOwnOrigin } from '../origin.js';
 import { headerFieldsBody } from '../header-fields.js';
 import { assertFundedForValue } from '../funding.js';
 import { chainInfo, chainSlug } from '../chains.js';
-import { evmAddressProblem } from '../address.js';
+import { recipientAddress } from '../address.js';
 import { SignResource } from './sign.js';
 import { IdentityResource } from './identity.js';
 import type { ContractAddresses, ContractCall, HeaderFields, ProofClass, TransactionIntent, TransactionResponse } from '../types.js';
@@ -359,8 +359,11 @@ export class ExecuteResource {
     if (!info) {
       throw new CertenError(`certen: send: "${p.chain}" is not a chain this client knows, so what a transfer there moves cannot be checked before signing.`, 0, 'UNSUPPORTED_CHAIN');
     }
-    const addressProblem = evmAddressProblem(p.toAddress);
-    if (addressProblem) throw new CertenError(`certen: send: ${addressProblem}`, 0, 'INVALID_ADDRESS');
+    // By the chain's family: an EVM address (EIP-55 checked) on an EVM chain; a wallet address or 32-byte hex on a Midnight network,
+    // normalised to the 64 hex digits the leg signs, and refused when its prefix names another Midnight network.
+    const recipient = recipientAddress(info.slug, p.toAddress);
+    if (!recipient.ok) throw new CertenError(`certen: send: ${recipient.problem}`, 0, 'INVALID_ADDRESS');
+    const toAddress = recipient.address;
     const asset = p.asset?.trim();
     if (asset && asset.toUpperCase() !== info.nativeSymbol.toUpperCase()) {
       throw new CertenError(
@@ -396,7 +399,7 @@ export class ExecuteResource {
       fromChain: p.fromChain ?? 'accumulate',
       toChain: info.slug,
       fromAddress,
-      toAddress: p.toAddress,
+      toAddress,
       amount: p.amount,
       sign: p.sign,
       publicKey: p.publicKey,

@@ -21,13 +21,25 @@
 
 export type ChainSupport = 'live' | 'opt-in' | 'retired';
 
+/**
+ * What kind of chain an entry is. `evm`: an EVM chain (20-byte `0x` addresses, gas, RPC). `midnight`: a Midnight network (32-byte
+ * addresses, no EVM RPC; see `midnight-address.ts`). Everything EVM-only (EIP-55 checks, `eth_*` reads) applies to `evm` entries alone.
+ */
+export type ChainFamily = 'evm' | 'midnight';
+
 export interface ChainCatalogueEntry {
   /** Registry slug, as `GET /v1/chains` names it. */
   readonly slug: string;
-  /** Numeric EVM chain id (EIP-155). */
+  /**
+   * Numeric chain id: the EIP-155 id of an EVM chain; for a Midnight network, which has none, the id CERTEN reserves for it
+   * (6436000-6436099, "MIDN" on a phone keypad).
+   */
   readonly chainId: number;
+  readonly family: ChainFamily;
+  /** Midnight only: Midnight's own network id, which names the network in its addresses (`mn_addr_<networkId>1...`). */
+  readonly networkId?: string;
   readonly displayName: string;
-  readonly environment: 'testnet';
+  readonly environment: 'mainnet' | 'testnet' | 'local';
   /** The native gas token's symbol as the gateway's portfolio reports it, e.g. `ETH`, `TEL`. */
   readonly nativeSymbol: string;
   readonly nativeDecimals: number;
@@ -73,6 +85,7 @@ export const CHAIN_CATALOGUE: readonly ChainCatalogueEntry[] = Object.freeze([
   {
     slug: 'ethereum-sepolia',
     chainId: 11155111,
+    family: 'evm',
     displayName: 'Ethereum Sepolia',
     environment: 'testnet',
     nativeSymbol: 'ETH',
@@ -88,6 +101,7 @@ export const CHAIN_CATALOGUE: readonly ChainCatalogueEntry[] = Object.freeze([
   {
     slug: 'base-sepolia',
     chainId: 84532,
+    family: 'evm',
     displayName: 'Base Sepolia',
     environment: 'testnet',
     nativeSymbol: 'ETH',
@@ -103,6 +117,7 @@ export const CHAIN_CATALOGUE: readonly ChainCatalogueEntry[] = Object.freeze([
   {
     slug: 'arbitrum-sepolia',
     chainId: 421614,
+    family: 'evm',
     displayName: 'Arbitrum Sepolia',
     environment: 'testnet',
     nativeSymbol: 'ETH',
@@ -120,6 +135,7 @@ export const CHAIN_CATALOGUE: readonly ChainCatalogueEntry[] = Object.freeze([
     // gateway serves it.
     slug: 'telcoin-adiri',
     chainId: 2017,
+    family: 'evm',
     displayName: 'Telcoin Adiri (testnet)',
     environment: 'testnet',
     nativeSymbol: 'TEL',
@@ -134,6 +150,7 @@ export const CHAIN_CATALOGUE: readonly ChainCatalogueEntry[] = Object.freeze([
   {
     slug: 'optimism-sepolia',
     chainId: 11155420,
+    family: 'evm',
     displayName: 'OP Sepolia',
     environment: 'testnet',
     nativeSymbol: 'ETH',
@@ -147,6 +164,7 @@ export const CHAIN_CATALOGUE: readonly ChainCatalogueEntry[] = Object.freeze([
   {
     slug: 'polygon-amoy',
     chainId: 80002,
+    family: 'evm',
     displayName: 'Polygon Amoy',
     environment: 'testnet',
     nativeSymbol: 'POL',
@@ -155,6 +173,71 @@ export const CHAIN_CATALOGUE: readonly ChainCatalogueEntry[] = Object.freeze([
     blocksOnlyWithTraffic: false,
     aliases: [],
     support: 'retired',
+    enabledByDefault: false,
+  },
+  // Midnight (not EVM). Its networks have no EVM chain id: CERTEN reserves 6436000-6436099 for them, the same ids the validators and the
+  // gateway's catalogue use (certen-contracts networks.json). The native token is NIGHT, 6 decimals (1 NIGHT = 10^6 STAR). Each ADI has
+  // its own account contract per network, deployed when the chain is linked. Midnight's node seals a block every 6 s whether or not there
+  // is traffic (blocks 4218 to 4223 took 30 s on a local network, midnight logs/account-e2e-20261203-0411.json). No faucet or gas reserve
+  // is stated: none has been measured. Off until configuration enables it AND the gateway serves it.
+  {
+    slug: 'midnight-preprod',
+    chainId: 6436002,
+    family: 'midnight',
+    networkId: 'preprod',
+    displayName: 'Midnight Preprod (testnet)',
+    environment: 'testnet',
+    nativeSymbol: 'NIGHT',
+    nativeDecimals: 6,
+    blockSeconds: 6,
+    blocksOnlyWithTraffic: false,
+    aliases: ['preprod'],
+    support: 'opt-in',
+    enabledByDefault: false,
+  },
+  {
+    slug: 'midnight-preview',
+    chainId: 6436001,
+    family: 'midnight',
+    networkId: 'preview',
+    displayName: 'Midnight Preview (testnet)',
+    environment: 'testnet',
+    nativeSymbol: 'NIGHT',
+    nativeDecimals: 6,
+    blockSeconds: 6,
+    blocksOnlyWithTraffic: false,
+    aliases: [],
+    support: 'opt-in',
+    enabledByDefault: false,
+  },
+  {
+    slug: 'midnight-mainnet',
+    chainId: 6436000,
+    family: 'midnight',
+    networkId: 'mainnet',
+    displayName: 'Midnight Mainnet',
+    environment: 'mainnet',
+    nativeSymbol: 'NIGHT',
+    nativeDecimals: 6,
+    blockSeconds: 6,
+    blocksOnlyWithTraffic: false,
+    aliases: ['midnight'],
+    support: 'opt-in',
+    enabledByDefault: false,
+  },
+  {
+    slug: 'midnight-local',
+    chainId: 6436099,
+    family: 'midnight',
+    networkId: 'undeployed',
+    displayName: 'Midnight local network',
+    environment: 'local',
+    nativeSymbol: 'NIGHT',
+    nativeDecimals: 6,
+    blockSeconds: 6,
+    blocksOnlyWithTraffic: false,
+    aliases: [],
+    support: 'opt-in',
     enabledByDefault: false,
   },
 ].map((entry) => Object.freeze({ ...entry, aliases: Object.freeze([...entry.aliases]) })) as ChainCatalogueEntry[]);

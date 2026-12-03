@@ -24,6 +24,7 @@ import { core } from 'accumulate-sdk-opendlt';
 import { encodeObject, keccak256, sameUrl, transaction, transactionHash } from './proof-v2/accumulate.js';
 import { VerifyError, hexBytes, toHex } from './proof-v2/bytes.js';
 import { AbiUnsupported } from './abi.js';
+import { MIDNIGHT_CONTRACT_RECIPIENT_REASON, hex32, isMidnightChainId, midnightExecutionCommitment } from './midnight-leg.js';
 import { list, optList, rec, str, uint, type Rec } from './proof-v2/shapes.js';
 
 export const SIGNING_DATA_MISMATCH = 'SIGNING_DATA_MISMATCH';
@@ -136,6 +137,11 @@ export interface SummaryLeg {
   dataHash: string;
   expectedEvents: ExpectedEvent[];
   expectedStateSlots: number;
+  /**
+   * On a Midnight network (no calldata, no events): what the CERTEN account will execute, every field the execution commitment binds, the
+   * commitment recomputed from them. `valueWei` is then the amount in the token's base units, `target` the recipient's 32 bytes in hex.
+   */
+  midnight?: { account: string; targetKind: 'user'; token: string; deadline: number; executionCommitment: string };
 }
 
 export interface SigningSummary {
@@ -367,6 +373,7 @@ function checkIntent(principal: string, memo: string | undefined, body: Rec, exp
   const legs: SummaryLeg[] = rawLegs.map((raw, i) => {
     const leg = rec(raw, `legs[${i}]`);
     const p = rec(leg.executionPayload, `legs[${i}].executionPayload`);
+    if (isMidnightChainId(uint(p.chainId, `legs[${i}].executionPayload.chainId`))) return midnightLeg(leg, p, i, rawLegs.length);
     const callData = lc(str(p.callData, `legs[${i}].executionPayload.callData`));
     if (!/^0x([0-9a-f]{2})*$/.test(callData)) throw new SigningDataMismatch(`legs[${i}].executionPayload.callData`, 'hex', callData);
     const dataHash = lc(str(p.dataHash, `legs[${i}].executionPayload.dataHash`));
@@ -403,7 +410,10 @@ function checkIntent(principal: string, memo: string | undefined, body: Rec, exp
       if (want.chain !== undefined) mustEqual(`legs[${i}].chain`, lc(want.chain), lc(got.chain));
       if (want.target !== undefined) mustEqual(`legs[${i}].target`, lc(want.target), lc(got.target));
       if (want.value !== undefined) mustEqual(`legs[${i}].value`, BigInt(want.value).toString(), got.valueWei);
-      if (want.callData !== undefined || want.target !== undefined) mustEqual(`legs[${i}].callData`, lc(want.callData ?? '0x'), got.callData);
+      if (got.midnight !== undefined) {
+        // A Midnight leg carries no calldata: the caller can only have asked for a plain transfer.
+        if (want.callData !== undefined && lc(want.callData) !== '0x') throw new SigningDataMismatch(`legs[${i}].callData`, want.callData, '', 'a Midnight leg makes no contract call');
+      } else if (want.callData !== undefined || want.target !== undefined) mustEqual(`legs[${i}].callData`, lc(want.callData ?? '0x'), got.callData);
       if (want.expectedEvents !== undefined) {
         const key = (e: ExpectedEvent) => `${lc(e.contract)}|${lc(e.topic0)}|${lc(e.topic1)}`;
         const a = want.expectedEvents.map(key).sort();
@@ -413,6 +423,55 @@ function checkIntent(principal: string, memo: string | undefined, body: Rec, exp
     });
   }
   return { intentId, legs };
+}
+
+/** A leg on a Midnight network, checked as its account will execute it (midnight-leg.ts). */
+function midnightLeg(leg: Rec, p: Rec, i: number, legCount: number): SummaryLeg {
+  const at = (f: string) => `legs[${i}].${f}`;
+  const chainId = uint(p.chainId, at('executionPayload.chainId'));
+  if (legCount !== 1) {
+    throw new SigningDataMismatch('legs', 'one leg', `${legCount} legs`, 'an intent on a Midnight network has exactly one leg (its account executes one transfer per call), and the validators refuse any other');
+  }
+  if (leg.chainId !== undefined && uint(leg.chainId, at('chainId')) !== chainId) throw new SigningDataMismatch(at('chainId'), chainId, leg.chainId, 'the leg names one chain and executes on another');
+  for (const f of ['callData', 'dataHash'] as const) {
+    if (p[f] !== undefined && p[f] !== '') throw new SigningDataMismatch(at(`executionPayload.${f}`), '""', p[f], 'a Midnight leg makes no contract call');
+  }
+  if (optList(p.expectedEvents, at('executionPayload.expectedEvents')).length > 0 || optList(p.expectedState, at('executionPayload.expectedState')).length > 0) {
+    throw new SigningDataMismatch(at('executionPayload'), 'no EVM events or storage', 'some', 'no Midnight transaction has them');
+  }
+  const kind = p.targetKind === undefined || p.targetKind === '' ? 'user' : p.targetKind;
+  if (kind === 'contract') throw new SigningDataMismatch(at('executionPayload.targetKind'), 'user', kind, MIDNIGHT_CONTRACT_RECIPIENT_REASON);
+  if (kind !== 'user') throw new SigningDataMismatch(at('executionPayload.targetKind'), 'user', kind, 'not a Midnight recipient kind');
+  const recipient = hex32(p.target);
+  if (!recipient) throw new SigningDataMismatch(at('executionPayload.target'), '32 bytes of hex', p.target, 'not a Midnight address');
+  const tokenRaw = p.token === undefined ? '' : p.token;
+  const token = tokenRaw === '' ? new Uint8Array(32) : hex32(tokenRaw);
+  if (!token) throw new SigningDataMismatch(at('executionPayload.token'), '"" (NIGHT) or 32 bytes of hex', tokenRaw, 'not an unshielded token type');
+  const value = str(p.value, at('executionPayload.value'));
+  if (!/^[1-9]\d*$/.test(value) || BigInt(value) >= 1n << 128n) throw new SigningDataMismatch(at('executionPayload.value'), 'a whole amount in [1, 2^128)', value);
+  const account = hex32(leg.from);
+  if (!account) throw new SigningDataMismatch(at('from'), "the account contract's 32-byte address in hex", leg.from, 'not a CERTEN account on Midnight');
+  const deadline = typeof leg.deadline_timestamp === 'number' && Number.isSafeInteger(leg.deadline_timestamp) ? leg.deadline_timestamp : 0;
+  if (deadline <= 0) throw new SigningDataMismatch(at('deadline_timestamp'), 'a deadline', deadline, 'a Midnight transfer is executed only inside its window');
+  const want = `0x${toHex(midnightExecutionCommitment(chainId, 'user', recipient, token, BigInt(value)))}`;
+  if (lc(str(p.executionCommitment, at('executionPayload.executionCommitment'))) !== want) {
+    throw new SigningDataMismatch(at('executionPayload.executionCommitment'), want, p.executionCommitment, 'the commitment is not to the recipient, token and amount shown');
+  }
+  return {
+    legId: String(leg.legId ?? `leg-${i + 1}`),
+    role: String(leg.role ?? ''),
+    chain: String(leg.chain ?? ''),
+    chainId,
+    from: toHex(account),
+    target: toHex(recipient),
+    valueWei: value,
+    callData: '',
+    callDataBytes: 0,
+    dataHash: '',
+    expectedEvents: [],
+    expectedStateSlots: 0,
+    midnight: { account: toHex(account), targetKind: 'user', token: toHex(token), deadline, executionCommitment: want },
+  };
 }
 
 // ── a governance change: updateKeyPage / updateAccountAuth / createKeyPage ──────────────────────────
