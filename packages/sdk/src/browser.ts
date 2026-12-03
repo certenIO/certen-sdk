@@ -13,7 +13,13 @@ export type { SignFn, ProofGatedCallParams, TransferParams, SendParams, SentInte
 export { wholeUnitAmountProblem } from './resources/execute.js';
 // EVM addresses (EIP-55), the caller's own node, and the receipt: what happened, whether the proof holds, whether the value arrived. The pure
 // assembly is here; reading and verifying (`buildReceipt`) needs the verifier and is in `@certen.io/sdk/verify`. See receipt.ts.
-export { toChecksumAddress, evmAddressProblem } from './address.js';
+export { toChecksumAddress, evmAddressProblem, recipientAddress } from './address.js';
+// Midnight addresses (Bech32m wallet addresses and 32-byte hex), normalised to the spelling CERTEN signs. See midnight-address.ts.
+export {
+  Bech32mError, bech32mDecode, bech32mEncode, midnightAddressHrp, parseMidnightUnshieldedAddress, normalizeMidnightAddress, midnightUnshieldedAddress,
+  MIDNIGHT_CONTRACT_RECIPIENT_REASON,
+} from './midnight-address.js';
+export type { MidnightTargetKind, MidnightAddressResult } from './midnight-address.js';
 export {
   checkEvmRpcEndpoint, evmRpcCall, readEvmChainId, assertRpcChain, readEvmBalance, readEvmBlockHeader,
 } from './evm-rpc.js';
@@ -112,7 +118,7 @@ export {
   readNativeBalance, describeUnverifiable, gasReserveFor, parseUnits, formatUnits,
 } from './chains.js';
 export type {
-  ChainCatalogueEntry, ChainSupport, ServedChain, ChainAvailability, BalanceRow, NativeBalanceReading,
+  ChainCatalogueEntry, ChainFamily, ChainSupport, ServedChain, ChainAvailability, BalanceRow, NativeBalanceReading,
 } from './chains.js';
 // One resolver, shared by the CLI and MCP. Two copies of this would drift — see sign-target.ts.
 export { resolveSignTarget } from './sign-target.js';

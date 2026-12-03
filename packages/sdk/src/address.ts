@@ -1,4 +1,6 @@
 import { keccak256 } from './execution-proof.js';
+import { chainInfo } from './chains.js';
+import { normalizeMidnightAddress, type MidnightTargetKind } from './midnight-address.js';
 
 /**
  * EVM addresses: is this one, and does its checksum hold?
@@ -47,4 +49,29 @@ export function evmAddressProblem(value: unknown): string | undefined {
       + `The correctly capitalised address would be ${toChecksumAddress(address)}. Check the address; if it is right, write it in all lower case.`;
   }
   return undefined;
+}
+
+/**
+ * A recipient on a catalogue chain, in the spelling CERTEN signs there, or why it is refused - by the chain's family.
+ *
+ * - An EVM chain takes `0x` and 40 hex characters, checked as {@link evmAddressProblem} checks it, and returns it as given.
+ * - A Midnight network takes a wallet address (`mn_addr_<networkId>1...`, `mn_addr1...` on mainnet) or 64 hex characters for a `user`, and 64
+ *   hex characters for a `contract`, and returns 64 lower-case hex characters (see `midnight-address.ts`). A wallet address for another
+ *   Midnight network is refused by name.
+ *
+ * A chain the catalogue does not know is refused: what its addresses look like cannot be checked.
+ */
+export function recipientAddress(
+  chain: string | number,
+  value: unknown,
+  kind: MidnightTargetKind = 'user',
+): { ok: true; address: string } | { ok: false; problem: string } {
+  const info = chainInfo(chain);
+  if (!info) return { ok: false, problem: `"${String(chain)}" is not a chain this client knows, so its addresses cannot be checked.` };
+  if (info.family === 'midnight') {
+    const r = normalizeMidnightAddress(value, info.networkId!, kind);
+    return r.ok ? r : { ok: false, problem: r.problem };
+  }
+  const problem = evmAddressProblem(value);
+  return problem ? { ok: false, problem } : { ok: true, address: value as string };
 }
