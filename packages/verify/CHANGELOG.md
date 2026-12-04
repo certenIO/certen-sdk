@@ -1,5 +1,37 @@
 # Changelog — @certen.io/proof-verify
 
+## 0.5.0 — a Midnight leg's execution proof (component 5) verified offline (unreleased; tag verify-v0.5.0 publishes it)
+
+New exported API, so a minor release. A Midnight leg's outcome is the bundle's `5_execution_proof_midnight`, which certen-validator builds and
+verifies in Go (`pkg/proof/midnight_execution.go`). This release checks the same component here, in the same order, with the same refusals.
+
+### Added
+- `verifyMidnightExecutionProof(component, { runtime? })`, async, never rejects. It answers `verified` (with the chain, transaction, block, account,
+  consumed leaf, operation, recipient, token, amount, result hash and the finality statement), `refuted` with a named reason, or `unverifiable`
+  (`runtime_unavailable`) when Midnight's ledger runtime cannot be loaded. It checks:
+  - the leaf, recomputed from the transfer (`certen:mn:transfer:v1`);
+  - a user recipient;
+  - a successful `execute` call on the account;
+  - the finality statement, word for word;
+  - the account's state after the call. That state must be a genuine CERTEN account: exactly the `deposit`, `execute` and `rotate` operations,
+    each with its pinned verifier key, and no maintenance committee. It must be for this chain, ADI and governing book, with the leaf consumed;
+  - the recipient paid the amount in the token;
+  - the result hash, recomputed from the observation (`certen:midnight-observation:v1`).
+- `midnightTransferLeaf`, `midnightObservationResultHash`, `parseMidnightTransfer` and `readMidnightAccount` (the account's validators,
+  powers, threshold, epoch and consumed leaves, each validator key checked on the JubJub curve).
+- `MIDNIGHT_ACCOUNT_VERIFIER_KEYS` (the sha256 of each operation's tagged verifier key, as certen-midnight's build pins them) and the
+  `MIDNIGHT_EXECUTION_REASONS` list.
+
+### Dependencies
+- `@midnightntwrk/onchain-runtime-v4` `4.0.2`, an optional peer dependency (WASM, no dependencies of its own). It reads the account's
+  serialized state exactly as Midnight's ledger does, and the verifier loads it only when it is needed. It is the same version, with the same
+  integrity value, as certen-midnight's lockfile. Without it, a Midnight component is answered `unverifiable`, never verified.
+
+### Tests
+- `test/midnight-execution.test.ts` (42). The real component the gateway served for a Preview transfer (proof 58e2891e, transaction 723dcf8f)
+  is verified. Each refusal is produced from it, including account states built with the runtime: `execute` with the deposit key, an extra
+  operation, a maintenance committee. Every verdict was compared with Go's, 38 of 38 equal.
+
 ## 0.4.4 — the outcome evidence's anchor bundle id is bound to the settled call (unreleased; tag verify-v0.4.4 publishes it)
 
 A soundness fix (finding EWA-F70). In 0.4.3 the outcome evidence reader (`proof-v2/identity/outcomefile.ts` `readOutcomeEvidence`) never read

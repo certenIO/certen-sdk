@@ -1,5 +1,33 @@
 # Changelog — @certen.io/sdk
 
+## 0.17.0 — a Midnight leg's outcome verified, and compared with your own Midnight indexer and node (unreleased; tag sdk-v0.17.0 publishes it)
+
+Needs `@certen.io/proof-verify` `^0.5.0`.
+
+### Added
+- **verifyEvidence checks a Midnight bundle's outcome.** The bundle's `5_execution_proof_midnight` is verified with proof-verify's
+  `verifyMidnightExecutionProof`. With `midnightIndexer` and `midnightNode` (your own, both or neither), the transaction is then read from your
+  indexer as the validators' observer reads it. It must hash to the result hash they signed. Your node must have the same block at its height
+  and have finalized it. The outcome layer is:
+  - `verified` only when both checks hold;
+  - `failed` on a refuted component or any disagreement, which is named;
+  - `not_checked` without your sources (the chain is then still the validators' report), or when Midnight's runtime is not installed.
+  Each result is under `midnightExecution` (`verdict`, `chainCheck`).
+- `observeMidnightTransaction`, `readMidnightFinality`, `compareMidnightWithChain`, `midnightComponentOf` and `MIDNIGHT_TX_QUERY` (the same query
+  as the validators' observer).
+- Errors, none of which is ever a pass:
+  - `MIDNIGHT_SOURCE_INCOMPLETE` (one source without the other);
+  - `MIDNIGHT_SOURCE_INVALID` (not http(s), or a credential in the URL);
+  - `MIDNIGHT_INDEXER_UNREADABLE`, `MIDNIGHT_INDEXER_NO_TRANSACTION` and `MIDNIGHT_NODE_UNREADABLE`. These name the host, never the URL.
+
+### Changed
+- `verifyBundle`, which is synchronous and cannot load Midnight's runtime, answers a Midnight outcome `not_checked` and points to `verifyEvidence`.
+
+### Tests
+- `test/verify-midnight.test.ts` (14). The bundle the gateway served for a Preview transfer (proof 58e2891e) is checked against a localhost
+  indexer and node serving Preview's recorded answers. Each disagreement fails by name: payment, account state, block, node block hash,
+  missing block, not finalized.
+
 ## 0.16.2 — a reset on a reused connection resends only an idempotent request, and a write without an Idempotency-Key is never repeated (unreleased; tag sdk-v0.16.2 publishes it)
 
 ### Fixed

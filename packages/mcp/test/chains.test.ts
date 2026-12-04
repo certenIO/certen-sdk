@@ -132,12 +132,17 @@ describe('through the tools', () => {
     expect(register).not.toHaveBeenCalled();
   });
 
-  it('certen_chains_enabled lists only what is usable, and how to enable the opt-in chain', async () => {
+  it('certen_chains_enabled lists only what is usable, and how to enable each opt-in chain', async () => {
     const tool = ALL_TOOLS.find((t) => t.name === 'certen_chains_enabled')!;
     expect(tool).toMatchObject({ tier: 'read', mutates: false });
     const r = await enabledChainReport(clientServing([...THREE, ADIRI]), {});
     expect((r.enabled as Array<{ slug: string }>).map((c) => c.slug)).toEqual(['ethereum-sepolia', 'base-sepolia', 'arbitrum-sepolia']);
-    expect(r.optIn).toEqual([{ slug: 'telcoin-adiri', enabled: false, servedByGateway: true, howToEnable: 'CERTEN_ENABLED_CHAINS=ethereum-sepolia,base-sepolia,arbitrum-sepolia,telcoin-adiri' }]);
+    // Telcoin Adiri, which this gateway serves, and the Midnight networks, which it does not list: every opt-in chain, each with how to enable it.
+    const optIn = (slug: string, servedByGateway: true | undefined) => ({ slug, enabled: false, servedByGateway, howToEnable: `CERTEN_ENABLED_CHAINS=ethereum-sepolia,base-sepolia,arbitrum-sepolia,${slug}` });
+    expect(r.optIn).toEqual([
+      optIn('telcoin-adiri', true),
+      optIn('midnight-preprod', undefined), optIn('midnight-preview', undefined), optIn('midnight-mainnet', undefined), optIn('midnight-local', undefined),
+    ]);
     const on = await enabledChainReport(clientServing([...THREE, ADIRI]), ENABLE_ADIRI);
     expect((on.enabled as Array<{ slug: string }>).map((c) => c.slug)).toContain('telcoin-adiri');
     const notServed = await enabledChainReport(clientServing(THREE), ENABLE_ADIRI);

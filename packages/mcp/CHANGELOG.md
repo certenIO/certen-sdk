@@ -1,5 +1,20 @@
 # Changelog — @certen.io/mcp
 
+## 0.12.0 — `certen_proof_verify` reports a Midnight leg's execution proof; `certen_chains_enabled` names the Midnight networks (unreleased; tag mcp-v0.12.0 publishes it)
+
+Needs `@certen.io/sdk` `^0.17.0` and `@certen.io/proof-verify` `^0.5.0`.
+
+### Added
+- **`certen_proof_verify` returns `midnightExecution`** (null for any other chain). Its `verdict` is a Midnight leg's execution proof
+  (component 5), checked here from the bundle. Its `chainCheck` is always null, because this server reads no Midnight indexer or node: a server
+  that fetches whatever address it is given can be made to probe its own network. The outcome layer therefore stays NOT CHECKED, and the
+  description says how to close it. The output schema declares the field, closed.
+
+### Fixed
+- `certen_chains_enabled`'s description said Telcoin Adiri was the only chain off by default. Since the SDK's catalogue named them (PR #76), the four
+  Midnight networks are opt-in too, and `optIn` lists each one with how to enable it. The description now names them, and the test expects every
+  opt-in chain. It had failed since the catalogue change.
+
 ## 0.11.1 — requires `@certen.io/proof-verify` `^0.4.4` (unreleased; tag mcp-v0.11.1 publishes it)
 
 Needs `@certen.io/sdk` `^0.16.1` and `@certen.io/proof-verify` `^0.4.4`. No tool changes. Under `^0.4.3` an install could resolve proof-verify

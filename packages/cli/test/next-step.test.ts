@@ -251,7 +251,7 @@ describe('next-step: the drift gate', () => {
     // Codes raised somewhere other than a CliError literal: the SDK (client side), the gateway, commander, and the dynamic sites below.
     const elsewhere = new Set<string>([
       'USAGE_ERROR', 'UNKNOWN_ERROR', 'NETWORK_ERROR', 'WAIT_TIMEOUT', 'WAIT_ABORTED', 'INTENT_FAILED', 'PROOF_NOT_ASSIGNED', 'FOREIGN_ORIGIN_URL',
-      'INVALID_PATH_PARAMETER', 'EVM_RPC_CHAIN_UNKNOWN', 'EVM_RPC_ERROR', 'EVM_RPC_INVALID', 'EVM_RPC_UNREADABLE', 'EVM_RPC_WRONG_CHAIN', 'GAS_UNREADABLE', 'NOT_CONFIRMED', 'NOT_READY', 'UNAUTHORIZED', 'FORBIDDEN', 'PAYMENT_REQUIRED', 'INSUFFICIENT_BALANCE',
+      'INVALID_PATH_PARAMETER', 'EVM_RPC_CHAIN_UNKNOWN', 'EVM_RPC_ERROR', 'EVM_RPC_INVALID', 'EVM_RPC_UNREADABLE', 'EVM_RPC_WRONG_CHAIN', 'MIDNIGHT_INDEXER_NO_TRANSACTION', 'MIDNIGHT_INDEXER_UNREADABLE', 'MIDNIGHT_NODE_UNREADABLE', 'MIDNIGHT_SOURCE_INCOMPLETE', 'MIDNIGHT_SOURCE_INVALID', 'GAS_UNREADABLE', 'NOT_CONFIRMED', 'NOT_READY', 'UNAUTHORIZED', 'FORBIDDEN', 'PAYMENT_REQUIRED', 'INSUFFICIENT_BALANCE',
       'VALIDATION_ERROR', 'BAD_REQUEST', 'CHAIN_NOT_ENABLED', 'CHAIN_UNRESOLVED', 'UNKNOWN_CHAIN',
       // What the gateway answers on the reads added with its newer routes (or the SDK, for a route the gateway does not serve).
       'BALANCE_UNREADABLE', 'ENDPOINT_NOT_ON_GATEWAY', 'PROOF_V2_NOT_AVAILABLE',
@@ -276,6 +276,9 @@ describe('next-step: the drift gate', () => {
       // A refusal of a drip, carried on with the plan attached (the same code, so the ladder places it as it would have).
       'commands/gas.ts err.code',
       'commands/proof-verify.ts err.code',
+      'commands/proof-verify.ts err.code',
+      'commands/proof-verify.ts err.code',
+      // The Midnight indexer and node named on the command line: a usage error for half a source or a credential, a failure for an unreadable one.
       'commands/proof-verify.ts err.code',
       'commands/proof-verify.ts err.code',
       'commands/send.ts err instanceof CertenError ? err.code : \'INVALID_RPC\'',
@@ -305,7 +308,7 @@ describe('next-step: the drift gate', () => {
   });
 
   it('the SDK\'s own client-side codes are explicit too', () => {
-    for (const code of ['NETWORK_ERROR', 'WAIT_TIMEOUT', 'WAIT_ABORTED', 'INTENT_FAILED', 'PROOF_NOT_ASSIGNED', 'FOREIGN_ORIGIN_URL', 'INVALID_PATH_PARAMETER', 'EVM_RPC_CHAIN_UNKNOWN', 'EVM_RPC_ERROR', 'EVM_RPC_INVALID', 'EVM_RPC_UNREADABLE', 'EVM_RPC_WRONG_CHAIN', ...HEADER_FIELD_ERROR_CODES]) {
+    for (const code of ['NETWORK_ERROR', 'WAIT_TIMEOUT', 'WAIT_ABORTED', 'INTENT_FAILED', 'PROOF_NOT_ASSIGNED', 'FOREIGN_ORIGIN_URL', 'INVALID_PATH_PARAMETER', 'EVM_RPC_CHAIN_UNKNOWN', 'EVM_RPC_ERROR', 'EVM_RPC_INVALID', 'EVM_RPC_UNREADABLE', 'EVM_RPC_WRONG_CHAIN', 'MIDNIGHT_INDEXER_NO_TRANSACTION', 'MIDNIGHT_INDEXER_UNREADABLE', 'MIDNIGHT_NODE_UNREADABLE', 'MIDNIGHT_SOURCE_INCOMPLETE', 'MIDNIGHT_SOURCE_INVALID', ...HEADER_FIELD_ERROR_CODES]) {
       expect(explicit.has(code), code).toBe(true);
     }
   });

@@ -708,7 +708,8 @@ const READ_TOOLS: ToolDef[] = [
     description:
       'The chains this server will accept in a tool call right now: the configured set (CERTEN_ENABLED_CHAINS, or the three live '
       + 'testnets by default) narrowed to those the gateway lists as served. Use it, not certen_chains_list, to decide which chain '
-      + 'to name. Telcoin Adiri (chain 2017) is OFF by default: it appears in "enabled" only when the server was started with it '
+      + 'to name. Telcoin Adiri (chain 2017) and the Midnight networks (midnight-preview, midnight-preprod, midnight-mainnet, midnight-local) are OFF by '
+      + 'default: each appears in "enabled" only when the server was started with it '
       + 'enabled AND the gateway serves it, and "optIn" says how to enable it. A chain not in "enabled" is refused before anything is sent. '
       + '`receiptNode` is true when the operator configured a node this server can read for the chain (CERTEN_RPC_URL_<CHAIN>): certen_receipt then reads a recipient\'s '
       + 'balance and closes a proof\'s execution layer itself, so fetching them yourself is only needed where it is false.',
@@ -785,7 +786,10 @@ const READ_TOOLS: ToolDef[] = [
       + '(genesis pin, validator quorum from genesis, transaction receipt to a certified Directory root, partition anchor, governing '
       + 'pages, validator set, govRoot: v3 for a document of evidence 2.0, v4 for evidence 2.1, which is what the validators emit now; the '
       + 'finality section, when the document carries one) is checked here from the proof v2 document, not taken from the gateway; the execution '
-      + 'outcome is checked from the execution receipt in the bundle itself. A flag in the bundle saying "verified" is NEVER used: it is '
+      + 'outcome is checked from the execution receipt in the bundle itself. On a Midnight leg, the execution proof (midnightExecution.verdict) is '
+      + 'checked here from the bundle, but this server reads no Midnight indexer or node, so the outcome layer stays NOT CHECKED: whether the '
+      + 'transaction is on Midnight and finalized is the report of the validators until compared with your own (certen proof verify --midnight-indexer '
+      + '--midnight-node). A flag in the bundle saying "verified" is NEVER used: it is '
       + 'returned as bundleStatements, the statement the validators make about themselves. overall is verified only when every layer the '
       + 'document carries was checked here; partial names the layers that were not established; failed names the layer that does '
       + 'not hold; no_evidence (PROOF_V2_EVIDENCE_NOT_SERVED) means the gateway serves no proof v2 document for this proof, so '

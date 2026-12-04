@@ -1,6 +1,6 @@
 {
   "name": "@certen.io/proof-verify",
-  "version": "0.4.4",
+  "version": "0.5.0",
   "description": "Independent verifier for CERTEN proof v2: checks a proof offline against Accumulate's own encodings, with no CERTEN code in the trust path",
   "license": "MIT",
   "type": "module",
@@ -35,7 +35,17 @@
     "@noble/hashes": "1.8.0",
     "accumulate-sdk-opendlt": "2.5.2"
   },
+  "//peerDependencies": "Midnight's ledger runtime decodes a Midnight account's state for verifyMidnightExecutionProof. It is optional: without it a Midnight leg is answered unverifiable, and nothing else needs it.",
+  "peerDependencies": {
+    "@midnightntwrk/onchain-runtime-v4": "4.0.2"
+  },
+  "peerDependenciesMeta": {
+    "@midnightntwrk/onchain-runtime-v4": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@midnightntwrk/onchain-runtime-v4": "4.0.2",
     "typescript": "^5.5.0",
     "vitest": "^5.0.3",
     "@types/node": "^22.0.0"

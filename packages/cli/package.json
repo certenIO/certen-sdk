@@ -1,6 +1,6 @@
 {
   "name": "@certen.io/cli",
-  "version": "0.17.1",
+  "version": "0.18.0",
   "description": "Command line for the CERTEN Gateway API",
   "license": "MIT",
   "type": "module",
@@ -46,9 +46,10 @@
   },
   "//dependencies": "@certen.io/sdk MUST be a version range, not file:../sdk. A published package carrying a file: dependency installs and then fails to resolve on the consumer's machine, because that path does not exist there. Local development uses `npm link` or a workspace instead.",
   "dependencies": {
-    "@certen.io/sdk": "^0.16.1",
+    "@certen.io/sdk": "^0.17.0",
     "commander": "^14.0.3",
-    "@certen.io/proof-verify": "^0.4.4"
+    "@certen.io/proof-verify": "^0.5.0",
+    "@midnightntwrk/onchain-runtime-v4": "4.0.2"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
