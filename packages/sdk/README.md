@@ -339,6 +339,14 @@ When an event does not arrive, `webhooks.deliveries({ status: 'dlq' })` lists th
 is refused before the request, because the gateway answers it with an empty list that reads as "nothing has failed". `webhooks.list()` reports
 each endpoint's verification as `verified_at`, not `verified` (only `register` and `verify` send that), so read it with `webhookEndpointVerified(endpoint)`.
 
+## Kernel intents (version 1)
+
+`buildKernelIntent` builds the `WriteData` a kernel account's principal or control data account receives (the index, one ABI payload
+per leg, memo `CERTEN_KERNEL_V1`), reading each kernel's `epoch()` through an EVM reader you supply and refusing an undeployed kernel,
+a forbidden header field or a window that is over. `reviewKernelIntent` applies the signing-tool rules (refuse or warn) and
+`writeKernelIntent` signs through the governance write_data route after the review. No release list is published yet: the SDK ships
+no verifier addresses and takes the list as an argument. See [Kernel intents](https://github.com/certenIO/certen-sdk/blob/main/docs/guides/kernel-intents.md).
+
 ## Guides
 
 - [Onboard an identity](https://docs.kompendium.co/onboard-an-identity.html)
@@ -347,6 +355,7 @@ each endpoint's verification as `verified_at`, not `verified` (only `register` a
 - [M-of-N panels](https://docs.kompendium.co/multisig-panel.html)
 - [Verify a proof](https://docs.kompendium.co/verify-a-proof.html)
 - [Receive webhooks](https://github.com/certenIO/certen-sdk/blob/main/docs/guides/receive-webhooks.md)
+- [Kernel intents](https://github.com/certenIO/certen-sdk/blob/main/docs/guides/kernel-intents.md)
 
 ## License
 

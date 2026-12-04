@@ -1,0 +1,252 @@
+/**
+ * Kernel intents, version 1: the review every signing tool runs before it shows "sign" (INTENT_WIRE.md section 5; KERNEL_SPEC.md
+ * section 6 item 12). Each finding is `refuse` or `warn`; a tool must not sign past a `refuse`.
+ *
+ * | Rule id | When | Level |
+ * |---|---|---|
+ * | `control_change` | any CONTROL leg: what changes, and table 3.4 for the resulting set | warn |
+ * | `verifier_not_released` | a verifier being added is not on the release list for that chain (address and code hash) | refuse |
+ * | `release_list_missing` | no release list supplied | refuse for CONTROL, warn for EXECUTE |
+ * | `call_defaults` | a call with minGas 0 or checkReturn false that the building tool did not set explicitly | warn |
+ * | `control_pending` | another CONTROL intent for the same kernel is pending | warn |
+ * | `moment_sensitive` | a call whose effect depends on the moment and carries no bound of its own (selector list below) | warn |
+ * | `control_authorities_equal` | the control account's authorities equal the principal's | warn |
+ * | `kernel_no_code` | a leg's kernel has no code on its chain (the builder refuses such a leg; review shows it) | warn |
+ * | `window` | less than 1 h of a leg's window left: warn; after notAfter: refuse | warn / refuse |
+ * | `header_forbidden` | header fields D-2 forbids | refuse |
+ * | `index_rules` | the index, the item shape or a payload breaks a rule | refuse |
+ *
+ * The release list is data the owner publishes (kernel-spec `release/LAUNCH_SETS.md`). None is published yet: this SDK ships no
+ * addresses and takes the list as an argument.
+ */
+import {
+  KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_MEMO, KERNEL_OP_ADD, KERNEL_OP_REMOVE, KERNEL_OP_SET_HELPER,
+  address20, hash32, type Hex, type KernelCall, type KernelOp,
+} from './wire.js';
+import { decodeKernelIntent, type KernelIntent, type KernelIntentCall } from './build.js';
+import { keccak256 } from '../execution-proof.js';
+import { bytesToHex, utf8 } from '../bytes.js';
+import { CertenError } from '../errors.js';
+
+export type KernelReviewRule =
+  | 'control_change' | 'verifier_not_released' | 'release_list_missing' | 'call_defaults' | 'control_pending' | 'moment_sensitive'
+  | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules';
+
+export interface KernelReviewFinding {
+  rule: KernelReviewRule;
+  level: 'refuse' | 'warn';
+  message: string;
+  /** The leg the finding is about, when it is about one. */
+  leg?: number;
+  /** The call within that leg, when it is about one. */
+  call?: number;
+}
+
+export interface KernelReleaseVerifier {
+  address: string;
+  codeHash: string;
+  /** e.g. `V1`, `A`. A name starting with V is read as a validator-quorum verifier, A as a light-client verifier (table 3.4). */
+  name: string;
+}
+
+/** One release (LAUNCH_SETS.md rule 1): the kernel creation code hash and, per chain, the verifiers offered. */
+export interface KernelReleaseList {
+  release?: string;
+  kernelCreationHash: string;
+  /** Keyed by decimal chain id. */
+  chains: Record<string, { verifiers: KernelReleaseVerifier[] }>;
+}
+
+export interface KernelReviewContext {
+  /** Unix seconds; default the local clock. */
+  now?: number;
+  /** The release list. Absent or null: `release_list_missing`. */
+  release?: KernelReleaseList | null;
+  /** The kernel's current verifier set (`verifiers()`), keyed `${chainId}:${kernel}` (lowercase): lets `control_change` name the resulting set. */
+  currentVerifiers?: Record<string, string[]>;
+  /** Whether each kernel holds code, keyed `${chainId}:${kernel}` (lowercase). Unknown kernels are not judged. */
+  kernelHasCode?: Record<string, boolean>;
+  /** CONTROL intents already pending (signed by some but not executed) for any kernel. */
+  pendingControlIntents?: { chainId: bigint | number | string; kernel: string; txHash?: string }[];
+  /** The authorities (key book URLs) of the kernel's two data accounts, when the tool knows them. */
+  authorities?: { principal: string[]; control: string[] };
+}
+
+/** KERNEL_SPEC.md table 3.4, as a signing tool must show it before any control intent. */
+export const KERNEL_SET_TABLE: readonly { set: string; controls: string; freezes: string }[] = [
+  { set: 'V (launch)', controls: 'The validator set and its governance', freezes: 'The validator set stopping' },
+  { set: 'A', controls: 'Nobody, once owners can prove without CERTEN', freezes: 'Any row of 3.2, for good' },
+  { set: 'A + V', controls: 'The validator set and its governance', freezes: 'Both stopping' },
+  { set: 'A + W', controls: 'Not offered (3.3)', freezes: '' },
+];
+
+const sel = (signature: string): Hex => '0x' + bytesToHex(keccak256(utf8(signature)).subarray(0, 4));
+
+/**
+ * The moment-sensitive heuristic: selectors whose effect depends on when they run, and where to find their own bound. `bound` reads the
+ * call data and says whether a bound is present; absent means the call never carries one (an ERC-20 approval has no expiry).
+ * Deliberately short and documented: it is a warning, not a guarantee, and an unlisted call is not judged safe.
+ */
+export const KERNEL_MOMENT_SENSITIVE: readonly { signature: string; selector: Hex; why: string; bound?: (args: Uint8Array) => boolean }[] = (() => {
+  const w = (args: Uint8Array, i: number): bigint => {
+    if (args.length < 32 * (i + 1)) return 0n;
+    let v = 0n;
+    for (let k = 0; k < 32; k++) v = (v << 8n) | BigInt(args[32 * i + k]!);
+    return v;
+  };
+  const rows: { signature: string; why: string; bound?: (args: Uint8Array) => boolean }[] = [
+    { signature: 'approve(address,uint256)', why: 'an ERC-20 approval has no expiry: the spender can use it at any later moment', bound: (a) => w(a, 1) === 0n },
+    { signature: 'increaseAllowance(address,uint256)', why: 'an allowance has no expiry' },
+    { signature: 'setApprovalForAll(address,bool)', why: 'an operator approval has no expiry', bound: (a) => w(a, 1) === 0n },
+    { signature: 'swapExactTokensForTokens(uint256,uint256,address[],address,uint256)', why: 'a swap without a minimum output takes whatever price the moment gives', bound: (a) => w(a, 1) !== 0n },
+    { signature: 'swapExactTokensForETH(uint256,uint256,address[],address,uint256)', why: 'a swap without a minimum output takes whatever price the moment gives', bound: (a) => w(a, 1) !== 0n },
+    { signature: 'swapExactETHForTokens(uint256,address[],address,uint256)', why: 'a swap without a minimum output takes whatever price the moment gives', bound: (a) => w(a, 0) !== 0n },
+    { signature: 'exactInputSingle((address,address,uint24,address,uint256,uint256,uint256,uint160))', why: 'a swap without amountOutMinimum takes whatever price the moment gives', bound: (a) => w(a, 6) !== 0n },
+    { signature: 'exactInputSingle((address,address,uint24,address,uint256,uint256,uint160))', why: 'a swap without amountOutMinimum takes whatever price the moment gives', bound: (a) => w(a, 5) !== 0n },
+  ];
+  return rows.map((r) => ({ ...r, selector: sel(r.signature) }));
+})();
+
+const legKey = (chainId: bigint | number | string, kernel: string): string => `${BigInt(chainId)}:${kernel.toLowerCase()}`;
+const normUrl = (u: string): string => String(u).trim().toLowerCase().replace(/\/+$/, '');
+const ALLOWED_HEADER = new Set(['principal', 'memo', 'metadata', 'initiator']);
+
+function released(release: KernelReleaseList, chainId: bigint, op: KernelOp): KernelReleaseVerifier | undefined {
+  const entry = release.chains?.[chainId.toString()];
+  return entry?.verifiers?.find((v) => {
+    try { return address20(v.address, 'release address') === op.addr && hash32(v.codeHash, 'release codeHash') === op.codeHash; } catch { return false; }
+  });
+}
+
+function nameOf(release: KernelReleaseList | null | undefined, chainId: bigint, addr: string): string {
+  const v = release?.chains?.[chainId.toString()]?.verifiers?.find((x) => String(x.address).toLowerCase() === addr);
+  return v ? v.name : addr;
+}
+
+function setRow(names: string[]): string {
+  const hasV = names.some((n) => /^v/i.test(n));
+  const hasA = names.some((n) => /^a/i.test(n));
+  const other = names.filter((n) => !/^[va]/i.test(n));
+  const row = other.length ? undefined : hasA && hasV ? KERNEL_SET_TABLE[2] : hasA ? KERNEL_SET_TABLE[1] : hasV ? KERNEL_SET_TABLE[0] : undefined;
+  return row ? `this is row "${row.set}" of table 3.4: controls the account besides the ADI: ${row.controls}; freezes it: ${row.freezes}` : 'table 3.4 has no row for this set';
+}
+
+function describeOps(ops: KernelOp[]): string {
+  return ops.map((o) => o.kind === KERNEL_OP_ADD ? `add verifier ${o.addr} (code ${o.codeHash})` : o.kind === KERNEL_OP_REMOVE ? `remove verifier ${o.addr}`
+    : o.kind === KERNEL_OP_SET_HELPER ? (o.addr === '0x' + '00'.repeat(20) ? 'clear the helper' : `set helper ${o.addr} (code ${o.codeHash})`) : `unknown op ${o.kind}`).join('; ') || 'no operations (the epoch changes)';
+}
+
+/** Review a kernel intent. Re-derives everything from the intent's items first: a tool reviews the bytes it will sign. */
+export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewContext = {}): KernelReviewFinding[] {
+  const out: KernelReviewFinding[] = [];
+  const now = BigInt(context.now ?? Math.floor(Date.now() / 1000));
+
+  // header (D-2)
+  const header = (intent?.header ?? {}) as Record<string, unknown>;
+  const extra = Object.keys(header).filter((k) => !ALLOWED_HEADER.has(k) && header[k] !== undefined && header[k] !== null);
+  if (extra.length) out.push({ rule: 'header_forbidden', level: 'refuse', message: `the header carries ${extra.join(', ')}; a kernel intent carries no Expire, HoldUntil, extra Authorities, hash lock or field above 8 (D-2)` });
+  if (header.memo !== undefined && header.memo !== '' && header.memo !== KERNEL_MEMO) out.push({ rule: 'header_forbidden', level: 'refuse', message: `the memo is ${JSON.stringify(header.memo)}, not ${KERNEL_MEMO}` });
+
+  // the bytes: index rules, item shape, canonical payloads. Nothing below is judged on anything but what this re-derives.
+  let it: KernelIntent;
+  try {
+    it = decodeKernelIntent({ account: intent.account, items: intent.items, header, writeToState: intent.writeToState });
+    if (intent.index !== undefined && String(intent.index).toLowerCase() !== it.index) throw new CertenError('the intent\'s index is not its item 0', 0, 'KERNEL_INDEX_INVALID');
+    for (const [i, g] of (intent.legs ?? []).entries()) {
+      const d = it.legs[i];
+      if (!d || String(g.payload).toLowerCase() !== d.payload) throw new CertenError(`leg ${i}'s payload is not item ${i + 1}`, 0, 'KERNEL_INDEX_INVALID');
+    }
+  } catch (e) {
+    out.push({ rule: 'index_rules', level: 'refuse', message: e instanceof Error ? e.message : String(e) });
+    return out;
+  }
+  // carry the building tool's explicit marks (only these come from the object rather than the bytes)
+  for (const [i, leg] of it.legs.entries()) {
+    for (const [k, call] of (leg.calls ?? []).entries()) {
+      const e = (intent.legs?.[i]?.calls?.[k] as KernelIntentCall | undefined)?.explicit;
+      if (e) (call as KernelIntentCall).explicit = e;
+    }
+  }
+
+  const release = context.release;
+  const control = it.legs.some((g) => g.kind === KERNEL_KIND_CONTROL);
+  if (!release) {
+    out.push(control
+      ? { rule: 'release_list_missing', level: 'refuse', message: 'no release list supplied: a verifier change cannot be checked against the published list (none is published yet)' }
+      : { rule: 'release_list_missing', level: 'warn', message: 'no release list supplied: the kernels\' verifiers are not checked against a published release' });
+  }
+
+  for (const [i, leg] of it.legs.entries()) {
+    const key = legKey(leg.chainId, leg.kernel);
+    if (context.kernelHasCode?.[key] === false) {
+      out.push({ rule: 'kernel_no_code', level: 'warn', leg: i, message: `kernel ${leg.kernel} has no code on chain ${leg.chainId}: never show it as an address to send funds to, never publish it` });
+    }
+    const left = leg.notAfter - now;
+    if (left <= 0n) out.push({ rule: 'window', level: 'refuse', leg: i, message: `leg ${i}'s window ended at ${leg.notAfter}; no signature may be added after notAfter` });
+    else if (left < 3600n) out.push({ rule: 'window', level: 'warn', leg: i, message: `leg ${i} has ${left} s of its window left (less than 1 h)` });
+
+    if (leg.kind === KERNEL_KIND_CONTROL) {
+      const ops = leg.ops ?? [];
+      let resulting = '';
+      const current = context.currentVerifiers?.[key];
+      if (current) {
+        const set = current.map((a) => a.toLowerCase()).filter((a) => a !== '0x' + '00'.repeat(20));
+        for (const o of ops) {
+          if (o.kind === KERNEL_OP_ADD && !set.includes(o.addr)) set.push(o.addr);
+          if (o.kind === KERNEL_OP_REMOVE && set.includes(o.addr)) set.splice(set.indexOf(o.addr), 1);
+        }
+        const names = set.map((a) => nameOf(release, leg.chainId, a));
+        resulting = ` Resulting set: {${names.join(', ')}}; ${setRow(names)}.`;
+      } else {
+        resulting = ' The current set was not supplied, so the resulting set is not named.';
+      }
+      const table = KERNEL_SET_TABLE.map((r) => `${r.set}: controls ${r.controls}${r.freezes ? `; freezes: ${r.freezes}` : ''}`).join(' | ');
+      out.push({ rule: 'control_change', level: 'warn', leg: i, message: `verifier change on kernel ${leg.kernel}, chain ${leg.chainId}: ${describeOps(ops)}.${resulting} Table 3.4: ${table}` });
+      for (const o of ops) {
+        if (o.kind !== KERNEL_OP_ADD || !release) continue;
+        if (!released(release, leg.chainId, o)) {
+          out.push({ rule: 'verifier_not_released', level: 'refuse', leg: i, message: `verifier ${o.addr} with code ${o.codeHash} is not on the release list for chain ${leg.chainId}` });
+        }
+      }
+      const pending = (context.pendingControlIntents ?? []).filter((p) => legKey(p.chainId, p.kernel) === key);
+      if (pending.length) {
+        out.push({ rule: 'control_pending', level: 'warn', leg: i, message: `${pending.length} other control intent(s) for this kernel are pending; changes meant to land together belong in one intent` });
+      }
+      if (context.authorities) {
+        const a = [...new Set(context.authorities.principal.map(normUrl))].sort();
+        const b = [...new Set(context.authorities.control.map(normUrl))].sort();
+        if (a.length && JSON.stringify(a) === JSON.stringify(b)) {
+          out.push({ rule: 'control_authorities_equal', level: 'warn', leg: i, message: 'the control account has the same authorities as the principal account: whoever can pay can also change the verifiers (K-2 rule 7)' });
+        }
+      }
+    }
+
+    if (leg.kind === KERNEL_KIND_EXECUTE) {
+      for (const [k, call] of (leg.calls ?? []).entries()) {
+        const c = call as KernelIntentCall;
+        if (c.target !== leg.kernel) {
+          const loose: string[] = [];
+          if (c.minGas === 0n && !c.explicit?.minGas) loose.push('minGas 0');
+          if (!c.checkReturn && !c.explicit?.checkReturn) loose.push('checkReturn false');
+          if (loose.length) out.push({ rule: 'call_defaults', level: 'warn', leg: i, call: k, message: `call ${k} to ${c.target} has ${loose.join(' and ')}, not set explicitly (defaults: minGas 50,000, checkReturn true)` });
+        }
+        const s = momentSensitive(c);
+        if (s) out.push({ rule: 'moment_sensitive', level: 'warn', leg: i, call: k, message: `call ${k} to ${c.target} is ${s.signature}: ${s.why}, and this batch carries no bound of its own` });
+      }
+    }
+  }
+  return out;
+}
+
+function momentSensitive(c: KernelCall): (typeof KERNEL_MOMENT_SENSITIVE)[number] | undefined {
+  const data = c.data.toLowerCase();
+  if (data.length < 10) return undefined;
+  const row = KERNEL_MOMENT_SENSITIVE.find((r) => r.selector === data.slice(0, 10));
+  if (!row) return undefined;
+  const args = Uint8Array.from((data.slice(10).match(/../g) ?? []).map((h) => parseInt(h, 16)));
+  return row.bound && row.bound(args) ? undefined : row;
+}
+
+/** True when any finding refuses. */
+export const kernelReviewRefuses = (findings: KernelReviewFinding[]): boolean => findings.some((f) => f.level === 'refuse');
+
