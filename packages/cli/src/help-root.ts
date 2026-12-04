@@ -57,7 +57,7 @@ const GROUPS: Group[] = [
   {
     title: 'Advanced',
     blurb: 'plumbing and administration; everything above is built from these',
-    commands: ['tx', 'admin', 'scopes', 'webhooks', 'oauth-clients', 'orgs', 'errors'],
+    commands: ['tx', 'admin', 'scopes', 'webhooks', 'oauth-clients', 'orgs', 'errors', 'kernel'],
   },
 ];
 
