@@ -189,13 +189,24 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
       // The finality section (S7), present when the proof document carries one: how far each leg was carried on its own chain, as the verifier judged it.
       finality: { type: 'object', additionalProperties: true },
       execution: { type: ['object', 'null'], additionalProperties: true },
+      // A Midnight leg's component 5 (null for any other chain): the offline verdict, and the comparison with a Midnight indexer and node. This server
+      // reads none, so `chainCheck` is null here and the outcome layer stays NOT CHECKED: the chain is the validators' report until compared.
+      midnightExecution: {
+        type: ['object', 'null'],
+        properties: {
+          verdict: { type: 'object', properties: { state: { type: 'string', enum: ['verified', 'refuted', 'unverifiable'] } }, required: ['state'], additionalProperties: true },
+          chainCheck: { type: ['object', 'null'], additionalProperties: true },
+        },
+        required: ['verdict', 'chainCheck'],
+        additionalProperties: false,
+      },
       headerCheck: { type: ['object', 'null'], additionalProperties: true },
       bundleStatements: { type: 'object', additionalProperties: true },
       evidenceFound: bool,
       evidence: { type: 'object', properties: { found: bool, code: str, reason: str, bundleError: str }, required: ['found'], additionalProperties: false },
       gateway: { type: ['object', 'null'], additionalProperties: true },
     },
-    required: ['overall', 'independent', 'layers', 'covers', 'notCovered', 'execution', 'headerCheck', 'bundleStatements', 'evidenceFound', 'evidence', 'gateway'],
+    required: ['overall', 'independent', 'layers', 'covers', 'notCovered', 'execution', 'midnightExecution', 'headerCheck', 'bundleStatements', 'evidenceFound', 'evidence', 'gateway'],
     additionalProperties: false,
   },
 

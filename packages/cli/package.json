@@ -48,7 +48,8 @@
   "dependencies": {
     "@certen.io/sdk": "^0.16.1",
     "commander": "^14.0.3",
-    "@certen.io/proof-verify": "^0.4.4"
+    "@certen.io/proof-verify": "^0.4.4",
+    "@midnightntwrk/onchain-runtime-v4": "4.0.2"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

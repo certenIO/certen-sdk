@@ -119,6 +119,35 @@ hash-chained decision log, with no CERTEN code and no network. It does not estab
 officer list is the officers book on chain, the relay clock, the officers' signatures on the Accumulate transaction and settlement;
 check those with the proof itself (`verifyProofDocument`) and a chain reader.
 
+## A Midnight leg's execution (component 5)
+
+```js
+import { verifyMidnightExecutionProof } from '@certen.io/proof-verify';
+
+const v = await verifyMidnightExecutionProof(bundle.proof_components['5_execution_proof_midnight']);
+// { state: 'verified', txHash, blockHeight, account, leaf, recipient, amount, resultHash, finality, ... }
+// | { state: 'refuted', reason, detail } | { state: 'unverifiable', reason: 'runtime_unavailable', detail }
+```
+
+This checks a transfer that CERTEN's validators executed on Midnight, from the component alone:
+
+- The leaf is recomputed from the transfer.
+- The call is a successful `execute` on the account.
+- The account is a genuine CERTEN account, read from its state after the call with Midnight's own ledger runtime:
+  - exactly three operations, each with its pinned verifier key;
+  - no maintenance committee;
+  - this chain, ADI and governing book.
+- The leaf is consumed in that state.
+- The recipient was paid.
+- The result hash the validators signed is the observation's own.
+
+It is not a check of the chain. Whether the transaction is on Midnight in a finalized block is the validators' statement (`finality`) until
+you compare the component with your own indexer and node. `@certen.io/sdk/verify`'s `verifyEvidence` does that with `midnightIndexer` and
+`midnightNode`, and so does `certen proof verify --midnight-indexer --midnight-node`.
+
+The runtime, `@midnightntwrk/onchain-runtime-v4` `4.0.2`, is an optional peer dependency. Install it to verify Midnight components.
+Without it, the answer is `unverifiable`, never verified.
+
 ## What it checks
 
 1. **The trust base.** The genesis network definition and globals are bound to the pinned incarnation identity:

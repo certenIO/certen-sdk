@@ -20,6 +20,32 @@ export { verifyProofDocument, noEvidence, COVERED_STATEMENTS, NOT_COVERED_STATEM
 export type { Layer, LayerVerdict, Overall, Verification, VerifyOptions } from './layers.js';
 export { verifySigningData, reconstructSigning, SigningDataMismatch, SigningDataAbsent, SIGNING_DATA_MISMATCH, SIGNING_DATA_ABSENT } from './signing.js';
 export { MIDNIGHT_CHAIN_IDS, MIDNIGHT_COMMITMENT_DOMAIN, MIDNIGHT_CONTRACT_RECIPIENT_REASON, isMidnightChainId, midnightExecutionCommitment } from './midnight-leg.js';
+export {
+  verifyMidnightExecutionProof,
+  readMidnightAccount,
+  parseMidnightTransfer,
+  midnightTransferLeaf,
+  midnightObservationResultHash,
+  MIDNIGHT_ACCOUNT_VERIFIER_KEYS,
+  MIDNIGHT_ACCOUNT_SLOTS,
+  MIDNIGHT_EXECUTE_ENTRY_POINT,
+  MIDNIGHT_EXECUTION_REASONS,
+  MIDNIGHT_FINALITY_STATEMENT,
+  MIDNIGHT_OBSERVATION_DOMAIN,
+  MIDNIGHT_RUNTIME_PACKAGE,
+  MIDNIGHT_SUCCESS,
+  MIDNIGHT_TRANSFER_DOMAIN,
+} from './midnight-execution.js';
+export type {
+  MidnightAccountState,
+  MidnightExecutionProof,
+  MidnightExecutionVerdict,
+  MidnightObservation,
+  MidnightRuntime,
+  MidnightTransfer,
+  MidnightTransferJSON,
+  MidnightVerifyOptions,
+} from './midnight-execution.js';
 export type { SigningData, SigningSummary, SummaryLeg, Expectation, ExpectedLeg, ExpectedEvent, ExpectedOperation, Reconstruction } from './signing.js';
 export { encodeCall, parseSignature, AbiUnsupported } from './abi.js';
 export { verifyAgentPack, mandateHashOf, exceptionHashOf, requestHashOf, jcs as agentPackCanonical, AGENT_PACK_SCHEMA, AGENT_PACK_NOT_VERIFIED, DEC2_DEFAULT_WINDOW_SECONDS } from './agent-pack.js';

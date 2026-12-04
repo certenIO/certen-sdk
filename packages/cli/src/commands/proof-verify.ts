@@ -83,8 +83,10 @@ export function registerProofVerify(proof: Command): void {
     .description('Verify a proof layer by layer, locally. A bundle file or share link is checked with no API key; the verdict never comes from a flag in the bundle.')
     .option('--rpc <url>', 'A JSON-RPC endpoint of the execution chain you trust: the bundle\'s receipts root and block hash are compared to the header it returns')
     .option('--expect <address:topic0[:topic1]>', 'An event the receipt must contain (contract address and event topic, optionally the first indexed argument)')
+    .option('--midnight-indexer <url>', 'On Midnight: your own Midnight indexer (GraphQL). The transaction the proof describes is read from it as the validators read it and must hash to what they signed. Needs --midnight-node')
+    .option('--midnight-node <url>', 'On Midnight: your own Midnight node (JSON-RPC). It must have the block the proof names at its height and have finalized it. Needs --midnight-indexer')
     .option('--govroot <hex>', 'A govRoot to compare the one computed here with: v3 for a 2.0 proof, v4 for 2.1. A value you hold from your own record; nothing on chain commits one')
-    .action(async (target: string, opts: { rpc?: string; expect?: string; govroot?: string }) => {
+    .action(async (target: string, opts: { rpc?: string; expect?: string; govroot?: string; midnightIndexer?: string; midnightNode?: string }) => {
       const fromFile = target.startsWith('@');
       const fromShare = /^https?:\/\//i.test(target) || /^cps_/.test(target);
       const client = fromFile || fromShare ? null : new CertenClient({ apiKey: await getApiKey(), baseUrl: getApiUrl() });
@@ -125,11 +127,16 @@ export function registerProofVerify(proof: Command): void {
       }
       let v;
       try {
-        v = await verifyEvidence({ bundle, portable }, { rpc: opts.rpc, expect, expectGovRoot: opts.govroot });
+        v = await verifyEvidence({ bundle, portable }, {
+          rpc: opts.rpc, expect, expectGovRoot: opts.govroot, midnightIndexer: opts.midnightIndexer, midnightNode: opts.midnightNode,
+        });
       } catch (err) {
         // A node that was named and cannot answer for this block (unreachable, or without the block) is not a verdict: an independent check
         // that was asked for and not made must not come back looking like one that passed. The URL is never repeated, it can carry a key.
         if (err instanceof CertenError && err.code.startsWith('EVM_RPC_')) throw new CliError(err.message.replace(/^certen: /, ''), err.code, EXIT.FAILED);
+        // The same for your Midnight indexer and node; naming only one of them, or one with a credential in its URL, is a usage error.
+        if (err instanceof CertenError && (err.code === 'MIDNIGHT_SOURCE_INCOMPLETE' || err.code === 'MIDNIGHT_SOURCE_INVALID')) throw new UsageError(err.message.replace(/^certen: /, ''), err.code);
+        if (err instanceof CertenError && err.code.startsWith('MIDNIGHT_')) throw new CliError(err.message.replace(/^certen: /, ''), err.code, EXIT.FAILED);
         throw err;
       }
 

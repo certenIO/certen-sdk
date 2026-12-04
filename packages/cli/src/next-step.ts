@@ -115,6 +115,9 @@ const USAGE_CODES = [
   'INVALID_ADDITIONAL_AUTHORITIES', 'INVALID_EXPIRES_AT', 'INVALID_DURATION', 'INVALID_PATH_PARAMETER',
   // The node the person pointed `--rpc` at: refused, unreadable, or on another chain. The command's help says what the flag takes.
   'EVM_RPC_CHAIN_UNKNOWN', 'EVM_RPC_ERROR', 'EVM_RPC_INVALID', 'EVM_RPC_UNREADABLE', 'EVM_RPC_WRONG_CHAIN',
+  // The Midnight indexer and node the person pointed `--midnight-indexer` and `--midnight-node` at: one without the other, a credential in the
+  // URL, unreadable, or without the transaction the proof names. The command's help says what the flags take.
+  'MIDNIGHT_INDEXER_NO_TRANSACTION', 'MIDNIGHT_INDEXER_UNREADABLE', 'MIDNIGHT_NODE_UNREADABLE', 'MIDNIGHT_SOURCE_INCOMPLETE', 'MIDNIGHT_SOURCE_INVALID',
   // The gateway's "your request is malformed" family: the command's help is where the flag is.
   'VALIDATION_ERROR', 'BAD_REQUEST',
   // The commands that spend the platform's funds: a credit count that is not a whole number of at least 1, an Idempotency-Key the gateway would

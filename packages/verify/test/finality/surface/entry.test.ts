@@ -40,13 +40,29 @@ const docFor = (name: string): unknown => {
 
 /** the names the agent-pack module (src/agent-pack.ts) adds to the entry */
 const AGENT_PACK_NAMES = ['verifyAgentPack', 'mandateHashOf', 'exceptionHashOf', 'requestHashOf', 'agentPackCanonical', 'AGENT_PACK_SCHEMA', 'AGENT_PACK_NOT_VERIFIED', 'DEC2_DEFAULT_WINDOW_SECONDS'];
+/** the names the Midnight leg check (src/midnight-leg.ts) adds: what is signed for a Midnight leg */
+const MIDNIGHT_LEG_NAMES = ['MIDNIGHT_CHAIN_IDS', 'MIDNIGHT_COMMITMENT_DOMAIN', 'MIDNIGHT_CONTRACT_RECIPIENT_REASON', 'isMidnightChainId', 'midnightExecutionCommitment'];
+/** the names the Midnight execution verifier (src/midnight-execution.ts) adds: a Midnight leg's component 5, checked offline */
+const MIDNIGHT_EXECUTION_NAMES = [
+  'verifyMidnightExecutionProof', 'readMidnightAccount', 'parseMidnightTransfer', 'midnightTransferLeaf', 'midnightObservationResultHash',
+  'MIDNIGHT_ACCOUNT_VERIFIER_KEYS', 'MIDNIGHT_ACCOUNT_SLOTS', 'MIDNIGHT_EXECUTE_ENTRY_POINT', 'MIDNIGHT_EXECUTION_REASONS', 'MIDNIGHT_FINALITY_STATEMENT',
+  'MIDNIGHT_OBSERVATION_DOMAIN', 'MIDNIGHT_RUNTIME_PACKAGE', 'MIDNIGHT_SUCCESS', 'MIDNIGHT_TRANSFER_DOMAIN',
+];
 
 describe('the public entry', () => {
   it('adds exactly the names `finality` and `identity` (the S8 contract-identity namespace) to the 171 names it exported at the base commit', () => {
     expect(captured.exports.length).toBe(171);
     expect(captured.exports).not.toContain('finality');
     expect(captured.exports).not.toContain('identity');
-    expect(Object.keys(entry).sort()).toEqual([...captured.exports, 'finality', 'identity', ...AGENT_PACK_NAMES].sort());
+    expect(Object.keys(entry).sort()).toEqual([...captured.exports, 'finality', 'identity', ...AGENT_PACK_NAMES, ...MIDNIGHT_LEG_NAMES, ...MIDNIGHT_EXECUTION_NAMES].sort());
+  });
+
+  it('adds exactly the Midnight names (the leg signed for, and its execution proof checked offline) and nothing else', () => {
+    for (const name of [...MIDNIGHT_LEG_NAMES, ...MIDNIGHT_EXECUTION_NAMES]) expect(captured.exports, name).not.toContain(name);
+    expect(typeof entry.verifyMidnightExecutionProof).toBe('function');
+    expect(entry.MIDNIGHT_CHAIN_IDS).toContain(6436001);
+    expect(entry.MIDNIGHT_TRANSFER_DOMAIN).toBe('certen:mn:transfer:v1');
+    expect(entry.MIDNIGHT_ACCOUNT_SLOTS).toBe(8);
   });
 
   it('adds exactly the agent-pack names (AGT-7: the offline check of an agent-payment evidence pack) and nothing else', () => {

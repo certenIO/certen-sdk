@@ -9,7 +9,8 @@
  *   - the Accumulate side (trust base, L1-L4, G0, G1, the validator set, govRoot v3 or v4) is checked from the portable document
  *     `@certen.io/proof-verify` understands, and
  *   - the execution outcome (S6) from the bundle's own execution component, with the destination chain's block header
- *     when the caller supplies it.
+ *     when the caller supplies it. On a Midnight network the component is `5_execution_proof_midnight`, verified by
+ *     `verifyMidnightExecutionProof` and compared with the caller's own Midnight indexer and node (`midnight-evidence.ts`).
  *
  * Nothing here reads a `verified` field of a bundle as a verdict. The bundle's own statements are returned under
  * `bundleStatements`, labelled as what the validators claimed, so a caller can show them and can see they were not used.
@@ -25,7 +26,10 @@ import {
   type Layer,
   type Verification,
   type VerifyOptions,
+  verifyMidnightExecutionProof,
+  type MidnightExecutionVerdict,
 } from '@certen.io/proof-verify';
+import { compareMidnightWithChain, midnightComponentOf, observeMidnightTransaction, readMidnightFinality, type MidnightChainCheck } from './midnight-evidence.js';
 import { checkAgainstHeader, executionComponentOf, verifyExecutionProof, type ExecutionVerification } from './execution-proof.js';
 import { CertenError } from './errors.js';
 import { checkEvmRpcEndpoint, readEvmBlockHeader } from './evm-rpc.js';
@@ -50,6 +54,11 @@ export interface VerifyBundleOptions extends VerifyOptions {
    * which is asynchronous, and this function is not. Without it the document is verified here, synchronously, and its finality section (S7) is not judged.
    */
   base?: Verification;
+  /**
+   * A Midnight bundle's component 5, as `verifyEvidence` judged it: `verifyMidnightExecutionProof`'s verdict (asynchronous: it loads Midnight's runtime), and the
+   * comparison with your own indexer and node when you named them. Without it a Midnight bundle's outcome is not checked here.
+   */
+  midnight?: { verdict: MidnightExecutionVerdict; chainCheck: MidnightChainCheck | null };
 }
 
 /** The execution component's verification as plain JSON (no bigint), so a result can be printed or returned as it is. */
@@ -79,6 +88,8 @@ function summarise(v: ExecutionVerification): ExecutionSummary {
 export interface BundleVerification extends Verification {
   /** The execution component's verification, when the bundle carries one. */
   execution: ExecutionSummary | null;
+  /** A Midnight bundle's component 5 verdict, and the comparison with your own indexer and node; null for any other bundle. */
+  midnightExecution: { verdict: MidnightExecutionVerdict; chainCheck: MidnightChainCheck | null } | null;
   /** The block-header comparison, when a header was supplied. */
   headerCheck: { ok: boolean; reasons: string[] } | null;
   /** What the bundle itself says about its verification. Reported, never used. */
@@ -103,11 +114,14 @@ export function verifyBundle(input: unknown, opts: VerifyBundleOptions = {}): Bu
     : noEvidence(`${PROOF_V2_EVIDENCE_NOT_SERVED}: the input carries no proof v2 portable document, so the Accumulate side cannot be checked here`));
 
   const component = executionComponentOf(input);
+  const midnightComponent = component ? null : midnightComponentOf(input);
   let execution: ExecutionSummary | null = null;
   let headerCheck: BundleVerification['headerCheck'] = null;
   let outcome: Layer;
   const outcomeBase = { id: 'outcome', statement: 'S6', title: 'The execution on the destination chain' };
-  if (!component) {
+  if (midnightComponent) {
+    outcome = midnightOutcome(outcomeBase, midnightComponent, opts.midnight);
+  } else if (!component) {
     outcome = { ...outcomeBase, verdict: 'not_checked', evidence: {}, reason: 'the bundle carries no execution proof (component 5); read the destination chain' };
   } else {
     const raw = verifyExecutionProof(component, opts.expect);
@@ -125,7 +139,7 @@ export function verifyBundle(input: unknown, opts: VerifyBundleOptions = {}): Bu
   const inScope = layers.filter((l) => l.verdict !== 'not_in_document');
   const anyFailed = inScope.some((l) => l.verdict === 'failed');
   const allVerified = inScope.every((l) => l.verdict === 'verified');
-  const overall: Verification['overall'] = !doc && !component ? 'no_evidence' : anyFailed ? 'failed' : allVerified ? 'verified' : 'partial';
+  const overall: Verification['overall'] = !doc && !component && !midnightComponent ? 'no_evidence' : anyFailed ? 'failed' : allVerified ? 'verified' : 'partial';
   const verified = overall === 'verified';
   // A verified bundle rests on a verified document, whose own lists already name what its finality section established (S7 at the level reached); S6 is added.
   const documentStatements = base.overall === 'verified' ? base.covers : COVERED_STATEMENTS;
@@ -143,10 +157,36 @@ export function verifyBundle(input: unknown, opts: VerifyBundleOptions = {}): Bu
     notCovered: verified ? documentNotCoveredStatements.filter((s) => s !== 'S6') : [...COVERED_STATEMENTS, ...NOT_COVERED_STATEMENTS],
     ...(failedLayer ? { failure: { layer: failedLayer.id, message: failedLayer.reason ?? 'failed' } } : {}),
     execution,
+    midnightExecution: midnightComponent ? (opts.midnight ?? null) : null,
     headerCheck,
     bundleStatements: { verified: bundle.verified, chainedProofVerified: chained?.verified },
     evidenceFound: Boolean(doc),
   };
+}
+
+/**
+ * The outcome layer of a Midnight bundle. Verified only when the component verifies offline AND your own indexer and node agree with it: until then the
+ * transaction it describes is the validators' report, as an EVM receipts root is until it is compared with your own block header.
+ */
+function midnightOutcome(
+  base: { id: string; statement: string; title: string },
+  component: Record<string, unknown>,
+  judged: VerifyBundleOptions['midnight'],
+): Layer {
+  const evidence: Record<string, unknown> = { chainId: component.chain_id, transaction: component.tx_hash, block: component.block_height, account: component.account, leaf: component.leaf };
+  if (!judged) {
+    return { ...base, verdict: 'not_checked', evidence, reason: 'a Midnight execution proof is verified asynchronously (it loads Midnight\'s runtime): use verifyEvidence, or pass its verdict as `midnight`' };
+  }
+  const { verdict, chainCheck } = judged;
+  if (verdict.state === 'refuted') return { ...base, verdict: 'failed', evidence: { ...evidence, reason: verdict.reason }, reason: verdict.detail };
+  if (verdict.state === 'unverifiable') return { ...base, verdict: 'not_checked', evidence: { ...evidence, reason: verdict.reason }, reason: verdict.detail };
+  const proved = { ...evidence, recipient: verdict.recipient, token: verdict.token, amount: verdict.amount, resultHash: verdict.resultHash, finality: verdict.finality, chainChecked: chainCheck?.ok ?? null };
+  if (chainCheck && !chainCheck.ok) return { ...base, verdict: 'failed', evidence: proved, reason: `your Midnight indexer and node disagree: ${chainCheck.reasons.join('; ')}` };
+  if (!chainCheck) {
+    return { ...base, verdict: 'not_checked', evidence: proved, reason: 'the Midnight execution proof verifies offline, but the transaction it describes is still the validators\' report until it is compared with your own Midnight indexer and node' };
+  }
+  // What your indexer and node said is under the result's midnightExecution.chainCheck.observed; the layer's evidence stays flat for printing.
+  return { ...base, verdict: 'verified', evidence: proved };
 }
 
 // ── fetching the evidence for a live target ─────────────────────────────────────────────────────────
@@ -306,6 +346,12 @@ export interface VerifyEvidenceOptions {
   expect?: { address?: string; topic0?: string; topic1?: string };
   /** A govRoot to compare the one computed here with (v3 for a 2.0 document, v4 for 2.1), from a source of your own. See `VerifyOptions.expectGovRoot`. */
   expectGovRoot?: string;
+  /**
+   * On a Midnight network, your own Midnight indexer (GraphQL) and node (JSON-RPC): the transaction the bundle's component 5 describes is read from the indexer as the
+   * validators read it and must hash to the result they signed, and the node must have its block and have finalized it. Both or neither.
+   */
+  midnightIndexer?: string;
+  midnightNode?: string;
   /** Injectable for tests; defaults to the platform `fetch`. */
   fetch?: typeof fetch;
   timeoutMs?: number;
@@ -345,7 +391,23 @@ export async function verifyEvidence(
   if (options.header !== undefined && options.rpc) {
     throw new CertenError('certen: give a block header or a node to fetch one from, not both: which one decided the execution layer would be a guess.', 0, 'CONFLICTING_OPTIONS');
   }
+  if (Boolean(options.midnightIndexer) !== Boolean(options.midnightNode)) {
+    throw new CertenError('certen: name both your Midnight indexer and your Midnight node: the indexer says what the transaction did, the node that its block is the chain\'s and final; one alone compares half.', 0, 'MIDNIGHT_SOURCE_INCOMPLETE');
+  }
   const component = evidence.bundle ? executionComponentOf(evidence.bundle) : null;
+  const midnightComponent = !component && evidence.bundle ? midnightComponentOf(evidence.bundle) : null;
+  let midnight: VerifyBundleOptions['midnight'];
+  if (midnightComponent) {
+    const verdict = await verifyMidnightExecutionProof(midnightComponent);
+    let chainCheck: MidnightChainCheck | null = null;
+    if (verdict.state === 'verified' && options.midnightIndexer && options.midnightNode) {
+      const src = { indexer: options.midnightIndexer, node: options.midnightNode, fetch: options.fetch, timeoutMs: options.timeoutMs };
+      const obs = await observeMidnightTransaction(src, verdict.txHash);
+      const fin = await readMidnightFinality(src, obs.height);
+      chainCheck = compareMidnightWithChain(midnightComponent as { result_hash: string; block_hash: string; block_height: number }, obs, fin);
+    }
+    midnight = { verdict, chainCheck };
+  }
   let header: { hash?: string; receiptsRoot?: string; number?: string } | undefined;
   // A header the caller fetched is checked before anything else, so a header that compares nothing fails loudly rather than passing quietly.
   const supplied = options.header !== undefined ? assertComparableHeader(options.header) : undefined;
@@ -378,9 +440,9 @@ export async function verifyEvidence(
   const base = doc
     ? await proofFinality.verifyProofDocumentWithKinds(doc, { expectGovRoot: options.expectGovRoot, ...(settlement && proofFinality.carriesFinality(doc) ? { finality: { settlement } } : {}) })
     : undefined;
-  const v = verifyBundle(input, { expect: options.expect, header, expectGovRoot: options.expectGovRoot, ...(base ? { base } : {}) });
-  // "Consulted" means a header was actually COMPARED: a header handed in for a proof with no execution component compared nothing.
-  return Object.assign(v, { nodeConsulted: header !== undefined && v.headerCheck !== null });
+  const v = verifyBundle(input, { expect: options.expect, header, expectGovRoot: options.expectGovRoot, ...(base ? { base } : {}), ...(midnight ? { midnight } : {}) });
+  // "Consulted" means a header (or, on Midnight, your indexer and node) was actually COMPARED: one handed in for a proof with no such component compared nothing.
+  return Object.assign(v, { nodeConsulted: (header !== undefined && v.headerCheck !== null) || Boolean(midnight?.chainCheck) });
 }
 
 // ── the receipt ─────────────────────────────────────────────────────────────────────────────────────

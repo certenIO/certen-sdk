@@ -1,5 +1,17 @@
 # Changelog — @certen.io/cli
 
+## 0.18.0 — `proof verify` checks a Midnight leg against your own Midnight indexer and node (unreleased; tag cli-v0.18.0 publishes it)
+
+Needs `@certen.io/sdk` `^0.17.0` and `@certen.io/proof-verify` `^0.5.0`. Installs `@midnightntwrk/onchain-runtime-v4` `4.0.2`, Midnight's ledger
+runtime, which the verifier uses to read a CERTEN account's state.
+
+### Added
+- `certen proof verify --midnight-indexer <url> --midnight-node <url>`. A Midnight proof's outcome is verified only when its execution
+  component verifies here and your indexer and node agree with it. Without the flags the outcome is NOT CHECKED, and the verdict is at best partial.
+  - Naming one flag without the other, or a URL with a credential in it, is a usage error (exit 2).
+  - An unreadable source, or one without the transaction, fails (exit 1) and names the host only.
+  Each code points to `certen proof verify --help`, which says what the flags take.
+
 ## 0.17.1 — requires `@certen.io/proof-verify` `^0.4.4` (unreleased; tag cli-v0.17.1 publishes it)
 
 Needs `@certen.io/sdk` `^0.16.1` and `@certen.io/proof-verify` `^0.4.4`. No command changes. `certen verify-identity` judges outcome evidence
