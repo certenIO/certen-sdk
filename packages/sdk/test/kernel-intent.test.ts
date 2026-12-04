@@ -173,6 +173,12 @@ describe('reviewKernelIntent: every rule fires, and does not fire', () => {
     expect(rules(f)).toEqual(['call_defaults:warn']);
     expect(f[0]!.message).toContain('minGas 0 and checkReturn false');
   });
+  it('account_busy: an open write on the account or a pending authority change warns; neither does not', async () => {
+    const ctl = await buildKernelIntent({ principalOrControlUrl: CONTROL, evm: fakeEvm().evm, now: NOW, legs: [{ chainId: SEPOLIA, kernel: K1, ops: [{ kind: 'remove', addr: VERIFIER_A }] }] });
+    expect(rules(reviewKernelIntent(ctl, { now: NOW, release, openWritesOnAccount: [{ txHash: 'ab'.repeat(32) }] }))).toContain('account_busy:warn');
+    expect(rules(reviewKernelIntent(ctl, { now: NOW, release, authorityChangePending: true }))).toContain('account_busy:warn');
+    expect(rules(reviewKernelIntent(ctl, { now: NOW, release, openWritesOnAccount: [], authorityChangePending: false }))).not.toContain('account_busy:warn');
+  });
   it('control_pending: another control intent pending for the same kernel warns; for another kernel it does not', async () => {
     const ctl = await buildKernelIntent({ principalOrControlUrl: CONTROL, evm: fakeEvm().evm, now: NOW, legs: [{ chainId: SEPOLIA, kernel: K1, ops: [{ kind: 'remove', addr: VERIFIER_A }] }] });
     expect(rules(reviewKernelIntent(ctl, { now: NOW, release, pendingControlIntents: [{ chainId: 11155111, kernel: K1.toUpperCase().replace('0X', '0x') }] }))).toContain('control_pending:warn');

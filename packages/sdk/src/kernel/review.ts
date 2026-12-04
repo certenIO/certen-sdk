@@ -9,6 +9,9 @@
  * | `release_list_missing` | no release list supplied | refuse for CONTROL, warn for EXECUTE |
  * | `call_defaults` | a call with minGas 0 or checkReturn false that the building tool did not set explicitly | warn |
  * | `control_pending` | another CONTROL intent for the same kernel is pending | warn |
+ * | `account_busy` | another write to the same data account is open, or its authorities are being changed: the validators read the
+ *   account only after the fact and refuse (D-7, fail closed) a write that shares its block with another or is followed by an
+ *   authority change before they read it | warn |
  * | `moment_sensitive` | a call whose effect depends on the moment and carries no bound of its own (selector list below) | warn |
  * | `control_authorities_equal` | the control account's authorities equal the principal's | warn |
  * | `kernel_no_code` | a leg's kernel has no code on its chain (the builder refuses such a leg; review shows it) | warn |
@@ -30,7 +33,7 @@ import { CertenError } from '../errors.js';
 
 export type KernelReviewRule =
   | 'control_change' | 'verifier_not_released' | 'release_list_missing' | 'call_defaults' | 'control_pending' | 'moment_sensitive'
-  | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules';
+  | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules' | 'account_busy';
 
 export interface KernelReviewFinding {
   rule: KernelReviewRule;
@@ -70,6 +73,10 @@ export interface KernelReviewContext {
   pendingControlIntents?: { chainId: bigint | number | string; kernel: string; txHash?: string }[];
   /** The authorities (key book URLs) of the kernel's two data accounts, when the tool knows them. */
   authorities?: { principal: string[]; control: string[] };
+  /** Other writes to this intent's data account not yet settled or expired (any kind), as the tool knows them. */
+  openWritesOnAccount?: { txHash?: string }[];
+  /** Whether a change of this data account's authorities is pending or about to be sent. */
+  authorityChangePending?: boolean;
 }
 
 /** KERNEL_SPEC.md table 3.4, as a signing tool must show it before any control intent. */
@@ -160,6 +167,15 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
     out.push({ rule: 'index_rules', level: 'refuse', message: e instanceof Error ? e.message : String(e) });
     return out;
   }
+  // account_busy: the validators judge D-7 from the account as they read it after the fact; a write sharing its block with
+  // another, or followed by an authority change before they read it, is refused and lost (validator kernel/v1-intents).
+  const open = context.openWritesOnAccount ?? [];
+  if (open.length || context.authorityChangePending) {
+    const why = [open.length ? `${open.length} other write(s) to ${it.account} are still open` : '',
+      context.authorityChangePending ? `a change of ${it.account}'s authorities is pending` : ''].filter(Boolean).join(' and ');
+    out.push({ rule: 'account_busy', level: 'warn', message: `${why}; the validators refuse a kernel intent whose block holds another write to its account, or whose account's authorities change before they read it. Send it alone and change authorities only after it settles` });
+  }
+
   // carry the building tool's explicit marks (only these come from the object rather than the bytes)
   for (const [i, leg] of it.legs.entries()) {
     for (const [k, call] of (leg.calls ?? []).entries()) {

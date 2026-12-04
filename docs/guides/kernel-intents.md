@@ -62,6 +62,7 @@ shared derivation vectors byte for byte.
 | `release_list_missing` | no release list supplied | refuse for CONTROL, warn for EXECUTE |
 | `call_defaults` | a call with `minGas` 0 or `checkReturn` false that the building tool did not set explicitly | warn |
 | `control_pending` | another CONTROL intent for the same kernel is pending | warn |
+| `account_busy` | another write to the same data account is open, or its authorities are being changed (the validators refuse a write that shares its block with another, or whose account's authorities change before they read it) | warn |
 | `moment_sensitive` | an ERC-20/721 approval, or a swap with no minimum output (`KERNEL_MOMENT_SENSITIVE` lists the selectors) | warn |
 | `control_authorities_equal` | the control account's authorities equal the principal's | warn |
 | `kernel_no_code` | the kernel is known to hold no code | warn |
