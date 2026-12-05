@@ -1,5 +1,43 @@
 # Changelog — @certen.io/sdk
 
+## 0.18.0 — shielded Midnight transfers: shielded addresses, and the pre-sign check of a shielded or token leg (unreleased; tag sdk-v0.18.0 publishes it)
+
+Needs `@certen.io/proof-verify` `^0.6.0`.
+
+### Added
+- `parseMidnightShieldedAddress(value)` reads a shielded address (`mn_shield-addr_<networkId>1...`, `mn_shield-addr1...` on mainnet) as
+  `{ coinKey, encryptionKey, networkId }`. The payload must be exactly 64 bytes (coin key, then encryption key), and neither key may be zero,
+  as the validator's `ParseShieldedAddress` reads it. Also added: `midnightShieldedAddress(coinKey, encryptionKey, networkId)` and
+  `midnightShieldedAddressHrp(networkId)`.
+- `MidnightTargetKind` includes `shielded`. With it, `normalizeMidnightAddress` and `recipientAddress` take a shielded address on their
+  network only (hex cannot carry both keys) and answer its coin key as `address`, beside `encryptionKey`.
+- `execute.transfer` takes `targetKind`, `tokenAddress` and `tokenDecimals` and sends them in the intent, as the bridge's single-leg Midnight
+  shape reads them.
+- The pre-sign check (`legsFromIntent`, run by every `execute.transfer`) states a Midnight leg's token, as the bridge builds it:
+  - `tokenAddress` (or `asset.address`) is the 64-hex token type, with `tokenDecimals` (or `asset.decimals`) an integer in [0, 36];
+  - without a token, the leg moves NIGHT at 6 decimals;
+  - the amount is exact in those decimals, in [1, 2^128), and at most 2^64 - 1 for a shielded coin.
+  A shielded leg is stated as its coin key (`target`), `encryptionKey` and `token`. The verifier then refuses a leg that pays another
+  encryption key or token than was asked.
+
+### Changed
+- A Midnight token transfer is no longer refused as "chosen downstream": on Midnight the token is its stated type.
+- Refused before signing (`SIGNING_EXPECTATION_UNAVAILABLE`), each by name:
+  - a shielded leg with no token, or with NIGHT's all-zero type (there is no shielded NIGHT);
+  - a token without its decimals;
+  - a symbol other than NIGHT with no token type.
+  EVM legs are unchanged.
+- `legsFromIntent` names an unknown `targetKind` as not "user", "contract" or "shielded".
+- A verified Midnight outcome's layer evidence states `recipientKind`, and `recipientEncryptionKey` for a shielded recipient.
+- `execute.transfer`'s funding check judges only the gas when a `tokenAddress` is named. The amount is then not in the native token.
+
+### Tests
+- `test/midnight-chains.test.ts`: the Go shielded-address vector, its round trip, and the refusals (wrong network, wrong prefix, 32 or 65-byte
+  payload, zero key, bad checksum); shielded and token legs stated from both intent shapes, and their refusals; a shielded pre-sign check passing,
+  and refused for another encryption key or token.
+- `test/signing-flow.test.ts`: `execute.transfer` of a shielded coin sends its kind and token and signs. It refuses a gateway that pays
+  another token or encryption key, even when that leg's commitment is honest to it. It refuses a shielded transfer with no token.
+
 ## 0.17.0 — a Midnight leg's outcome verified, and compared with your own Midnight indexer and node (unreleased; tag sdk-v0.17.0 publishes it)
 
 Needs `@certen.io/proof-verify` `^0.5.0`.

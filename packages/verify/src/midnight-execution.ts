@@ -2,14 +2,18 @@
  * The execution on a Midnight network (statement S6 for a Midnight leg): the verifier of a CERTEN bundle's Midnight component 5,
  * `5_execution_proof_midnight`, judging exactly as certen-validator pkg/proof VerifyMidnightExecutionProof does, from the component alone (no network).
  *
- * A Midnight settlement is one transaction whose `execute` on the member's CERTEN account contract consumed the member's leaf and sent the transfer.
- * Verified means:
- *   - the leaf recomputed from the transfer (certen:mn:transfer:v1) is the stated leaf, for the stated account and chain;
- *   - the transaction succeeded and called `execute` on that account, leaving the stated contract state;
- *   - that state, decoded by Midnight's own ledger runtime (@midnightntwrk/onchain-runtime-v4), is a genuine CERTEN account - exactly the account's
- *     operations, each with the pinned verifier key, and no maintenance committee that could replace them - of this chain, ADI and governing book,
- *     with the leaf consumed;
- *   - the transaction created the recipient's output (token and amount);
+ * A Midnight settlement is one transaction whose `execute` (`executeShielded` for a shielded transfer) on the member's CERTEN account contract consumed
+ * the member's leaf and sent the transfer. Verified means:
+ *   - the leaf recomputed from the transfer (certen:mn:transfer:v1, or certen:mn:shielded:v1 for a shielded recipient) is the stated leaf, for the
+ *     stated account and chain;
+ *   - the transaction succeeded and called the transfer's entry point on that account, leaving the stated contract state;
+ *   - that state, decoded by Midnight's own ledger runtime (@midnightntwrk/onchain-runtime-v4), is a genuine CERTEN account - a known version (its
+ *     ledger's shape: 8 fields for version 1, 9 for version 2), exactly that version's operations, each with the pinned verifier key, and no
+ *     maintenance committee that could replace them - of this chain, ADI and governing book, with the leaf consumed; a shielded transfer settles
+ *     only on a version 2 account;
+ *   - for a user recipient, the transaction created the recipient's unshielded output (token and amount). A shielded payment shows no owner or
+ *     value on chain: what proves it is the shielded leaf consumed in a genuine version 2 account's state, which only the pinned executeShielded
+ *     circuit consumes, paying exactly its token and amount to its coin key in the same transaction;
  *   - the facts hash to the stated result_hash, the hash the validators' Phase 8 quorum signed.
  * Not verified offline: that the block is final. The component states it as a trust statement (MIDNIGHT_FINALITY_STATEMENT): each validator read it
  * from its own Midnight node; the block's GRANDPA justification is not checked.
@@ -20,8 +24,12 @@
 import { sha256 } from '@noble/hashes/sha2';
 
 export const MIDNIGHT_TRANSFER_DOMAIN = 'certen:mn:transfer:v1';
+/** The domain of a shielded transfer's leaf (certen-validator pkg/midnight ShieldedTransferDomain). */
+export const MIDNIGHT_SHIELDED_TRANSFER_DOMAIN = 'certen:mn:shielded:v1';
 export const MIDNIGHT_OBSERVATION_DOMAIN = 'certen:midnight-observation:v1';
 export const MIDNIGHT_EXECUTE_ENTRY_POINT = 'execute';
+/** The account circuit that executes a shielded transfer, and the only one that can consume its leaf (version 2 accounts). */
+export const MIDNIGHT_EXECUTE_SHIELDED_ENTRY_POINT = 'executeShielded';
 export const MIDNIGHT_SUCCESS = 'SUCCESS';
 
 /** The component's finality statement, word for word (certen-validator pkg/proof MidnightFinalityStatement). */
@@ -30,16 +38,37 @@ export const MIDNIGHT_FINALITY_STATEMENT =
   "(chain_getFinalizedHead at or past block_height, the node's and the indexer's block hash equal); the GRANDPA justification of the block is not " +
   'verified offline';
 
-/**
- * The CERTEN account contract, pinned: SHA-256 of each operation's tagged verifier key ("midnight:verifier-key[v7]:" ‖ length ‖ key) as `compact compile`
- * 0.36.0 writes it for certen-midnight contracts/certen_account.compact, and as a deployed account holds it (certen-validator pkg/midnight
- * AccountVerifierKeys). Only these circuits check the validators' quorum, so only in such a contract does a consumed leaf mean the quorum signed it.
- */
-export const MIDNIGHT_ACCOUNT_VERIFIER_KEYS: Readonly<Record<string, string>> = Object.freeze({
+const V1_KEYS = Object.freeze({
   deposit: 'f22102ffe64fee908f6fdeafeea611f984897ded404884093acc222520ca16f4',
   execute: '1413b1e48974f983c0a51a1666a725d5fb760af85a826ebc88c3ebb98cb105d9',
   rotate: '937090231f890b2cb230f7011ccf8e47b9e5499e019bdddf2596ed367a1017ae',
 });
+
+/**
+ * The CERTEN account contract, pinned per account version: SHA-256 of each operation's tagged verifier key ("midnight:verifier-key[v7]:" ‖ length ‖
+ * key) as `compact compile` 0.36.0 writes it for certen-midnight's account contract, and as a deployed account holds it (certen-validator pkg/midnight
+ * AccountVerifierKeys). Only these circuits check the validators' quorum, so only in such a contract does a consumed leaf mean the quorum signed it.
+ *
+ *   - Version 1 (contracts/certen_account_v1.compact, the accounts deployed before Phase B; a ledger of 8 fields): deposit, execute, rotate.
+ *   - Version 2 (contracts/certen_account.compact, Phase B; a ledger of 9 fields, the ninth its shielded coins): the same three circuits with
+ *     byte-identical keys, and depositShielded and executeShielded.
+ *
+ * A contract whose operations are not exactly its version's is not a CERTEN account, whatever its state says.
+ */
+export const MIDNIGHT_ACCOUNT_VERIFIER_KEYS_BY_VERSION: Readonly<Record<number, Readonly<Record<string, string>>>> = Object.freeze({
+  1: V1_KEYS,
+  2: Object.freeze({
+    ...V1_KEYS,
+    depositShielded: 'd04ae6635f0b2f40295e85ea816a4a842a080db8204187d9061e6ec789f1511a',
+    executeShielded: '1633b2c8957af79d340d1e34caa40f5a1095da81984df8944879a2e595a5e0a6',
+  }),
+});
+
+/**
+ * A version 1 account's pinned verifier keys (deposit, execute, rotate), which a version 2 account shares byte for byte. Every version's are in
+ * MIDNIGHT_ACCOUNT_VERIFIER_KEYS_BY_VERSION.
+ */
+export const MIDNIGHT_ACCOUNT_VERIFIER_KEYS: Readonly<Record<string, string>> = V1_KEYS;
 
 /** The account's validator slots (certen-validator pkg/midnight Slots). */
 export const MIDNIGHT_ACCOUNT_SLOTS = 8;
@@ -63,6 +92,7 @@ export const MIDNIGHT_EXECUTION_REASONS = Object.freeze({
   accountChain: 'account_chain_mismatch',
   accountADI: 'account_adi_mismatch',
   accountBook: 'account_book_mismatch',
+  shieldedNeedsVersion2: 'shielded_needs_version_2',
   leafNotConsumed: 'leaf_not_consumed',
   recipientNotPaid: 'recipient_not_paid',
   resultHash: 'result_hash_mismatch',
@@ -101,11 +131,17 @@ export interface MidnightTransferJSON {
   authority_page: number;
   color: string;
   amount: string;
-  recipient_kind: 'user' | 'contract';
+  recipient_kind: MidnightRecipientKind;
+  /** The address, or a shielded recipient's coin public key. */
   recipient: string;
+  /** A shielded recipient's encryption public key (64 lowercase hex); absent or empty for any other kind. */
+  recipient_encryption_key?: string;
   not_before: number;
   not_after: number;
 }
+
+/** A transfer's recipient kind, as a leg's targetKind and the component's recipient_kind name it. */
+export type MidnightRecipientKind = 'user' | 'contract' | 'shielded';
 
 /** A member's transfer, every field its leaf binds (certen-validator pkg/midnight Transfer). */
 export interface MidnightTransfer {
@@ -117,8 +153,13 @@ export interface MidnightTransfer {
   authorityPage: bigint;
   color: Uint8Array;
   amount: bigint;
+  /** The recipient's kind; when absent, `recipientContract` decides between user and contract. */
+  recipientKind?: MidnightRecipientKind;
   recipientContract: boolean;
+  /** The user or contract address, or a shielded recipient's coin public key. */
   recipient: Uint8Array;
+  /** A shielded recipient's encryption public key (recipientKind 'shielded' only). */
+  recipientEncryptionKey?: Uint8Array;
   notBefore: bigint;
   notAfter: bigint;
 }
@@ -143,7 +184,12 @@ export type MidnightExecutionVerdict =
       account: string;
       leaf: string;
       operationId: string;
+      /** user, or shielded (a contract recipient is never settled, so never verified). */
+      recipientKind: MidnightRecipientKind;
+      /** The user address, or a shielded recipient's coin public key. */
       recipient: string;
+      /** A shielded recipient's encryption public key; present only for a shielded recipient. */
+      recipientEncryptionKey?: string;
       token: string;
       amount: string;
       resultHash: string;
@@ -266,18 +312,47 @@ const bytesEq = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length
 
 const MAX_U128 = (1n << 128n) - 1n;
 
-/** The transfer's leaf (certen-validator pkg/midnight Transfer.Leaf): what the account reconstructs and consumes, and what the validators sign. */
+/** The transfer's recipient kind: its recipientKind, else user or contract by recipientContract. */
+export function midnightTransferKind(t: MidnightTransfer): MidnightRecipientKind {
+  return t.recipientKind ?? (t.recipientContract ? 'contract' : 'user');
+}
+
+/** The account circuit that executes the transfer, and the only one that can consume its leaf (certen-validator pkg/midnight Transfer.EntryPoint). */
+export function midnightTransferEntryPoint(t: MidnightTransfer): string {
+  return midnightTransferKind(t) === 'shielded' ? MIDNIGHT_EXECUTE_SHIELDED_ENTRY_POINT : MIDNIGHT_EXECUTE_ENTRY_POINT;
+}
+
+/** Compact's pad(32, tag): the tag's bytes, then zeros. */
+function domain(tag: string): Uint8Array {
+  const out = new Uint8Array(32);
+  out.set(enc.encode(tag));
+  return out;
+}
+
+const isZero = (b: Uint8Array): boolean => b.every((x) => x === 0);
+
+/**
+ * The transfer's leaf (certen-validator pkg/midnight Transfer.Leaf): what the account reconstructs and consumes, and what the validators sign. A
+ * shielded transfer's is the shielded leaf (ShieldedTransfer.Leaf, domain certen:mn:shielded:v1), which no unshielded execute can consume:
+ *
+ *   SHA-256(domain ‖ chainId u64 LE ‖ account ‖ adiHash ‖ operationId ‖ authorityBook ‖ authorityPage u64 LE ‖ color ‖ amount u128 LE
+ *           ‖ coinKey ‖ encryptionKey ‖ notBefore u64 LE ‖ notAfter u64 LE)
+ */
 export function midnightTransferLeaf(t: MidnightTransfer): Uint8Array {
   if (t.amount < 1n || t.amount > MAX_U128) throw new RangeError('midnight: amount must be in [1, 2^128)');
-  const domain = new Uint8Array(32);
-  domain.set(enc.encode(MIDNIGHT_TRANSFER_DOMAIN));
+  const head = [le(t.chainId, 8), t.account, t.adiHash, t.operationId, t.authorityBook, le(t.authorityPage, 8), t.color, le(t.amount, 16)];
+  const tail = [le(t.notBefore, 8), le(t.notAfter, 8)];
+  if (midnightTransferKind(t) === 'shielded') {
+    const encKey = t.recipientEncryptionKey;
+    if (!encKey || encKey.length !== 32 || t.recipient.length !== 32 || isZero(t.recipient) || isZero(encKey)) {
+      throw new RangeError('midnight: a shielded recipient needs a coin key and an encryption key');
+    }
+    return sha256(concat([domain(MIDNIGHT_SHIELDED_TRANSFER_DOMAIN), ...head, t.recipient, encKey, ...tail]));
+  }
   const zero = new Uint8Array(32);
   // Either<ContractAddress, UserAddress> is { is_left: Boolean, left: ContractAddress, right: UserAddress }.
-  const either = t.recipientContract ? [Uint8Array.of(1), t.recipient, zero] : [Uint8Array.of(0), zero, t.recipient];
-  return sha256(concat([
-    domain, le(t.chainId, 8), t.account, t.adiHash, t.operationId, t.authorityBook, le(t.authorityPage, 8), t.color, le(t.amount, 16),
-    ...either, le(t.notBefore, 8), le(t.notAfter, 8),
-  ]));
+  const either = midnightTransferKind(t) === 'contract' ? [Uint8Array.of(1), t.recipient, zero] : [Uint8Array.of(0), zero, t.recipient];
+  return sha256(concat([domain(MIDNIGHT_TRANSFER_DOMAIN), ...head, ...either, ...tail]));
 }
 
 /** The observation's result hash (certen-validator pkg/midnight Observation.ResultHash): what every validator attests. */
@@ -306,13 +381,19 @@ export function midnightObservationResultHash(o: MidnightObservation): Uint8Arra
   return sha256(concat(parts));
 }
 
-/** Reads a component's transfer, each field in its one canonical form. */
+/** Reads a component's transfer, each field in its one canonical form (certen-validator pkg/proof MidnightTransfer.parse). */
 export function parseMidnightTransfer(m: unknown): MidnightTransfer {
   if (!m || typeof m !== 'object') refute(R.malformed, 'transfer is not an object');
   const t = m as Record<string, unknown>;
   const kind = t.recipient_kind;
-  if (kind !== 'user' && kind !== 'contract') refute(R.malformed, `transfer: recipient_kind ${JSON.stringify(kind)} is neither "user" nor "contract"`);
-  return {
+  if (kind !== 'user' && kind !== 'contract' && kind !== 'shielded') {
+    refute(R.malformed, `transfer: recipient_kind ${JSON.stringify(kind)} is not "user", "contract" or "shielded"`);
+  }
+  // Absent, null and "" are one thing: no encryption key (the format omits it when empty).
+  const encRaw = t.recipient_encryption_key;
+  const encAbsent = encRaw === undefined || encRaw === null || encRaw === '';
+  if (kind !== 'shielded' && !encAbsent) refute(R.malformed, `transfer: recipient_encryption_key is set for a ${JSON.stringify(kind)} recipient`);
+  const out: MidnightTransfer = {
     chainId: uint(t.chain_id, 'transfer.chain_id'),
     account: hex32(t.account, 'transfer.account'),
     adiHash: hex32(t.adi_hash, 'transfer.adi_hash'),
@@ -321,11 +402,14 @@ export function parseMidnightTransfer(m: unknown): MidnightTransfer {
     authorityPage: uint(t.authority_page, 'transfer.authority_page'),
     color: hex32(t.color, 'transfer.color'),
     amount: decimal(t.amount, 'transfer.amount', true),
+    recipientKind: kind as MidnightRecipientKind,
     recipientContract: kind === 'contract',
     recipient: hex32(t.recipient, 'transfer.recipient'),
     notBefore: uint(t.not_before, 'transfer.not_before'),
     notAfter: uint(t.not_after, 'transfer.not_after'),
   };
+  if (kind === 'shielded') out.recipientEncryptionKey = hex32(encRaw, 'transfer.recipient_encryption_key');
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -348,7 +432,20 @@ const onJubJub = (x: bigint, y: bigint): boolean => {
   return mod(y2 - x2) === mod(1n + ((JUBJUB_D * x2) % R_MOD) * y2);
 };
 
+/** A shielded coin a version 2 account holds: one per token type, deposits of a type merged (certen-validator pkg/midnight/mnstate ShieldedCoin). */
+export interface MidnightShieldedCoin {
+  nonce: Uint8Array;
+  /** The token type; always the key it is held under. */
+  color: Uint8Array;
+  /** Uint<128>, never zero. */
+  value: bigint;
+  /** The coin's index in the zswap commitment tree. */
+  mtIndex: bigint;
+}
+
 export interface MidnightAccountState {
+  /** 1 (a ledger of 8 fields) or 2 (9: the shielded coins). */
+  version: 1 | 2;
   chainId: bigint;
   adiHash: Uint8Array;
   governingBook: Uint8Array;
@@ -356,6 +453,8 @@ export interface MidnightAccountState {
   threshold: number;
   powers: number[];
   consumed: Set<string>;
+  /** Version 2: each token type (64 lowercase hex) to the one shielded coin of it the account holds, in token-type byte order. Empty for version 1. */
+  shieldedCoins: Map<string, MidnightShieldedCoin>;
 }
 
 const notGenuine = (detail: string): never => refute(R.notGenuine, `contract_state: not a genuine CERTEN account: ${detail}`);
@@ -378,31 +477,48 @@ const pad32 = (b: Uint8Array): Uint8Array => {
   return out;
 };
 
-/**
- * Decodes a contract's serialized state with Midnight's runtime and refuses it unless it is a genuine, immutable CERTEN account (certen-validator
- * pkg/midnight CheckGenuine): exactly the account's operations with the pinned verifier keys, an empty maintenance committee, and the account's ledger.
- */
-export function readMidnightAccount(runtime: MidnightRuntime, state: Uint8Array): MidnightAccountState {
-  let cs: RuntimeContractState;
-  try {
-    cs = runtime.ContractState.deserialize(state);
-  } catch (e) {
-    return notGenuine(`its state does not decode: ${(e as Error)?.message ?? e}`);
-  }
-  const names = cs.operations().map((n) => (typeof n === 'string' ? n : toHex(n))).sort();
-  const pinned = Object.keys(MIDNIGHT_ACCOUNT_VERIFIER_KEYS).sort();
-  if (names.length !== pinned.length || names.some((n, i) => n !== pinned[i])) notGenuine(`its operations are [${names.join(' ')}]`);
-  for (const name of pinned) {
-    const vk = cs.operation(name)?.verifierKey;
-    const got = toHex(sha256(vk ?? new Uint8Array()));
-    if (got !== MIDNIGHT_ACCOUNT_VERIFIER_KEYS[name]) notGenuine(`its ${name} verifier key is ${got}, the account contract's is ${MIDNIGHT_ACCOUNT_VERIFIER_KEYS[name]}`);
-  }
-  const committee = cs.maintenanceAuthority.committee.length;
-  if (committee !== 0) notGenuine(`it is upgradable (a maintenance committee of ${committee} keys)`);
+/** A Bytes<n> atom alignment. */
+const isBytesAtom = (s: RuntimeAlignedValue['alignment'][number], length: number): boolean =>
+  s.tag === 'atom' && s.value?.tag === 'bytes' && s.value.length === length;
 
-  const s = cs.data.state;
+/** A map key that is exactly one Bytes<32> atom, as 64 lowercase hex of its 32 bytes. */
+function bytes32Key(k: RuntimeAlignedValue, name: string): string {
+  if (k.value.length !== 1 || k.alignment.length !== 1 || !isBytesAtom(k.alignment[0], 32) || k.value[0].length > 32) {
+    notGenuine(`${name} has a key that is not a Bytes<32>`);
+  }
+  return toHex(pad32(k.value[0]));
+}
+
+/** The alignment of a QualifiedShieldedCoinInfo: nonce Bytes<32>, color Bytes<32>, value Uint<128>, mtIndex Uint<64>. */
+const COIN_CELL = [32, 32, 16, 8];
+
+/** Field 8 of a version 2 ledger: each token type to the one coin of that type the account holds (mnstate readShieldedCoins). */
+function readShieldedCoins(v: RuntimeStateValue): Map<string, MidnightShieldedCoin> {
+  const m = v.type() === 'map' ? v.asMap() : undefined;
+  if (!m) return notGenuine('shieldedCoins is not a map');
+  const entries: [string, MidnightShieldedCoin][] = [];
+  for (const k of m.keys()) {
+    const key = bytes32Key(k, 'shieldedCoins');
+    const val = m.get(k);
+    const c = val?.type() === 'cell' ? val.asCell() : undefined;
+    const ok = c !== undefined && c.value.length === COIN_CELL.length && c.alignment.length === COIN_CELL.length &&
+      c.alignment.every((s, i) => isBytesAtom(s, COIN_CELL[i])) && c.value.every((b, i) => b.length <= COIN_CELL[i]);
+    if (!ok) notGenuine('shieldedCoins has a value that is not a QualifiedShieldedCoinInfo');
+    const [nonce, color, value, mtIndex] = c!.value;
+    const coin: MidnightShieldedCoin = { nonce: pad32(nonce), color: pad32(color), value: leUint(value), mtIndex: leUint(mtIndex) };
+    if (toHex(coin.color) !== key) notGenuine(`shieldedCoins holds a coin of type ${toHex(coin.color)} under type ${key}`);
+    if (coin.value === 0n) notGenuine('shieldedCoins holds a coin of value 0');
+    entries.push([key, coin]);
+  }
+  entries.sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0));
+  return new Map(entries);
+}
+
+/** The account's public ledger (certen-validator pkg/midnight/mnstate AccountFromState): version 1 (8 fields) or 2 (9). */
+function readLedger(s: RuntimeStateValue): MidnightAccountState {
   const f = s.type() === 'array' ? s.asArray() : undefined;
-  if (!f || f.length !== 8) return notGenuine('the ledger is not an array of 8 fields');
+  if (!f || (f.length !== 8 && f.length !== 9)) return notGenuine('the ledger is not an array of 8 fields (version 1) or 9 (version 2)');
+  const version = (f.length - 7) as 1 | 2;
   const chainId = leUint(cellWith(f[0], 'chainId', 1, 'bytes', 8)[0]);
   const adiHash = pad32(cellWith(f[1], 'adiHash', 1, 'bytes', 32)[0]);
   const governingBook = pad32(cellWith(f[2], 'governingBook', 1, 'bytes', 32)[0]);
@@ -423,14 +539,41 @@ export function readMidnightAccount(runtime: MidnightRuntime, state: Uint8Array)
   if (!m) return notGenuine('consumed is not a map');
   const consumed = new Set<string>();
   for (const k of m.keys()) {
-    const a = k.alignment;
-    if (k.value.length !== 1 || a.length !== 1 || a[0].tag !== 'atom' || a[0].value?.tag !== 'bytes' || a[0].value.length !== 32 || k.value[0].length > 32) {
-      notGenuine('consumed has a key that is not a Bytes<32>');
-    }
+    const leaf = bytes32Key(k, 'consumed');
     if (m.get(k)?.type() !== 'null') notGenuine('consumed has a value that is not null');
-    consumed.add(toHex(pad32(k.value[0])));
+    consumed.add(leaf);
   }
-  return { chainId, adiHash, governingBook, epoch, threshold, powers, consumed };
+  const shieldedCoins = version === 2 ? readShieldedCoins(f[8]) : new Map<string, MidnightShieldedCoin>();
+  return { version, chainId, adiHash, governingBook, epoch, threshold, powers, consumed, shieldedCoins };
+}
+
+/**
+ * Decodes a contract's serialized state with Midnight's runtime and refuses it unless it is a genuine, immutable CERTEN account (certen-validator
+ * pkg/midnight CheckGenuine): the ledger of a known account version first, then exactly that version's operations with its pinned verifier keys
+ * (MIDNIGHT_ACCOUNT_VERIFIER_KEYS_BY_VERSION), and an empty maintenance committee.
+ */
+export function readMidnightAccount(runtime: MidnightRuntime, state: Uint8Array): MidnightAccountState {
+  let cs: RuntimeContractState;
+  try {
+    cs = runtime.ContractState.deserialize(state);
+  } catch (e) {
+    return notGenuine(`its state does not decode: ${(e as Error)?.message ?? e}`);
+  }
+  const account = readLedger(cs.data.state);
+  const keys = MIDNIGHT_ACCOUNT_VERIFIER_KEYS_BY_VERSION[account.version];
+  if (!keys) return notGenuine(`account version ${account.version} is not pinned`);
+  const pinned = Object.keys(keys).sort();
+  const names = cs.operations().map((n) => (typeof n === 'string' ? n : toHex(n))).sort();
+  if (names.length !== pinned.length) notGenuine(`its operations are [${names.join(' ')}], a version ${account.version} account's are ${pinned.length}`);
+  for (const name of pinned) {
+    if (!names.includes(name)) notGenuine(`it has no ${name} operation`);
+    const vk = cs.operation(name)?.verifierKey;
+    const got = toHex(sha256(vk ?? new Uint8Array()));
+    if (got !== keys[name]) notGenuine(`its ${name} verifier key is ${got}, the account contract's is ${keys[name]}`);
+  }
+  const committee = cs.maintenanceAuthority.committee.length;
+  if (committee !== 0) notGenuine(`it is upgradable (a maintenance committee of ${committee} keys)`);
+  return account;
 }
 
 async function loadRuntime(opt: MidnightVerifyOptions['runtime']): Promise<MidnightRuntime> {
@@ -475,7 +618,10 @@ function judge(component: unknown, runtime: MidnightRuntime): MidnightExecutionV
   const t = parseMidnightTransfer(c.transfer);
   const chainId = uint(c.chain_id, 'chain_id');
   if (t.chainId !== chainId) refute(R.chainMismatch, `the transfer is for chain ${t.chainId}, the proof for chain ${chainId}`);
-  if (t.recipientContract) {
+  const kind = midnightTransferKind(t);
+  const shielded = kind === 'shielded';
+  const transferEntryPoint = midnightTransferEntryPoint(t);
+  if (kind === 'contract') {
     // Midnight credits a contract only through that contract's own circuit in the same transaction; an account's execute to one is refused by the
     // ledger, so no settlement of one exists to prove.
     refute(R.contractRecipient, "the transfer pays a contract, which an account's execute cannot settle on Midnight");
@@ -494,7 +640,7 @@ function judge(component: unknown, runtime: MidnightRuntime): MidnightExecutionV
   const status = str(c.status, 'status');
   if (status !== MIDNIGHT_SUCCESS) refute(R.notSuccess, `the transaction's status is ${JSON.stringify(status)}, not ${MIDNIGHT_SUCCESS}: it settled nothing`);
   const entryPoint = str(c.entry_point, 'entry_point');
-  if (entryPoint !== MIDNIGHT_EXECUTE_ENTRY_POINT) refute(R.entryPoint, `entry point ${JSON.stringify(entryPoint)} is not the account's ${MIDNIGHT_EXECUTE_ENTRY_POINT}`);
+  if (entryPoint !== transferEntryPoint) refute(R.entryPoint, `entry point ${JSON.stringify(entryPoint)} is not the account's ${transferEntryPoint}`);
   const height = uint(c.block_height, 'block_height');
   const finalized = uint(c.finalized_height, 'finalized_height');
   if (finalized < height) refute(R.notFinalized, `the node's finalized head ${finalized} was below the settlement's block ${height}`);
@@ -509,19 +655,23 @@ function judge(component: unknown, runtime: MidnightRuntime): MidnightExecutionV
     const address = hex32(mc.address, `call ${i} address`);
     const ep = str(mc.entry_point, `call ${i} entry_point`);
     const st = hexBytes(mc.state, `call ${i} state`, false);
-    if (bytesEq(address, account) && ep === MIDNIGHT_EXECUTE_ENTRY_POINT && bytesEq(st, state)) executed = true;
+    if (bytesEq(address, account) && ep === transferEntryPoint && bytesEq(st, state)) executed = true;
     return { address, entryPoint: ep, state: st };
   });
-  if (!executed) refute(R.noExecute, `the transaction made no execute on account ${toHex(account)} that left the stated contract state`);
+  if (!executed) refute(R.noExecute, `the transaction made no ${transferEntryPoint} on account ${toHex(account)} that left the stated contract state`);
   const acct = readMidnightAccount(runtime, state);
   if (acct.chainId !== t.chainId) refute(R.accountChain, `the account's state is for chain ${acct.chainId}, the transfer for chain ${t.chainId}`);
   if (!bytesEq(acct.adiHash, t.adiHash)) refute(R.accountADI, `the account's ADI hash ${toHex(acct.adiHash)} is not the transfer's ${toHex(t.adiHash)}`);
   if (!bytesEq(acct.governingBook, t.authorityBook)) {
     refute(R.accountBook, `the account's governing book ${toHex(acct.governingBook)} is not the transfer's authority book ${toHex(t.authorityBook)}`);
   }
+  if (shielded && acct.version !== 2) {
+    refute(R.shieldedNeedsVersion2, `a shielded transfer settles only on a version 2 account; this one is version ${acct.version}`);
+  }
   if (!acct.consumed.has(toHex(leaf))) refute(R.leafNotConsumed, `the leaf ${toHex(leaf)} is not consumed in the account's state`);
 
-  // The outputs, and the recipient's among them.
+  // The outputs, and the recipient's among them for a user recipient. A shielded payment shows no owner or value on chain (outputs is then an empty
+  // list): the shielded leaf consumed in a genuine version 2 account is its proof, since only the pinned executeShielded circuit consumes it.
   if (!Array.isArray(c.outputs)) refute(R.malformed, 'outputs is not a list');
   let paid = false;
   const outputs = (c.outputs as unknown[]).map((raw, i) => {
@@ -529,10 +679,10 @@ function judge(component: unknown, runtime: MidnightRuntime): MidnightExecutionV
     const owner = hex32(o.owner, `output ${i} owner`);
     const token = hex32(o.token, `output ${i} token`);
     const value = decimal(o.value, `output ${i} value`, false);
-    if (bytesEq(owner, t.recipient) && bytesEq(token, t.color) && value === t.amount) paid = true;
+    if (kind === 'user' && bytesEq(owner, t.recipient) && bytesEq(token, t.color) && value === t.amount) paid = true;
     return { owner, token, value };
   });
-  if (!paid) refute(R.recipientNotPaid, `the transaction created no output of ${t.amount} of token ${toHex(t.color)} to the recipient ${toHex(t.recipient)}`);
+  if (kind === 'user' && !paid) refute(R.recipientNotPaid, `the transaction created no output of ${t.amount} of token ${toHex(t.color)} to the recipient ${toHex(t.recipient)}`);
 
   // The facts hash to the result the quorum signed.
   const statedResult = hex32(c.result_hash, 'result_hash');
@@ -544,7 +694,8 @@ function judge(component: unknown, runtime: MidnightRuntime): MidnightExecutionV
 
   return {
     state: 'verified', chainId: Number(chainId), txHash, blockHeight: Number(height), account: toHex(account), leaf: toHex(leaf),
-    operationId: toHex(t.operationId), recipient: toHex(t.recipient), token: toHex(t.color), amount: t.amount.toString(), resultHash: toHex(result),
+    operationId: toHex(t.operationId), recipientKind: kind, recipient: toHex(t.recipient),
+    ...(shielded ? { recipientEncryptionKey: toHex(t.recipientEncryptionKey!) } : {}), token: toHex(t.color), amount: t.amount.toString(), resultHash: toHex(result),
     finality: MIDNIGHT_FINALITY_STATEMENT,
   };
 }

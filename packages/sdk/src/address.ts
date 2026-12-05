@@ -56,8 +56,9 @@ export function evmAddressProblem(value: unknown): string | undefined {
  *
  * - An EVM chain takes `0x` and 40 hex characters, checked as {@link evmAddressProblem} checks it, and returns it as given.
  * - A Midnight network takes a wallet address (`mn_addr_<networkId>1...`, `mn_addr1...` on mainnet) or 64 hex characters for a `user`, and 64
- *   hex characters for a `contract`, and returns 64 lower-case hex characters (see `midnight-address.ts`). A wallet address for another
- *   Midnight network is refused by name.
+ *   hex characters for a `contract`, and returns 64 lower-case hex characters (see `midnight-address.ts`). A `shielded` recipient is its
+ *   shielded address (`mn_shield-addr_<networkId>1...`) only, returned as its coin key (`address`) and its encryption key (`encryptionKey`).
+ *   A wallet address for another Midnight network is refused by name.
  *
  * A chain the catalogue does not know is refused: what its addresses look like cannot be checked.
  */
@@ -65,7 +66,7 @@ export function recipientAddress(
   chain: string | number,
   value: unknown,
   kind: MidnightTargetKind = 'user',
-): { ok: true; address: string } | { ok: false; problem: string } {
+): { ok: true; address: string; encryptionKey?: string } | { ok: false; problem: string } {
   const info = chainInfo(chain);
   if (!info) return { ok: false, problem: `"${String(chain)}" is not a chain this client knows, so its addresses cannot be checked.` };
   if (info.family === 'midnight') {

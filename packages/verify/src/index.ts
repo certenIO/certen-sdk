@@ -19,20 +19,25 @@ export type { GovRootV3, GovRootV3Inputs, GovRootV3Slots } from './proof-v2/govr
 export { verifyProofDocument, noEvidence, COVERED_STATEMENTS, NOT_COVERED_STATEMENTS } from './layers.js';
 export type { Layer, LayerVerdict, Overall, Verification, VerifyOptions } from './layers.js';
 export { verifySigningData, reconstructSigning, SigningDataMismatch, SigningDataAbsent, SIGNING_DATA_MISMATCH, SIGNING_DATA_ABSENT } from './signing.js';
-export { MIDNIGHT_CHAIN_IDS, MIDNIGHT_COMMITMENT_DOMAIN, MIDNIGHT_CONTRACT_RECIPIENT_REASON, isMidnightChainId, midnightExecutionCommitment } from './midnight-leg.js';
+export { MIDNIGHT_CHAIN_IDS, MIDNIGHT_COMMITMENT_DOMAIN, MIDNIGHT_CONTRACT_RECIPIENT_REASON, isMidnightChainId, midnightExecutionCommitment, midnightShieldedExecutionCommitment } from './midnight-leg.js';
 export {
   verifyMidnightExecutionProof,
   readMidnightAccount,
   parseMidnightTransfer,
   midnightTransferLeaf,
+  midnightTransferKind,
+  midnightTransferEntryPoint,
   midnightObservationResultHash,
   MIDNIGHT_ACCOUNT_VERIFIER_KEYS,
+  MIDNIGHT_ACCOUNT_VERIFIER_KEYS_BY_VERSION,
   MIDNIGHT_ACCOUNT_SLOTS,
   MIDNIGHT_EXECUTE_ENTRY_POINT,
+  MIDNIGHT_EXECUTE_SHIELDED_ENTRY_POINT,
   MIDNIGHT_EXECUTION_REASONS,
   MIDNIGHT_FINALITY_STATEMENT,
   MIDNIGHT_OBSERVATION_DOMAIN,
   MIDNIGHT_RUNTIME_PACKAGE,
+  MIDNIGHT_SHIELDED_TRANSFER_DOMAIN,
   MIDNIGHT_SUCCESS,
   MIDNIGHT_TRANSFER_DOMAIN,
 } from './midnight-execution.js';
@@ -41,7 +46,9 @@ export type {
   MidnightExecutionProof,
   MidnightExecutionVerdict,
   MidnightObservation,
+  MidnightRecipientKind,
   MidnightRuntime,
+  MidnightShieldedCoin,
   MidnightTransfer,
   MidnightTransferJSON,
   MidnightVerifyOptions,

@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
-import { midnightExecutionCommitment, reconstructSigning, MIDNIGHT_CONTRACT_RECIPIENT_REASON as VERIFY_REASON } from '@certen.io/proof-verify';
+import { midnightExecutionCommitment, midnightShieldedExecutionCommitment, reconstructSigning, MIDNIGHT_CONTRACT_RECIPIENT_REASON as VERIFY_REASON } from '@certen.io/proof-verify';
 import {
   CHAIN_CATALOGUE, chainInfo, chainSlug, nativeSymbolFor, defaultEnabledChains, parseEnabledChains, chainAvailability,
   bech32mDecode, bech32mEncode, midnightAddressHrp, parseMidnightUnshieldedAddress, normalizeMidnightAddress, midnightUnshieldedAddress,
   recipientAddress, legsFromIntent, MIDNIGHT_CONTRACT_RECIPIENT_REASON, checkIntentSigning,
+  midnightShieldedAddressHrp, parseMidnightShieldedAddress, midnightShieldedAddress,
 } from '../src/index.js';
 
 /**
@@ -151,7 +152,7 @@ describe('Midnight recipients', () => {
 
   it('states a Midnight transfer\'s signed leg with the normalised recipient and NIGHT base units', async () => {
     const legs = await legsFromIntent({ legs: [{ chain: 'midnight-local', toAddress: E2E_OWNER, amount: '1.25' }] });
-    expect(legs).toEqual([{ chainId: 6436099, target: E2E_RECIPIENT, value: '1250000', callData: '0x' }]);
+    expect(legs).toEqual([{ chainId: 6436099, target: E2E_RECIPIENT, token: '00'.repeat(32), value: '1250000', callData: '0x' }]);
     await expect(legsFromIntent({ legs: [{ chain: 'midnight-preprod', toAddress: E2E_OWNER, amount: '1' }] })).rejects.toThrow(/not on preprod/);
   });
 
@@ -163,7 +164,7 @@ describe('Midnight recipients', () => {
     await expect(legsFromIntent({ toChain: 'midnight-preview', toAddress: E2E_RECIPIENT, amount: '1', targetKind: 'contract' })).rejects.toThrow(reason);
     // "user" is buildable, stated or not.
     expect(await legsFromIntent({ legs: [{ chain: 'midnight-local', toAddress: E2E_RECIPIENT, amount: '1', targetKind: 'user' }] }))
-      .toEqual([{ chainId: 6436099, target: E2E_RECIPIENT, value: '1000000', callData: '0x' }]);
+      .toEqual([{ chainId: 6436099, target: E2E_RECIPIENT, token: '00'.repeat(32), value: '1000000', callData: '0x' }]);
   });
 });
 
@@ -197,5 +198,149 @@ describe('signing a Midnight intent', () => {
 
   it('refuses to sign when the leg moves another amount than was asked', async () => {
     await expect(checkIntentSigning(signingDataFor('1250001'), ctx('1.25'))).rejects.toThrow(/legs\[0\]\.value/);
+  });
+});
+
+/**
+ * Shielded recipients (Phase B). The vector is real: the shielded address the local network's executeShielded transfers paid (the validator's
+ * pkg/proof/testdata/midnight-component5-shielded.json), read by the validator's ParseShieldedAddress as network undeployed with these keys.
+ */
+const SHIELD_ADDR = 'mn_shield-addr_undeployed1xnvn637stnxkuhksytg8tkyq6cdvewhlf4qmznrdtdx6wluummdqch8m7nltd0rjcjhnd5cnrsam43ex2lef7nalsgvhw4tqvse6e8ssx2x5k';
+const SHIELD_COIN = '34d93d47d05ccd6e5ed022d075d880d61accbaff4d41b14c6d5b4da77f9cdeda';
+const SHIELD_ENC = '0c5cfbf4feb6bc72c4af36d3131c3bbac72657f29f4fbf82197755606433ac9e';
+/** The test shielded token type the same transfers moved. */
+const SHIELD_TOKEN = '6ac0f1c3e57dce7914db621fb1f366dc055f030737a83bcf698d4986363ec32d';
+
+describe('Midnight shielded addresses', () => {
+  it('reads the Go vector: network undeployed, coin key then encryption key', () => {
+    expect(parseMidnightShieldedAddress(SHIELD_ADDR)).toEqual({ coinKey: SHIELD_COIN, encryptionKey: SHIELD_ENC, networkId: 'undeployed' });
+    expect(parseMidnightShieldedAddress(SHIELD_ADDR.toUpperCase())).toEqual({ coinKey: SHIELD_COIN, encryptionKey: SHIELD_ENC, networkId: 'undeployed' });
+  });
+
+  it('encodes the keys back to the same address, and names the prefixes', () => {
+    expect(midnightShieldedAddress(SHIELD_COIN, SHIELD_ENC, 'undeployed')).toBe(SHIELD_ADDR);
+    expect(midnightShieldedAddress(`0x${SHIELD_COIN.toUpperCase()}`, SHIELD_ENC, 'undeployed')).toBe(SHIELD_ADDR);
+    expect(midnightShieldedAddressHrp('mainnet')).toBe('mn_shield-addr');
+    expect(midnightShieldedAddressHrp('preview')).toBe('mn_shield-addr_preview');
+    const mainnet = midnightShieldedAddress(SHIELD_COIN, SHIELD_ENC, 'mainnet');
+    expect(mainnet.startsWith('mn_shield-addr1')).toBe(true);
+    expect(parseMidnightShieldedAddress(mainnet)).toEqual({ coinKey: SHIELD_COIN, encryptionKey: SHIELD_ENC, networkId: 'mainnet' });
+    expect(() => midnightShieldedAddress('00'.repeat(32), SHIELD_ENC, 'undeployed')).toThrow(/zero/);
+    expect(() => midnightShieldedAddress(SHIELD_COIN, '1234', 'undeployed')).toThrow(/64 hex/);
+  });
+
+  it('refuses another prefix, a payload that is not 64 bytes, a zero key and a bad checksum', () => {
+    expect(() => parseMidnightShieldedAddress(E2E_OWNER)).toThrow(/not a shielded Midnight address/);
+    expect(() => parseMidnightShieldedAddress(bech32mEncode('mn_shield-addr_', new Uint8Array(64).fill(7)))).toThrow(/not a shielded Midnight address/);
+    expect(() => parseMidnightShieldedAddress(bech32mEncode('mn_shield-addr_undeployed', new Uint8Array(32).fill(7)))).toThrow(/32 bytes, not the 64/);
+    expect(() => parseMidnightShieldedAddress(bech32mEncode('mn_shield-addr_undeployed', new Uint8Array(65).fill(7)))).toThrow(/65 bytes/);
+    const zeroCoin = new Uint8Array(64).fill(7);
+    zeroCoin.fill(0, 0, 32);
+    expect(() => parseMidnightShieldedAddress(bech32mEncode('mn_shield-addr_undeployed', zeroCoin))).toThrow(/coin key and an encryption key/);
+    const zeroEnc = new Uint8Array(64).fill(7);
+    zeroEnc.fill(0, 32);
+    expect(() => parseMidnightShieldedAddress(bech32mEncode('mn_shield-addr_undeployed', zeroEnc))).toThrow(/coin key and an encryption key/);
+    const flipped = SHIELD_ADDR.slice(0, -1) + (SHIELD_ADDR.endsWith('k') ? 'q' : 'k');
+    expect(() => parseMidnightShieldedAddress(flipped)).toThrow(/checksum/);
+  });
+
+  it('normalises a shielded recipient to its coin key and encryption key, on its own network only', () => {
+    expect(normalizeMidnightAddress(SHIELD_ADDR, 'undeployed', 'shielded')).toEqual({ ok: true, address: SHIELD_COIN, encryptionKey: SHIELD_ENC });
+    expect(normalizeMidnightAddress(` ${SHIELD_ADDR} `, 'undeployed', 'shielded')).toEqual({ ok: true, address: SHIELD_COIN, encryptionKey: SHIELD_ENC });
+    const r = normalizeMidnightAddress(SHIELD_ADDR, 'preview', 'shielded');
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.problem).toMatch(/shielded address on Midnight undeployed, not on preview/);
+  });
+
+  it('takes only a shielded address for a shielded recipient: hex cannot carry both keys, and an unshielded address is not one', () => {
+    for (const v of [SHIELD_COIN, `0x${SHIELD_COIN}`, E2E_OWNER, 42]) {
+      expect(normalizeMidnightAddress(v, 'undeployed', 'shielded').ok, String(v)).toBe(false);
+    }
+    expect(normalizeMidnightAddress(SHIELD_COIN, 'undeployed', 'shielded')).toMatchObject({ ok: false, problem: expect.stringMatching(/mn_shield-addr_undeployed1/) });
+    // And a shielded address is never read as a user or contract recipient.
+    expect(normalizeMidnightAddress(SHIELD_ADDR, 'undeployed', 'user').ok).toBe(false);
+    expect(normalizeMidnightAddress(SHIELD_ADDR, 'undeployed', 'contract').ok).toBe(false);
+  });
+
+  it('checks a shielded recipient by its chain\'s family', () => {
+    expect(recipientAddress('midnight-local', SHIELD_ADDR, 'shielded')).toEqual({ ok: true, address: SHIELD_COIN, encryptionKey: SHIELD_ENC });
+    expect(recipientAddress('midnight-preview', SHIELD_ADDR, 'shielded').ok).toBe(false);
+  });
+
+  it('states a shielded leg as its coin key, signed beside its encryption key, with its token and the amount in its decimals, in both intent shapes', async () => {
+    const want = [{ chainId: 6436099, target: SHIELD_COIN, encryptionKey: SHIELD_ENC, token: SHIELD_TOKEN, value: '60', callData: '0x' }];
+    expect(await legsFromIntent({ legs: [{ chain: 'midnight-local', toAddress: SHIELD_ADDR, amount: '60', targetKind: 'shielded', tokenAddress: SHIELD_TOKEN, tokenDecimals: 0 }] }))
+      .toEqual(want);
+    expect(await legsFromIntent({ toChain: 'midnight-local', toAddress: SHIELD_ADDR, amount: '0.6', targetKind: 'shielded', tokenAddress: `0x${SHIELD_TOKEN.toUpperCase()}`, tokenDecimals: 2 }))
+      .toEqual(want);
+    // The bridge reads the leg shape's asset when the flat fields are absent, and so does the check.
+    expect(await legsFromIntent({ toChain: 'midnight-local', toAddress: SHIELD_ADDR, amount: '60', targetKind: 'shielded', asset: { address: SHIELD_TOKEN, decimals: 0 } }))
+      .toEqual(want);
+    await expect(legsFromIntent({ legs: [{ chain: 'midnight-local', toAddress: SHIELD_COIN, amount: '1', targetKind: 'shielded', tokenAddress: SHIELD_TOKEN, tokenDecimals: 0 }] })).rejects.toThrow(/not a Midnight shielded address/);
+    await expect(legsFromIntent({ legs: [{ chain: 'midnight-preprod', toAddress: SHIELD_ADDR, amount: '1', targetKind: 'shielded', tokenAddress: SHIELD_TOKEN, tokenDecimals: 0 }] })).rejects.toThrow(/not on preprod/);
+  });
+
+  it('refuses a shielded leg that names no token or NIGHT\'s all-zero type: there is no shielded NIGHT', async () => {
+    await expect(legsFromIntent({ toChain: 'midnight-local', toAddress: SHIELD_ADDR, amount: '1', targetKind: 'shielded' })).rejects.toThrow(/no shielded NIGHT/);
+    await expect(legsFromIntent({ legs: [{ chain: 'midnight-local', toAddress: SHIELD_ADDR, amount: '1', targetKind: 'shielded', tokenSymbol: 'NIGHT' }] })).rejects.toThrow(/no shielded NIGHT/);
+    await expect(legsFromIntent({ toChain: 'midnight-local', toAddress: SHIELD_ADDR, amount: '1', targetKind: 'shielded', tokenAddress: '00'.repeat(32), tokenDecimals: 0 })).rejects.toThrow(/no shielded NIGHT/);
+  });
+
+  it('refuses a Midnight token without its decimals, a token that is not a type, an amount finer than the token or beyond a shielded coin', async () => {
+    const shielded = (x: Record<string, unknown>) => legsFromIntent({ toChain: 'midnight-local', toAddress: SHIELD_ADDR, targetKind: 'shielded', tokenAddress: SHIELD_TOKEN, tokenDecimals: 0, amount: '1', ...x });
+    await expect(shielded({ tokenDecimals: undefined })).rejects.toThrow(/without its decimals/);
+    await expect(shielded({ tokenDecimals: 37 })).rejects.toThrow(/without its decimals/);
+    await expect(shielded({ tokenDecimals: 1.5 })).rejects.toThrow(/without its decimals/);
+    await expect(shielded({ tokenAddress: 'USDC' })).rejects.toThrow(/not a Midnight token type/);
+    await expect(shielded({ amount: '1.5' })).rejects.toThrow(/more than 0 decimal places/);
+    await expect(shielded({ amount: '0' })).rejects.toThrow(/not an amount in \[1, 2\^128\)/);
+    await expect(shielded({ amount: (1n << 64n).toString() })).rejects.toThrow(/more than 2\^64 - 1/);
+    expect(await shielded({ amount: ((1n << 64n) - 1n).toString() })).toMatchObject([{ value: '18446744073709551615' }]);
+  });
+
+  it('states an unshielded token leg on Midnight with its type and decimals, NIGHT by name or by default, and refuses a symbol with no type', async () => {
+    expect(await legsFromIntent({ legs: [{ chain: 'midnight-local', toAddress: E2E_OWNER, amount: '2.5', tokenAddress: SHIELD_TOKEN, tokenDecimals: 3 }] }))
+      .toEqual([{ chainId: 6436099, target: E2E_RECIPIENT, token: SHIELD_TOKEN, value: '2500', callData: '0x' }]);
+    expect(await legsFromIntent({ toChain: 'midnight-local', toAddress: E2E_OWNER, amount: '1', tokenSymbol: 'night' }))
+      .toEqual([{ chainId: 6436099, target: E2E_RECIPIENT, token: '00'.repeat(32), value: '1000000', callData: '0x' }]);
+    await expect(legsFromIntent({ toChain: 'midnight-local', toAddress: E2E_OWNER, amount: '1', tokenSymbol: 'USDC' })).rejects.toThrow(/no token type/);
+    await expect(legsFromIntent({ legs: [{ chain: 'midnight-local', toAddress: E2E_OWNER, amount: '1', tokenAddress: SHIELD_TOKEN }] })).rejects.toThrow(/without its decimals/);
+    // EVM is unchanged: a token leg's contract and decimals are chosen downstream, so it is refused.
+    await expect(legsFromIntent({ legs: [{ chain: 'base-sepolia', toAddress: '0x52908400098527886E0F7030069857D2E4169EE7', amount: '1', tokenAddress: '0x52908400098527886E0F7030069857D2E4169EE7', tokenDecimals: 6 }] }))
+      .rejects.toThrow(/moves a token/);
+  });
+
+  it('refuses a recipient kind it does not know, by name', async () => {
+    await expect(legsFromIntent({ legs: [{ chain: 'midnight-local', toAddress: E2E_RECIPIENT, amount: '1', targetKind: 'wallet' }] }))
+      .rejects.toThrow(/targetKind "wallet" is not "user", "contract" or "shielded"/);
+  });
+
+  it('passes the pre-sign check for a shielded transfer paying exactly the address and token asked for, and refuses another encryption key or token', async () => {
+    const { vectors } = JSON.parse(readFileSync(new URL('../../verify/test/fixtures/signing-vectors.json', import.meta.url), 'utf8')) as {
+      vectors: { label: string; transaction: any; onChainSignature: Record<string, any> }[];
+    };
+    const base = vectors.find((v) => v.label === 'single-leg-native-transfer')!;
+    const metadata = {
+      type: 'ed25519', public_key: base.onChainSignature.publicKey, signer: base.onChainSignature.signer,
+      signer_version: base.onChainSignature.signerVersion, timestamp_us: base.onChainSignature.timestamp,
+    };
+    const TOKEN = SHIELD_TOKEN;
+    const signingDataFor = (enc: string, token = TOKEN) => {
+      const tx = structuredClone(base.transaction);
+      const data: string[] = tx.body.entry.data;
+      const cross = JSON.parse(Buffer.from(data[1], 'hex').toString('utf8'));
+      const c = `0x${Buffer.from(midnightShieldedExecutionCommitment(6436099, Buffer.from(SHIELD_COIN, 'hex'), Buffer.from(enc, 'hex'), Buffer.from(token, 'hex'), 1_000_000n)).toString('hex')}`;
+      cross.legs = [{ legId: 'leg-1', chainId: 6436099, from: '9a'.repeat(32), deadline_timestamp: 1796290000,
+        executionPayload: { target: SHIELD_COIN, targetKind: 'shielded', targetEncryptionKey: enc, token, value: '1000000', chainId: 6436099, callData: '', dataHash: '', executionCommitment: c } }];
+      data[1] = Buffer.from(JSON.stringify(cross), 'utf8').toString('hex');
+      const r = reconstructSigning(tx, metadata);
+      return { transaction_hash: r.transactionHash, hash_to_sign: r.hashToSign, transaction: tx, signature_metadata: metadata };
+    };
+    const ctx = { adiUrl: 'acc://rb7-adiri-10061842.acme', intent: { toChain: 'midnight-local', toAddress: SHIELD_ADDR, amount: '1', targetKind: 'shielded', tokenAddress: TOKEN, tokenDecimals: 6 } };
+    const s = await checkIntentSigning(signingDataFor(SHIELD_ENC), ctx);
+    expect(s.legs[0]).toMatchObject({ target: SHIELD_COIN, valueWei: '1000000', midnight: { targetKind: 'shielded', encryptionKey: SHIELD_ENC, token: TOKEN } });
+    await expect(checkIntentSigning(signingDataFor('79'.repeat(32)), ctx)).rejects.toThrow(/legs\[0\]\.encryptionKey/);
+    // A leg moving another token than asked, its commitment honestly to that token, is refused by the token the caller named.
+    await expect(checkIntentSigning(signingDataFor(SHIELD_ENC, '5e'.repeat(32)), ctx)).rejects.toThrow(/legs\[0\]\.token/);
   });
 });

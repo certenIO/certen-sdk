@@ -3,6 +3,7 @@ import http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { readFileSync } from 'node:fs';
 import { CertenClient, CertenAgent, ed25519Signer, CertenSigningDataError } from '../src/index.js';
+import { midnightShieldedExecutionCommitment, reconstructSigning } from '@certen.io/proof-verify';
 import { honestIntent, honestGovernance, honestCosign } from './helpers/honest-gateway.js';
 
 /**
@@ -179,6 +180,72 @@ describe('execute.transfer', () => {
     try {
       const err = await clientFor(g.url).execute.transfer({ ...T, tokenSymbol: 'USDC', sign: () => 'ff' }).catch((e) => e);
       expect(err).toMatchObject({ code: 'SIGNING_EXPECTATION_UNAVAILABLE' });
+    } finally { g.close(); }
+  });
+});
+
+describe('execute.transfer of a shielded coin on Midnight', () => {
+  // The shielded address the local network's executeShielded transfers paid, and the test shielded token they moved (the validator's
+  // pkg/proof/testdata/midnight-component5-shielded.json).
+  const SHIELD_ADDR = 'mn_shield-addr_undeployed1xnvn637stnxkuhksytg8tkyq6cdvewhlf4qmznrdtdx6wluummdqch8m7nltd0rjcjhnd5cnrsam43ex2lef7nalsgvhw4tqvse6e8ssx2x5k';
+  const COIN = '34d93d47d05ccd6e5ed022d075d880d61accbaff4d41b14c6d5b4da77f9cdeda';
+  const ENC = '0c5cfbf4feb6bc72c4af36d3131c3bbac72657f29f4fbf82197755606433ac9e';
+  const TOKEN = '6ac0f1c3e57dce7914db621fb1f366dc055f030737a83bcf698d4986363ec32d';
+  const S = {
+    identityId: 'id-1', adiUrl: 'acc://org.acme', fromChain: 'accumulate', toChain: 'midnight-local', fromAddress: '9a'.repeat(32), toAddress: SHIELD_ADDR,
+    amount: '60', targetKind: 'shielded' as const, tokenAddress: TOKEN, tokenDecimals: 0, publicKey: PUBKEY, skipFundingCheck: true,
+  };
+
+  it('sends the recipient kind and token to the gateway, and signs a leg paying exactly that shielded address and token', async () => {
+    const g = await gateway(async (e) => (isOpen(e) ? honestIntent(e.body, { publicKey: PUBKEY }) : { body: { ok: true } }));
+    try {
+      const out = await clientFor(g.url).execute.transfer({ ...S, sign: (h) => `sig:${h}` });
+      const open = g.seen.find(isOpen)!;
+      expect(open.body.intent).toMatchObject({ toChain: 'midnight-local', toAddress: SHIELD_ADDR, amount: '60', targetKind: 'shielded', tokenAddress: TOKEN, tokenDecimals: 0 });
+      expect(out.signing!.legs[0]).toMatchObject({ target: COIN, valueWei: '60', midnight: { targetKind: 'shielded', encryptionKey: ENC, token: TOKEN } });
+      expect(submitted(g)).toHaveLength(1);
+    } finally { g.close(); }
+  });
+
+  /** A gateway that pays another token (or another viewer) than asked, its commitment recomputed honestly for what it pays. */
+  const repointed = (change: (p: any) => void) => tampered((_b, h) => {
+    const tx = h.signing_data.transaction;
+    const b = blobs(tx);
+    const p = b[1].legs[0].executionPayload;
+    change(p);
+    p.executionCommitment = `0x${Buffer.from(midnightShieldedExecutionCommitment(6436099, Buffer.from(p.target, 'hex'), Buffer.from(p.targetEncryptionKey, 'hex'), Buffer.from(p.token, 'hex'), BigInt(p.value))).toString('hex')}`;
+    setBlobs(tx, b);
+    const { initiator: _initiator, ...header } = tx.header;
+    const r = reconstructSigning({ header, body: tx.body }, h.signing_data.signature_metadata);
+    tx.header = { ...header, initiator: r.signatureMetadataHash };
+    h.signing_data.transaction_hash = r.transactionHash;
+    h.signing_data.hash_to_sign = r.hashToSign;
+  });
+
+  for (const [name, change, field] of [
+    ['a substituted token', (p: any) => { p.token = '5e'.repeat(32); }, 'legs[0].token'],
+    ['a substituted encryption key', (p: any) => { p.targetEncryptionKey = '79'.repeat(32); }, 'legs[0].encryptionKey'],
+  ] as const) {
+    it(`refuses ${name}, though the leg's commitment is honest to it: nothing is signed`, async () => {
+      const g = await gateway(repointed(change));
+      let signed = 0;
+      try {
+        const err = await clientFor(g.url).execute.transfer({ ...S, sign: () => { signed++; return 'ff'; } }).catch((e) => e);
+        expect(err).toBeInstanceOf(CertenSigningDataError);
+        expect(err).toMatchObject({ code: 'SIGNING_DATA_MISMATCH', details: { field } });
+        expect(signed).toBe(0);
+        expect(submitted(g)).toHaveLength(0);
+      } finally { g.close(); }
+    });
+  }
+
+  it('refuses a shielded transfer that names no token before anything is opened: there is no shielded NIGHT', async () => {
+    const g = await gateway(async (e) => (isOpen(e) ? honestIntent(e.body, { publicKey: PUBKEY }).catch(() => unrelated()) : { body: { ok: true } }));
+    try {
+      const err = await clientFor(g.url).execute.transfer({ ...S, tokenAddress: undefined, tokenDecimals: undefined, sign: () => 'ff' }).catch((e) => e);
+      expect(err).toMatchObject({ code: 'SIGNING_EXPECTATION_UNAVAILABLE' });
+      expect(err.message).toMatch(/no shielded NIGHT/);
+      expect(submitted(g)).toHaveLength(0);
     } finally { g.close(); }
   });
 });

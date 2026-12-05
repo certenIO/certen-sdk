@@ -17,7 +17,7 @@ export { toChecksumAddress, evmAddressProblem, recipientAddress } from './addres
 // Midnight addresses (Bech32m wallet addresses and 32-byte hex), normalised to the spelling CERTEN signs. See midnight-address.ts.
 export {
   Bech32mError, bech32mDecode, bech32mEncode, midnightAddressHrp, parseMidnightUnshieldedAddress, normalizeMidnightAddress, midnightUnshieldedAddress,
-  MIDNIGHT_CONTRACT_RECIPIENT_REASON,
+  midnightShieldedAddressHrp, parseMidnightShieldedAddress, midnightShieldedAddress, MIDNIGHT_CONTRACT_RECIPIENT_REASON,
 } from './midnight-address.js';
 export type { MidnightTargetKind, MidnightAddressResult } from './midnight-address.js';
 export {
