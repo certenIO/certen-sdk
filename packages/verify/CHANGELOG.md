@@ -1,5 +1,50 @@
 # Changelog — @certen.io/proof-verify
 
+## 0.6.0 — shielded Midnight transfers: component 5 verified, and a shielded leg checked before signing (unreleased; tag verify-v0.6.0 publishes it)
+
+New exported API, so a minor release. Phase B of the Midnight executor: a version 2 CERTEN account pays a shielded coin of a shielded token to
+a user's shielded address with `executeShielded`. certen-validator verifies such a component 5 in Go (`pkg/proof/midnight_execution_proof.go`)
+and admits such a leg in `pkg/consensus/midnight_member.go`; this release checks both here, with the same rules.
+
+### Added
+- `verifyMidnightExecutionProof` verifies a shielded transfer (`recipient_kind` `shielded`, `recipient` its coin public key and
+  `recipient_encryption_key` its encryption public key):
+  - the leaf is the shielded leaf (`certen:mn:shielded:v1`, binding both keys);
+  - the entry point, and the matching call on the account, is `executeShielded`;
+  - the account must be version 2, checked before its consumed leaves (`shielded_needs_version_2`, a new reason);
+  - no unshielded output is required (a shielded payment shows no owner or value on chain; `outputs` is an empty list).
+  A verified verdict now states `recipientKind`, and `recipientEncryptionKey` for a shielded recipient.
+- Account versions. `readMidnightAccount` reads a ledger of 8 fields (version 1) or 9 (version 2), then requires exactly that version's
+  operations and keys. `MIDNIGHT_ACCOUNT_VERIFIER_KEYS_BY_VERSION` pins them: version 2 is version 1's `deposit`, `execute` and `rotate`
+  (byte-identical) plus `depositShielded` and `executeShielded`. `MidnightAccountState` gains `version` and `shieldedCoins` (each token type
+  to its coin: nonce, color, value, mtIndex). A coin under another type than its own, or of value 0, is not a genuine account.
+- `midnightShieldedExecutionCommitment(chainId, coinKey, encryptionKey, token, amount)`: kind `0x03`, the coin key as the recipient, the
+  encryption key appended (Go `ShieldedExecutionCommitment`).
+- `midnightTransferKind`, `midnightTransferEntryPoint`, `MIDNIGHT_SHIELDED_TRANSFER_DOMAIN`, `MIDNIGHT_EXECUTE_SHIELDED_ENTRY_POINT`, and the
+  `MidnightRecipientKind` and `MidnightShieldedCoin` types.
+- `verifySigningData` accepts a Midnight leg with `targetKind` `shielded`. It needs a non-zero coin key (`target`) and encryption key
+  (`targetEncryptionKey`), and a non-zero token (there is no shielded NIGHT). The value must be in [1, 2^64 - 1]. The commitment is the
+  shielded one. `SummaryLeg.midnight` states `targetKind` `shielded` and `encryptionKey`.
+- `ExpectedLeg.encryptionKey` and `ExpectedLeg.token`. When given, a Midnight leg must name exactly them (`legs[i].encryptionKey`,
+  `legs[i].token`). The commitment binds both, so the request is held to them too.
+
+### Changed
+- `MIDNIGHT_ACCOUNT_VERIFIER_KEYS` is documented as version 1's keys (unchanged values). Genuineness now reads the ledger first, then the
+  version's operations, as the validator's `CheckGenuine` does. A wrong operation count is named with the version's count.
+- `parseMidnightTransfer` refuses an unknown `recipient_kind` as not "user", "contract" or "shielded". It also refuses
+  `recipient_encryption_key` on a user or contract recipient.
+- `verifySigningData` refuses `targetEncryptionKey` on a user leg (only a shielded recipient has one).
+
+### Tests
+- `test/fixtures/midnight-component5-shielded.json` is the validator's vector, copied unchanged: a version 2 account on the local network and
+  two `executeShielded` transactions. `test/midnight-execution.test.ts` (70) checks:
+  - both executes verify, and their leaves are the contract's own;
+  - the account's coin and consumed leaves are read;
+  - the refusals: encryption key, coin key, token or amount substituted, read as a user, no or empty encryption key, `execute` stated, the
+    other execute's state, `executeShielded` with another key, a further operation;
+  - a shielded transfer on the version 1 Preview account is refused as `shielded_needs_version_2`.
+- `test/signing-midnight.test.ts` (43) checks the Go commitment vectors and the shielded leg's acceptance and refusals.
+
 ## 0.5.0 — a Midnight leg's execution proof (component 5) verified offline (unreleased; tag verify-v0.5.0 publishes it)
 
 New exported API, so a minor release. A Midnight leg's outcome is the bundle's `5_execution_proof_midnight`, which certen-validator builds and

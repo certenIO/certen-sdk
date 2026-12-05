@@ -4,7 +4,7 @@ import { join, dirname, resolve, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import type { Command } from 'commander';
-import { CertenError, CertenPaymentRequiredError, HEADER_FIELD_ERROR_CODES, VENDORED_ERROR_CODES } from '@certen.io/sdk';
+import { CertenError, CertenPaymentRequiredError, HEADER_FIELD_ERROR_CODES, KERNEL_ERROR_CODES, VENDORED_ERROR_CODES } from '@certen.io/sdk';
 import { buildProgram } from '../src/index.js';
 import { CliError, UsageError, EXIT } from '../src/errors.js';
 import {
@@ -260,6 +260,8 @@ describe('next-step: the drift gate', () => {
       // The gateway's refusal of a spend with no Idempotency-Key, which the CLI never sends without one; it is explained all the same.
       'IDEMPOTENCY_KEY_REQUIRED',
       ...HEADER_FIELD_ERROR_CODES,
+      // The SDK's refusals of a kernel intent, which `kernel build` carries on under their own code.
+      ...Object.values(KERNEL_ERROR_CODES),
     ]);
     const stale = [...explicit].filter((c) => !raised.has(c) && !elsewhere.has(c)).sort();
     expect(stale, `no longer raised anywhere; delete from STEPS:\n  ${stale.join('\n  ')}`).toEqual([]);
@@ -275,6 +277,8 @@ describe('next-step: the drift gate', () => {
       'commands/gas.ts check.code ?? \'GAS_UNREADABLE\'',
       // A refusal of a drip, carried on with the plan attached (the same code, so the ladder places it as it would have).
       'commands/gas.ts err.code',
+      // The SDK's refusal of a kernel spec, carried on under its KERNEL_* code (each in the table, so the ladder places it).
+      'commands/kernel.ts e.code',
       'commands/proof-verify.ts err.code',
       'commands/proof-verify.ts err.code',
       'commands/proof-verify.ts err.code',
@@ -292,6 +296,13 @@ describe('next-step: the drift gate', () => {
       // The gateway's refusal of a spend, said in plain words under the code it came with.
       'spend.ts err.code',
     ].sort());
+  });
+
+  it('a kernel refusal points at the help of the kernel command, whether the CLI or the SDK raised it', () => {
+    for (const code of ['KERNEL_FILE_UNREADABLE', ...Object.values(KERNEL_ERROR_CODES)]) {
+      expect(nextStepFor(new CliError('m', code, EXIT.FAILED), ['kernel', 'build']), code).toBe('certen kernel build --help');
+      expect(nextStepFor(new CertenError('m', 0, code), ['kernel', 'review']), code).toBe('certen kernel review --help');
+    }
   });
 
   it('every code the SDK keeps for the gateway resolves to a command, by the table or by `certen errors`', () => {

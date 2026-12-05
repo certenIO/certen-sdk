@@ -108,6 +108,17 @@ export interface TransferParams extends HeaderFields {
    */
   amount: string;
   tokenSymbol?: string;
+  /**
+   * Midnight only: what the recipient is. `user` (the default) is an unshielded wallet address; `shielded` pays a shielded coin to a shielded
+   * address (`toAddress` is then `mn_shield-addr_<networkId>1...`, which carries both its coin key and its encryption key) and needs
+   * `tokenAddress` and `tokenDecimals`: there is no shielded NIGHT. `contract` is refused before signing (a Midnight contract cannot be paid
+   * by an account transfer).
+   */
+  targetKind?: 'user' | 'shielded' | 'contract';
+  /** Midnight only: the token type moved, 64 hex characters (NIGHT when absent; required for a shielded transfer). Sent to the bridge verbatim. */
+  tokenAddress?: string;
+  /** Midnight only: the decimals of `tokenAddress`'s token (an integer from 0 to 36), in which `amount` is read. Required with `tokenAddress`. */
+  tokenDecimals?: number;
   sign: SignFn;
   publicKey: string;
   signerPublicKey?: string;
@@ -312,7 +323,8 @@ export class ExecuteResource {
         // The abstract account that pays is the one on the chain the value lands on.
         chain: p.toChain,
         amount: p.amount,
-        tokenSymbol: p.tokenSymbol,
+        // A named token type is not the native token: only the gas is judged, as for any token.
+        tokenSymbol: p.tokenSymbol ?? (p.tokenAddress ? p.tokenAddress : undefined),
       });
     }
 
@@ -339,6 +351,9 @@ export class ExecuteResource {
         toAddress: p.toAddress,
         amount: p.amount,
         tokenSymbol: p.tokenSymbol,
+        tokenAddress: p.tokenAddress,
+        tokenDecimals: p.tokenDecimals,
+        targetKind: p.targetKind,
       },
       signer_public_key: p.signerPublicKey ?? p.publicKey,
       proof_class: p.proofClass,

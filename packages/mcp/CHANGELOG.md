@@ -1,5 +1,10 @@
 # Changelog — @certen.io/mcp
 
+## 0.13.0 — requires `@certen.io/sdk` `^0.18.0` and `@certen.io/proof-verify` `^0.6.0` (unreleased; tag mcp-v0.13.0 publishes it)
+
+No tool changes. With these releases, `certen_proof_verify`'s `midnightExecution.verdict` verifies a shielded Midnight transfer (a version 2
+account's `executeShielded`), stating its recipient kind and encryption key.
+
 ## 0.12.0 — `certen_proof_verify` reports a Midnight leg's execution proof; `certen_chains_enabled` names the Midnight networks (unreleased; tag mcp-v0.12.0 publishes it)
 
 Needs `@certen.io/sdk` `^0.17.0` and `@certen.io/proof-verify` `^0.5.0`.

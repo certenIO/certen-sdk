@@ -180,7 +180,11 @@ function midnightOutcome(
   const { verdict, chainCheck } = judged;
   if (verdict.state === 'refuted') return { ...base, verdict: 'failed', evidence: { ...evidence, reason: verdict.reason }, reason: verdict.detail };
   if (verdict.state === 'unverifiable') return { ...base, verdict: 'not_checked', evidence: { ...evidence, reason: verdict.reason }, reason: verdict.detail };
-  const proved = { ...evidence, recipient: verdict.recipient, token: verdict.token, amount: verdict.amount, resultHash: verdict.resultHash, finality: verdict.finality, chainChecked: chainCheck?.ok ?? null };
+  const proved = {
+    ...evidence, recipientKind: verdict.recipientKind, recipient: verdict.recipient,
+    ...(verdict.recipientEncryptionKey !== undefined ? { recipientEncryptionKey: verdict.recipientEncryptionKey } : {}), token: verdict.token, amount: verdict.amount, resultHash: verdict.resultHash,
+    finality: verdict.finality, chainChecked: chainCheck?.ok ?? null,
+  };
   if (chainCheck && !chainCheck.ok) return { ...base, verdict: 'failed', evidence: proved, reason: `your Midnight indexer and node disagree: ${chainCheck.reasons.join('; ')}` };
   if (!chainCheck) {
     return { ...base, verdict: 'not_checked', evidence: proved, reason: 'the Midnight execution proof verifies offline, but the transaction it describes is still the validators\' report until it is compared with your own Midnight indexer and node' };

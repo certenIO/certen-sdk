@@ -1,4 +1,4 @@
-import { CertenError, VENDORED_ERROR_CODES } from '@certen.io/sdk';
+import { CertenError, KERNEL_ERROR_CODES, VENDORED_ERROR_CODES } from '@certen.io/sdk';
 
 /**
  * The one command to run after a failure.
@@ -127,6 +127,10 @@ const USAGE_CODES = [
   // an unreadable file, or a payload or body that was not given. Raised before any request; the command's help says what it takes.
   'WEBHOOK_SECRET_REQUIRED', 'WEBHOOK_SECRET_INVALID', 'INVALID_WEBHOOK_OPTION', 'SECRET_FILE_UNREADABLE', 'INPUT_UNREADABLE',
   'PAYLOAD_REQUIRED', 'INVALID_PAYLOAD', 'BODY_REQUIRED',
+  // `kernel build | review`: a spec, release list, context or intent file that cannot be read, the SDK's refusal of what it holds (a malformed
+  // index, URL, payload or window, a kernel the --rpc node says has no code or whose epoch it cannot read), and the review refusing the intent
+  // (its findings are printed with it). Each is fixed in the files or flags the command took, and its help says what they hold.
+  'KERNEL_FILE_UNREADABLE', ...Object.values(KERNEL_ERROR_CODES),
 ] as const;
 
 const STEPS: Record<string, Step> = {

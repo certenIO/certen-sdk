@@ -41,12 +41,15 @@ const docFor = (name: string): unknown => {
 /** the names the agent-pack module (src/agent-pack.ts) adds to the entry */
 const AGENT_PACK_NAMES = ['verifyAgentPack', 'mandateHashOf', 'exceptionHashOf', 'requestHashOf', 'agentPackCanonical', 'AGENT_PACK_SCHEMA', 'AGENT_PACK_NOT_VERIFIED', 'DEC2_DEFAULT_WINDOW_SECONDS'];
 /** the names the Midnight leg check (src/midnight-leg.ts) adds: what is signed for a Midnight leg */
-const MIDNIGHT_LEG_NAMES = ['MIDNIGHT_CHAIN_IDS', 'MIDNIGHT_COMMITMENT_DOMAIN', 'MIDNIGHT_CONTRACT_RECIPIENT_REASON', 'isMidnightChainId', 'midnightExecutionCommitment'];
+const MIDNIGHT_LEG_NAMES = ['MIDNIGHT_CHAIN_IDS', 'MIDNIGHT_COMMITMENT_DOMAIN', 'MIDNIGHT_CONTRACT_RECIPIENT_REASON', 'isMidnightChainId', 'midnightExecutionCommitment', 'midnightShieldedExecutionCommitment'];
 /** the names the Midnight execution verifier (src/midnight-execution.ts) adds: a Midnight leg's component 5, checked offline */
 const MIDNIGHT_EXECUTION_NAMES = [
   'verifyMidnightExecutionProof', 'readMidnightAccount', 'parseMidnightTransfer', 'midnightTransferLeaf', 'midnightObservationResultHash',
   'MIDNIGHT_ACCOUNT_VERIFIER_KEYS', 'MIDNIGHT_ACCOUNT_SLOTS', 'MIDNIGHT_EXECUTE_ENTRY_POINT', 'MIDNIGHT_EXECUTION_REASONS', 'MIDNIGHT_FINALITY_STATEMENT',
   'MIDNIGHT_OBSERVATION_DOMAIN', 'MIDNIGHT_RUNTIME_PACKAGE', 'MIDNIGHT_SUCCESS', 'MIDNIGHT_TRANSFER_DOMAIN',
+  // Phase B: shielded transfers and the account's versions.
+  'midnightTransferKind', 'midnightTransferEntryPoint', 'MIDNIGHT_ACCOUNT_VERIFIER_KEYS_BY_VERSION', 'MIDNIGHT_EXECUTE_SHIELDED_ENTRY_POINT',
+  'MIDNIGHT_SHIELDED_TRANSFER_DOMAIN',
 ];
 
 describe('the public entry', () => {
@@ -63,6 +66,8 @@ describe('the public entry', () => {
     expect(entry.MIDNIGHT_CHAIN_IDS).toContain(6436001);
     expect(entry.MIDNIGHT_TRANSFER_DOMAIN).toBe('certen:mn:transfer:v1');
     expect(entry.MIDNIGHT_ACCOUNT_SLOTS).toBe(8);
+    expect(entry.MIDNIGHT_SHIELDED_TRANSFER_DOMAIN).toBe('certen:mn:shielded:v1');
+    expect(entry.MIDNIGHT_EXECUTE_SHIELDED_ENTRY_POINT).toBe('executeShielded');
   });
 
   it('adds exactly the agent-pack names (AGT-7: the offline check of an agent-payment evidence pack) and nothing else', () => {

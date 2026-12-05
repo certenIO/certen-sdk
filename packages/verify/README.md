@@ -125,20 +125,24 @@ check those with the proof itself (`verifyProofDocument`) and a chain reader.
 import { verifyMidnightExecutionProof } from '@certen.io/proof-verify';
 
 const v = await verifyMidnightExecutionProof(bundle.proof_components['5_execution_proof_midnight']);
-// { state: 'verified', txHash, blockHeight, account, leaf, recipient, amount, resultHash, finality, ... }
+// { state: 'verified', txHash, blockHeight, account, leaf, recipientKind, recipient, recipientEncryptionKey?, amount, resultHash, finality, ... }
 // | { state: 'refuted', reason, detail } | { state: 'unverifiable', reason: 'runtime_unavailable', detail }
 ```
 
 This checks a transfer that CERTEN's validators executed on Midnight, from the component alone:
 
-- The leaf is recomputed from the transfer.
-- The call is a successful `execute` on the account.
+- The leaf is recomputed from the transfer (`certen:mn:shielded:v1` for a shielded recipient, which binds its coin key and its encryption key).
+- The call is a successful `execute` on the account (`executeShielded` for a shielded transfer).
 - The account is a genuine CERTEN account, read from its state after the call with Midnight's own ledger runtime:
-  - exactly three operations, each with its pinned verifier key;
+  - a known version, by its ledger's shape: version 1 (8 fields) or version 2 (9: its shielded coins);
+  - exactly that version's operations, each with its pinned verifier key (`MIDNIGHT_ACCOUNT_VERIFIER_KEYS_BY_VERSION`: version 1 has
+    `deposit`, `execute` and `rotate`; version 2 adds `depositShielded` and `executeShielded`);
   - no maintenance committee;
   - this chain, ADI and governing book.
+- A shielded transfer is on a version 2 account (`shielded_needs_version_2` otherwise).
 - The leaf is consumed in that state.
-- The recipient was paid.
+- A user recipient was paid. A shielded payment shows no owner or value on chain, so `outputs` is an empty list: the shielded leaf consumed in a
+  genuine version 2 account proves it, since only the pinned `executeShielded` circuit consumes one, paying exactly its token and amount.
 - The result hash the validators signed is the observation's own.
 
 It is not a check of the chain. Whether the transaction is on Midnight in a finalized block is the validators' statement (`finality`) until

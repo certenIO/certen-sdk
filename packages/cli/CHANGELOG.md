@@ -1,5 +1,10 @@
 # Changelog — @certen.io/cli
 
+## 0.19.0 — requires `@certen.io/sdk` `^0.18.0` and `@certen.io/proof-verify` `^0.6.0` (unreleased; tag cli-v0.19.0 publishes it)
+
+No command changes. With these releases, `certen proof verify` verifies a shielded Midnight transfer's execution proof (a version 2
+account's `executeShielded`), and the pre-sign check states a shielded or token leg on Midnight.
+
 ## 0.18.0 — `proof verify` checks a Midnight leg against your own Midnight indexer and node (unreleased; tag cli-v0.18.0 publishes it)
 
 Needs `@certen.io/sdk` `^0.17.0` and `@certen.io/proof-verify` `^0.5.0`. Installs `@midnightntwrk/onchain-runtime-v4` `4.0.2`, Midnight's ledger

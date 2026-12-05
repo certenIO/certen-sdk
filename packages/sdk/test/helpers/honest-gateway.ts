@@ -1,4 +1,4 @@
-import { reconstructSigning } from '@certen.io/proof-verify';
+import { reconstructSigning, isMidnightChainId, midnightExecutionCommitment, midnightShieldedExecutionCommitment } from '@certen.io/proof-verify';
 import { keccak256, toHex } from '../../src/execution-proof.js';
 import { legsFromIntent } from '../../src/signing-check.js';
 
@@ -8,6 +8,8 @@ import { legsFromIntent } from '../../src/signing-check.js';
  * (what is sent, where it goes, what is signed) and not the check; the check has its own tests against real transactions.
  */
 export const KEY_PAGE = 'acc://seller-bot.acme/book/1';
+/** The account contract a Midnight leg is executed from. */
+export const MIDNIGHT_ACCOUNT = '9a'.repeat(32);
 
 const hexOf = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('hex');
 
@@ -27,6 +29,23 @@ export async function honestIntent(
       version: '2.0',
       operationGroupId: intentId,
       legs: legs.map((l, i) => {
+        if (isMidnightChainId(l.chainId!)) {
+          // A Midnight leg as the bridge builds it (midnightLegBlob): the account contract as `from`, a deadline, no calldata, and the
+          // execution commitment to the recipient, token and amount.
+          const b = (h: string) => Buffer.from(h, 'hex');
+          const token = l.token ?? '00'.repeat(32);
+          const commitment = l.encryptionKey
+            ? midnightShieldedExecutionCommitment(l.chainId!, b(l.target!), b(l.encryptionKey), b(token), BigInt(l.value!))
+            : midnightExecutionCommitment(l.chainId!, 'user', b(l.target!), b(token), BigInt(l.value!));
+          return {
+            legId: `leg-${i + 1}`, role: 'destination', chain: String(l.chainId), chainId: l.chainId, from: MIDNIGHT_ACCOUNT, deadline_timestamp: 1796290000,
+            executionPayload: {
+              target: l.target, targetKind: l.encryptionKey ? 'shielded' : 'user', ...(l.encryptionKey ? { targetEncryptionKey: l.encryptionKey } : {}),
+              token: token === '00'.repeat(32) ? '' : token, value: String(l.value), chainId: l.chainId, callData: '', dataHash: '',
+              executionCommitment: `0x${Buffer.from(commitment).toString('hex')}`,
+            },
+          };
+        }
         const callData = (l.callData ?? '0x').toLowerCase();
         return {
           legId: `leg-${i + 1}`, role: 'payment', chain: String(l.chainId), chainId: l.chainId,

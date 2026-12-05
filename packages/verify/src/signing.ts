@@ -24,7 +24,7 @@ import { core } from 'accumulate-sdk-opendlt';
 import { encodeObject, keccak256, sameUrl, transaction, transactionHash } from './proof-v2/accumulate.js';
 import { VerifyError, hexBytes, toHex } from './proof-v2/bytes.js';
 import { AbiUnsupported } from './abi.js';
-import { MIDNIGHT_CONTRACT_RECIPIENT_REASON, hex32, isMidnightChainId, midnightExecutionCommitment } from './midnight-leg.js';
+import { MIDNIGHT_CONTRACT_RECIPIENT_REASON, hex32, isMidnightChainId, midnightExecutionCommitment, midnightShieldedExecutionCommitment } from './midnight-leg.js';
 import { list, optList, rec, str, uint, type Rec } from './proof-v2/shapes.js';
 
 export const SIGNING_DATA_MISMATCH = 'SIGNING_DATA_MISMATCH';
@@ -78,6 +78,16 @@ export interface ExpectedLeg {
   /** 0x-prefixed calldata; `0x` or undefined with `target` set means a plain transfer. */
   callData?: string;
   expectedEvents?: ExpectedEvent[];
+  /**
+   * On a Midnight network, for a shielded recipient (whose `target` is its coin public key): the encryption public key of the shielded address the
+   * caller asked to pay, 64 hex digits. The leg must name exactly it.
+   */
+  encryptionKey?: string;
+  /**
+   * On a Midnight network: the token type the caller asked to move, 64 hex digits (32 zero bytes for NIGHT). The leg's execution commitment
+   * binds it, so the leg must name exactly it; `value` is then in that token's base units.
+   */
+  token?: string;
 }
 
 /** One governance change as the caller asked for it (the gateway's own operation names). */
@@ -139,9 +149,10 @@ export interface SummaryLeg {
   expectedStateSlots: number;
   /**
    * On a Midnight network (no calldata, no events): what the CERTEN account will execute, every field the execution commitment binds, the
-   * commitment recomputed from them. `valueWei` is then the amount in the token's base units, `target` the recipient's 32 bytes in hex.
+   * commitment recomputed from them. `valueWei` is then the amount in the token's base units, `target` the recipient's 32 bytes in hex (a
+   * shielded recipient's coin public key, whose encryption public key is then `encryptionKey`).
    */
-  midnight?: { account: string; targetKind: 'user'; token: string; deadline: number; executionCommitment: string };
+  midnight?: { account: string; targetKind: 'user' | 'shielded'; encryptionKey?: string; token: string; deadline: number; executionCommitment: string };
 }
 
 export interface SigningSummary {
@@ -410,6 +421,8 @@ function checkIntent(principal: string, memo: string | undefined, body: Rec, exp
       if (want.chain !== undefined) mustEqual(`legs[${i}].chain`, lc(want.chain), lc(got.chain));
       if (want.target !== undefined) mustEqual(`legs[${i}].target`, lc(want.target), lc(got.target));
       if (want.value !== undefined) mustEqual(`legs[${i}].value`, BigInt(want.value).toString(), got.valueWei);
+      if (want.encryptionKey !== undefined) mustEqual(`legs[${i}].encryptionKey`, norm(want.encryptionKey), got.midnight?.encryptionKey ?? '');
+      if (want.token !== undefined) mustEqual(`legs[${i}].token`, norm(want.token), got.midnight?.token ?? '');
       if (got.midnight !== undefined) {
         // A Midnight leg carries no calldata: the caller can only have asked for a plain transfer.
         if (want.callData !== undefined && lc(want.callData) !== '0x') throw new SigningDataMismatch(`legs[${i}].callData`, want.callData, '', 'a Midnight leg makes no contract call');
@@ -424,6 +437,8 @@ function checkIntent(principal: string, memo: string | undefined, body: Rec, exp
   }
   return { intentId, legs };
 }
+
+const isZero = (b: Uint8Array): boolean => b.every((x) => x === 0);
 
 /** A leg on a Midnight network, checked as its account will execute it (midnight-leg.ts). */
 function midnightLeg(leg: Rec, p: Rec, i: number, legCount: number): SummaryLeg {
@@ -441,21 +456,49 @@ function midnightLeg(leg: Rec, p: Rec, i: number, legCount: number): SummaryLeg 
   }
   const kind = p.targetKind === undefined || p.targetKind === '' ? 'user' : p.targetKind;
   if (kind === 'contract') throw new SigningDataMismatch(at('executionPayload.targetKind'), 'user', kind, MIDNIGHT_CONTRACT_RECIPIENT_REASON);
-  if (kind !== 'user') throw new SigningDataMismatch(at('executionPayload.targetKind'), 'user', kind, 'not a Midnight recipient kind');
+  if (kind !== 'user' && kind !== 'shielded') throw new SigningDataMismatch(at('executionPayload.targetKind'), '"user" or "shielded"', kind, 'not a Midnight recipient kind');
+  const shielded = kind === 'shielded';
+  const encRaw = p.targetEncryptionKey;
   const recipient = hex32(p.target);
-  if (!recipient) throw new SigningDataMismatch(at('executionPayload.target'), '32 bytes of hex', p.target, 'not a Midnight address');
+  if (!recipient) throw new SigningDataMismatch(at('executionPayload.target'), '32 bytes of hex', p.target, shielded ? 'not a shielded coin public key' : 'not a Midnight address');
+  let encryptionKey: Uint8Array | undefined;
+  let token: Uint8Array | undefined;
   const tokenRaw = p.token === undefined ? '' : p.token;
-  const token = tokenRaw === '' ? new Uint8Array(32) : hex32(tokenRaw);
-  if (!token) throw new SigningDataMismatch(at('executionPayload.token'), '"" (NIGHT) or 32 bytes of hex', tokenRaw, 'not an unshielded token type');
+  if (shielded) {
+    // A shielded coin of a shielded token, paid to the shielded address (coin key, encryption key) the user signed (validator ParseShieldedRecipient,
+    // ParseShieldedToken).
+    if (isZero(recipient)) throw new SigningDataMismatch(at('executionPayload.target'), 'a non-zero coin public key', p.target, 'a shielded recipient needs a coin key and an encryption key');
+    encryptionKey = hex32(encRaw);
+    if (!encryptionKey) throw new SigningDataMismatch(at('executionPayload.targetEncryptionKey'), '32 bytes of hex', encRaw, 'a shielded recipient names its encryption public key');
+    if (isZero(encryptionKey)) throw new SigningDataMismatch(at('executionPayload.targetEncryptionKey'), 'a non-zero encryption public key', encRaw, 'a shielded recipient needs a coin key and an encryption key');
+    if (typeof tokenRaw === 'string' && tokenRaw.trim() === '') {
+      throw new SigningDataMismatch(at('executionPayload.token'), 'a shielded token type (32 bytes of hex)', tokenRaw, 'a shielded transfer names its shielded token type (there is no shielded NIGHT)');
+    }
+    token = hex32(tokenRaw);
+    if (!token) throw new SigningDataMismatch(at('executionPayload.token'), 'a shielded token type (32 bytes of hex)', tokenRaw, 'not a shielded token type');
+    if (isZero(token)) throw new SigningDataMismatch(at('executionPayload.token'), 'a non-zero shielded token type', tokenRaw, 'a shielded token type is never all zero');
+  } else {
+    if (encRaw !== undefined && encRaw !== null && !(typeof encRaw === 'string' && encRaw.trim() === '')) {
+      throw new SigningDataMismatch(at('executionPayload.targetEncryptionKey'), '""', encRaw, `an encryption key for a ${JSON.stringify(kind)} recipient; only a shielded one has one`);
+    }
+    token = tokenRaw === '' ? new Uint8Array(32) : hex32(tokenRaw);
+    if (!token) throw new SigningDataMismatch(at('executionPayload.token'), '"" (NIGHT) or 32 bytes of hex', tokenRaw, 'not an unshielded token type');
+  }
   const value = str(p.value, at('executionPayload.value'));
   if (!/^[1-9]\d*$/.test(value) || BigInt(value) >= 1n << 128n) throw new SigningDataMismatch(at('executionPayload.value'), 'a whole amount in [1, 2^128)', value);
+  // Midnight's runtime makes no shielded coin above 2^64 - 1, so no account can hold or pay more in one.
+  if (shielded && BigInt(value) >= 1n << 64n) throw new SigningDataMismatch(at('executionPayload.value'), 'a whole amount in [1, 2^64)', value, 'it exceeds the largest shielded coin, 2^64 - 1');
   const account = hex32(leg.from);
   if (!account) throw new SigningDataMismatch(at('from'), "the account contract's 32-byte address in hex", leg.from, 'not a CERTEN account on Midnight');
   const deadline = typeof leg.deadline_timestamp === 'number' && Number.isSafeInteger(leg.deadline_timestamp) ? leg.deadline_timestamp : 0;
   if (deadline <= 0) throw new SigningDataMismatch(at('deadline_timestamp'), 'a deadline', deadline, 'a Midnight transfer is executed only inside its window');
-  const want = `0x${toHex(midnightExecutionCommitment(chainId, 'user', recipient, token, BigInt(value)))}`;
+  const commitment = shielded
+    ? midnightShieldedExecutionCommitment(chainId, recipient, encryptionKey!, token, BigInt(value))
+    : midnightExecutionCommitment(chainId, 'user', recipient, token, BigInt(value));
+  const want = `0x${toHex(commitment)}`;
   if (lc(str(p.executionCommitment, at('executionPayload.executionCommitment'))) !== want) {
-    throw new SigningDataMismatch(at('executionPayload.executionCommitment'), want, p.executionCommitment, 'the commitment is not to the recipient, token and amount shown');
+    throw new SigningDataMismatch(at('executionPayload.executionCommitment'), want, p.executionCommitment,
+      shielded ? 'the commitment is not to the shielded address, token and amount shown' : 'the commitment is not to the recipient, token and amount shown');
   }
   return {
     legId: String(leg.legId ?? `leg-${i + 1}`),
@@ -470,7 +513,10 @@ function midnightLeg(leg: Rec, p: Rec, i: number, legCount: number): SummaryLeg 
     dataHash: '',
     expectedEvents: [],
     expectedStateSlots: 0,
-    midnight: { account: toHex(account), targetKind: 'user', token: toHex(token), deadline, executionCommitment: want },
+    midnight: {
+      account: toHex(account), targetKind: shielded ? 'shielded' : 'user', ...(shielded ? { encryptionKey: toHex(encryptionKey!) } : {}),
+      token: toHex(token), deadline, executionCommitment: want,
+    },
   };
 }
 
@@ -566,6 +612,9 @@ function describe(s: Omit<SigningSummary, 'text'>): string[] {
   for (const l of s.legs) {
     const call = l.callDataBytes === 0 ? 'plain transfer' : `call with ${l.callDataBytes} bytes of calldata (${l.callData.slice(0, 10)}${l.callDataBytes > 4 ? '...' : ''})`;
     t.push(`  ${l.legId.padEnd(8)}          ${l.chain} (chain ${l.chainId}): ${call} to ${l.target}, value ${l.valueWei} wei`);
+    if (l.midnight?.targetKind === 'shielded') {
+      t.push(`                    shielded: coin key ${l.target}, encryption key ${l.midnight.encryptionKey}, token ${l.midnight.token}`);
+    }
     for (const e of l.expectedEvents) t.push(`                    must emit ${(e.topic0 ?? "").slice(0, 18)}... from ${e.contract}${e.topic1 ? ` (first argument ${e.topic1.slice(0, 18)}...)` : ''}`);
   }
   for (const op of s.operations) t.push(`  change            ${JSON.stringify(op)}`);

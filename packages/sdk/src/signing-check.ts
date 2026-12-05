@@ -11,7 +11,7 @@
  * installed is refused (`SIGNING_VERIFIER_UNAVAILABLE`), not waved through.
  */
 import { CertenError } from './errors.js';
-import { chainInfo } from './chains.js';
+import { chainInfo, type ChainCatalogueEntry } from './chains.js';
 import { recipientAddress } from './address.js';
 import { MIDNIGHT_CONTRACT_RECIPIENT_REASON } from './midnight-address.js';
 import type { Expectation, ExpectedLeg, ExpectedOperation, SigningSummary } from '@certen.io/proof-verify';
@@ -112,18 +112,75 @@ async function legFromCall(call: CallLike, chain: string | undefined, chainId: n
 
 /**
  * The recipient a transfer leg signs, in the spelling the bridge writes on its chain: as given on an EVM chain (compared case-insensitively),
- * and on a Midnight network the 64 lower-case hex digits a wallet address or hex recipient normalises to (recipientAddress). A recipient that
- * does not read as an address of the chain's family is refused here: what the leg moves to could not be checked.
+ * and on a Midnight network the 64 lower-case hex digits a wallet address or hex recipient normalises to (recipientAddress). A shielded
+ * recipient (targetKind "shielded", given as its shielded address) signs its coin key as the target and its encryption key beside it, and both
+ * must be what the leg pays. A recipient that does not read as an address of the chain's family is refused here: what the leg moves to could
+ * not be checked.
  */
-function signedTarget(chain: string, toAddress: unknown, targetKind: unknown): string {
-  if (chainInfo(chain)?.family !== 'midnight') return String(toAddress ?? '');
+function signedTarget(chain: string, toAddress: unknown, targetKind: unknown): { target: string; encryptionKey?: string } {
+  if (chainInfo(chain)?.family !== 'midnight') return { target: String(toAddress ?? '') };
   const kind = targetKind === undefined || targetKind === null || targetKind === '' ? 'user' : targetKind;
   // A transfer to a contract can never settle: a Midnight contract receives unshielded tokens only through its own circuit in the same
   // transaction, which an account transfer does not make (the ledger rejects it, and the validators refuse it at admission).
   if (kind === 'contract') return unavailable(MIDNIGHT_CONTRACT_RECIPIENT_REASON);
-  if (kind !== 'user') return unavailable(`targetKind ${JSON.stringify(targetKind)} is neither "user" nor "contract"`);
+  if (kind !== 'user' && kind !== 'shielded') return unavailable(`targetKind ${JSON.stringify(targetKind)} is not "user", "contract" or "shielded"`);
   const r = recipientAddress(chain, toAddress, kind);
-  return r.ok ? r.address : unavailable(r.problem);
+  if (!r.ok) return unavailable(r.problem);
+  return r.encryptionKey !== undefined ? { target: r.address, encryptionKey: r.encryptionKey } : { target: r.address };
+}
+
+const HEX32 = /^(?:0x)?[0-9a-fA-F]{64}$/;
+const ZERO32 = '0'.repeat(64);
+const MAX_U128 = (1n << 128n) - 1n;
+const MAX_SHIELDED = (1n << 64n) - 1n;
+
+/**
+ * A transfer on a Midnight network as the bridge builds it (api-bridge CertenIntentService midnightLegProblems and midnightLegBlob), so the
+ * expected leg states every field its execution commitment binds:
+ *
+ * - the recipient (signedTarget): a user address, or a shielded address as its coin key and encryption key;
+ * - the token, read as the bridge reads it: `tokenAddress` (or `asset.address`) verbatim as the 64-hex token type, with `tokenDecimals` (or
+ *   `asset.decimals`) an integer in [0, 36] required beside it; NIGHT (32 zero bytes, 6 decimals) when no token is named. A shielded transfer
+ *   requires a token, never the all-zero type: there is no shielded NIGHT. A token symbol other than NIGHT without a token type is refused:
+ *   on Midnight a token is its type, and a symbol alone names none;
+ * - the amount in the token's base units, exactly (never truncated), in [1, 2^128), and at most 2^64 - 1 for a shielded coin.
+ *
+ * What cannot be stated is refused here, before anything is signed.
+ */
+function midnightExpectedLeg(info: ChainCatalogueEntry, src: Record<string, unknown>, where: string): ExpectedLeg {
+  const kind = src.targetKind === undefined || src.targetKind === null || src.targetKind === '' ? 'user' : src.targetKind;
+  const to = signedTarget(info.slug, src.toAddress, src.targetKind);
+  const shielded = kind === 'shielded';
+  const asset = src.asset && typeof src.asset === 'object' ? (src.asset as Record<string, unknown>) : {};
+  const tokenAddress = src.tokenAddress ?? asset.address;
+  const tokenDecimals = src.tokenDecimals ?? asset.decimals;
+  const tokenSymbol = src.tokenSymbol ?? asset.symbol;
+  let token: string;
+  let decimals: number;
+  if (tokenAddress !== undefined && tokenAddress !== null && String(tokenAddress).trim() !== '') {
+    const t = String(tokenAddress).trim();
+    if (!HEX32.test(t)) return unavailable(`${where} names the token ${JSON.stringify(tokenAddress)}, which is not a Midnight token type (64 hex characters)`);
+    token = t.replace(/^0x/, '').toLowerCase();
+    if (shielded && token === ZERO32) {
+      return unavailable(`${where} is shielded and names NIGHT's all-zero token type: there is no shielded NIGHT on Midnight, so a shielded transfer names the shielded token it moves`);
+    }
+    if (!Number.isInteger(tokenDecimals) || (tokenDecimals as number) < 0 || (tokenDecimals as number) > 36) {
+      return unavailable(`${where} names the token ${token} without its decimals (tokenDecimals, an integer from 0 to 36), so the amount it moves cannot be stated`);
+    }
+    decimals = tokenDecimals as number;
+  } else if (shielded) {
+    return unavailable(`${where} is shielded and names no token: there is no shielded NIGHT on Midnight, so a shielded transfer names the shielded token type it moves (tokenAddress) and its decimals (tokenDecimals)`);
+  } else if (tokenSymbol !== undefined && tokenSymbol !== null && String(tokenSymbol).trim() !== '' && String(tokenSymbol).trim().toUpperCase() !== info.nativeSymbol.toUpperCase()) {
+    return unavailable(`${where} names the token ${JSON.stringify(tokenSymbol)} but no token type: on Midnight a token is its 64-hex type (tokenAddress), which a symbol does not name`);
+  } else {
+    token = ZERO32;
+    decimals = info.nativeDecimals;
+  }
+  const value = toBaseUnits(String(src.amount ?? ''), decimals);
+  const units = BigInt(value);
+  if (units < 1n || units > MAX_U128) return unavailable(`${where} moves ${units} base units, not an amount in [1, 2^128)`);
+  if (shielded && units > MAX_SHIELDED) return unavailable(`${where} moves ${units} base units, more than 2^64 - 1: a shielded transfer moves one shielded coin, and Midnight makes none larger`);
+  return { chainId: info.chainId, ...to, token, value, callData: '0x' };
 }
 
 /** The legs a `{ legs: [...] }` intent must produce. A leg whose meaning the SDK cannot state is refused, not skipped. */
@@ -134,25 +191,30 @@ export async function legsFromIntent(intent: Record<string, unknown>): Promise<E
     for (const [i, l] of raw.entries()) {
       const leg = (l ?? {}) as Record<string, unknown>;
       const call = leg.contractCall as CallLike | undefined;
+      const midnight = chainInfo((leg.chainId ?? leg.chain) as string | number | undefined);
       if (call) {
         out.push(await legFromCall(call, leg.chain as string | undefined, leg.chainId as number | undefined));
+      } else if (midnight?.family === 'midnight') {
+        out.push(midnightExpectedLeg(midnight, leg, `leg ${i + 1}`));
       } else if (leg.tokenAddress || leg.tokenSymbol) {
         unavailable(`leg ${i + 1} moves a token; the token contract and its decimals are chosen downstream, so what it moves cannot be checked here`);
       } else {
         const info = chainInfo((leg.chainId ?? leg.chain) as string | number | undefined);
         if (!info) unavailable(`leg ${i + 1} names a chain outside the catalogue, so what it moves cannot be checked`);
-        out.push({ chainId: info!.chainId, target: signedTarget(info!.slug, leg.toAddress, leg.targetKind), value: toBaseUnits(String(leg.amount ?? ''), info!.nativeDecimals), callData: '0x' });
+        out.push({ chainId: info!.chainId, ...signedTarget(info!.slug, leg.toAddress, leg.targetKind), value: toBaseUnits(String(leg.amount ?? ''), info!.nativeDecimals), callData: '0x' });
       }
     }
     return out;
   }
   if (intent.toChain && intent.toAddress && intent.amount !== undefined) {
+    const midnight = chainInfo((intent.toChainId ?? intent.toChain) as string | number);
+    if (midnight?.family === 'midnight') return [midnightExpectedLeg(midnight, intent, 'the transfer')];
     if (intent.tokenSymbol && String(intent.tokenSymbol).toUpperCase() !== chainInfo(intent.toChain as string)?.nativeSymbol.toUpperCase()) {
       unavailable('a token transfer\'s contract and decimals are chosen downstream, so what it moves cannot be checked here');
     }
     const info = chainInfo((intent.toChainId ?? intent.toChain) as string | number);
     if (!info) return unavailable(`chain ${JSON.stringify(intent.toChain)} is not in the chain catalogue, so what the transfer moves cannot be checked`);
-    return [{ chainId: info.chainId, target: signedTarget(info.slug, intent.toAddress, intent.targetKind), value: toBaseUnits(String(intent.amount), info.nativeDecimals), callData: '0x' }];
+    return [{ chainId: info.chainId, ...signedTarget(info.slug, intent.toAddress, intent.targetKind), value: toBaseUnits(String(intent.amount), info.nativeDecimals), callData: '0x' }];
   }
   return unavailable('the intent has neither legs nor a transfer shape the SDK can state the meaning of');
 }
