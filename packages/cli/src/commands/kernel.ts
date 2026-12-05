@@ -1,0 +1,114 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import type { Command } from 'commander';
+import {
+  CertenError, buildKernelIntent, kernelEvmReaderFromRpc, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
+  type BuildKernelIntentParams, type KernelReleaseList, type KernelReviewContext, type KernelReviewFinding,
+} from '@certen.io/sdk';
+import { printOutput, human, isJsonMode } from '../output.js';
+import { CliError, UsageError, EXIT } from '../errors.js';
+
+/**
+ * `certen kernel`: kernel intents, version 1 (certen-contracts kernel-spec, launch/INTENT_WIRE.md).
+ *
+ *   kernel build --spec <file> --rpc <chainId>=<url> ...   build the WriteData from calls or verifier ops, review it, print both
+ *   kernel review <intent.json>                            review an intent (as `build` wrote it, or {account, items, header})
+ *
+ * Neither signs nor sends. `build` reads each kernel's code and `epoch()` from the node named for its chain (the only network it touches);
+ * `review` reads nothing. Both exit 1 when any finding refuses, and `build` then writes no intent. No release list is published yet:
+ * pass one with --release (kernel-spec release/LAUNCH_SETS.md shape), or a control intent is refused and a payment warned.
+ */
+
+function readJson(path: string, what: string): unknown {
+  let text: string;
+  try { text = readFileSync(path, 'utf8'); } catch { throw new UsageError(`cannot read ${what} file ${JSON.stringify(path)}`, 'KERNEL_FILE_UNREADABLE'); }
+  try { return JSON.parse(text); } catch { throw new UsageError(`${what} file ${JSON.stringify(path)} is not JSON`, 'KERNEL_FILE_UNREADABLE'); }
+}
+
+function reviewContext(opts: { release?: string; context?: string; now?: string }): KernelReviewContext {
+  const ctx = (opts.context ? readJson(opts.context, 'review context') : {}) as KernelReviewContext;
+  if (opts.release) ctx.release = readJson(opts.release, 'release list') as KernelReleaseList;
+  if (opts.now !== undefined) {
+    if (!/^\d+$/.test(opts.now)) throw new UsageError('--now must be Unix seconds', 'INVALID_ARGUMENT');
+    ctx.now = Number(opts.now);
+  }
+  return ctx;
+}
+
+function renderFindings(findings: KernelReviewFinding[]): void {
+  if (isJsonMode()) return;
+  if (findings.length === 0) { human('  Review: no findings.'); return; }
+  human('  Review:');
+  for (const f of findings) human(`    ${f.level === 'refuse' ? 'REFUSE' : 'warn  '} ${f.rule}${f.leg !== undefined ? ` (leg ${f.leg}${f.call !== undefined ? `, call ${f.call}` : ''})` : ''}: ${f.message}`);
+}
+
+function refuse(findings: KernelReviewFinding[]): never {
+  throw new CliError('the review refuses this kernel intent; nothing may be signed', 'KERNEL_REVIEW_REFUSED', EXIT.FAILED, false, { findings });
+}
+
+function collect(value: string, previous: string[] = []): string[] {
+  return [...previous, value];
+}
+
+export function registerKernelCommands(program: Command): void {
+  const kernel = program
+    .command('kernel')
+    .description('Kernel intents (V1): build and review the WriteData a kernel account receives. Signs and sends nothing.');
+
+  kernel
+    .command('build')
+    .description('Build a kernel intent from a spec file, review it, and print the findings and the intent')
+    .requiredOption('--spec <file>', 'JSON: { principalOrControlUrl, legs: [{ chainId, kernel, calls | ops, ... }], writeToState?, notBefore?, notAfter? }')
+    .option('--rpc <chainId=url>', 'A node you trust for one chain, read for each kernel\'s code and epoch(); repeat per chain', collect, [])
+    .option('--release <file>', 'The release list (per chain: verifiers {address, codeHash, name}; kernelCreationHash)')
+    .option('--context <file>', 'Review context JSON (currentVerifiers, pendingControlIntents, authorities, kernelHasCode)')
+    .option('--out <file>', 'Also write the intent JSON to this file')
+    .action(async (opts: { spec: string; rpc: string[]; release?: string; context?: string; out?: string }) => {
+      const spec = readJson(opts.spec, 'spec') as Omit<BuildKernelIntentParams, 'evm'>;
+      const rpcs: Record<string, string> = {};
+      for (const r of opts.rpc) {
+        const m = /^(\d+)=(.+)$/.exec(r);
+        if (!m) throw new UsageError('--rpc takes <chainId>=<url>', 'INVALID_ARGUMENT');
+        rpcs[String(BigInt(m[1]!))] = m[2]!;
+      }
+      let intent;
+      try {
+        intent = await buildKernelIntent({ ...spec, evm: kernelEvmReaderFromRpc(rpcs) });
+      } catch (e) {
+        if (e instanceof CertenError) throw new CliError(e.message, e.code, EXIT.FAILED, false, e.details as Record<string, unknown> | undefined);
+        throw e;
+      }
+      const findings = reviewKernelIntent(intent, reviewContext(opts));
+      renderFindings(findings);
+      if (kernelReviewRefuses(findings)) refuse(findings);
+      const json = kernelIntentToJson(intent);
+      if (opts.out) writeFileSync(opts.out, JSON.stringify(json, null, 2) + '\n');
+      if (!isJsonMode()) human('');
+      printOutput({ findings, intent: json }, { forceJson: true });
+    });
+
+  kernel
+    .command('review')
+    .description('Review a kernel intent as a signing tool must before "sign" (INTENT_WIRE section 5)')
+    .argument('<intent>', 'Intent JSON file: as `kernel build` writes it, or { account, items, header?, writeToState? }')
+    .option('--release <file>', 'The release list (per chain: verifiers {address, codeHash, name}; kernelCreationHash)')
+    .option('--context <file>', 'Review context JSON (currentVerifiers, pendingControlIntents, authorities, kernelHasCode)')
+    .option('--now <seconds>', 'Judge the window at this Unix time instead of now')
+    .action(async (file: string, opts: { release?: string; context?: string; now?: string }) => {
+      const raw = readJson(file, 'intent') as Record<string, unknown>;
+      let intent;
+      try {
+        intent = kernelIntentFromJson(raw.intent && typeof raw.intent === 'object' ? raw.intent : raw);
+      } catch (e) {
+        if (e instanceof CertenError) {
+          const findings: KernelReviewFinding[] = [{ rule: 'index_rules', level: 'refuse', message: e.message }];
+          renderFindings(findings);
+          refuse(findings);
+        }
+        throw e;
+      }
+      const findings = reviewKernelIntent(intent, reviewContext(opts));
+      renderFindings(findings);
+      if (kernelReviewRefuses(findings)) refuse(findings);
+      printOutput({ findings, refused: false }, { machineOnly: true });
+    });
+}

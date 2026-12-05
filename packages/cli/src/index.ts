@@ -49,6 +49,7 @@ import { registerWebhookCommands } from './commands/webhooks.js';
 import { registerOAuthClientCommands } from './commands/oauth-clients.js';
 import { registerOrgCommands } from './commands/orgs.js';
 import { registerErrorsCommands } from './commands/errors-catalogue.js';
+import { registerKernelCommands } from './commands/kernel.js';
 import { formatRootHelp } from './help-root.js';
 import { IDENTITY_EXIT_CODES } from './commands/proof-verify-identity.js';
 
@@ -97,6 +98,7 @@ export function buildProgram(): Command {
   registerOAuthClientCommands(program);
   registerOrgCommands(program);
   registerErrorsCommands(program);
+  registerKernelCommands(program);
 
   // Every command, not just the root. `exitOverride()` is NOT inherited by subcommands, so without
   // this walk a missing required flag on `identity create` called process.exit(1) inside commander:

@@ -125,3 +125,5 @@ export { resolveSignTarget } from './sign-target.js';
 
 export type { SignTarget } from './sign-target.js';
 export type { DoctorReport, DoctorCheck, CheckStatus } from './doctor.js';
+// Kernel intents, version 1: index/payload/entry/tx-hash/leaf encoders, the builder, the signing-tool review and the status types. See kernel/.
+export * from './kernel/index.js';
