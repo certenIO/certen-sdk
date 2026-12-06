@@ -16,6 +16,7 @@ import type { PrincipalSigner } from '../principal-entries.js';
 import { KERNEL_ERROR_CODES, encodeKernelHeader, kernelFail, kernelTxHash, type Hex } from './wire.js';
 import type { KernelIntent } from './build.js';
 import { kernelReviewRefuses, reviewKernelIntent, type KernelReviewContext, type KernelReviewFinding } from './review.js';
+import { checkKernelIntentForA, type KernelAOptions } from './lightclient.js';
 
 export interface KernelWriteResult {
   /** The Accumulate transaction hash: what identifies a kernel intent (and what the leaf binds). */
@@ -64,9 +65,12 @@ export function checkKernelSigningData(signingData: unknown, intent: KernelInten
 
 /**
  * Review, then sign and submit a kernel intent with the principal's key through the gateway's governance write_data route.
- * `identity` is the ADI the data account belongs to; `page` the signing key page.
+ * `identity` is the ADI the data account belongs to; `page` the signing key page. `lightClient` (verifier A's options, `KernelAOptions`):
+ * when given, `checkKernelIntentForA` must pass first (KERNEL_A_REFUSED otherwise).
  */
-export async function writeKernelIntent(client: CertenClient, a: { intent: KernelIntent; identity: string; page: string; signer: PrincipalSigner; review?: KernelReviewContext }): Promise<KernelWriteResult> {
+export async function writeKernelIntent(client: CertenClient, a: { intent: KernelIntent; identity: string; page: string; signer: PrincipalSigner; review?: KernelReviewContext; lightClient?: KernelAOptions }): Promise<KernelWriteResult> {
+  // Verifier A's limits first, when the intent is meant for it: nothing reaches the gateway that A would refuse for good.
+  if (a.lightClient) checkKernelIntentForA(a.intent, { ...(a.review?.now !== undefined ? { now: a.review.now } : {}), ...(a.review?.accountAuthorities ? { accountAuthorities: a.review.accountAuthorities } : {}), ...a.lightClient });
   const findings = reviewKernelIntent(a.intent, a.review ?? {});
   if (kernelReviewRefuses(findings)) {
     kernelFail(KERNEL_ERROR_CODES.refused, `the review refuses this kernel intent: ${findings.filter((f) => f.level === 'refuse').map((f) => `${f.rule}: ${f.message}`).join(' | ')}`, { findings });

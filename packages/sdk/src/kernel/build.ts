@@ -127,6 +127,18 @@ export interface KernelIntent {
   legs: KernelIntentLeg[];
 }
 
+/**
+ * Refuse an entry with an item of exactly 64 bytes (kernel section 2 rule 1; ZK light client STATEMENTS 14.1a I-3a): `[x, y]` and the one
+ * item `sha256(x) || sha256(y)` have the same entry hash, so such an entry has two readings. No real index or payload is 64 bytes.
+ */
+export function checkKernelItemLengths(items: (Hex | Uint8Array)[]): void {
+  for (const [i, it] of items.entries()) {
+    if (toBytes(it, `items[${i}]`, KERNEL_ERROR_CODES.index).length === 64) {
+      fail(KERNEL_ERROR_CODES.index, `item ${i} is exactly 64 bytes; no item of a kernel entry may be (kernel section 2 rule 1, I-3a)`, { rule: 'item_64_bytes', item: i });
+    }
+  }
+}
+
 const OP_KINDS: Record<string, 1 | 2 | 3> = { add: 1, remove: 2, set_helper: 3, '1': 1, '2': 2, '3': 3 };
 const ALLOWED_HEADER = new Set(['principal', 'memo', 'metadata']);
 const fail = kernelFail;
@@ -254,6 +266,7 @@ export async function buildKernelIntent(p: BuildKernelIntentParams): Promise<Ker
   });
   const index = encodeKernelIndex(legs);
   const items = [hex0x(index), ...legs.map((g) => g.payload)];
+  checkKernelItemLengths(items);
   return {
     account,
     accountId: kernelAccountId(account),
@@ -276,6 +289,7 @@ export function decodeKernelIntent(a: { account: string; items: (Hex | Uint8Arra
   const account = checkKernelUrl(a.account);
   if (!Array.isArray(a.items) || a.items.length === 0) fail(KERNEL_ERROR_CODES.index, 'no items');
   const items = a.items.map((it, i) => hex0x(toBytes(it, `items[${i}]`, KERNEL_ERROR_CODES.index)));
+  checkKernelItemLengths(items);
   const r = readKernelIndex(items[0]!);
   if (!r.ok) return fail(KERNEL_ERROR_CODES.index, `ill-formed kernel index: ${r.reason}`, { rule: r.rule });
   if (items.length !== 1 + r.legs.length) fail(KERNEL_ERROR_CODES.index, `the entry has ${items.length} items; the index names ${r.legs.length} legs, so it must have ${1 + r.legs.length} (D-11)`, { rule: 'D-11' });
