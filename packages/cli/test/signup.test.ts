@@ -90,7 +90,7 @@ function configOf(home: string): Record<string, unknown> | null {
  * 5s default. Shortening the floor to make tests faster would change production behaviour to suit
  * the tests, which is the wrong direction.
  */
-const POLL_CASE = 20_000;
+const POLL_CASE = 60_000; // the suite budget (vitest.config.ts): never stricter than the default
 
 function deviceGateway(polls: Array<Record<string, unknown>>): Handler {
   let index = 0;

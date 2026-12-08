@@ -102,7 +102,7 @@ function identity(over: Record<string, unknown> = {}): Record<string, unknown> {
 // at the deadline, never a duration. The explicit vitest timeout keeps process spawn overhead
 // from turning a passing assertion into a flake.
 const FAST = ['--poll-interval', '0.05', '--timeout', '0.02'];
-const SLOW_CASE = 20_000;
+const SLOW_CASE = 60_000; // the suite budget (vitest.config.ts): never stricter than the default
 
 describe('identity create --wait', () => {
   it('polls until the identity is active AND can sign, then reports the usable identity', async () => {
