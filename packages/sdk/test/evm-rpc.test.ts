@@ -131,6 +131,44 @@ describe('evmRpcCall', () => {
     }
   });
 
+  it('a node that closes its idle connections while this process is busy is still read: a read is resent once on a new connection', async () => {
+    // A node (or the proxy before it) closes a connection idle past its own timeout while telling the client it may keep it for a minute.
+    // When this process is busy past that timeout (a proof checked here, a loaded machine), the close is noticed only after the next call
+    // has been written to the dead connection, and the node answers with a reset. That is not a node that "could not be reached": `send`
+    // lost its effect check this way on a loaded machine, right after the proof check (EWA-F97 is the same failure in the gateway client).
+    // The race itself is timing (Linux loses it about once in twenty with a 50 ms idle timeout); its outcome is not, and that is what this node
+    // does every time: a call that arrives on a connection which has already carried one is answered with a reset, as a node that has just
+    // closed that connection for idleness answers it.
+    const used = new WeakSet<object>();
+    const n = await node((_c, res, req) => {
+      if (used.has(req.socket)) { req.socket.destroy(); return; }
+      used.add(req.socket);
+      res.setHeader('keep-alive', 'timeout=60');
+      ok(res, '0x14a34');
+    });
+    try {
+      for (let i = 0; i < 3; i++) {
+        expect(await readEvmChainId({ rpc: n.url }), `read ${i}`).toBe(84532);
+      }
+      // At least one read met a reset and was resent (the pool decides which connection each read takes), and no read was sent more than twice.
+      expect(n.seen.length).toBeGreaterThan(3);
+      expect(n.seen.length).toBeLessThanOrEqual(3 * 2);
+    } finally { await n.close(); }
+  });
+
+  it('a node that drops every connection is still unreadable after one resend, and a write-shaped method is never resent', async () => {
+    const drop = await node((_c, _res, req) => { req.socket.destroy(); });
+    try {
+      const err = await failure(evmRpcCall({ rpc: drop.url }, 'eth_chainId', []));
+      expect(err).toMatchObject({ code: 'EVM_RPC_UNREADABLE', message: expect.stringContaining('could not be reached') });
+      // One resend for a read, never a loop.
+      expect(drop.seen.length).toBeLessThanOrEqual(2);
+      drop.seen.length = 0;
+      await failure(evmRpcCall({ rpc: drop.url }, 'eth_sendRawTransaction', ['0x00']));
+      expect(drop.seen.map((s) => s.method)).toEqual(['eth_sendRawTransaction']);
+    } finally { await drop.close(); }
+  });
+
   it('classifies each way a node can fail', async () => {
     const run = async (handler: Parameters<typeof node>[0], extra: { timeoutMs?: number } = {}): Promise<CertenError> => {
       const n = await node(handler);

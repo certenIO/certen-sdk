@@ -31,7 +31,17 @@ Needs `@certen.io/proof-verify` `^0.6.0`.
 - A verified Midnight outcome's layer evidence states `recipientKind`, and `recipientEncryptionKey` for a shielded recipient.
 - `execute.transfer`'s funding check judges only the gas when a `tokenAddress` is named. The amount is then not in the native token.
 
+### Fixed
+- A read from the caller's own node (`evmRpcCall`: the chain id, a balance, a block header, `eth_call`, Midnight's `chain_get*`) is resent once,
+  on a new connection and within the same deadline, when the connection is dropped under it before any answer. A node, or the proxy before
+  it, closes a connection it has held idle; when this process was busy past that timeout, the next read was written to the dead connection
+  and reported as "could not be reached". `send --rpc` lost its effect check this way on a loaded machine, right after the proof check: the
+  receipt said `unreadable` where the node would have confirmed the transfer (EWA-F97 is the same failure, already fixed in the gateway
+  client). A method that is not a read is never resent.
+
 ### Tests
+- `test/evm-rpc.test.ts`: a node that resets every call arriving on a reused connection is still read, with at most one resend per read
+  (fails before the fix); a node that drops every connection is still unreadable after one resend, and `eth_sendRawTransaction` is sent once.
 - `test/midnight-chains.test.ts`: the Go shielded-address vector, its round trip, and the refusals (wrong network, wrong prefix, 32 or 65-byte
   payload, zero key, bad checksum); shielded and token legs stated from both intent shapes, and their refusals; a shielded pre-sign check passing,
   and refused for another encryption key or token.
