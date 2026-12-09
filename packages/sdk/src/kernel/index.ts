@@ -7,3 +7,4 @@ export * from './build.js';
 export * from './review.js';
 export * from './status.js';
 export * from './rpc.js';
+export * from './lightclient.js';

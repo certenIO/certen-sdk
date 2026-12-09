@@ -27,16 +27,21 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     /**
-     * ~4.5x the slowest measured case.
+     * ~3x the slowest measured case on the default budget.
      *
      * Every test in the CLI package pays a full Node startup (~320ms) plus HTTP round trips, and
      * files run in parallel, so scheduling load moves these numbers by more than the 13% of headroom
      * the default allowed. Generous enough that noise no longer reads as a broken test, tight enough
      * that a genuine hang still fails rather than stalling the run.
      *
+     * Remeasured (2026-12-08, node 24 on 4 Linux CPUs, the full suite, twice): the 20 s set when the
+     * slowest case was 4.35 s had become no margin. 46 tests on the default budget ran 12-20.7 s, among
+     * them a receipt built twelve ways with a proof check each (18.4 and 20.6 s) and a `send --rpc`
+     * then `receipt` refresh (19.0 and 20.0 s); both timed out once at exactly 20 s.
+     *
      * A flaky suite is worse than a slow one: it teaches people to re-run instead of read.
      */
-    testTimeout: 20_000,
-    hookTimeout: 20_000,
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
   },
 });

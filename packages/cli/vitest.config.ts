@@ -14,11 +14,12 @@ export default defineConfig({
      * passing test over, which is exactly what `doctor.test.ts` did: it failed in a full run and
      * passed alone.
      *
-     * 20s is ~4.5x the measured worst case, so a genuine slowdown still fails rather than hanging
-     * the suite, but scheduling noise no longer reads as a broken test. A flaky suite is worse than
-     * a slow one: it trains people to re-run instead of read.
+     * 20s was ~4.5x that worst case. Remeasured (2026-12-08, the root config says how): tests on the
+     * default budget now run up to 20.7 s on 4 Linux CPUs, so 60 s, ~3x, as the root has. A genuine
+     * slowdown still fails rather than hanging the suite, but scheduling noise no longer reads as a
+     * broken test. A flaky suite is worse than a slow one: it trains people to re-run instead of read.
      */
-    testTimeout: 20_000,
-    hookTimeout: 20_000,
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
   },
 });

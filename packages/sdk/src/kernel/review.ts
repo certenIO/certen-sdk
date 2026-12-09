@@ -17,7 +17,8 @@
  * | `kernel_no_code` | a leg's kernel has no code on its chain (the builder refuses such a leg; review shows it) | warn |
  * | `window` | less than 1 h of a leg's window left: warn; after notAfter: refuse | warn / refuse |
  * | `header_forbidden` | header fields D-2 forbids | refuse |
- * | `index_rules` | the index, the item shape or a payload breaks a rule | refuse |
+ * | `index_rules` | the index, the item shape or a payload breaks a rule (an item of exactly 64 bytes included) | refuse |
+ * | `own_authority` | the data account's own authority list, when supplied, is empty (inherited) or has no enabled entry | refuse |
  *
  * The release list is data the owner publishes (kernel-spec `release/LAUNCH_SETS.md`). None is published yet: this SDK ships no
  * addresses and takes the list as an argument.
@@ -27,13 +28,14 @@ import {
   address20, hash32, type Hex, type KernelCall, type KernelOp,
 } from './wire.js';
 import { decodeKernelIntent, type KernelIntent, type KernelIntentCall } from './build.js';
+import { kernelOwnAuthorityProblem } from './lightclient.js';
 import { keccak256 } from '../execution-proof.js';
 import { bytesToHex, utf8 } from '../bytes.js';
 import { CertenError } from '../errors.js';
 
 export type KernelReviewRule =
   | 'control_change' | 'verifier_not_released' | 'release_list_missing' | 'call_defaults' | 'control_pending' | 'moment_sensitive'
-  | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules' | 'account_busy';
+  | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules' | 'account_busy' | 'own_authority';
 
 export interface KernelReviewFinding {
   rule: KernelReviewRule;
@@ -77,6 +79,11 @@ export interface KernelReviewContext {
   openWritesOnAccount?: { txHash?: string }[];
   /** Whether a change of this data account's authorities is pending or about to be sent. */
   authorityChangePending?: boolean;
+  /**
+   * This data account's OWN authority list as read from Accumulate (`readKernelAccountAuthorities`). When given, an empty list (the
+   * account inherits) or one with no enabled entry is refused: verifier A never certifies such an account's intents (STATEMENTS 14.2 K-1).
+   */
+  accountAuthorities?: { url?: string | null; disabled?: boolean | null }[] | null;
 }
 
 /** KERNEL_SPEC.md table 3.4, as a signing tool must show it before any control intent. */
@@ -174,6 +181,11 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
     const why = [open.length ? `${open.length} other write(s) to ${it.account} are still open` : '',
       context.authorityChangePending ? `a change of ${it.account}'s authorities is pending` : ''].filter(Boolean).join(' and ');
     out.push({ rule: 'account_busy', level: 'warn', message: `${why}; the validators refuse a kernel intent whose block holds another write to its account, or whose account's authorities change before they read it. Send it alone and change authorities only after it settles` });
+  }
+
+  if (context.accountAuthorities !== undefined && context.accountAuthorities !== null) {
+    const p = kernelOwnAuthorityProblem(context.accountAuthorities);
+    if (p) out.push({ rule: 'own_authority', level: 'refuse', message: `${it.account}: ${p}` });
   }
 
   // carry the building tool's explicit marks (only these come from the object rather than the bytes)

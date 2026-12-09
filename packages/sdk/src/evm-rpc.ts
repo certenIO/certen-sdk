@@ -31,6 +31,18 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 /** Every answer this module asks for is a few hundred bytes. Anything past this is not one, and is not read to the end. */
 const MAX_RESPONSE_CHARS = 200_000;
 
+/**
+ * The methods this module may send twice: reads, which change nothing on the node however often they arrive. Every call made through
+ * `evmRpcCall` today is one of these; a method outside this set (a transaction submission) is never resent.
+ */
+const READ_METHOD = /^(?:eth_(?:chainId|blockNumber|call|getBalance|getCode|getStorageAt|getBlockByNumber|getBlockByHash|getTransactionByHash|getTransactionReceipt|getLogs|getProof)|net_version|chain_get[A-Za-z]+)$/;
+
+/** The connection was dropped under the request before any answer: what a node that had just closed a pooled connection for idleness does. */
+function droppedConnection(err: unknown): boolean {
+  const code = (err as { cause?: { code?: unknown } } | null)?.cause?.code ?? (err as { code?: unknown } | null)?.code;
+  return code === 'UND_ERR_SOCKET' || code === 'ECONNRESET' || code === 'EPIPE';
+}
+
 function fail(message: string, code: string, details?: Record<string, unknown>): never {
   throw new CertenError(message, 0, code, details ? { details } : undefined);
 }
@@ -68,14 +80,25 @@ export async function evmRpcCall(options: EvmRpcOptions, method: string, params:
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let text: string;
+  const post = (): Promise<Response> => doFetch!(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    redirect: 'error',
+    signal: controller.signal,
+  });
   try {
-    const res = await doFetch!(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-      redirect: 'error',
-      signal: controller.signal,
-    });
+    let res: Response;
+    try {
+      res = await post();
+    } catch (err) {
+      // A node (or the proxy before it) closes a connection it has held idle past its own timeout. When this process was busy past that
+      // timeout (a proof checked here, a loaded machine), the close is noticed only after the next call has been written to the dead
+      // connection, and it fails with the connection dropped and no answer. A READ is resent once, on a new connection, within the same
+      // deadline: repeating it changes nothing on the node. Anything else, and a second drop, is reported as before.
+      if (controller.signal.aborted || !READ_METHOD.test(method) || !droppedConnection(err)) throw err;
+      res = await post();
+    }
     if (!res.ok) fail(`certen: the node at ${host} answered HTTP ${res.status} to ${method}.`, 'EVM_RPC_UNREADABLE', { host, method, status: res.status });
     text = await res.text();
   } catch (err) {

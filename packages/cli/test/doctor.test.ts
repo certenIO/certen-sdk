@@ -223,7 +223,7 @@ describe('certen chains', () => {
     } finally {
       await stub.close();
     }
-  }, 20_000);
+  }, 60_000);
 
   it('reports an unknown chain as a failed lookup, not a broken gateway', async () => {
     const stub = await stubGateway(healthy());

@@ -22,6 +22,9 @@ export type { BeforeSign } from './resources/execute.js';
 // Kernel intents: review, then sign and submit through the governance write_data route (Node: the signing check needs proof-verify). See kernel/write.ts.
 export { writeKernelIntent, checkKernelSigningData } from './kernel/write.js';
 export type { KernelWriteResult } from './kernel/write.js';
+// Kernel data accounts created with their OWN authority (verifier A's OWN_AUTHORITY), signed through the governance route. See kernel/setup.ts.
+export { planKernelAccounts, setupKernelAccounts, warmUpKernelAccount, KERNEL_ACCOUNT_PLAN_INVALID, KERNEL_WARM_UP_ITEM } from './kernel/setup.js';
+export type { KernelAccountPlan, KernelAccountPlanParams, KernelAccountPlanned, KernelAccountSetupResult } from './kernel/setup.js';
 export { agentEnrollmentState, agentAuthorityOperation, agentBookDisableOperation, isUnderAdi } from './agent-enrollment.js';
 export { buildPrincipalEntry, canonicalJson, coreVerdict, PRINCIPAL_ENTRY_REFUSED_BY_CORE, entryHash, entryTag, envelopeDigestHex, issueGrant, issueMandate, registerAgent, taggedPreimage, writePrincipalEntry, ENTRY_TAGS, PRINCIPAL_ACCOUNTS, PRINCIPAL_ENTRY_MALFORMED, PRINCIPAL_ENTRY_NOT_PRINCIPALS, PRINCIPAL_PAGE_INVALID, PRINCIPAL_WRITE_UNSIGNED } from './principal-entries.js';
 export type { PrincipalEntry, PrincipalEntryKind, PrincipalSigner, PrincipalWriteResult } from './principal-entries.js';

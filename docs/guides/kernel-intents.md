@@ -72,6 +72,53 @@ shared derivation vectors byte for byte.
 
 The review re-derives everything from the intent's items before judging, so it reviews the bytes that will be signed.
 
+## Verifier A, the ZK light client
+
+Verifier A (accumulate-zk-lightclient, `docs/INTEGRATION.md`) certifies a leaf only when its proof carries `OWN_AUTHORITY` (4) and
+`KERNEL_URL` (8). Several shapes execute on Accumulate and are still refused by A for good, so the SDK refuses them before signing.
+
+**Accounts.** A data account created without authorities inherits its identity's, and A never certifies its intents. Create the kernel's
+accounts with their own authority:
+
+```ts
+import { setupKernelAccounts, warmUpKernelAccount, readKernelAccountAuthorities } from '@certen.io/sdk';
+
+await setupKernelAccounts(client, { identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', principal: 'kernel', control: 'kernel-control', signer });
+// once the creation has executed, and never in the same block as an intent:
+await warmUpKernelAccount(client, { identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', principal: 'kernel', signer });
+```
+
+Each `create_data_account` goes through the governance route; the transaction the gateway returns must carry exactly the authority list
+`[<identity>/<book>]` in its body, so a `CreateDataAccount` that would inherit is never signed. An account that already exists is read
+(`accumulateRpc`) and refused if it inherits, with the remedy (`add_authority` with `account_url` the data account). The warm-up gives the
+account a main-chain entry in an earlier block than the first intent, as the Kermit driver does. `planKernelAccounts` returns the same
+operations without sending anything. `checkKernelAuthorityOperations(account, currentList, ops)` refuses any later `remove_authority` or
+`disable_authority` that would leave the account without an enabled authority of its own.
+
+**Intents.** `buildKernelIntentForA` (build, then `checkKernelIntentForA`), or `writeKernelIntent(..., { lightClient: {...} })`, refuse:
+
+| Rule | Refused |
+|---|---|
+| `item_64_bytes` | an item of exactly 64 bytes (also refused by `buildKernelIntent` and `decodeKernelIntent` for every kernel intent) |
+| `item_shape`, `leg_count` | anything but `[index, payload 1..n]`, 1 to 16 legs |
+| `chain_id`, `chain_not_allowed`, `duplicate_chain` | a chain id that is not positive; a chain outside `allowedChainIds` (default `KERNEL_A_TESTNET_CHAIN_IDS`: 11155111, 84532, 421614, 2017); two legs on one chain unless `allowSameChainLegs` |
+| `principal_spelling`, `network_host` | a header principal not byte for byte the account in the kernel grammar; an account on `acme`, `dn.acme`, `unknown`, `unknown.acme` or `bvn-*` |
+| `header_forbidden` | a header field other than principal, initiator, memo, metadata |
+| `window_past_header_limit`, `proving_room` | `notAfter` more than 7 days after now; less than `minProvingRoomS` (default 6 h) left for capture, proving and relaying |
+| `own_authority_unknown`, `own_authority_missing` | the data account's own list not supplied (`accountAuthorities`, from `readKernelAccountAuthorities`), empty (inherited), or with no enabled entry |
+
+`reviewKernelIntent` also refuses (`own_authority`) when the tool passes `accountAuthorities` and the account inherits.
+
+The SDK rebuilds the four-leg Kermit intent `0e9c1ab5…0c3c` byte for byte (`test/kernel-lightclient.test.ts`, fixture
+`test/fixtures/kernel/zklc-k2.json`): every item equals the committed entry and the transaction hash recomputes. To reproduce an entry of
+`tools/devnet/build_intent.py`, pass its window (`notBefore = now`, `notAfter = now + window`) and each call's `minGas: 0, checkReturn: false`.
+
+What a signing tool cannot decide alone: that no other write to the account lands in the same block (send one intent at a time; the review
+warns with `account_busy` when it knows of another), that a capture is taken within the node's state retention (minutes on Kermit), and
+that someone proves and relays before `notAfter`. The kernel's rule that the control account's authorities differ from the principal's
+cannot be met through the gateway, which names the identity's own book on every account it creates; the review warns
+(`control_authorities_equal`) on control intents.
+
 ## No release list is published yet
 
 The release list (per chain: the verifiers offered, `{ address, codeHash, name }`, and the kernel creation code hash) is data the
