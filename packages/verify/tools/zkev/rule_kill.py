@@ -23,11 +23,16 @@ lists = {"release": json.load(open(lst))}
 for f in os.listdir(os.path.join(fix, "release-lists")):
     lists[f[:-5]] = json.load(open(os.path.join(fix, "release-lists", f)))
 bases = {f[:-5]: json.load(open(os.path.join(fix, "bases", f))) for f in os.listdir(os.path.join(fix, "bases"))}
-vectors = json.load(open(os.path.join(fix, "core-vectors.json"))) + json.load(open(os.path.join(fix, "step-vectors.json")))
+vectors = json.load(open(os.path.join(fix, "core-vectors.json"))) + json.load(open(os.path.join(fix, "step-vectors.json"))) + json.load(open(os.path.join(fix, "ends-vectors.json")))
 row = next(r for r in lists["release"]["releases"][0]["deployments"] if r["chainId"] == "84532")
 
 
 def run(v, of=ref):
+    if "leftAt" in v:
+        try:
+            return of.judge_ends(v)
+        except Exception as e:
+            return "no answer", type(e).__name__
     if "steps" in v:
         try:
             return of.judge_steps(v, row)
@@ -151,7 +156,25 @@ ALTERED = [
     ("a new verifier goes to the end of the list", 'now[now.index(EMPTY)] = (who, unhex(y["codeHash"]))', 'now = [x for x in now if x != EMPTY] + [(who, unhex(y["codeHash"]))]\n                now += [EMPTY] * (4 - len(now))'),
     ("all additions, then all removals", 'for y in x["changes"]:', 'for y in sorted(x["changes"], key=lambda y: "remove" in y):'),
     ("the verifiers are compared without their order", 'need(ks["set"] == h.sets[-1]', 'need(sorted(ks["set"]) == sorted(h.sets[-1])'),
-    ("only the first state is checked", 'for a in adds]\n        need(parent', "for a in adds[:1]]\n        need(parent"),
+    ("only the first state is checked", 'for a in adds]\n        check_times(', "for a in adds[:1]]\n        check_times("),
+    ("the rule of Adiri on every chain", "    if chain == ADIRI:\n        first", "    if True:\n        first"),
+    ("the ends need not be known", 'S.rests_on("an end of the chain\'s epoch", x)', "pass"),
+    ("missing ends are passed over", 'S.unver("epoch_ends", "epoch_edges_missing", "the ends of the chain\'s epoch %d are not shown" % D["epoch"])', "pass"),
+    ("a leg time is enough without the window", 'up = lambda x: x["timestamp"] >= born and x["timestamp"] > leg["notAfter"]', 'up = lambda x: x["timestamp"] >= born'),
+    ("the window is enough without the leg time", 'up = lambda x: x["timestamp"] >= born and x["timestamp"] > leg["notAfter"]', 'up = lambda x: x["timestamp"] > leg["notAfter"]'),
+    ("no end before when the kernel left long ago", '(left is not None and left < D["number"]) or was_up or', "was_up or"),
+    ("no end before when the parent was past the window", "or was_up or parent", "or parent"),
+    ("no end before when D is older than its parent", ' or parent["timestamp"] > D["timestamp"])', ")"),
+    ("an end before in epoch 0", 'ask_before = D["epoch"] > 0 and (', "ask_before = ("),
+    ("no end after for a moved epoch", "ask_after = not moved or (was_up and not first)", "ask_after = not moved"),
+    ("an end after although D is the first of its epoch", "(was_up and not first)", "was_up"),
+    ("the parent counts although the kernel was not there", 'was_up = moved and h.blocks[0]["hash"] != D["hash"] and up(parent)', "was_up = moved and up(parent)"),
+    ("the left epoch of the last block before counts below the leg time", 'left > a["number"] or a["timestamp"] < born', 'left > a["number"]'),
+    ("left in the last block of the epoch before is later", 'left > a["number"] or', 'left >= a["number"] or'),
+    ("time alone decides at the parent on Adiri", '    if chain == ADIRI and now == "epoch_moved" and before != "epoch_moved":\n        before = None', "    if False:\n        before = None"),
+    ("the parent's epoch does not count on Adiri", 'now == "epoch_moved" and before != "epoch_moved"', 'now == "epoch_moved"'),
+    ("a first block is never older than its parent", 'or (chain == ADIRI and D["epoch"] > 0), "block_time_invalid"', ', "block_time_invalid"'),
+    ("epoch 0 has a first block older than its parent", '(chain == ADIRI and D["epoch"] > 0)', "chain == ADIRI"),
     ("a state on a leg that ran is allowed", 'a["kind"] != "state" or v["outcome"]["status"] == "not_executed"', "True"),
 ]
 source = open(os.path.join(HERE, "zkev_ref.py"), encoding="utf-8").read()

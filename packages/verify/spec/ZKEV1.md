@@ -1,6 +1,6 @@
 # zkev/1: evidence for one leg of a kernel intent
 
-Draft 7, 2026-12-19. It follows section 11 of C07's draft 7. C07 review 6 froze items 1 to 11 and 13 to 23 of that section, and item 12 for every chain but 2017 (Adiri). **This text itself has not been reviewed.** Item 24, the ends of an Adiri epoch, is not in it. The published form of the release list is a proposal (`RELEASE-LIST-PROPOSAL.md`). Programme VR, child C08, phase OV-1.
+Draft 7, 2026-12-19. It follows section 11 of C07's draft 7. C07 review 6 froze items 1 to 11 and 13 to 23 of that section, and item 12 for every chain but 2017 (Adiri). **This text itself has not been reviewed.** Item 24, the ends of an Adiri epoch (7.4 "Adiri"), is in it but waits for review 7 and may change. The published form of the release list is a proposal (`RELEASE-LIST-PROPOSAL.md`). Programme VR, child C08, phase OV-1.
 Law: VR `DESIGN.md` 3, 4, 6, 7; `children/C08`; OV runbook OV-1; lead decisions on C07 C5, C6, C9.
 Sources: LC = accumulate-zk-lightclient `dcce98ac`, KS = certen-contracts `b8a2b693` (`kernel-spec/`), ST = LC `spec/STATEMENTS.md`, SB = LC `spec/SPEC-B-accumulate.md`.
 Companions: `public-inputs.md` (both proof systems), `zkev1.schema.json`, `release.schema.json`, `refusals.json` (the names), `REFUSALS.md` (the same, as a table).
@@ -27,7 +27,8 @@ The answer rests on these blocks, and lists them (`blocks`, section 8):
 - D, the deciding block;
 - W, the block of the state, when there is a `state` addition (9.2);
 - the block of every event in the file: the creation of the kernel, every CONTROL, the first proofs and the runs;
-- the block of every `records` file (9.4).
+- the block of every `records` file (9.4);
+- the four blocks of `epochEnds` (7.4, Adiri).
 
 A header can be made up, and only its number says on which side of D an event is. So an event counts only when its block is authenticated. D's parent needs nothing, as D names it. A step needs nothing: a direct one is proven by itself, and a wrapped one by its hop (9.5). The block of a CONTROL is the one that the core names.
 
@@ -276,7 +277,7 @@ That the `changes` and the block are the true ones is shown by the receipt of ea
 Every one of these blocks is authenticated (1.1), so the logs are the kernel's own and the sets are proven. The salt is in no log: the epoch proves it.
 Everything wrong in this part is `refused{epoch_history}`.
 
-**Times.** D is not older than its parent: else `refused{block_time_invalid}`.
+**Times.** D is not older than its parent: else `refused{block_time_invalid}`. On Adiri above epoch 0 this is judged further down.
 
 **Reasons (C07 C2, C4).** At the end of a block with time t the leg is dead for the first of these that is true:
 
@@ -299,6 +300,29 @@ One block earlier is enough: a dead leg stays dead, as long as block times do no
 
 `parent` is never `null`.
 
+**Adiri (chain 2017): the ends of an epoch. NOT FROZEN, waits for C07 review 7.** The chain's epoch of a block is the first 4 of the 8 bytes of its header's `nonce`. Inside an epoch, block time does not run back. The first block of an epoch may be earlier than the block before it. So a leg whose window has passed in one epoch could still run in the next. Therefore, on this chain only, **D is the lowest block that is dead for good**: C2 holds there, and the kernel had left the leg's epoch by the end of it, or the first block of the next epoch of the chain has a time above `notAfter` and at or above T.
+
+What must be shown is in `epochEnds` of the `state` addition (9.2): `{"after":[…],"before":[…]}`, with E the epoch of D:
+- `before`: the last block of E-1 and the first of E;
+- `after`: the last block of E and the first of E+1.
+
+Below, a time is *too late* when it is above `notAfter` and at or above T. The parent counts only when the kernel was not created in D. `left` is the block in which the kernel left the leg's epoch. D is *first* when the second header of `before` is D.
+
+| | Needed when |
+|---|---|
+| `after` | the reason is not `epoch_moved`; or it is, the parent's time is too late, and D is not first |
+| `before` | E is above 0, and: `left` is before D; or the parent is later than D; or the reason is `epoch_moved` and the parent's time is too late |
+
+Neither is needed, or the chain is another one: `epochEnds` is `null`, else `epoch_edges`. One is needed and `epochEnds` is `null`: `unverifiable{epoch_edges_missing}`. A list that nobody needs is `[]`. A pair has the numbers n and n+1, the second names the first as its parent, and their epochs are the two named above. Else `epoch_edges`.
+
+Then, in this order:
+1. D is older than its parent and is not first: `block_time_invalid`;
+2. `after`, for a reason of the window: the first block of E+1 is not too late: `block_time_invalid`, the leg can still run. For `epoch_moved`: it is too late: `canonical_choice`, the parent was dead for good;
+3. D is first, the reason is `epoch_moved`, and the times of the parent and of D are both too late: `canonical_choice`, the last block of E-1 was dead for good;
+4. `before`, and the kernel had left the epoch by the last block of E-1, whose time is at or above T: `canonical_choice`.
+
+The rule for the parent above is narrower here: with the reason `epoch_moved`, a parent at which only the window had passed is judged by these four. An equal answer for every time and block is shown by random histories (`test_zkev.py`), and the rule reads a real epoch of the chain.
+
 ### 7.5 Effects
 `no_effect_declared` for an executed leg, `not_executed` otherwise. If the release names an asserter and a call in the payload targets it, this version answers `unverifiable{effects_format}`: it never says "no effect" when there is one.
 No declared slot is part of the answer or of the entry (lead decision, 2026-12-19).
@@ -306,7 +330,7 @@ No declared slot is part of the answer or of the entry (lead decision, 2026-12-1
 ## 8. Order of checks and the answer
 
 The first failure in this order names the reason, so that all implementations agree:
-1. `too_large`, `format` 2. additions are known (`addition_unknown`) and name this core (`addition_core`) 3. release, chain 4. intent and leg (7.1) 5. kernel address and source 6. D's header, `parent`, release in force 7. outcome: 7.3, or for a leg that did not run in the order of C07 11: W, the two times, the creation, the history by D, for each state checks 1 and 2 of 9.2, the receipts of the CONTROLs (9.3), for each state check 3, the run of `afterTx` (check 4), the floor, the reason, the parent 8. adapter, anchor, light client; for each state the records (check 5); the status against the set or the log 9. the event of the proof 10. statement words in order, proof A, proof B 11. the update path, each backfill path, each named height, what is not needed, `leg_time`, `time_rule` 12. for each state checks 6 to 8 of 9.2 13. effects 14. `finality` additions 15. blocks (1.1), then what the caller asked for.
+1. `too_large`, `format` 2. additions are known (`addition_unknown`) and name this core (`addition_core`) 3. release, chain 4. intent and leg (7.1) 5. kernel address and source 6. D's header, `parent`, release in force 7. outcome: 7.3, or for a leg that did not run in the order of C07 11: W, the two times, the creation, the history by D, for each state checks 1 and 2 of 9.2, the receipts of the CONTROLs (9.3), for each state check 3, the run of `afterTx` (check 4), the floor, the reason, the parent, for each state the ends of the epoch (7.4, Adiri) 8. adapter, anchor, light client; for each state the records (check 5); the status against the set or the log 9. the event of the proof 10. statement words in order, proof A, proof B 11. the update path, each backfill path, each named height, what is not needed, `leg_time`, `time_rule` 12. for each state checks 6 to 8 of 9.2 13. effects 14. `finality` additions 15. blocks (1.1), then what the caller asked for.
 
 An `unverifiable` is recorded and checking goes on where it can. The top answer is `refused` if any check refused, else `unverifiable` if any is (`block_authentication` before the others, then the first in order), else `verified`. A crash or an internal error is never an answer: it must not exit as `verified` (exit codes: 0 verified, 1 refused, 2 unverifiable, 3 no answer).
 
@@ -338,7 +362,7 @@ An `unverifiable` is recorded and checking goes on where it can. The top answer 
 One for each block of 1.1 that is shown to be final. `evidence` is a CFE1 container, judged by the existing finality registry against that block's (chain id, number, hash). Its kind, chain, level and block must match, else `refused{finality_invalid}`. A proof for a block on a fork names another hash and is refused there. A level the chain does not have is refused, and so is evidence for a block that the answer does not rest on.
 
 ### 9.2 `state`
-`{"block":<header RLP>,"core":<hash>,"format":"zkev-add/1","kind":"state","later":{"afterRun":Inclusion|null,"epochs":[Epoch],"legRun":Inclusion|null,"proofs":[{"adapter","event":Inclusion}]},"nodes":[]}`
+`{"block":<header RLP>,"core":<hash>,"epochEnds":null|{"after":[header RLP],"before":[header RLP]},"format":"zkev-add/1","kind":"state","later":{"afterRun":Inclusion|null,"epochs":[Epoch],"legRun":Inclusion|null,"proofs":[{"adapter","event":Inclusion}]},"nodes":[]}`
 
 `block` is the header of **W: any final block at or after D**. `nodes` are proofs under its state root. `later` shows what happened after D and up to W, and nothing else. Anyone can make such an addition, on any day, from an ordinary node. Two people get other additions and the same core. **One core can have several**, with different W. A verifier checks each one in the file: a false one is not excused by a true one.
 
@@ -468,8 +492,8 @@ Not stopped, and said in the answer: Accumulate's consensus or the target chain'
 
 | Item | State |
 |---|---|
-| C07 draft 7, section 11 | taken in: items 1 to 23. For item 4, one finality addition stands for one block (lead decision) |
-| **Item 24**, the ends of an Adiri epoch | waits for C07 review 7. Until it is in, a leg on chain 2017 that did not run is judged here by the rules of the other chains, **and those are too weak there**: the answer may name a block after which the leg can still run. No such answer may be used |
+| C07 draft 7, section 11 | taken in: items 1 to 24. For item 4, one finality addition stands for one block (lead decision) |
+| **Item 24**, the ends of an Adiri epoch | built as C07 draft 7, 1.2 has it. Review 7 may change it, so no answer for a leg on chain 2017 that did not run may be used yet |
 | The published form of the release list | proposed in `RELEASE-LIST-PROPOSAL.md`, not approved |
 | A hash used by D for something else | when another verifier used the leg's hash by D, the leg did not run and the replay slot is 1 at D. No core can show an outcome: `refused{replay_slot_set}`. Accepted by the lead: there is no entry, and the writer's state is `foreign_leaf` |
 | V6 adapters (P_gov v2) | not in this format (VR-F36). A statement for them does not exist yet |

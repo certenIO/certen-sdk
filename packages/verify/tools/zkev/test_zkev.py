@@ -283,6 +283,69 @@ class Attack1RealBlocks(unittest.TestCase):
             self.assertFalse(ref.read_record(State(h["state"], Nodes(x["state"]["nodes"], c)), rows[c], b"\x11" * 32, True)["exists"])
 
 
+class AdiriEpochs(unittest.TestCase):
+    """7.4, the ends of an Adiri epoch"""
+    LIVE = json.load(open(os.path.join(HERE, "sources", "live-epochs.json")))
+
+    def test_real_blocks(self):
+        """a finished epoch of the real chain: the rule reads its ends, and refuses them for a block of another epoch"""
+        x, read = self.LIVE, lambda raw: ref.read_header(raw, "live")
+        heads = {k: [read(h) for h in x[k]] for k in ("before", "after", "inside")}
+        self.assertEqual([[h["epoch"] for h in heads[k]] for k in ("before", "inside", "after")],
+                         [[x["epoch"] - 1, x["epoch"]], [x["epoch"]] * 2, [x["epoch"], x["epoch"] + 1]])
+        parent, D = heads["inside"]
+        leg, h = {"epoch": ref.ZERO, "notAfter": D["timestamp"] - 1, "afterTx": ref.ZERO}, ref.History([], {"number": 1, "hash": b"created"})
+        for block, before, ends, want in ((D, parent, {"before": [], "after": heads["after"]}, None),
+                                          (D, parent, {"before": heads["before"], "after": heads["after"]}, "epoch_edges"),
+                                          (D, parent, {"before": [], "after": heads["before"]}, "epoch_edges"),
+                                          (heads["after"][0], D, {"before": [], "after": heads["after"]}, None),
+                                          (heads["before"][1], heads["before"][0], {"before": [], "after": heads["after"]}, None),
+                                          (heads["after"][1], D, {"before": [], "after": heads["after"]}, "epoch_edges")):
+            S = ref.Session()
+            try:
+                ref.check_ends(ends, "window_passed", leg, 1, block, before, h, ref.ADIRI, S)
+                got = None
+            except Refused as e:
+                got = e.reason
+            self.assertEqual((got, S.unverifiable), (want, []))
+
+    def test_one_block_in_every_history(self):
+        """random histories of five epochs whose starts may run back. An oracle that sees the whole history names the one block from which on the leg
+        can never run, by the time alone or because the kernel had left its epoch. The rule sees D, the block before it and the ends of D's epoch, and must take that block with that reason and no other"""
+        rng, tried, back = random.Random(20261219), 0, 0
+        for _ in range(6000):
+            blocks, ends = [], [rng.randrange(20)] * 2  # ends: the last time of the last epoch and of the one before it
+            for e in range(5):
+                t = rng.randrange(ends[-2] + 1, ends[-1] + 8) if e else ends[-1]
+                times = sorted(rng.randrange(t, t + 12) for _ in range(rng.randrange(4)))
+                times = [t] + times
+                times[-1] = max(times[-1], ends[-1] + 1)
+                back += e > 0 and t < ends[-1]
+                blocks += [[len(blocks) + i + 1, t, e] for i, t in enumerate(times)]
+                ends.append(times[-1])
+            blocks = [[n, "b%d" % n, "b%d" % (n - 1), t, e] for n, (_, t, e) in enumerate(blocks, 1)]
+            number, time = len(blocks), lambda n: blocks[n - 1][3]
+            born, T, N = rng.randrange(1, number), rng.randrange(60), rng.randrange(60)
+            left = rng.choice([0, rng.randrange(born, number + 1)])
+            late = lambda n: time(n) > N and time(n) >= T  # too late for the leg
+            true = next((n for n in range(born, number + 1) if time(n) >= T and ((left and left <= n) or all(late(m) for m in range(n, number + 1)))), None)
+            reason = true and ("epoch_moved" if left and left <= true else "window_passed")
+            pair = lambda e: next([blocks[i], blocks[i + 1]] for i in range(number - 1) if (blocks[i][4], blocks[i + 1][4]) == (e, e + 1))
+            for n in range(max(born, 2), number + 1):
+                e = blocks[n - 1][4]
+                if e == 4:
+                    continue  # nothing after it is known
+                a, b = pair(e), pair(e - 1) if e else []
+                for why in ("epoch_moved", "window_passed"):
+                    v = {"block": blocks[n - 1], "parentTime": time(n - 1), "reason": why, "created": born, "leftAt": left if left <= n else 0, "notAfter": N, "time": T}
+                    said = [ref.judge_ends(dict(v, ends=x))[0] for x in [None, {"after": a, "before": []}, {"after": [], "before": b}, {"after": a, "before": b}][:4 if b else 2]]
+                    self.assertEqual("verified" in said, (n, why) == (true, reason), (v, blocks, true, reason, said))
+                    self.assertLess(said.count("verified"), 2)  # one set of ends fits, no other
+                    tried += 1
+        self.assertGreater(back, 1000)
+        print("histories: %d blocks and reasons, %d epochs that start before the one before ended" % (tried, back))
+
+
 class KernelCalls(unittest.TestCase):
     """which calls of the kernel are direct (7.3, C07 review B4)"""
     @classmethod

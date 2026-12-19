@@ -500,9 +500,10 @@ def is_kernel_call(tx, kernel, kind):
 def decode_header(raw):
     f = rlp_decode(raw)
     if not isinstance(f, list) or not 15 <= len(f) <= 32 or any(not isinstance(x, bytes) for x in f) \
-            or [len(f[i]) for i in (0, 3, 4, 5)] != [32] * 4:
+            or [len(f[i]) for i in (0, 3, 4, 5)] != [32] * 4 or len(f[14]) != 8:
         raise ValueError("not a block header")
-    return {"hash": keccak(raw), "parent": f[0], "state": f[3], "txs": f[4], "receipts": f[5], "number": uint(f[8]), "timestamp": uint(f[11])}
+    return {"hash": keccak(raw), "parent": f[0], "state": f[3], "txs": f[4], "receipts": f[5], "number": uint(f[8]), "timestamp": uint(f[11]),
+            "epoch": int.from_bytes(f[14][:4], "big")}  # `epoch`: on Adiri only
 
 
 def decode_envelope(raw):

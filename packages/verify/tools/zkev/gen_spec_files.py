@@ -45,6 +45,7 @@ kernel_not_created|7.4|the kernel is younger than the deciding block
 after_tx_unproven|7.4, 9.2|the run of `afterTx` is not this kernel's event for it, is not shown, or is shown by the deciding block and comes after it
 before_leg|7.4|the deciding block is older than the leg
 leg_time|6.4|`leg.time` is not the time of the header that the statement names
+epoch_edges|7.4|the ends of an Adiri epoch are not two pairs of neighbouring blocks at the ends of the epoch of the deciding block, or one is there that nobody asks for, or on another chain
 canonical_choice|6.5, 7.4|true, but an earlier block or another row of the release is the one to show
 authorization_status|6.5|the anchors, the event or the verifier set say something else
 authorization_form|6.5|fields that do not belong to this status, or that are missing
@@ -89,7 +90,7 @@ header_fork|9.2|the steps and the light client give different headers
 header_hash|6.4|the statement names another header hash
 time_rule|6.4|the leg's window ends more than 7 days after the header
 state_before_block|9.2|the state is of a block before the deciding one, or of another with its number
-block_time_invalid|7.4|the deciding block is older than the block before it
+block_time_invalid|7.4|on Adiri also: the leg can still run in the next epoch of the chain. Elsewhere: the deciding block is older than the block before it
 state_events|9.2|an element of `later` is wrong or not needed
 proof_event_missing|9.2|an anchor holds a record, and its first event is not shown
 finality_invalid|9.1|the finality evidence does not hold, or is for a block that the answer does not rest on
@@ -98,6 +99,7 @@ U='''too_large|2.1|the file or a list of nodes is larger than this verifier take
 state|9.2|a leg that did not run without a state proof, or a node is missing
 segment_missing|6.4, 9.6|nobody gave the file of a segment
 control_receipt_missing|9.3|nobody gave the receipt of a CONTROL
+epoch_edges_missing|7.4|the ends of the epoch of the deciding block on Adiri are not shown
 step_record_missing|6.4, 9.4|nothing shows that the light client holds the header of a wrapped step
 step_hop_missing|6.4, 9.5|no proofs lead to the header of a wrapped step
 effects_format|7.5|the release has an effect format that this version cannot read
@@ -139,7 +141,7 @@ sch={"$schema":"https://json-schema.org/draft/2020-12/schema","title":"zkev/1 co
   authorization=o(status={"enum":["proven_on_chain","not_proven_on_chain","verifier_not_in_release"]},adapter=nul(AD),anchor=nul(AD),lightClient=nul(AD),event=nul(ref("inclusion")),steps=nul(o(backfills=ar(ref("path")),updates=ref("path"))),accumulateReceipt=nul(ref("receipt"))),
   outcome=o(status={"enum":["executed","not_executed"]},reason={"enum":[None,"epoch_moved","after_tx_unused","window_passed"]},block=HX,parent=nul(HX),event=nul(ref("inclusion")),created=nul(ref("inclusion")),epochs=ref("epochs"),afterRun=nul(ref("inclusion")))),
  "finality":o(block=H32,core=H32,evidence=HX,format=c("zkev-add/1"),kind=c("finality"),level=it(2,3)),
- "state":o(block=HX,core=H32,format=c("zkev-add/1"),kind=c("state"),nodes=ar(HX,maxItems=8192),
+ "state":o(block=HX,core=H32,epochEnds=nul(o(after=ar(HX,maxItems=2),before=ar(HX,maxItems=2))),format=c("zkev-add/1"),kind=c("state"),nodes=ar(HX,maxItems=8192),
   later=o(afterRun=nul(ref("inclusion")),epochs=ref("epochs"),legRun=nul(ref("inclusion")),proofs=ar(o(adapter=AD,event=ref("inclusion"))))),
  "control":o(event=ref("inclusion"),format=c("zkev-add/1"),kind=c("control")),
  "hop":o(**{"format":c("zkev-add/1"),"from":N,"kind":c("hop"),"steps":ar(ref("direct")),"to":N}),

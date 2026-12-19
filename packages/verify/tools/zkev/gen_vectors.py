@@ -145,6 +145,8 @@ class Core:
             for k in ("header", "block"):
                 if x.get(k) == old:
                     x[k] = new
+        for k, pair in (((self.c["state"] or {}).get("epochEnds")) or {}).items():
+            pair[:] = [new if x == old else x for x in pair]
         for x in elements(self.c):
             if x["blockHash"] == tohex(keccak(unhex(old))):
                 h = decode_header(unhex(new))
@@ -297,10 +299,11 @@ def trusted(raw, lst, kw):
     if not out:  # refused: then every block in the file that can be read
         try:
             x = sim.view(json.loads(raw))
-            heads = [x["outcome"]["block"], (x["state"] or {}).get("block")] + [e["header"] for e in events(x)] + [r["block"] for r in x["records"]]
+            heads = [x["outcome"]["block"], (x["state"] or {}).get("block")] + [e["header"] for e in events(x)] + [r["block"] for r in x["records"]] + sum(((x["state"] or {}).get("epochEnds") or {}).values(), [])
+            chain = sim.chain_of(x)
             for h in [decode_header(unhex(h))["hash"] for h in heads if h] + [unhex(e["blockHash"]) for e in elements(x)]:
-                if (CHAIN, h) not in out:
-                    out.append((CHAIN, h))
+                if (chain, h) not in out:
+                    out.append((chain, h))
         except (ValueError, TypeError, KeyError, IndexError, AttributeError, AssertionError, Refused, Missing):
             pass
     return out
@@ -356,6 +359,15 @@ def main(src, lst_path, out):
         core_out.append(entry)
         manifest.append({"name": v["name"], "class": "core", "source": source_of(v["base"], v["name"] == v["base"]), "expect": entry["expect"],
                          "oracles": {"reference": {"verdict": got[0], "reason": got[1]}, "solidity": None}, "sha256": tohex(sha256(raw))})
+    ends_out = mutations.ends_vectors(json.load(open(os.path.join(src, "adiri-cases.json"))))
+    for v in ends_out:
+        assert v["name"] not in names, v["name"]
+        names.add(v["name"])
+        got, body = ref.judge_ends(v), {k: x for k, x in v.items() if k not in ("name", "expect")}
+        if got != (v["expect"]["verdict"], v["expect"]["reason"]):
+            bad.append("%s: expected %s, the reference says %s" % (v["name"], v["expect"], got))
+        manifest.append({"name": v["name"], "class": "ends", "source": "a history of C07 (pkg/outcome/rules, state_vectors.json)", "expect": v["expect"],
+                         "oracles": {"reference": {"verdict": got[0], "reason": got[1]}, "solidity": {"errors": [], "intent": None, "steps": None, "why": "numbers, times and epochs of blocks only: no contract judges them"}}, "sha256": tohex(sha256(canonical(body)))})
     for p in pairs:
         assert p["name"] not in names, p["name"]
         names.add(p["name"])
@@ -391,7 +403,8 @@ def main(src, lst_path, out):
     sol = json.load(open(os.path.join(src, "solidity.json"))) if os.path.exists(os.path.join(src, "solidity.json")) else {}
     zklc = json.load(open(os.path.join(src, "zklc.json")))["answers"] if os.path.exists(os.path.join(src, "zklc.json")) else {}
     for m in manifest:
-        m["oracles"]["solidity"] = sol.get(m["sha256"])
+        if m["class"] != "ends":
+            m["oracles"]["solidity"] = sol.get(m["sha256"])
         m["oracles"]["zklc_ref"] = zklc.get(m["sha256"])
         bad += disagreement(m)
     if bad:
@@ -399,6 +412,7 @@ def main(src, lst_path, out):
     write(os.path.join(out, "core-vectors.json"), canonical(core_out) + b"\n")
     write(os.path.join(out, "pair-vectors.json"), canonical(pairs) + b"\n")
     write(os.path.join(out, "step-vectors.json"), canonical(steps_out) + b"\n")
+    write(os.path.join(out, "ends-vectors.json"), canonical(ends_out) + b"\n")
     for n, v in lists.items():
         if n != "release":
             write(os.path.join(out, "release-lists", n + ".json"), canonical(v) + b"\n")

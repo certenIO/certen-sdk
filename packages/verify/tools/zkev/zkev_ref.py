@@ -37,6 +37,7 @@ STEP = Kinds(
     wrapped={"kind": text, "from": num(64), "to": num(64), "headerHash": H32, "nextValidatorsHash": H32, "seconds": num(64), "nanos": small(0, 10 ** 9 - 1)})
 PATH = {"rest": [STEP], "segments": [H32], "to": num(64)}
 STEPS = {"backfills": [PATH], "updates": PATH}
+ADIRI = 2017  # the chain whose block time may run back where one of its epochs ends and the next begins (7.4)
 SEGMENT = 100  # the steps in one segment file
 SEGMENT_FILE = {"chainId": num(256), "format": oneof("zkev-seg/1"), "lightClient": ADDR, "steps": [STEP]}
 CORE = {
@@ -61,7 +62,7 @@ ADDITIONS = {  # `control` and `hop` name no core: one file serves every core th
     "hop": {"format": ADD, "from": num(64), "kind": text, "steps": [STEP], "to": num(64)},
     "records": {"block": HEX, "core": H32, "format": ADD, "kind": text, "nodes": [HEX]},
     "finality": {"block": H32, "core": H32, "evidence": HEX, "format": ADD, "kind": text, "level": small(0, 9)},
-    "state": {"block": HEX, "core": H32, "format": ADD, "kind": text, "nodes": [HEX],
+    "state": {"block": HEX, "core": H32, "epochEnds": Null({"after": [HEX], "before": [HEX]}), "format": ADD, "kind": text, "nodes": [HEX],
               "later": {"afterRun": Null(INCLUSION), "epochs": EPOCHS, "legRun": Null(INCLUSION), "proofs": [{"adapter": ADDR, "event": INCLUSION}]}},
 }
 # the place of an addition among those of its kind
@@ -229,7 +230,7 @@ def verify_core(core, lst, S, files):
         if not adds:
             S.unver("state", "state", "the file holds no state proof, so nothing shows that the leg did not run")
         views = [open_view(a, D, S) for a in adds]
-        need(parent["timestamp"] <= D["timestamp"], "block_time_invalid", "the deciding block is older than the block before it")
+        check_times(chain, D, parent)
         launch = list(zip([unhex(x) for x in kern["launchVerifiers"]], [unhex(x) for x in kern["launchCodeHashes"]]))
         history = History(launch, check_created(out["created"], kernel, chain, D, S))
         code = bytearray(unhex(build["runtimeCode"]))
@@ -246,7 +247,9 @@ def verify_core(core, lst, S, files):
             check_unused(v, kernel, leg, tx_hash, leaf, leaves, chain, S)
         check_after(out, views, leg, kernel, chain, D, S)
         need(D["timestamp"] >= int(ref["time"]), "before_leg", "the deciding block is older than the leg")
-        check_not_executed(out, leg, int(ref["time"]), D, parent, history)
+        check_not_executed(out, leg, int(ref["time"]), D, parent, history, chain)
+        for v in views:
+            check_ends(v["ends"], out["reason"], leg, int(ref["time"]), D, parent, history, chain, S)
         chosen = history.sets[history.epochs.index(leg["epoch"]) if leg["epoch"] in history.epochs else -1]
         S.ok("outcome", "not executed: " + out["reason"])
 
@@ -303,7 +306,10 @@ def open_view(add, D, S):
     W = read_header(add["block"], "state.block")
     S.rests_on("the block of the state", W)
     need(W["number"] > D["number"] or W["hash"] == D["hash"], "state_before_block", "a block before the deciding one, or another with its number")
-    return {"W": W, "state": State(W["state"], Nodes(add["nodes"], "state")), "later": add["later"], "whole": True, "kernel": None}
+    ends = add["epochEnds"] and {k: [read_header(x, "state.epochEnds") for x in add["epochEnds"][k]] for k in ("before", "after")}
+    for x in (ends["before"] + ends["after"]) if ends else ():
+        S.rests_on("an end of the chain's epoch", x)
+    return {"W": W, "ends": ends, "state": State(W["state"], Nodes(add["nodes"], "state")), "later": add["later"], "whole": True, "kernel": None}
 
 
 def look(v, S, check, f):
@@ -508,7 +514,11 @@ def check_created(event, kernel, chain, D, S):
     return h
 
 
-def check_not_executed(out, leg, born, D, parent, h):
+def check_times(chain, D, parent):
+    need(parent["timestamp"] <= D["timestamp"] or (chain == ADIRI and D["epoch"] > 0), "block_time_invalid", "the deciding block is older than the block before it")
+
+
+def check_not_executed(out, leg, born, D, parent, h, chain):
 
     def dead(time, controls):
         """C2: why the leg can never run after a block with this time and so many CONTROLs, or None. One block has one answer"""
@@ -521,8 +531,65 @@ def check_not_executed(out, leg, born, D, parent, h):
     need(out["reason"] == now, "outcome_reason", "the reason at this block is %s" % now)
     need(out["afterRun"] is None or now == "window_passed", "outcome_form", "this reason has no use for `afterRun`")
     # the block before decides, unless the kernel was not there yet
-    need(parent["timestamp"] < born or h.blocks[0]["hash"] == D["hash"] or not dead(parent["timestamp"], h.before), "canonical_choice",
-         "an earlier block decides")
+    before = dead(parent["timestamp"], h.before)
+    if chain == ADIRI and now == "epoch_moved" and before != "epoch_moved":
+        before = None  # whether time alone had ended it for good is judged by check_ends
+    need(parent["timestamp"] < born or h.blocks[0]["hash"] == D["hash"] or not before, "canonical_choice", "an earlier block decides")
+
+
+def check_ends(ends, reason, leg, born, D, parent, h, chain, S):
+    """7.4, Adiri: the deciding block is the lowest that is dead for good. Time alone ends a leg for good only when the next epoch of the chain
+    starts too late for it as well"""
+    up = lambda x: x["timestamp"] >= born and x["timestamp"] > leg["notAfter"]
+    here = h.epochs.index(leg["epoch"]) if leg["epoch"] in h.epochs[:-1] else None
+    left = None if here is None else h.blocks[here + 1]["number"]  # the block in which the kernel left the leg's epoch
+    moved, first = reason == "epoch_moved", False
+    ask_before = ask_after = False
+    if chain == ADIRI:
+        first = bool(ends) and len(ends["before"]) == 2 and ends["before"][1]["hash"] == D["hash"]
+        was_up = moved and h.blocks[0]["hash"] != D["hash"] and up(parent)
+        ask_before = D["epoch"] > 0 and ((left is not None and left < D["number"]) or was_up or parent["timestamp"] > D["timestamp"])
+        ask_after = not moved or (was_up and not first)
+    if not (ask_before or ask_after):
+        need(ends is None, "epoch_edges", "nobody asks for the ends of an epoch")
+        return
+    if ends is None:
+        S.unver("epoch_ends", "epoch_edges_missing", "the ends of the chain's epoch %d are not shown" % D["epoch"])
+        return
+    for asked, pair, e in ((ask_after, ends["after"], D["epoch"]), (ask_before, ends["before"], D["epoch"] - 1)):
+        need(len(pair) == (2 if asked else 0), "epoch_edges", "a pair of blocks too many, or one that is missing")
+        if asked:
+            a, b = pair
+            need(a["number"] + 1 == b["number"] and a["hash"] == b["parent"], "epoch_edges", "not two blocks in a row")
+            need((a["epoch"], b["epoch"]) == (e, e + 1), "epoch_edges", "not the end of epoch %d" % e)
+    need(first or parent["timestamp"] <= D["timestamp"], "block_time_invalid", "older than the block before it, inside an epoch")
+    if ask_after:
+        if moved:
+            need(not up(ends["after"][1]), "canonical_choice", "the block before was the end of it")
+        else:
+            need(up(ends["after"][1]), "block_time_invalid", "the leg can still run in the next epoch")
+    need(not (first and was_up and up(D)), "canonical_choice", "the last block of the epoch before was the end of it")
+    if ask_before and left is not None:
+        a = ends["before"][0]
+        need(left > a["number"] or a["timestamp"] < born, "canonical_choice", "the kernel had left the epoch by the last block of the epoch before")
+
+
+def judge_ends(v):
+    """an ends vector: the rule of check_ends alone, with blocks given by their numbers, times and epochs, as C07 has them"""
+    S, block = Session(), lambda x: {"number": x[0], "hash": x[1], "parent": x[2], "timestamp": x[3], "epoch": x[4]}
+    D, parent, leg = block(v["block"]), {"timestamp": v["parentTime"]}, {"epoch": v["leftAt"] and ZERO or b"never left", "notAfter": v["notAfter"], "afterTx": ZERO}
+    h = History([], {"number": v["created"], "hash": D["hash"] if v["created"] == D["number"] else "created"})
+    if v["leftAt"]:
+        h.epochs, h.blocks, h.before = [ZERO, b"next"], h.blocks + [{"number": v["leftAt"]}], int(v["leftAt"] < D["number"])
+    ends = v["ends"] and {k: [block(x) for x in v["ends"][k]] for k in ("before", "after")}
+    try:
+        check_times(ADIRI, D, parent)
+        need(D["timestamp"] >= v["time"], "before_leg")
+        check_not_executed({"reason": v["reason"], "afterRun": None}, leg, v["time"], D, parent, h, ADIRI)
+        check_ends(ends, v["reason"], leg, v["time"], D, parent, h, ADIRI, S)
+    except Refused as e:
+        return "refused", e.reason
+    return ("unverifiable", S.unverifiable[0][0]) if S.unverifiable else ("verified", None)
 
 
 def run_of(event, where, kernel, topic0, tx_hash, reason, chain, S):

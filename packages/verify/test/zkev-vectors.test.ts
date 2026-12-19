@@ -35,6 +35,7 @@ const manifest = json(ZK + 'MANIFEST.json');
 const cores: any[] = json(ZK + 'core-vectors.json');
 const pairs: any[] = json(ZK + 'pair-vectors.json');
 const steps: any[] = json(ZK + 'step-vectors.json');
+const ends: any[] = json(ZK + 'ends-vectors.json');
 const byName = new Map<string, any>(manifest.vectors.map((v: any) => [v.name, v]));
 const base = new Map<string, any>(readdirSync(new URL(ZK + 'bases/', import.meta.url)).map((f) => [f.slice(0, -5), json(ZK + 'bases/' + f)]));
 const bytesOf = (v: any): Buffer =>
@@ -53,7 +54,7 @@ describe('zkev/1 vectors', () => {
     expect(good).toBeGreaterThanOrEqual(12);
     expect(manifest.vectors.length - good).toBeGreaterThanOrEqual(150);
     expect(byName.size).toBe(manifest.vectors.length);
-    expect(cores.length + pairs.length + steps.length).toBe(manifest.vectors.length);
+    expect(cores.length + pairs.length + steps.length + ends.length).toBe(manifest.vectors.length);
   });
 
   it('every vector rebuilds to the bytes that the oracles judged', () => {
@@ -65,6 +66,14 @@ describe('zkev/1 vectors', () => {
     for (const { checkpoint, hops, named, records, segments, size, steps: s, name } of steps) {
       expect(sha(Buffer.from(canonical({ checkpoint, hops, named, records, segments, size, steps: s }))), name).toBe(byName.get(name).sha256);
     }
+  });
+
+  it('the histories of Adiri epochs are the ones that were judged, and their answers are the ones written by hand at C07', () => {
+    for (const { name, expect: e, ...body } of ends) {
+      expect(sha(Buffer.from(canonical(body))), name).toBe(byName.get(name).sha256);
+      expect(e, name).toEqual(byName.get(name).expect);
+    }
+    expect(ends.length).toBeGreaterThan(50);
   });
 
   it('the reference says what is expected, for every vector', () => {

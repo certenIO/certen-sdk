@@ -186,7 +186,7 @@ def receipt_for(h, label):
 
 # ------------------------------------------------------------------ a core with its files, as one object to work on
 LATER = ("afterRun", "epochs", "legRun", "proofs")
-PARTS = ("block", "nodes") + LATER
+PARTS = ("block", "epochEnds", "nodes") + LATER
 BESIDE = ("state", "controls", "hops", "records")
 
 
@@ -196,7 +196,7 @@ def view(x):
     if x["format"] == "zkev/1":
         return dict(x, state=None, controls={}, hops=[], records=[])
     of = lambda kind: [a for a in x["additions"] if a["kind"] == kind]
-    state = [dict(a["later"], block=a["block"], nodes=a["nodes"]) for a in of("state")]
+    state = [dict(a["later"], block=a["block"], epochEnds=a["epochEnds"], nodes=a["nodes"]) for a in of("state")]
     assert len(state) < 2, "more than one state"
     return dict(x["core"], state=state[0] if state else None, controls={tx_of_control(a["event"]): a["event"] for a in of("control")},
                 hops=[{k: a[k] for k in ("from", "steps", "to")} for a in of("hop")], records=[{k: a[k] for k in ("block", "nodes")} for a in of("records")])
@@ -214,7 +214,7 @@ def emit(v):
     out = [add("control", event=e) for e in v.get("controls", {}).values()] + [add("hop", **h) for h in v.get("hops", [])]
     out += [add("records", core=name, **r) for r in v.get("records", [])]
     if st is not None:
-        out.append(add("state", core=name, block=st["block"], nodes=st["nodes"], later={k: x for k, x in st.items() if k not in ("block", "nodes")}))
+        out.append(add("state", core=name, block=st["block"], epochEnds=st["epochEnds"], nodes=st["nodes"], later={k: x for k, x in st.items() if k not in ("block", "epochEnds", "nodes")}))
     if not out:
         return core
     return {"additions": sorted(out, key=place), "core": core, "format": "zkev-file/1", "segments": []}
@@ -233,9 +233,18 @@ def all_steps(steps):
     return [x for p in ([steps["updates"]] + steps["backfills"] if steps else []) for x in p["rest"]]
 
 
+def chain_of(x):
+    """the chain of the simulation, or Adiri in the vectors that are made for it"""
+    return ref.ADIRI if x["leg"]["chainId"] == str(ref.ADIRI) else CHAIN
+
+
 def asked(raw, lst):
     """the blocks that the verifier wants to be vouched for"""
-    return [(CHAIN, H(b["hash"])) for b in ref.verify(raw, lst)["blocks"]]
+    blocks = ref.verify(raw, lst)["blocks"]
+    if not blocks:
+        return []
+    x = json.loads(raw)
+    return [(chain_of(x.get("core", x)), H(b["hash"])) for b in blocks]
 
 
 # a true state on a leg that ran: the form does not allow it (9.2)

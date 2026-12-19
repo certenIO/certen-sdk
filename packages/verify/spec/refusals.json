@@ -234,6 +234,12 @@
   "verdict": "refused"
  },
  {
+  "name": "epoch_edges",
+  "section": "7.4",
+  "rule": "the ends of an Adiri epoch are not two pairs of neighbouring blocks at the ends of the epoch of the deciding block, or one is there that nobody asks for, or on another chain",
+  "verdict": "refused"
+ },
+ {
   "name": "canonical_choice",
   "section": "6.5, 7.4",
   "rule": "true, but an earlier block or another row of the release is the one to show",
@@ -500,7 +506,7 @@
  {
   "name": "block_time_invalid",
   "section": "7.4",
-  "rule": "the deciding block is older than the block before it",
+  "rule": "on Adiri also: the leg can still run in the next epoch of the chain. Elsewhere: the deciding block is older than the block before it",
   "verdict": "refused"
  },
  {
@@ -549,6 +555,12 @@
   "name": "control_receipt_missing",
   "section": "9.3",
   "rule": "nobody gave the receipt of a CONTROL",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "epoch_edges_missing",
+  "section": "7.4",
+  "rule": "the ends of the epoch of the deciding block on Adiri are not shown",
   "verdict": "unverifiable"
  },
  {

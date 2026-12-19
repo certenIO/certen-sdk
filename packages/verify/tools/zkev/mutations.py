@@ -1127,6 +1127,9 @@ def core_vectors(bases, add, Core, lst):
 
 
 # ------------------------------------------------------------------ helpers on a core
+    adiri_vectors(bases, mut, lst, Core(bases[NS]))
+
+
 def one_block(proof, run):
     """the proof and the run in one block, at these places"""
     def f(c):
@@ -1237,6 +1240,197 @@ def late(c):
 
 
 # ------------------------------------------------------------------ pairs of exported proofs: one statement, both stacks
+
+def ends_vectors(cases):
+    """the histories of C07 for Adiri. `want` is C07's own answer, written there by hand. Cases of after_tx_unused are the same rule as window_passed"""
+    out = []
+    for c in cases:
+        c = dict(c, name="ends/" + c["name"].split(": ", 1)[1].replace(" ", "-").replace(":", "").replace(",", ""))
+        want = c.pop("want")
+        out.append(dict(c, expect={"verdict": "unverifiable" if want.endswith("_missing") else "refused" if want else "verified", "reason": want or None}))
+    true = next(v for v in out if v["expect"]["verdict"] == "verified" and v["parentTime"] <= v["block"][3])
+    out.append(dict(true, name="ends/the-block-is-earlier-than-the-leg", time=true["block"][3] + 1, expect={"verdict": "refused", "reason": "before_leg"}))
+    return out
+
+
+def adiri_vectors(bases, mut, lst, L):
+    """7.4, the ends of an Adiri epoch. The files are those of the simulated chain with chain 2017 in the intent and in the calls, and with the
+    chain's epoch in the headers"""
+    R, O, Z, BAD, TIME, CANON = "refused", "outcome", "state", "epoch_edges", "block_time_invalid", "canonical_choice"
+    E = 7  # the epoch of the chain in which the deciding block is
+    done = {}
+
+    def moved_to_2017(c):
+        _, who, items, _ = decode_transaction(unhex(c.c["intent"]["transaction"]))
+        at, ix = 96 + 256 * c.c["leg"]["legIndex"], items[0]
+        items[0] = ix[:at] + word(ref.ADIRI) + ix[at + 32:]
+        kernel, row = unhex(c.c["leg"]["kernel"]), next(r for r in lst["releases"][0]["deployments"] if r["chainId"] == str(ref.ADIRI))
+        for i in range(5000):  # an intent whose empty slots the recorded nodes can show
+            tx = sim.encode_transaction(who, sha256(b"adiri %d" % i), "zkev/1 vector, synthetic", items)
+            h = decode_transaction(tx)[0]
+            st = State(decode_header(unhex(c.c[Z]["block"]))["state"], Nodes(c.c[Z]["nodes"], ""))
+            try:
+                if ref.read_kernel(st, kernel, {"kind": c.c["leg"]["kind"]}, h)["used"] == bytes(32) and not ref.read_record(st, row, h)["exists"]:
+                    break
+            except Missing:
+                pass
+        else:
+            raise AssertionError("no such intent")
+        c.c["intent"]["transaction"] = tohex(tx)
+        c.c["leg"].update(chainId=str(ref.ADIRI), txHash=tohex(h))
+        c.c["authorization"]["accumulateReceipt"] = {"anchor": tohex(h), "entries": []}
+        for e in [x for x in (c.c[O]["created"], c.c[O]["afterRun"]) if x] + list(c.c["controls"].values()):
+            was = e["header"]
+            c.relog(e, edit_t=lambda t: t.__setitem__(0, minimal(ref.ADIRI)))
+            c.reheader(was, e["header"])
+
+    nonce = lambda e: e.to_bytes(4, "big") + bytes(4)
+
+    def stamp(raw, **k):
+        h = rlp_decode(unhex(raw))
+        for name, i in (("parent", 0), ("number", 8), ("time", 11), ("epoch", 14)):
+            if name in k:
+                h[i] = {"parent": lambda x: x, "epoch": nonce}.get(name, minimal)(k[name])
+        return tohex(rlp_encode(h))
+
+    def link(c, t=None, p=None, e=E, pe=None):
+        """the deciding block with time t in epoch e, the block before it with time p in epoch pe"""
+        P = stamp(c.c[O]["parent"], epoch=e if pe is None else pe, **({} if p is None else {"time": p}))
+        new = stamp(c.c[O]["block"], parent=keccak(unhex(P)), epoch=e, **({} if t is None else {"time": t}))
+        c.c[O]["parent"] = P
+        c.reheader(c.c[O]["block"], new)
+
+    def pair(c, n, t0, t1, e=E, e1=None, step=1, parent=None, first=None):
+        """two blocks from number n on, the last of epoch e and the first of the next"""
+        a = first or stamp(c.c[O]["parent"], number=n, time=t0, epoch=e, parent=sha256(b"before"))
+        return [a, stamp(c.c[O]["parent"], number=n + step, time=t1, epoch=e + 1 if e1 is None else e1, parent=parent or keccak(unhex(a)))]
+
+    def base(n):
+        if n not in done:
+            c = type(L)(bases[n])
+            moved_to_2017(c)
+            done[n] = c
+        return copy.deepcopy(done[n].c)
+
+    def case(name, n, f, *expect, **kw):
+        def g(c):
+            c.c = base(n)
+            c.c[Z]["epochEnds"] = f(c)
+            # the unused nodes go; a file that is refused before the state is read keeps them
+            st = c.c[Z]
+            used = Nodes(st["nodes"], "")
+            s_ = State(decode_header(unhex(st["block"]))["state"], used)
+            ref.read_kernel(s_, unhex(c.c["leg"]["kernel"]), {"kind": c.c["leg"]["kind"]}, unhex(c.c["leg"]["txHash"]))
+            g_ = decode_index(decode_transaction(unhex(c.c["intent"]["transaction"]))[2][0])[c.c["leg"]["legIndex"]]
+            if g_["afterTx"] != bytes(32) and c.c[O]["reason"] != "epoch_moved":
+                s_.slot(s_.account(unhex(c.c["leg"]["kernel"])), keccak(keccak(word(1) + g_["afterTx"]) + word(12)))
+            ref.read_record(s_, next(r for r in lst["releases"][0]["deployments"] if r["chainId"] == str(ref.ADIRI)), unhex(c.c["leg"]["txHash"]))
+            st["nodes"] = [x for x in st["nodes"] if keccak(unhex(x)) in used.used]
+        mut("adiri-" + name, n, g, *expect, **kw)
+
+    def times(n):
+        c = bases[n]
+        g = decode_index(decode_transaction(unhex(c["intent"]["transaction"]))[2][0])[c["leg"]["legIndex"]]
+        return int(c["leg"]["time"]), g["notAfter"], number_of(c[O]["block"])
+    ok, miss = ("verified", None), ("unverifiable", "epoch_edges_missing")
+
+    # ---- the window has passed
+    T, N, d = times(NS)
+
+    def window(after, before=lambda c: [], **k):
+        def f(c):
+            link(c, **k)
+            return {"after": after(c), "before": before(c)}
+        return f
+    end = lambda t1, t0=N + 60, n=d + 5, **k: lambda c: pair(c, n, t0, t1, **k)
+    case("window-passed", NS, window(end(N + 70)), *ok)
+    case("window-passed-next-epoch-starts-a-second-after-it", NS, window(end(N + 1)), *ok)
+    case("window-passed-next-epoch-starts-in-its-last-second", NS, window(end(N)), R, TIME)
+    case("window-passed-in-the-first-block-of-an-epoch", NS, window(end(N + 70), pe=E - 1), *ok)
+    case("window-passed-in-the-last-block-of-an-epoch", NS, window(lambda c: pair(c, d, 0, N + 70, first=c.c[O]["block"])), *ok)
+    case("window-passed-in-epoch-0", NS, window(end(N + 70, e=0), e=0), *ok)
+    case("window-passed-ends-missing", NS, lambda c: link(c), *miss)
+    case("window-passed-no-pair", NS, window(lambda c: []), R, BAD)
+    case("window-passed-one-block", NS, window(lambda c: end(N + 70)(c)[1:]), R, BAD)
+    case("window-passed-three-blocks", NS, window(lambda c: end(N + 70)(c) + [c.c[O]["block"]]), R, BAD)
+    case("window-passed-pair-of-the-epoch-before-too", NS, window(end(N + 70), end(T, T - 10, d - 2, e=E - 1)), R, BAD)
+    case("window-passed-only-the-pair-of-the-epoch-before", NS, window(lambda c: [], end(T, T - 10, d - 2, e=E - 1)), R, BAD)
+    case("window-passed-end-of-a-later-epoch", NS, window(end(N + 70, e=E + 1)), R, BAD)
+    case("window-passed-two-blocks-of-one-epoch", NS, window(end(N + 70, e1=E)), R, BAD)
+    case("window-passed-an-epoch-left-out", NS, window(end(N + 70, e1=E + 2)), R, BAD)
+    case("window-passed-a-block-left-out", NS, window(end(N + 70, step=2)), R, BAD)
+    case("window-passed-blocks-not-linked", NS, window(end(N + 70, parent=b"\x11" * 32)), R, BAD)
+    case("window-passed-blocks-in-another-order", NS, window(lambda c: end(N + 70)(c)[::-1]), R, BAD)
+    case("window-passed-end-not-a-header", NS, window(lambda c: [end(N + 70)(c)[0], "0xc0"]), R, "header_rlp")
+    case("after-tx-unused", NA, lambda c: window(lambda c: pair(c, times(NA)[2] + 5, times(NA)[1] + 60, times(NA)[1] + 70))(c), *ok)
+    case("after-tx-unused-next-epoch-starts-inside-the-window", NA, lambda c: window(lambda c: pair(c, times(NA)[2] + 5, times(NA)[1] + 60, times(NA)[1]))(c), R, TIME)
+    for i in (0, 1):
+        c0 = type(L)(bases[NS])
+        c0.c = base(NS)
+        hidden = keccak(unhex(window(end(N + 70))(c0)["after"][i]))
+        c0.c[Z]["epochEnds"] = window(end(N + 70))(c0)
+        known = [x for x in sim.asked(canonical(c0.out()), lst) if x[1] != hidden]
+        case("window-passed-end-%d-not-authenticated" % i, NS, window(end(N + 70)), "unverifiable", "block_authentication", block=known)
+
+    def seven(c):
+        x = window(end(N + 70))(c)
+        h = rlp_decode(unhex(x["after"][1]))
+        h[14] = h[14][:7]
+        return dict(x, after=[x["after"][0], tohex(rlp_encode(h))])
+    case("nonce-of-seven-bytes", NS, seven, R, "header_rlp")
+    mut("epoch-ends-on-another-chain", NS, lambda c: c.c[Z].update(epochEnds={"after": pair(c, d + 5, N + 60, N + 70), "before": []}), R, BAD)
+    mut("no-epoch-ends-on-another-chain-said-with-empty-lists", NS, lambda c: c.c[Z].update(epochEnds={"after": [], "before": []}), R, BAD)
+    mut("epoch-ends-unknown-key", NS, lambda c: c.c[Z].update(epochEnds={"after": [], "before": [], "note": 1}), R, "format")
+
+    # ---- the kernel leaves the leg's epoch in the deciding block
+    T, N, d = times(NM)
+    after, first = lambda t1: lambda c: pair(c, d + 5, N + 60, t1), lambda c: [c.c[O]["parent"], c.c[O]["block"]]
+    before = lambda c: pair(c, d - 4, T, T + 1, e=E - 1)
+    none = lambda c: []
+
+    def both(a, b, **k):
+        def f(c):
+            link(c, **k)
+            return {"after": a(c), "before": b(c)}
+        return f
+    past = {"p": N + 10, "t": N + 20}
+    case("epoch-moved", NM, lambda c: link(c), *ok)
+    case("epoch-moved-with-ends", NM, both(after(N), before), R, BAD)
+    case("epoch-moved-with-empty-ends", NM, both(none, none), R, BAD)
+    case("epoch-moved-window-passed-before-and-open-again", NM, both(after(N), before, **past), *ok)
+    case("epoch-moved-window-passed-before-for-good", NM, both(after(N + 1), before, **past), R, CANON)
+    case("epoch-moved-window-passed-before-ends-missing", NM, lambda c: link(c, **past), *miss)
+    case("epoch-moved-window-passed-before-no-end-before", NM, both(after(N), none, **past), R, BAD)
+    case("epoch-moved-window-passed-before-no-end-after", NM, both(none, before, **past), R, BAD)
+    case("epoch-moved-window-passed-before-in-epoch-0", NM, both(lambda c: pair(c, d + 5, N + 60, N, e=0), none, e=0, **past), *ok)
+    case("epoch-moved-in-the-first-block-inside-the-window", NM, both(none, first, p=N + 10, t=N, pe=E - 1), *ok)
+    case("epoch-moved-in-the-first-block-after-the-window", NM, both(none, first, p=N + 10, t=N + 20, pe=E - 1), R, CANON)
+    case("epoch-moved-in-a-first-block-older-than-its-parent", NM, both(none, first, p=T + 100, t=T + 50, pe=E - 1), *ok)
+    case("epoch-moved-older-than-the-parent-ends-missing", NM, lambda c: link(c, p=T + 100, t=T + 50, pe=E - 1), *miss)
+    case("epoch-moved-older-than-the-parent-inside-an-epoch", NM, both(none, before, p=T + 100, t=T + 50), R, TIME)
+    case("epoch-moved-older-than-the-parent-in-epoch-0", NM, lambda c: link(c, p=T + 100, t=T + 50, e=0), R, TIME)
+
+    # ---- the kernel left it long before: the first block at or after T decides
+    T, N, d = times(NB)
+    g, at, was = decode_index(decode_transaction(unhex(bases[NB]["intent"]["transaction"]))[2][0])[0], bytes(32), None
+    for x in bases[NB][O]["epochs"]:
+        if at == g["epoch"]:
+            was = int(x["blockNumber"])
+        at = keccak(at + unhex(x["salt"]) + unhex(x["txHash"]))
+    left = was  # the block in which the kernel left the epoch of the leg
+    case("epoch-long-left", NB, both(none, lambda c: pair(c, left, T - 1, T - 1, e=E - 1)), *ok)
+    case("epoch-long-left-the-last-block-of-the-epoch-before-was-it", NB, both(none, lambda c: pair(c, left, T, T - 1, e=E - 1)), R, CANON)
+    case("epoch-long-left-but-after-the-last-block-of-the-epoch-before", NB, both(none, lambda c: pair(c, left - 1, T, T - 1, e=E - 1)), *ok)
+    case("epoch-long-left-and-the-block-before-was-not-before-the-leg", NB, both(none, lambda c: pair(c, left - 1, T, T - 1, e=E - 1), p=T), R, CANON)
+    case("epoch-long-left-ends-missing", NB, lambda c: link(c), *miss)
+    case("epoch-long-left-in-epoch-0", NB, lambda c: link(c, e=0), *ok)
+
+    # ---- the kernel is made in the deciding block
+    T, N, d = times(NC)
+    case("kernel-made-in-a-first-block-older-than-its-parent", NC, both(lambda c: pair(c, d + 5, N + 60, N + 70), first, p=N + 30, t=N + 20, pe=E - 1), *ok)
+    case("kernel-made-in-a-block-older-than-its-parent", NC, both(lambda c: pair(c, d + 5, N + 60, N + 70), lambda c: pair(c, d - 4, N, N, e=E - 1), p=N + 30, t=N + 20), R, TIME)
+
+
 def pair_vectors(proofs):
     """proofs: [{name, programs: [A, B], publicValues, proofA, proofB}] from real files"""
     known = sorted({tuple(p["programs"]) for p in proofs})

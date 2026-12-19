@@ -673,6 +673,7 @@
    "required": [
     "block",
     "core",
+    "epochEnds",
     "format",
     "kind",
     "later",
@@ -686,6 +687,39 @@
     "core": {
      "type": "string",
      "pattern": "^0x[0-9a-f]{64}$"
+    },
+    "epochEnds": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "after",
+        "before"
+       ],
+       "properties": {
+        "after": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^0x([0-9a-f]{2})*$"
+         },
+         "maxItems": 2
+        },
+        "before": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^0x([0-9a-f]{2})*$"
+         },
+         "maxItems": 2
+        }
+       }
+      }
+     ]
     },
     "format": {
      "const": "zkev-add/1"
