@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Writes spec/release-list.json from records. No address, program id or hash is typed here.
+
+usage: python gen_release.py <folder with the records> <plan.json> <out release-list.json>
+
+Records (packages/verify/spec/records/, copies of files of other repositories, named in SOURCES.json with commit and sha256):
+  testnet-*.json       deployment records of accumulate-zk-lightclient
+  checkpoints.json     the first stored header and the constants of each light client, read from the chains by snapshot.mjs
+  code-hashes.json     runtime code hash of each deployed contract, read from two providers per chain by snapshot.mjs
+  kernel-build*.json   creation code and runtime code of CertenKernel, one file per compiler setting, written by kernel_build.py
+plan.json: [{"id", "validFrom", "deployments": [{"record", "partition", "minHeaderHeight"}], "kernels": ["kernel-build.json"]}]
+
+The output is a function of these files only. It needs no network.
+"""
+import json, os, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from zkev_lib import canonical, keccak, sha256, tohex, unhex  # noqa: E402
+
+
+def fail(msg):
+    raise SystemExit("gen_release: " + msg)
+
+
+def check(ok, msg):
+    if not ok:
+        fail(msg)
+
+
+def no_floats(v):
+    if isinstance(v, float):
+        fail("a float in a record")
+    return v
+
+
+def generate(folder, plan):
+    rd = lambda n: json.load(open(os.path.join(folder, n), encoding="utf-8"), parse_float=no_floats)
+    sources = rd("SOURCES.json")
+    for name, s in sources.items():
+        raw = open(os.path.join(folder, name), "rb").read()
+        check(tohex(sha256(raw)) == s["sha256"], name + " is not the file SOURCES.json names")
+    codes, marks = rd("code-hashes.json"), rd("checkpoints.json")
+    used = {"code-hashes.json", "checkpoints.json"}
+
+    def code(chain, address, what):
+        e = codes["chains"].get(str(chain), {}).get(address)
+        check(e is not None, "no code hash recorded for %s %s on %s" % (what, address, chain))
+        check(len(e["providers"]) >= 2, "fewer than two providers for " + address)
+        return e["codeHash"]
+
+    releases, before, seen = [], None, set()
+    for p in plan:
+        check(p["id"] not in seen, "release id used twice")
+        seen.add(p["id"])
+        t = int(p["validFrom"])
+        check(before is None or t > before, "validFrom must ascend")
+        before = t
+        rows = []
+        for d in p["deployments"]:
+            r = rd(d["record"])
+            used.add(d["record"])
+            a = {k: v.lower() for k, v in r["addresses"].items()}
+            check(r["statementVersion"] == 4 and r["stepStatementVersion"] == 3, d["record"] + ": statement versions")
+            chain_id = d["partition"]
+            for chain in sorted(r["chains"], key=int):
+                lc = a["AccumulateLightClient"]
+                m = marks["chains"][chain][lc]
+                check(m["chainIdHash"] == tohex(sha256(chain_id.encode())), "the light client %s does not follow %s" % (lc, chain_id))
+                check(m["stepProgramA"] == r["programIds"]["stepA"] and m["stepProgramB"] == r["programIds"]["stepB"], "step programs of " + lc)
+                rows.append({
+                    "adapter": a["KernelAdapter"], "adapterCodeHash": code(chain, a["KernelAdapter"], "adapter"),
+                    "aggProgramA": m["aggProgramA"], "aggProgramB": m["aggProgramB"],
+                    "allowedExecutorVersions": r["allowedExecutorVersions"],
+                    "anchor": a["CertenAnchorZK"], "anchorCodeHash": code(chain, a["CertenAnchorZK"], "anchor"),
+                    "chainId": chain, "chainIdHash": m["chainIdHash"],
+                    "checkpoint": {k: m[k] for k in ("height", "headerHash", "nextValsHash", "timeSeconds", "timeNanos")},
+                    "intentProgramA": r["programIds"]["intentA"], "intentProgramB": r["programIds"]["intentB"],
+                    "lightClient": lc, "lightClientCodeHash": code(chain, lc, "light client"),
+                    "minHeaderHeight": marks["chains"][chain][a["KernelAdapter"]]["minHeaderHeight"],
+                    "partition": chain_id, "requiredFlags": r["requiredFlags"],
+                    "stepProgramA": r["programIds"]["stepA"], "stepProgramB": r["programIds"]["stepB"],
+                    "verifierA": a["SP1Verifier"], "verifierACodeHash": code(chain, a["SP1Verifier"], "SP1 verifier"),
+                    "verifierB": a["RiscZeroGroth16Verifier"], "verifierBCodeHash": code(chain, a["RiscZeroGroth16Verifier"], "RISC Zero verifier"),
+                })
+        check(len({(r["chainId"], r["adapter"]) for r in rows}) == len(rows), "an adapter is listed twice")
+        kernels = []
+        for k in p["kernels"]:
+            b = rd(k)
+            used.add(k)
+            check(tohex(keccak(unhex(b["creationCode"]))) == b["creationHash"], k + ": creation hash")
+            kernels.append({x: b[x] for x in ("controlHashOffsets", "creationCode", "creationHash", "deployer", "principalHashOffsets", "runtimeCode",
+                                              "salt")})
+        releases.append({"deployments": rows, "effectAsserter": None, "id": p["id"], "kernels": kernels, "validFrom": str(t)})
+    check(used <= set(sources), "a record is missing from SOURCES.json: " + ", ".join(sorted(used - set(sources))))
+    return {"format": "certen-release-list/1", "releases": releases}
+
+
+if __name__ == "__main__":
+    folder, plan, out = sys.argv[1:4]
+    v = generate(folder, json.load(open(plan)))
+    open(out, "wb").write(canonical(v) + b"\n")
+    for r in v["releases"]:
+        print(r["id"], tohex(sha256(canonical(r))), "%d deployments" % len(r["deployments"]))
