@@ -11,7 +11,7 @@ import copy, gzip, json, os, random, shutil, sys, tempfile, unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from zkev_lib import *  # noqa: E402,F403
-import build_sim as sim, gen_release, zkev_ref as ref  # noqa: E402
+import build_sim as sim, gen_release, release_list as plist, zkev_ref as ref  # noqa: E402
 
 SPEC = os.path.join(HERE, "..", "..", "spec")
 LIST = json.load(open(os.path.join(SPEC, "release-list.json")))
@@ -165,6 +165,59 @@ class Release(unittest.TestCase):
         def edit(change, plan):
             plan[0]["deployments"][0]["checkpoint"] = {"height": "19210664"}
         self.assertEqual(canonical(self.run_with(edit)), canonical(LIST))
+
+
+class ReleaseListProposal(unittest.TestCase):
+    """spec/RELEASE-LIST-PROPOSAL.md, which nobody has approved yet"""
+    VECTORS = json.load(open(os.path.join(SPEC, "release-list-proposal-vectors.json")))["vectors"]
+
+    def test_the_vectors(self):
+        for v in self.VECTORS:
+            readings = [(r["operator"], plist.published(dict(v, **r), LIST)) for r in v["readings"]]
+            for d, want in v["inForce"].items():
+                got = plist.release_at(readings, int(d))
+                self.assertEqual(got if isinstance(got, str) else got["id"], want, (v["name"], d))
+        seen = {e["void"] for v in self.VECTORS for e in v["entries"]}
+        self.assertEqual(seen, {None, *plist.VOID})  # every reason has its vector
+
+    def test_a_file_that_says_something_else_is_refused(self):
+        v = next(v for v in self.VECTORS if v["name"] == "void-entries")
+        good = plist.published(dict(v, readAt="9000000"), LIST)
+        self.assertEqual(len(plist.read(good)), 2)
+        for i, e in enumerate(good["entries"]):
+            for void in {None, *plist.VOID} - {e["void"]}:
+                x = copy.deepcopy(good)
+                x["entries"][i]["void"] = void
+                with self.assertRaises(Refused) as r:
+                    plist.read(x)
+                self.assertEqual(r.exception.reason, "list_void")
+        for i, key, value in ((1, "position", "9"), (6, "time", "1000000"), (2, "position", "7"), (7, "time", "9000001")):
+            x = copy.deepcopy(good)
+            x["entries"][i][key] = value
+            with self.assertRaises(Refused) as r:
+                plist.read(x)
+            self.assertEqual(r.exception.reason, "list_order", (i, key))
+
+    def test_bytes_that_nobody_has_are_not_called_malformed(self):
+        v = self.VECTORS[0]
+        for change in (None, "0x00"):
+            x = plist.published(dict(v, readAt="9000000"), LIST)
+            x["entries"][1]["release"] = change
+            with self.assertRaises(Missing):
+                plist.read(x)
+
+    def test_two_operators_with_different_lists(self):
+        v = self.VECTORS[0]
+        a = plist.published(dict(v, readAt="9000000"), LIST)
+        b = dict(a, entries=a["entries"][:1])
+        self.assertEqual(plist.release_at([("one", a), ("two", b)], 2000000), "providers_disagree")
+        self.assertEqual(plist.release_at([("one", a), ("two", b)], 1999999)["validFrom"], "1000000")
+        self.assertEqual(plist.release_at([("one", a), ("one", a)], 1999999), "release_list_old")
+
+    def test_an_entry_fits_into_accumulate_and_a_release_does_not(self):
+        for e in plist.published(dict(self.VECTORS[0], readAt="9000000"), LIST)["entries"]:
+            self.assertLess(len(unhex(e["data"])), 300)
+            self.assertGreater(len(unhex(e["release"])), plist.ENTRY_LIMIT)
 
 
 class DirectCalls(unittest.TestCase):
