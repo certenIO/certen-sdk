@@ -34,6 +34,7 @@ const apply = (base: any, ops: any[]): any => {
 const manifest = json(ZK + 'MANIFEST.json');
 const cores: any[] = json(ZK + 'core-vectors.json');
 const pairs: any[] = json(ZK + 'pair-vectors.json');
+const steps: any[] = json(ZK + 'step-vectors.json');
 const byName = new Map<string, any>(manifest.vectors.map((v: any) => [v.name, v]));
 const base = new Map<string, any>(readdirSync(new URL(ZK + 'bases/', import.meta.url)).map((f) => [f.slice(0, -5), json(ZK + 'bases/' + f)]));
 const bytesOf = (v: any): Buffer =>
@@ -52,7 +53,7 @@ describe('zkev/1 vectors', () => {
     expect(good).toBeGreaterThanOrEqual(12);
     expect(manifest.vectors.length - good).toBeGreaterThanOrEqual(150);
     expect(byName.size).toBe(manifest.vectors.length);
-    expect(cores.length + pairs.length).toBe(manifest.vectors.length);
+    expect(cores.length + pairs.length + steps.length).toBe(manifest.vectors.length);
   });
 
   it('every vector rebuilds to the bytes that the oracles judged', () => {
@@ -60,6 +61,9 @@ describe('zkev/1 vectors', () => {
     for (const p of pairs) {
       const { programA, programB, publicValuesA, publicValuesB, proofA, proofB } = p;
       expect(sha(Buffer.from(canonical({ programA, programB, publicValuesA, publicValuesB, proofA, proofB }))), p.name).toBe(byName.get(p.name).sha256);
+    }
+    for (const { named, segments, size, steps: s, name } of steps) {
+      expect(sha(Buffer.from(canonical({ named, segments, size, steps: s }))), name).toBe(byName.get(name).sha256);
     }
   });
 
@@ -69,8 +73,8 @@ describe('zkev/1 vectors', () => {
 
   it('the contracts do not contradict it, and were asked wherever they could judge', () => {
     // a contract may accept what only zkev/1 forbids; each such vector is named by its reason
-    const stricter = new Set(['trailing_bytes', 'stack_missing', 'program_id', 'public_values_mismatch_between_stacks']);
-    const goodProof = /(^executed-with-state-cfdc0555|\/(proof-of-another-intent|authorization-of-another-intent|proof-claimed|event-for-not-proven|shown-as-proven|with-an-anchor-part|set-after-the-control-taken|proof-claimed-by-the-block|proof-in-the-wrong-part|later-proof-claimed-with-another-number))$/;
+    const stricter = new Set(['trailing_bytes', 'stack_missing', 'program_id', 'public_values_mismatch_between_stacks', 'step_hop_missing', 'segment_missing']);
+    const goodProof = /(^executed-with-state-cfdc0555|\/(proof-of-another-intent|authorization-of-another-intent|proof-claimed|event-for-not-proven|shown-as-proven|with-an-anchor-part|set-after-the-control-taken|proof-claimed-by-the-block|proof-in-the-wrong-part|later-proof-claimed-with-another-number|step-hex-upper-case))$/;
     let asked = 0;
     for (const v of manifest.vectors) {
       const s = v.oracles.solidity;
@@ -79,7 +83,10 @@ describe('zkev/1 vectors', () => {
       expect(said.length === 0 ? typeof s.why : s.why, v.name).toBe(said.length === 0 ? 'string' : null);
       if (said.length === 0) continue;
       asked++;
-      if (v.expect.verdict === 'verified') expect(said, v.name).not.toContain('revert');
+      if (v.class === 'steps') { // each proof alone: how steps join is not a question for a contract
+        const changed = v.expect.reason === 'groth16_a' || /-from-another-(hash|validators|seconds|nanoseconds)$|a-backfill-of-two-items$/.test(v.name);
+        expect(said, v.name).toEqual([changed ? 'revert' : 'accept']);
+      } else if (v.expect.verdict === 'verified') expect(said, v.name).not.toContain('revert');
       else if (!stricter.has(v.expect.reason) && !goodProof.test(v.name)) expect(said, v.name).toContain('revert');
     }
     expect(asked).toBeGreaterThanOrEqual(150);
@@ -103,6 +110,26 @@ describe('zkev/1 vectors', () => {
       if (ok) expect(valid(JSON.parse(bytesOf(v).toString())) || valid.errors, v.name).toBe(true);
     }
     expect(valid({ ...structuredClone(base.values().next().value), note: 1 })).toBe(false);
+  });
+
+  it('every segment file of a true path fits its schema and is named by its hash', () => {
+    const schema = json(SPEC + 'zkev1.schema.json');
+    const valid = new Ajv2020({ strict: false }).compile({ $schema: schema.$schema, $defs: schema.$defs, $ref: '#/$defs/segment' });
+    let n = 0;
+    for (const v of steps.filter((x) => x.expect.verdict === 'verified')) {
+      for (const [name, hex] of Object.entries<string>(v.segments)) {
+        const raw = Buffer.from(hex.slice(2), 'hex');
+        const g = JSON.parse(raw.toString());
+        expect(sha(raw), v.name).toBe(name);
+        expect(canonical(g), v.name).toBe(raw.toString());
+        expect(g.steps.length, v.name).toBe(v.size);
+        // the schema asks for 100 steps, which no recorded path has
+        expect(valid({ ...g, steps: Array.from({ length: 100 }, (_, i) => g.steps[i % v.size]) }) || valid.errors, v.name).toBe(true);
+        expect(valid(g), v.name).toBe(false);
+        n++;
+      }
+    }
+    expect(n).toBeGreaterThan(10);
   });
 });
 

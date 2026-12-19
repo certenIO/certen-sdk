@@ -15,6 +15,7 @@ NW, NP, NE = "not-executed-window-cfdc0555", "not-executed-window-not-proven-cfd
 NA, NQ, NV = "not-executed-after-tx-synthetic", "not-executed-window-after-tx-ran-synthetic", "not-executed-window-epoch-never-synthetic"
 ES = "executed-with-state-cfdc0555"  # refused: a leg that ran takes no state
 NWW = "not-executed-window-wrapped-cfdc0555"
+WS, NWS = "executed-wrapped-step-cfdc0555", "not-executed-window-wrapped-step-cfdc0555"
 NSW, NSA, NRA = "not-executed-state-after-a-swap-synthetic", "not-executed-window-after-a-swap-synthetic", "not-executed-window-removed-and-added-synthetic"
 NHC, NUC, NUR = "not-executed-control-hash-used-again-synthetic", "not-executed-hash-used-by-a-control-synthetic", "not-executed-control-hash-used-by-a-run-synthetic"
 NWL, NPL, NPB = "not-executed-window-later-state-cfdc0555", "not-executed-proven-after-the-block-cfdc0555", "not-executed-proven-in-the-block-cfdc0555"
@@ -54,7 +55,15 @@ def release_lists(lst):
     variant("other-partition", lambda r, d: d.update(chainIdHash=bvn2["chainIdHash"], checkpoint=bvn2["checkpoint"], partition=bvn2["partition"]))
     variant("other-checkpoint", lambda r, d: d["checkpoint"].update(headerHash="0x" + "11" * 32))
 
+    variant("early-checkpoint", lambda r, d: d["checkpoint"].update(timeSeconds="1"))
     variant("starts-later", lambda r, d: r.update(validFrom="1797000000"))  # after the blocks of the first positives
+
+    def variant_order(name, start):
+        """the second release stands first in the list"""
+        variant(name, lambda r, d: r.update(validFrom=start))
+        out[name]["releases"].reverse()
+    variant_order("other-order", lst["releases"][0]["validFrom"])
+    variant_order("other-order-starts-later", "1797000000")
 
     def second(r, d):
         r["deployments"].insert(0, dict(d, adapter=OTHER, anchor="0x" + "a8" * 20))
@@ -132,15 +141,19 @@ def core_vectors(bases, add, Core, lst):
     js("null-hash", E, ["leg", "txHash"], None, R, "format")
     js("status-refused", NP, [O, "status"], "refused", R, "format")
     js("reason-unknown", NP, [O, "reason"], "refused", R, "format")
-    js("step-kind-unknown", E, [A, "steps", 0, "kind"], "trusted", R, "format")
+    S = [A, "steps", "updates", "rest"]
+    js("step-kind-unknown", E, S + [0, "kind"], "trusted", R, "format")
+    js("step-leading-zero", E, S + [0, "from"], lambda x: "0" + x, R, "format")
+    js("step-hex-upper-case", E, S + [0, "programA"], lambda h: "0x" + h[2:].upper(), R, "format")
+    js("step-nanoseconds-too-many", WS, S + [6, "nanos"], 10 ** 9, R, "format")
+    js("step-wrapped-with-a-proof", WS, S + [6], lambda s: dict(s, proofA="0x"), R, "format")
     js("event-not-object", E, [O, "event"], [], R, "format")
-    js("steps-not-array", E, [A, "steps"], {}, R, "format")
+    js("steps-not-array", E, [A, "steps", "updates", "segments"], {}, R, "format")
     js("state-nodes-order", NW, ["state", "nodes"], lambda x: [x[1], x[0]] + x[2:], R, "format")
     js("state-nodes-repeat", NW, ["state", "nodes"], lambda x: [x[0]] + x, R, "format")
     js("event-nodes-order", K, [O, "event", "nodes"], lambda x: x[::-1], R, "format")
-    js("node-too-large", NW, ["state", "nodes"], lambda x: ["0x" + "00" * 65537], R, "too_large")
-    js("nodes-too-many", NP, ["state", "nodes"], ["0x00"] * 8193, R, "too_large")
-    js("steps-too-many", E, [A, "steps"], lambda x: [{"event": {"header": "0x", "index": 0, "logIndex": 0, "nodes": []}, "kind": "wrapped", "from": "1", "to": "2"}] * 16385, R, "too_large")
+    js("node-of-65537-bytes", NW, ["state", "nodes"], lambda x: ["0x" + "00" * 65537], "unverifiable", "state")  # no limit for one node
+    js("nodes-too-many", NP, ["state", "nodes"], ["0x00"] * 8193, "unverifiable", "too_large")
 
     # ---------------------------------------------------------------- 5 the release
     js("release-unknown", E, ["release", "id"], "testnet-2026-12-10", R, "release_unknown")
@@ -163,7 +176,7 @@ def core_vectors(bases, add, Core, lst):
     other("header-of-another-partition", E, "other-partition", R, "chain_id_hash")
     other("checkpoint-of-another-chain", E, "other-checkpoint", R, "step_statement")
     other("aggregate-not-deployed", E, "no-aggregate", R, "public_values_length",
-          f=lambda c: put([A, "steps", 0, "publicValues"], lambda h: h[:2 + 960])(c.c))
+          f=lambda c: put(S + [0, "publicValues"], lambda h: h[:2 + 960])(c.c))
 
     other("another-release-adapter-shown", E, "second-adapter", R, "canonical_choice",
           f=lambda c: c.c["authorization"].update(adapter=OTHER, anchor="0x" + "a8" * 20))
@@ -241,6 +254,8 @@ def core_vectors(bases, add, Core, lst):
     js("parent-for-executed", E, [O, "parent"], bases[NP][O]["parent"], R, "outcome_form")
     ts = lambda t: lambda h: h.__setitem__(11, minimal(t))
     other("block-before-any-release", E, "starts-later", "verified", None)
+    other("release-second-in-the-list", E, "other-order", "verified", None)
+    other("release-not-the-first-of-the-list-before-any", E, "other-order-starts-later", R, "release_not_in_force")
     mut("block-under-the-next-release", E, lambda c: c.block(ts(1797811200)), R, "release_not_in_force")
     mut("block-after-the-window", E, lambda c: c.block(ts(leg["notAfter"] + 1)), R, "window_rule")
     mut("block-before-the-window", E, lambda c: c.block(ts(leg["notBefore"] - 1)), R, "window_rule")
@@ -429,21 +444,21 @@ def core_vectors(bases, add, Core, lst):
     mut("ledger-hash-other", WR, reported(ledger=(1, b"\x11" * 32)), R, "header_hash")
     # the anchor records more than the adapter accepts. A leg that could never run for that reason has a true outcome (6.1, C07 review B3)
 
-    def step_log(f):
-        """change the light client's event of the last step"""
-        def g(c):
-            x = c.c[A]["steps"][-1]["event"]
-            c.relog(x, edit_r=lambda r: f(r[3][x["logIndex"]]))
-        return g
-
     def step_time(t):
-        def f(x):
-            d = words(x[2])
-            d[2] = word(t)
-            x[2] = b"".join(d)
-        return step_log(f)
+        return lambda c: put(S + [6, "seconds"], str(t))(c.c)
 
-    def wrapped_not_run(flags=29, time=None):
+    def wrapped_path(c, t):
+        """both headers that the statement names as wrapped steps from the checkpoint, the last with time t -> {height: slot 2 of its record}"""
+        num_ = lambda x: int.from_bytes(x, "big")
+        a, b = (words(unhex(s["publicValues"])) for s in bases[E][A]["steps"]["updates"]["rest"][5:7])
+        assert [num_(a[8]), num_(b[8])] == [H1, H0]
+        claim = lambda w, at, sec: {"from": str(at), "headerHash": tohex(w[9]), "kind": "wrapped", "nanos": num_(w[12]), "nextValidatorsHash": tohex(w[10]), "seconds": str(sec),
+                                    "to": str(num_(w[8]))}
+        c.c[A]["steps"]["updates"]["rest"] = [claim(a, row["checkpoint"]["height"], t - 1), claim(b, H1, t)]
+        c.c["leg"]["time"] = str(t)
+        return {head(H1, 2): word(num_(a[12]) << 64 | t - 1), head(H0, 2): word(num_(b[12]) << 64 | t)}
+
+    def wrapped_not_run(flags=29, time=None, on="release"):
         def f(c):
             at = c.c[A]["event"]["logIndex"]
 
@@ -453,26 +468,21 @@ def core_vectors(bases, add, Core, lst):
                 r[3][at][2] = b"".join(d)
             c.relog(A, edit_r=e, edit_t=lambda t: t.__setitem__(5, unhex(OTHER)))
             edits = {anchor: {rec + 3: packed(flags=flags)}}
-            if time:  # the last header by the contract's word, so that its time can be another
-                g = c.c[A]["steps"][-1]
-                assert g["to"] == str(H0)
-                c.c[A]["steps"][-1] = copy.deepcopy(bases[WR][A]["steps"][-1])
-                assert (c.c[A]["steps"][-1]["kind"], c.c[A]["steps"][-1]["from"]) == ("wrapped", g["from"])
-                step_time(time)(c)
-                c.c["leg"]["time"] = str(time)
-                nanos = words(open_step(c.c)[1])[3]
-                edits[lc] = {head(H0, 2): word(int.from_bytes(nanos, "big") << 64 | time)}
-            c.state(edits)
+            if time:  # the last headers by the contract's word, so that their time can be another
+                edits[lc] = wrapped_path(c, time)
+            c.c["release"]["sha256"] = tohex(sha256(canonical(next(r for r in lists[on]["releases"] if r["id"] == c.c["release"]["id"]))))
+            c.state(edits, lists[on])
         return f
     mut("recorded-without-own-authority", NW, wrapped_not_run(flags=25), "verified", None)
     mut("recorded-without-kernel-url", NW, wrapped_not_run(flags=21), "verified", None)
     mut("recorded-without-results", NW, wrapped_not_run(flags=28), R, "flags_required")
-    mut("recorded-with-a-window-of-more-than-7-days", NW, wrapped_not_run(time=leg["notAfter"] - 7 * 86400 - 1), "verified", None)
+    mut("recorded-with-a-window-of-more-than-7-days", NW, wrapped_not_run(time=leg["notAfter"] - 7 * 86400 - 1, on="early-checkpoint"), "unverifiable", "step_hop_missing",
+        release="early-checkpoint")
     other("recorded-below-the-adapters-height", NW, "min-height", "verified", None)
     absent = absent_height(bases[NWW], lc)
-    mut("ledger-height-not-in-light-client", WR, reported(ledger=(0, word(absent))), "unverifiable", "header_full")
+    mut("ledger-height-not-in-light-client", WR, reported(ledger=(0, word(absent))), R, "step_chain_gap")
     mut("header-hash-other", NWW, lambda c: c.state({lc: {head(H0, 0): b"\x11" * 32}}), R, "header_fork")
-    mut("wrapped-step-from-a-fork", NWW, lambda c: c.state({lc: {head(H1, 0): b"\x11" * 32}}), R, "header_fork")
+    mut("wrapped-step-from-a-fork", NWS, lambda c: c.state({lc: {head(H1, 0): b"\x11" * 32}}), R, "header_fork")
     bad = b"\x11" * 32
     ev = lambda i, v, log=la: lambda c: c.relog(A, edit_r=lambda r: r[3][log].__setitem__(2, r[3][log][2][:32 * i] + v + r[3][log][2][32 * i + 32:]))
     mut("proof-log-transaction-only", WR, lambda c: c.relog(A, edit_r=lambda r: r[3][la][1].__setitem__(1, bad)), R, "intent_proven_log")
@@ -482,59 +492,104 @@ def core_vectors(bases, add, Core, lst):
     mut("index-above-64-bits", WR, lambda c: ev(2, word(1 << 64))(c), R, "statement_range")
     mut("ledger-height-above-64-bits", WR, lambda c: ev(0, word(1 << 64), la + 1)(c), R, "header_height")
     late_by = leg["notAfter"] - 7 * 86400
-    mut("window-ends-after-7-days", WR, lambda c: (step_time(late_by - 1)(c), c.c["leg"].update(time=str(late_by - 1))) and None, R, "time_rule")
-    mut("window-ends-at-7-days", WR, lambda c: (step_time(late_by)(c), c.c["leg"].update(time=str(late_by))) and None, "verified", None)
+    other("window-ends-after-7-days", WR, "early-checkpoint", R, "time_rule", f=lambda c: wrapped_path(c, late_by - 1) and None)
+    other("window-ends-at-7-days", WR, "early-checkpoint", "unverifiable", "step_hop_missing", f=lambda c: wrapped_path(c, late_by) and None)
 
-    # a wrapped step shows the light client's own event (6.4)
-    mut("step-event-address", WR, step_log(lambda x: x.__setitem__(0, unhex(OTHER))), R, "step_event")
-    mut("step-event-height", WR, step_log(lambda x: x[1].__setitem__(1, word(H0 + 1))), R, "step_event")
-    mut("step-event-name", WR, step_log(lambda x: x[1].__setitem__(0, ref.T_PROVEN)), R, "step_event")
-    mut("step-event-length", WR, step_log(lambda x: x.__setitem__(2, x[2] + word(0))), R, "step_event")
-    mut("step-event-hash", NWW, step_log(lambda x: x.__setitem__(2, bad + x[2][32:])), R, "header_hash")
-    mut("step-event-validators", NWW, step_log(lambda x: x.__setitem__(2, x[2][:32] + bad + x[2][64:])), R, "header_fork")
-    mut("step-event-time", NWW, lambda c: (step_time(1796859033)(c), c.c["leg"].update(time="1796859033")) and None, R, "header_fork")
-    mut("step-event-of-another-chain", WR, lambda c: c.relog(c.c[A]["steps"][-1]["event"], edit_t=lambda t: t.__setitem__(0, minimal(8453))), R, "transaction_chain")
-    mut("step-event-receipt-failed", WR, lambda c: c.relog(c.c[A]["steps"][-1]["event"], edit_r=lambda r: r.__setitem__(0, b"")), R, "receipt")
-    js("step-event-missing", WR, [A, "steps", len(bases[WR][A]["steps"]) - 1, "event"], None, R, "format")
-    mut("step-event-after-the-proof", WR, lambda c: renumber(c.c[A]["steps"][-1]["event"], 10 ** 6), R, "step_event")
-
-    def shows_proof(t):  # the forwarded call, sent to the light client itself
-        t[5], t[7] = lc, t[7][32:]
-    mut("step-claimed-wrapped", WR, lambda c: c.relog(c.c[A]["steps"][-1]["event"], edit_t=shows_proof), R, "step_event")
+    # a wrapped step says what the light client stored. What proves it waits for C07 draft 6 (13): nothing that rests on one is verified
+    last = S + [6]
+    js("step-claimed-hash", NWS, last + ["headerHash"], tohex(bad), R, "header_hash")
+    js("step-claimed-validators", NWS, last + ["nextValidatorsHash"], tohex(bad), R, "header_fork")
+    js("step-claimed-validators", WS, last + ["nextValidatorsHash"], tohex(bad), "unverifiable", "step_hop_missing")
+    mut("step-claimed-time", NWS, lambda c: (step_time(1796859033)(c), c.c["leg"].update(time="1796859033")) and None, R, "header_fork")
+    mut("step-claimed-earlier", WS, step_time(1796859030), R, "step_statement")
+    js("step-claimed-wrapped", NW, [A, "steps"], bases[NWS][A]["steps"], "unverifiable", "step_hop_missing")
 
     def unstored(c):
-        """a header that the light client does not hold, with an event made for it"""
+        """a header that the light client does not hold"""
         reported(ledger=(0, word(absent)))(c)
-        x = copy.deepcopy(c.c[A]["steps"][-1])
-        x.update({"from": str(H0), "to": str(absent)})
-        renumber(x["event"], -1)
-        c.c[A]["steps"].append(x)
-        hash_ = words(open_log(c.c, A, 1)[1])[1]
-        step_log(lambda y: (y[1].__setitem__(slice(1, None), [word(absent), word(H0)][:len(y[1]) - 1]), y.__setitem__(2, hash_ + y[2][32:])))(c)
-    mut("header-not-in-the-light-client", NWW, unstored, R, "header_anchored")
-    mut("header-not-in-the-light-client", WR, unstored, "verified", None)  # nothing in the bare core can tell, and no fact rests on it
+        p = c.c[A]["steps"]["updates"]
+        x = p["rest"][6]
+        p["rest"].append(dict(x, **{"from": str(H0), "to": str(absent), "seconds": str(int(x["seconds"]) + 1)}))
+        p["to"] = str(absent)
+        w = words(open_log(c.c, A, 1)[1])
+        p["rest"][7]["headerHash"] = tohex(w[1])
+    mut("header-not-in-the-light-client", NWS, unstored, R, "header_anchored")
+    mut("header-not-in-the-light-client", WS, unstored, "unverifiable", "step_hop_missing")
 
     # ---------------------------------------------------------------- 6.3, 6.4 steps
-    S = [A, "steps"]
-    last = len(bases[E][A]["steps"]) - 1
+    def sw(i, v):
+        return lambda h: h[:2 + 64 * i] + v.hex() + h[2 + 64 * (i + 1):]
+    U, B = [A, "steps", "updates"], [A, "steps", "backfills"]
+    last = len(bases[E][A]["steps"]["updates"]["rest"]) - 1
     js("step-first-missing", E, S, lambda x: x[1:], R, "step_chain_gap")
     js("step-middle-missing", E, S, lambda x: x[:2] + x[3:], R, "step_chain_gap")
-    js("step-last-missing", E, S, lambda x: x[:-1], "unverifiable", "header_full")
-    js("steps-missing", E, S, [], "unverifiable", "header_full")
+    js("step-last-missing", E, S, lambda x: x[:-1], R, "step_not_needed")
+    js("path-too-short", E, U, lambda p: dict(p, rest=p["rest"][:-1], to=str(H1)), R, "step_chain_gap")
+    js("steps-missing", E, U, lambda p: dict(p, rest=[], to=row["checkpoint"]["height"]), R, "step_chain_gap")
+    js("steps-null", E, [A, "steps"], None, R, "authorization_form")
+    js("steps-of-a-leg-without-a-proof", NP, [A, "steps"], bases[E][A]["steps"], R, "authorization_form")
     js("steps-reversed", E, S, lambda x: x[::-1], R, "step_chain_gap")
-    js("step-repeated", E, S, lambda x: x + [x[-1]], R, "step_order")
-    js("step-unneeded", E, S, bases[K][A]["steps"], R, "step_unneeded")
+    js("step-repeated", E, S, lambda x: x + [x[-1]], R, "step_chain_gap")
+    js("step-not-needed", E, [A, "steps"], bases[K][A]["steps"], R, "step_not_needed")
     js("step-from", E, S + [0, "from"], "18915202", R, "step_chain_gap")
     js("step-to", E, S + [last, "to"], str(H0 + 1), R, "step_statement")
     js("step-stack-a-missing", E, S + [0, "proofA"], None, R, "stack_missing")
     js("step-stack-b-missing", E, S + [last, "proofB"], None, R, "stack_missing")
-    step = bases[E][A]["steps"][0]
+    js("path-of-100-steps-in-the-core", E, S, lambda x: [x[0]] * 100, R, "step_cut")
+    js("segment-missing", E, U + ["segments"], [tohex(bad)], "unverifiable", "segment_missing")
+    js("segment-missing", NW, U + ["segments"], [tohex(bad)], "unverifiable", "segment_missing")
+    js("segment-of-a-backfill-missing", E, B, [{"rest": [], "segments": [tohex(bad)], "to": "1"}], "unverifiable", "segment_missing")
+
+    def in_segment(f=lambda g: None, end=b"", named=True, twice=False):
+        """the steps of the core in a segment file in the container"""
+        def h(c):
+            p, g = c.c[A]["steps"]["updates"], {"chainId": row["chainId"], "format": "zkev-seg/1", "lightClient": row["lightClient"]}
+            g["steps"] = (p["rest"] * 100)[:100]
+            f(g)
+            raw = canonical(g) + end
+            if named:
+                p.update(rest=[], segments=[tohex(sha256(raw))])
+            x = c.out()
+            x = x if x["format"] == "zkev-file/1" else {"additions": [], "core": x, "format": "zkev-file/1", "segments": []}
+            x["segments"] = [tohex(raw)] * (2 if twice else 1)
+            return canonical(x)
+        return h
+    mut("segment-of-99-steps", E, in_segment(lambda g: g["steps"].pop()), R, "step_cut")
+    mut("segment-of-another-chain", E, in_segment(lambda g: g.update(chainId="8453")), R, "segment_format")
+    mut("segment-of-another-light-client", E, in_segment(lambda g: g.update(lightClient=OTHER)), R, "segment_format")
+    mut("segment-of-another-version", E, in_segment(lambda g: g.update(format="zkev-seg/2")), R, "segment_format")
+    mut("segment-with-a-line-end", E, in_segment(end=b"\n"), R, "segment_format")
+    mut("segment-steps-do-not-join", E, in_segment(), R, "step_chain_gap")
+    mut("segment-not-hex", E, lambda c: canonical({"additions": [], "core": c.out(), "format": "zkev-file/1", "segments": ["{}"]}), R, "format")
+    mut("segment-not-named", E, in_segment(named=False), R, "step_not_needed")
+    mut("segment-twice", E, in_segment(twice=True), R, "format")
+
+    def as_backfill(f=lambda p: None, times=1):
+        """the last step as a path of its own, as if the light client had taken it by `backfill`: from a header on the update path"""
+        def g(x):
+            x = copy.deepcopy(x)
+            p = {"rest": [x["updates"]["rest"].pop()], "segments": [], "to": str(H0)}
+            x["updates"]["to"] = str(H1)
+            f(p)
+            x["backfills"] = [p] * times
+            return x
+        return g
+    cut480 = lambda p: p["rest"][0].update(publicValues=p["rest"][0]["publicValues"][:2 + 960])
+    js("last-step-as-a-backfill", E, [A, "steps"], as_backfill(), "verified", None)
+    js("backfill-twice", E, [A, "steps"], as_backfill(times=2), R, "step_not_needed")
+    js("backfill-of-two-items", E, [A, "steps"], as_backfill(lambda p: put(["rest", 0, "publicValues"], lambda h: sw(15, word(2))(h))(p)), R, "step_statement")
+    js("backfill-of-480-bytes", E, [A, "steps"], as_backfill(cut480), R, "public_values_length")
+    js("backfill-with-another-end", E, [A, "steps"], as_backfill(lambda p: p.update(to=str(H0 + 1))), R, "step_not_needed")
+    js("backfill-without-steps", E, B, [{"rest": [], "segments": [], "to": str(H0)}], R, "step_not_needed")
+    js("backfill-of-a-header-of-the-updates", E, B, lambda x: [{"rest": bases[E][A]["steps"]["updates"]["rest"][-1:], "segments": [], "to": str(H0)}], R, "step_not_needed")
+    js("backfill-from-an-unknown-header", E, [A, "steps"], as_backfill(lambda p: p["rest"][0].update({"from": "19210662"})), R, "step_chain_gap")
+    step = bases[E][A]["steps"]["updates"]["rest"][0]
     js("step-programs-swapped", E, S + [0], lambda s: dict(s, programA=s["programB"], programB=s["programA"]), R, "program_id")
     js("step-program-of-intent", E, S + [0, "programA"], row["intentProgramA"], R, "program_id")
     js("step-program-b-other", E, S + [1, "programB"], flip(0), R, "program_id")
     js("step-proofs-swapped", E, S + [0], lambda s: dict(s, proofA=s["proofB"], proofB=s["proofA"]), R, "proof_length")
-    js("step-proof-of-another-step", E, S + [0, "proofA"], bases[E][A]["steps"][1]["proofA"], R, "groth16_a")
-    js("step-proof-b-of-another-step", E, S + [0, "proofB"], bases[E][A]["steps"][1]["proofB"], R, "groth16_b")
+    js("step-proof-of-another-step", E, S + [0, "proofA"], bases[E][A]["steps"]["updates"]["rest"][1]["proofA"], R, "groth16_a")
+    js("step-proof-b-of-another-step", E, S + [0, "proofB"], bases[E][A]["steps"]["updates"]["rest"][1]["proofB"], R, "groth16_b")
     for nm, f, why in (("selector", flip(0), "selector"), ("exit-code", flip(35), "exit_code"), ("vk-root", flip(67), "vk_root"),
                        ("nonce", flip(99), "groth16_a"), ("point-a", flip(131), "groth16_a"), ("point-b", flip(200), "groth16_a"),
                        ("point-c", flip(-1), "groth16_a"), ("appended", lambda h: h + "00", "trailing_bytes"), ("truncated", lambda h: h[:-2], "proof_length")):
@@ -543,13 +598,12 @@ def core_vectors(bases, add, Core, lst):
                        ("point-c", flip(-1), "groth16_b"), ("appended", lambda h: h + "00", "trailing_bytes"), ("truncated", lambda h: h[:-2], "proof_length")):
         js("step-proof-b-" + nm, E, S + [last, "proofB"], f, R, why)
 
-    def sw(i, v):
-        return lambda h: h[:2 + 64 * i] + v.hex() + h[2 + 64 * (i + 1):]
     w = words(unhex(step["publicValues"]))
     for nm, i, v, why in (("statement", 0, ref.STATEMENT_4, "step_statement"), ("version", 1, word(1), "step_statement"),
                           ("partition", 2, unhex(bvn2["chainIdHash"]), "chain_id_hash"), ("from", 3, word(1), "step_statement"),
                           ("from-hash", 4, b"\x11" * 32, "step_statement"), ("from-validators", 5, b"\x11" * 32, "step_statement"),
-                          ("from-time", 6, word(1), "step_statement"), ("to", 8, word(1), "step_statement"), ("to-hash", 9, b"\x11" * 32, "groth16_a"),
+                          ("from-time", 6, word(1), "step_statement"), ("from-nanos", 7, word(1), "step_statement"), ("time-above-64-bits", 11, word(1 << 64), "step_statement"),
+                          ("to", 8, word(1), "step_statement"), ("to-hash", 9, b"\x11" * 32, "groth16_a"),
                           ("to-validators", 10, b"\x11" * 32, "groth16_a"), ("time-back", 11, word(1), "step_statement"),
                           ("nanos", 12, word(10 ** 9), "step_statement"), ("app-hash", 13, b"\x11" * 32, "groth16_a"),
                           ("no-items", 15, word(0), "step_statement")):
@@ -561,7 +615,7 @@ def core_vectors(bases, add, Core, lst):
     js("step-aggregate-without-proof", E, S + [0], lambda s: dict(s, publicValues=tohex(ref.AGG_1 + word(1) + b"".join(w[2:15])),
                                                                  programA=row["aggProgramA"], programB=row["aggProgramB"]), R, "groth16_a")
     js("step-going-back", E, S + [0], lambda s: dict(s, to="5", publicValues=sw(8, word(5))(s["publicValues"])), R, "step_statement")
-    js("step-going-nowhere", E, S + [0], lambda s: dict(s, to=s["from"], publicValues=sw(8, w[3])(s["publicValues"])), R, "step_chain_gap")
+    js("step-going-nowhere", E, S + [0], lambda s: dict(s, to=s["from"], publicValues=sw(8, w[3])(s["publicValues"])), R, "step_statement")
 
     # ---------------------------------------------------------------- 7.4 not executed
     js("epoch-missing", NP, [O, "epochs"], lambda x: x[:-1], R, "epoch_history")
@@ -595,6 +649,8 @@ def core_vectors(bases, add, Core, lst):
         c.c[O]["parent"] = tohex(rlp_encode(p))
         c.block(lambda h: h.__setitem__(0, keccak(rlp_encode(p))))
     mut("window-over-one-block-before", NP, lambda c: older(c, end + 1), R, "canonical_choice")
+    mut("block-older-than-its-parent", NP, lambda c: older(c, uint(rlp_decode(unhex(bases[NP][O]["block"]))[11]) + 1), R, "block_time_invalid")
+    mut("block-as-old-as-its-parent", NX, lambda c: older(c, uint(rlp_decode(unhex(bases[NX][O]["block"]))[11])), R, "canonical_choice")
     mut("window-over-exactly-at-the-parent", NP, lambda c: older(c, end), "verified", None)
     mut("window-over-one-block-before", NA, lambda c: older(c, dead + 1), R, "canonical_choice")
     mut("window-not-over", NA, lambda c: c.block(ts(dead)), R, "outcome_reason")
@@ -811,13 +867,13 @@ def core_vectors(bases, add, Core, lst):
 
     # the same hash, used after D by another verifier of the kernel for something else
     js("later-use-hidden", NH, [Z, "legRun"], None, R, "replay_slot_set")
-    js("later-use-without-the-slot", NWL, [Z, "legRun"], bases[NH][Z]["legRun"], R, "state_events")
+    js("later-use-without-the-slot", NWL, [Z, "legRun"], bases[NH][Z]["legRun"], R, "replay_slot_set")
     again = bases[NH][Z]["legRun"]["logIndex"]
     g2 = decode_index(decode_transaction(unhex(bases[NH]["intent"]["transaction"]))[2][0])[0]
     own_leaf = leaf_of(g2, sha256(bases[NH]["kernel"]["principalUrl"][6:].encode()), unhex(bases[NH]["leg"]["txHash"]))
     use = lambda f: lambda c: c.relog(c.c[Z]["legRun"], edit_r=log(again, f))
     mut("later-use-with-the-slot-otherwise", NH, lambda c: c.state({unhex(bases[NH]["leg"]["kernel"]): {used(unhex(bases[NH]["leg"]["txHash"])): word(2)}}),
-        R, "state_events")
+        R, "replay_slot_set")
     mut("later-use-is-the-leg", NH, use(lambda x: x.__setitem__(2, own_leaf)), R, "replay_slot_set")
     mut("later-use-of-another-hash", NH, use(lambda x: x[1].__setitem__(1, bad)), R, "state_events")
     mut("later-use-by-the-block", NH, lambda c: renumber(c.c[Z]["legRun"], -10 ** 1), R, "replay_slot_set")
@@ -833,6 +889,11 @@ def core_vectors(bases, add, Core, lst):
         mut("a-third-verifier-in-the-state", n, lambda c, k4=k4: c.state({k4: {4: word(unhex(OTHER))}}), R, H)
         mut("a-code-hash-in-a-free-place", n, lambda c, k4=k4: c.state({k4: {9: b"\x11" * 32}}), R, H)
     i_rm = bases[NRA][O]["epochs"][0]["event"]["logIndex"] - 2
+
+    def added_again(r):  # the removal of a verifier shown as another addition of it
+        x = next(x for x in r[3] if x[1][:1] == [ref.T_REMOVED])
+        x[1][0], x[2] = ref.T_ADDED, unhex(row["adapterCodeHash"])
+    mut("verifier-added-twice", NSA, lambda c: c.relog(1, edit_r=added_again), R, H)
 
     def swapped(r):  # the addition before the removal
         r[3][i_rm], r[3][i_rm + 1] = r[3][i_rm + 1], r[3][i_rm]
@@ -879,14 +940,14 @@ def core_vectors(bases, add, Core, lst):
 
     # ---------------------------------------------------------------- 2, 8, 9 container, additions, requirements
     def file(additions, **more):
-        return lambda c: canonical(dict({"format": "zkev-file/1", "core": core_of(c.c), "additions": additions(core_of(c.c))}, **more))
+        return lambda c: canonical(dict({"format": "zkev-file/1", "segments": [], "core": core_of(c.c), "additions": additions(core_of(c.c))}, **more))
     core_of = lambda c: {k: x for k, x in c.items() if k != "state"}
     h = lambda c: tohex(sha256(canonical(core_of(c))))
     fin = lambda c, **k: dict({"block": tohex(keccak(unhex(c[O]["block"]))), "core": h(c), "evidence": "0x00", "format": "zkev-add/1", "kind": "finality", "level": 2}, **k)
     mut("file-without-additions", E, file(lambda c: []), "verified", None)
     mut("file-unknown-key", E, file(lambda c: [], note=1), R, "format")
     mut("addition-not-an-object", E, file(lambda c: [1]), R, "format")
-    mut("file-above-64-mib", E, lambda c: b" " * ((64 << 20) + 1), R, "too_large")
+    mut("file-above-64-mib", E, lambda c: b" " * ((64 << 20) + 1), "unverifiable", "too_large")
     mut("addition-unknown-kind", E, file(lambda c: [fin(c, kind="outcome_proof")]), R, "addition_unknown")
     mut("addition-of-another-core", E, file(lambda c: [fin(bases[K])]), R, "addition_core")
     mut("addition-extra-key", E, file(lambda c: [fin(c, note=1)]), R, "format")
@@ -951,10 +1012,6 @@ def retime(header, by):
     h = rlp_decode(unhex(header))
     h[11] = minimal(uint(h[11]) + by)
     return tohex(rlp_encode(h))
-
-
-def open_step(core):
-    return open_log({"x": core["authorization"]["steps"][-1]}, "x")
 
 
 def open_log(core, where, more=0):
@@ -1112,3 +1169,98 @@ def rerandomised(seal):
     a = b.mul(b.g1_add, (v[0], v[1]), pow(r, -1, b.R))
     q = b.mul(b.g2_add, ((v[3], v[2]), (v[5], v[4])), r)
     return tohex(raw[:4] + word(a[0]) + word(a[1]) + word(q[0][1]) + word(q[0][0]) + word(q[1][1]) + word(q[1][0]) + raw[196:])
+
+
+def step_vectors(row, real):
+    """the paths alone (C07 C7), with real proofs of BVN1 and few steps in a segment. real: {(from, to): direct step}.
+    -> [(name, size, named, steps, segment files, verdict, reason)]"""
+    out = []
+    w = lambda s: words(unhex(s["publicValues"]))
+    cp = int(row["checkpoint"]["height"])
+    main, at = [], cp
+    while at != 19700964:  # every real step but one backfill: from 19675396 the light client took 19675920 by `update` and 19675919 by `backfill`
+        s = real[max(k for k in real if k[0] == at)]
+        main.append(s)
+        at = int(s["to"])
+    side = real[19675396, 19675919]
+    hash_of = {row["checkpoint"]["height"]: row["checkpoint"]["headerHash"], side["to"]: tohex(w(side)[9]), **{s["to"]: tohex(w(s)[9]) for s in main}}
+    until = lambda h: main[:next(i for i, s in enumerate(main) if int(s["to"]) == h) + 1]
+
+    def make(size, ups, backs, seg=lambda g: None, end=b""):
+        files = {}
+
+        def path(steps, to=None):
+            p = {"rest": steps[len(steps) // size * size:], "segments": [], "to": to or steps[-1]["to"]}
+            for i in range(len(steps) // size):
+                g = {"chainId": row["chainId"], "format": "zkev-seg/1", "lightClient": row["lightClient"], "steps": steps[i * size:][:size]}
+                seg(g)
+                raw = canonical(g) + end
+                p["segments"].append(tohex(sha256(raw)))
+                files[tohex(sha256(raw))] = tohex(raw)
+            return p
+        return {"backfills": [path(b) for b in backs], "updates": path(ups, None if ups else str(cp))}, files
+
+    def add(name, want, named=(19675919, 19700964), size=3, ups=main, backs=([side],), change=lambda s, f: None, **kw):
+        s, f = copy.deepcopy(make(size, ups, backs, **kw))
+        hashes = {str(h): hash_of[str(h)] for h in named}
+        change(s, f)
+        out.append((name, size, hashes, s, f, *want))
+    R = lambda why: ("refused", why)
+    ok, U = ("verified", None), "updates"
+    n = len(main)
+
+    def first(f, i=0):
+        """change step i of the first update segment, under its new name"""
+        def g(s, files):
+            name = s[U]["segments"][0]
+            x = json.loads(unhex(files.pop(name)))
+            f(x["steps"][i])
+            raw = canonical(x)
+            s[U]["segments"][0] = tohex(sha256(raw))
+            files[tohex(sha256(raw))] = tohex(raw)
+        return g
+    word_ = lambda i, v: lambda s: s.update(publicValues=tohex(b"".join(v if j == i else x for j, x in enumerate(w(s)))))
+    add("every-step", ok)
+    for size in (1, 2, n - 1, n, n + 1, 100):
+        add("segments-of-%d" % size, ok, size=size)
+    add("the-checkpoint-alone", ok, named=(cp,), ups=[], backs=())
+    add("no-backfill", ok, named=(19700964,), backs=())
+    add("two-backfills", ok, named=(19675919, 19675920), ups=until(19675396), backs=([side], [real[19675396, 19675920]]))
+    add("the-start-of-a-backfill-is-the-last-one-needed", ok, named=(19675919,), ups=until(19675396))
+    add("a-segment-in-a-backfill", ok, size=1)
+    add("one-more-update-than-the-backfill-needs", R("step_not_needed"), named=(19675919,), ups=until(19675920))
+    add("two-backfills-in-the-other-order", R("step_not_needed"), named=(19675919, 19675920), ups=until(19675396), backs=([real[19675396, 19675920]], [side]))
+    add("a-backfill-nobody-names", R("step_not_needed"), named=(19700964,))
+    add("a-backfill-given-twice", R("step_not_needed"), backs=([side], [side]))
+    add("a-named-height-without-a-path", R("step_chain_gap"), backs=())
+    add("the-backfill-starts-after-the-updates", R("step_chain_gap"), named=(19675919,), ups=until(19673014))
+    add("another-hash-at-the-backfilled-height", R("header_hash"), change=lambda s, f: None, named=(19675919, 19700964))
+    out[-1][2]["19675919"] = hash_of["19675920"]
+    add("a-segment-is-missing", ("unverifiable", "segment_missing"), change=lambda s, f: f.pop(s[U]["segments"][1]) and None)
+    add("a-segment-of-the-backfill-is-missing", ("unverifiable", "segment_missing"), size=1, change=lambda s, f: f.pop(s["backfills"][0]["segments"][0]) and None)
+
+    def exchange(s, f):
+        a, b = s[U]["segments"][:2]
+        f[a], f[b] = f[b], f[a]
+    add("a-file-under-the-name-of-another", R("segment_hash"), change=exchange)
+    add("two-segments-change-places", R("step_chain_gap"), change=lambda s, f: s[U]["segments"].insert(0, s[U]["segments"].pop(1)))
+    add("a-segment-is-left-out", R("step_chain_gap"), change=lambda s, f: s[U]["segments"].pop(1) and None)
+    add("a-segment-of-two-steps", R("step_cut"), seg=lambda g: len(g["steps"]) == 3 and g["steps"].pop() and None)
+    add("a-segment-of-another-light-client", R("segment_format"), seg=lambda g: g.update(lightClient="0x" + "11" * 20))
+    add("a-segment-of-another-chain", R("segment_format"), seg=lambda g: g.update(chainId="8453"))
+    add("a-segment-with-a-line-end", R("segment_format"), end=b"\n")
+
+    def uncut(s, f):
+        s[U].update(segments=s[U]["segments"][:-1], rest=json.loads(unhex(f[s[U]["segments"][-1]]))["steps"] + s[U]["rest"])
+    add("a-full-segment-in-the-core", R("step_cut"), change=uncut)
+    add("another-end", R("step_not_needed"), change=lambda s, f: s[U].update(to="19675920"))
+    flip_a = lambda s: s.update(proofA=flip(131)(s["proofA"]))
+    add("a-wrong-proof-in-a-segment", R("groth16_a"), change=first(flip_a, 2))
+    add("a-wrong-proof-in-a-backfill", R("groth16_a"), change=lambda s, f: flip_a(s["backfills"][0]["rest"][0]))
+    add("another-hash-in-a-segment", R("groth16_a"), change=first(word_(9, b"\x11" * 32), 2))
+    for i, nm in ((4, "hash"), (5, "validators"), (6, "seconds"), (7, "nanoseconds")):
+        add("a-segment-starts-from-another-%s" % nm, R("step_statement"), change=first(word_(i, word(7)), 1))
+        add("a-backfill-starts-from-another-%s" % nm, R("step_statement"), change=lambda s, f, i=i: word_(i, word(7))(s["backfills"][0]["rest"][0]))
+    add("a-backfill-of-two-items", R("step_statement"), change=lambda s, f: word_(15, word(2))(s["backfills"][0]["rest"][0]))
+    add("an-update-of-two-items", R("groth16_a"), change=first(word_(15, word(2))))
+    return out

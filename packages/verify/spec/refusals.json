@@ -2,13 +2,7 @@
  {
   "name": "format",
   "section": "2.1, 2.2",
-  "rule": "not canonical JSON of the schema, or nodes or additions out of order or twice",
-  "verdict": "refused"
- },
- {
-  "name": "too_large",
-  "section": "2.1",
-  "rule": "a limit is passed",
+  "rule": "not canonical JSON of the schema, or nodes, additions or segments out of order or twice",
   "verdict": "refused"
  },
  {
@@ -134,7 +128,7 @@
  {
   "name": "replay_slot_set",
   "section": "9.2",
-  "rule": "not executed, but the kernel marked the transaction as used, and nothing shows a later use by something else",
+  "rule": "the kernel marked the transaction as used and nothing shows a later use by something else, or the reverse",
   "verdict": "refused"
  },
  {
@@ -426,33 +420,39 @@
   "verdict": "refused"
  },
  {
-  "name": "step_order",
-  "section": "6.4",
-  "rule": "steps not ascending",
-  "verdict": "refused"
- },
- {
   "name": "step_chain_gap",
   "section": "6.4",
-  "rule": "a step starts at a header nobody has shown",
+  "rule": "a step does not start where its path stands, a backfill path starts at no header of the updates, or no path leads to a named height",
   "verdict": "refused"
  },
  {
   "name": "step_statement",
   "section": "6.4",
-  "rule": "a step statement with a wrong value",
+  "rule": "a step with a wrong value",
   "verdict": "refused"
  },
  {
-  "name": "step_unneeded",
+  "name": "step_not_needed",
   "section": "6.4",
-  "rule": "a step that leads to no named header",
+  "rule": "a path, the end of the updates, or a segment that no named height needs, or a path that ends at another height than its `to`",
   "verdict": "refused"
  },
  {
-  "name": "step_event",
+  "name": "step_cut",
   "section": "6.4",
-  "rule": "a wrapped step without the light client's event for it, or whose transaction shows the proof",
+  "rule": "a segment that does not hold 100 steps, or 100 or more steps outside the segments",
+  "verdict": "refused"
+ },
+ {
+  "name": "segment_hash",
+  "section": "6.4, 9.3",
+  "rule": "a segment file under the name of another",
+  "verdict": "refused"
+ },
+ {
+  "name": "segment_format",
+  "section": "6.4",
+  "rule": "a segment file that is not canonical, or is of another light client",
   "verdict": "refused"
  },
  {
@@ -486,6 +486,12 @@
   "verdict": "refused"
  },
  {
+  "name": "block_time_invalid",
+  "section": "7.4",
+  "rule": "the deciding block is older than the block before it",
+  "verdict": "refused"
+ },
+ {
   "name": "state_events",
   "section": "9.2",
   "rule": "an element of `later` is wrong or not needed",
@@ -510,15 +516,27 @@
   "verdict": "refused"
  },
  {
+  "name": "too_large",
+  "section": "2.1",
+  "rule": "the file or a list of nodes is larger than this verifier takes",
+  "verdict": "unverifiable"
+ },
+ {
   "name": "state",
   "section": "9.2",
   "rule": "a leg that did not run without a state proof, or a node is missing",
   "verdict": "unverifiable"
  },
  {
-  "name": "header_full",
-  "section": "6.4",
-  "rule": "no step reaches a named header",
+  "name": "segment_missing",
+  "section": "6.4, 9.3",
+  "rule": "nobody gave the file of a segment",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "step_hop_missing",
+  "section": "6.4, 13",
+  "rule": "a wrapped step, and nothing that proves it. No form of that proof is settled yet",
   "verdict": "unverifiable"
  },
  {

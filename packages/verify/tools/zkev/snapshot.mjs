@@ -1,5 +1,5 @@
 // Reads from the target chains, with two independent providers per chain, what the deployment records do not hold:
-// runtime code hashes, the light client's first stored header and constants, the adapter's lowest height.
+// runtime code hashes, the instructions in them that could change or replace a record (C07 1.4), the light client's first stored header and constants, the adapter's lowest height.
 // usage: node snapshot.mjs <folder with testnet-*.json records> <record.json>...
 // Writes code-hashes.json and checkpoints.json into that folder. Addresses come from the records only.
 import fs from 'node:fs';
@@ -41,6 +41,17 @@ async function agreed(chain, method, params) {
   return JSON.parse(v[0]);
 }
 
+// The compiler's metadata can stand at the end: a CBOR map, then its length in two bytes. It is never run. Code without one is read to its end.
+const OTHERS = { 0xf0: 'CREATE', 0xf2: 'CALLCODE', 0xf4: 'DELEGATECALL', 0xf5: 'CREATE2', 0xff: 'SELFDESTRUCT' };
+function risky(code) {
+  if (code[0] === 0xef) return ['DELEGATION']; // EIP-7702
+  const map = code.length - 2 - (code.at(-2) * 256 + code.at(-1));
+  const end = map > 0 && code[map] >> 4 === 0xa && code[map + 1] >> 4 === 6 ? map : code.length;
+  const found = new Set();
+  for (let i = 0; i < end; i += code[i] >= 0x60 && code[i] <= 0x7f ? code[i] - 0x5e : 1) if (OTHERS[code[i]]) found.add(OTHERS[code[i]]);
+  return [...found].sort();
+}
+
 const [folder, ...records] = process.argv.slice(2);
 const codes = { chains: {} };
 const marks = { chains: {} };
@@ -53,7 +64,8 @@ for (const f of records) {
     for (const address of Object.values(a)) {
       const code = await agreed(chain, 'eth_getCode', [address, 'latest']);
       if (code === '0x') throw new Error(`no code at ${address} on ${chain}`);
-      codes.chains[chain][address] = { codeHash: keccak(Buffer.from(code.slice(2), 'hex')), providers: PROVIDERS[chain].map((u) => new URL(u).host) };
+      const bytes = Buffer.from(code.slice(2), 'hex');
+      codes.chains[chain][address] = { codeHash: keccak(bytes), risky: risky(bytes), providers: PROVIDERS[chain].map((u) => new URL(u).host) };
     }
     const call = (to, sig, arg = '') => agreed(chain, 'eth_call', [{ to, data: selector(sig) + arg }, 'latest']);
     const lc = a.AccumulateLightClient;

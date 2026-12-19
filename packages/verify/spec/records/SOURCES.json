@@ -6,7 +6,7 @@
  },
  "code-hashes.json": {
   "date": "2026-12-19",
-  "sha256": "0x01d02160a3daeb41148e4613b4b4920fa6e7a9999bdf625bfc99c86ff812b50d",
+  "sha256": "0x48439a462bc1ebb212c48831a25699672fdd08ee463c6dfc03a8ae1dc66559c7",
   "tool": "tools/zkev/snapshot.mjs"
  },
  "kernel-build-test.json": {

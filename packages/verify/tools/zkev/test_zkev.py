@@ -16,7 +16,7 @@ import build_sim as sim, gen_release, zkev_ref as ref  # noqa: E402
 SPEC = os.path.join(HERE, "..", "..", "spec")
 LIST = json.load(open(os.path.join(SPEC, "release-list.json")))
 FILES = {f[:-8]: json.loads(gzip.open(os.path.join(HERE, "sources", "cores", f)).read())
-         for f in sorted(os.listdir(os.path.join(HERE, "sources", "cores"))) if f[:-8] not in sim.REFUSED}
+         for f in sorted(os.listdir(os.path.join(HERE, "sources", "cores"))) if f[:-8] not in sim.REFUSED + sim.WAITING}
 CORES = {n: sim.view(x) for n, x in FILES.items()}
 WORLDS = json.loads(gzip.open(os.path.join(HERE, "sources", "worlds.json.gz")).read())
 # the block of the state has another hash in the file than in the simulator, which keeps leaves for empty slots: see build_sim.dump
@@ -142,8 +142,21 @@ class Release(unittest.TestCase):
         self.refused(lambda change, plan: change("code-hashes.json", one), "two providers")
 
     def test_order_and_repeats(self):
-        self.refused(lambda change, plan: plan.reverse(), "ascend")
+        self.refused(lambda change, plan: plan[1].update(validFrom=plan[0]["validFrom"]), "one validFrom")
+        self.assertEqual([r["id"] for r in self.run_with(lambda change, plan: plan.reverse())["releases"]], [r["id"] for r in LIST["releases"]][::-1])
         self.refused(lambda change, plan: plan[1].update(id=plan[0]["id"]), "twice")
+
+    def test_code_that_could_rewrite_its_records_is_refused(self):
+        for key in ("lightClient", "anchor"):
+            at = ROWS[0][key]
+            self.refused(lambda change, plan: change("code-hashes.json", lambda v: v["chains"]["84532"][at].update(risky=["DELEGATECALL"])), "replace its records")
+
+        def foreign(v):
+            v["runtimeCode"] = v["runtimeCode"][:2] + "f4" + v["runtimeCode"][4:]
+        self.refused(lambda change, plan: change("kernel-build.json", foreign), "replace its records")
+        for code, want in (("60f400", []), ("f400", ["DELEGATECALL"]), ("7f" + "ff" * 32 + "00", []), ("61fffff5", ["CREATE2"]), ("ef0100" + "11" * 20, ["DELEGATION"])):
+            for end in ("", "a164736f6c63430008140009", "a164736f6c6343000814000a"):  # no metadata; metadata; another length, so it is code
+                self.assertEqual(gen_release.risky(unhex("0x" + code + end)), want, (code, end))
 
     def test_a_kernel_build_with_other_code_is_refused(self):
         self.refused(lambda change, plan: change("kernel-build.json", lambda v: v.update(creationCode=v["creationCode"] + "00")), "creation hash")

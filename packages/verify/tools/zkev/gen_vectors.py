@@ -119,7 +119,7 @@ def edit_tx(raw, f):
 def events(c):
     """every event in the file, as the object that holds it"""
     out = [c["outcome"]["event"], c["outcome"]["created"], c["outcome"]["afterRun"], c["authorization"]["event"]]
-    out += [x["event"] for x in c["outcome"]["epochs"]] + [x.get("event") for x in c["authorization"]["steps"]]
+    out += [x["event"] for x in c["outcome"]["epochs"]]
     if c["state"]:
         out += [c["state"]["afterRun"], c["state"]["legRun"]] + [x["event"] for x in c["state"]["proofs"]] + [x["event"] for x in c["state"]["epochs"]]
     return [x for x in out if x is not None]
@@ -163,7 +163,7 @@ class Core:
             self.reheader(was, inc["header"])
         return self
 
-    def state(self, edits):
+    def state(self, edits, lst=None):
         """change accounts and slots under the state root, rebuild the paths. edits: {address: {slot or "code": value}}"""
         h = decode_header(unhex(self.c["state"]["block"]))
         m = {keccak(unhex(x)): unhex(x) for x in self.c["state"]["nodes"]}
@@ -178,7 +178,7 @@ class Core:
             root = _put(m, root, keccak(a), rlp_encode(acc))
         self.c["state"]["nodes"] = sorted_nodes([tohex(x) for x in m.values()])
         self.block(lambda f: f.__setitem__(3, root), state=True)
-        return self.prune()
+        return self.prune(lst)
 
     def prune(self, lst=None):
         """drop the nodes that the checks do not use"""
@@ -277,7 +277,7 @@ def main(src, lst_path, out):
         vectors.append(dict(kw, name=name, base=base, result=result.out() if isinstance(result, Core) else result, expect=expect))
 
     for n in bases:
-        add(n, n, bases[n], ("refused", "addition_core") if n in sim.REFUSED else ("verified", None))
+        add(n, n, bases[n], ("refused", "addition_core") if n in sim.REFUSED else ("unverifiable", "step_hop_missing") if n in sim.WAITING else ("verified", None))
     import mutations
     mutations.core_vectors(bases, add, Core, LIST)
     proofs = json.load(open(os.path.join(src, "proofs.json")))
@@ -325,6 +325,26 @@ def main(src, lst_path, out):
         body = {k: p[k] for k in ("programA", "programB", "publicValuesA", "publicValuesB", "proofA", "proofB")}
         manifest.append({"name": p["name"], "class": "pair", "source": p["source"], "expect": p["expect"],
                          "oracles": {"reference": {"verdict": got[0], "reason": got[1]}, "solidity": None}, "sha256": tohex(sha256(canonical(body)))})
+    row = next(r for r in LIST["releases"][0]["deployments"] if r["chainId"] == str(sim.CHAIN))
+    real = {(int(s["from"]), int(s["to"])): s for x in bases.values() for s in sim.all_steps(sim.view(x)["authorization"]["steps"]) if s["kind"] == "direct"}
+    for p in json.load(open(os.path.join(src, "proofs.json"))):
+        v = words(unhex(p["publicValues"]))
+        if p["name"].startswith("chain-") and tohex(v[2]) == row["chainIdHash"]:
+            a, b = (str(int.from_bytes(v[i], "big")) for i in (3, 8))
+            real[int(a), int(b)] = {"from": a, "kind": "direct", "programA": row["stepProgramA"], "programB": row["stepProgramB"], "proofA": p["proofA"],
+                                    "proofB": p["proofB"], "publicValues": p["publicValues"], "to": b}
+    steps_out = []
+    for name, size, named, steps, files_, verdict, reason in mutations.step_vectors(row, real):
+        name = "steps/" + name
+        assert name not in names, name
+        names.add(name)
+        body = {"named": named, "segments": files_, "size": size, "steps": steps}
+        got, want = ref.judge_steps(body, row), {"verdict": verdict, "reason": reason}
+        if got != (verdict, reason):
+            bad.append("%s: expected %s, the reference says %s" % (name, want, got))
+        steps_out.append(dict(body, name=name, chainId=row["chainId"], lightClient=row["lightClient"], expect=want))
+        manifest.append({"name": name, "class": "steps", "source": "real steps of BVN1 from one light client, cut into small segments", "expect": want,
+                         "oracles": {"reference": {"verdict": got[0], "reason": got[1]}, "solidity": None}, "sha256": tohex(sha256(canonical(body)))})
     if bad:
         raise SystemExit("\n".join(bad))
     sol = json.load(open(os.path.join(src, "solidity.json"))) if os.path.exists(os.path.join(src, "solidity.json")) else {}
@@ -337,6 +357,7 @@ def main(src, lst_path, out):
         raise SystemExit("\n".join(bad))
     write(os.path.join(out, "core-vectors.json"), canonical(core_out) + b"\n")
     write(os.path.join(out, "pair-vectors.json"), canonical(pairs) + b"\n")
+    write(os.path.join(out, "step-vectors.json"), canonical(steps_out) + b"\n")
     for n, v in lists.items():
         if n != "release":
             write(os.path.join(out, "release-lists", n + ".json"), canonical(v) + b"\n")
@@ -376,12 +397,18 @@ STRICTER = {
     "stack_missing": "the other stack was not asked",
     "program_id": "a proof of another known program is a good proof of another statement",
     "public_values_mismatch_between_stacks": "each verifier sees one stack",
+    "step_hop_missing": "the proof of a wrapped step is what is missing; the contracts had it",
+    "segment_missing": "the contracts are asked only about what the file shows",
 }
 # Vectors that hold a good proof, unchanged, in a file where it does not belong. The contracts accept the proof; the file is refused.
 GOOD_PROOF = {"proof-of-another-intent", "authorization-of-another-intent", "proof-claimed", "event-for-not-proven",
               "shown-as-proven", "with-an-anchor-part", "set-after-the-control-taken",
               "proof-claimed-by-the-block", "proof-in-the-wrong-part",
-              "later-proof-claimed-with-another-number", "executed-with-state-cfdc0555"}
+              "later-proof-claimed-with-another-number", "executed-with-state-cfdc0555", "step-hex-upper-case"}
+
+
+# Step vectors in which a public value is changed: no proof can hold, whatever rule refuses them first
+WRONG_VALUES = ("-from-another-hash", "-from-another-validators", "-from-another-seconds", "-from-another-nanoseconds", "a-backfill-of-two-items")
 
 
 def disagreement(m):
@@ -392,6 +419,8 @@ def disagreement(m):
     said = [x for x in (s.get("intent"), s.get("steps"), s.get("a"), s.get("b")) if x]
     if m["expect"]["verdict"] == "verified":
         return ["%s: expected verified, a contract reverts" % m["name"]] if "revert" in said else []
+    if m["class"] == "steps":  # each proof alone. How steps join is not a contract's question
+        return ["%s: a verifier says otherwise" % m["name"]] if ("revert" in said) != (m["expect"]["reason"] == "groth16_a" or m["name"].endswith(WRONG_VALUES)) else []
     if not said or "revert" in said or m["expect"]["reason"] in STRICTER or m["name"].split("/")[-1] in GOOD_PROOF:
         return []
     return ["%s: refused as %s, but the contracts accept" % (m["name"], m["expect"]["reason"])]

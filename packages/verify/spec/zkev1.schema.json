@@ -146,15 +146,15 @@
      "type": "object",
      "additionalProperties": false,
      "required": [
-      "event",
       "from",
+      "headerHash",
       "kind",
+      "nanos",
+      "nextValidatorsHash",
+      "seconds",
       "to"
      ],
      "properties": {
-      "event": {
-       "$ref": "#/$defs/inclusion"
-      },
       "kind": {
        "const": "wrapped"
       },
@@ -165,10 +165,87 @@
       "to": {
        "type": "string",
        "pattern": "^(0|[1-9][0-9]{0,77})$"
+      },
+      "headerHash": {
+       "type": "string",
+       "pattern": "^0x[0-9a-f]{64}$"
+      },
+      "nextValidatorsHash": {
+       "type": "string",
+       "pattern": "^0x[0-9a-f]{64}$"
+      },
+      "seconds": {
+       "type": "string",
+       "pattern": "^(0|[1-9][0-9]{0,77})$"
+      },
+      "nanos": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 999999999
       }
      }
     }
    ]
+  },
+  "path": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "rest",
+    "segments",
+    "to"
+   ],
+   "properties": {
+    "rest": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/step"
+     },
+     "maxItems": 99
+    },
+    "segments": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{64}$"
+     }
+    },
+    "to": {
+     "type": "string",
+     "pattern": "^(0|[1-9][0-9]{0,77})$"
+    }
+   }
+  },
+  "segment": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "chainId",
+    "format",
+    "lightClient",
+    "steps"
+   ],
+   "properties": {
+    "chainId": {
+     "type": "string",
+     "pattern": "^(0|[1-9][0-9]{0,77})$"
+    },
+    "format": {
+     "const": "zkev-seg/1"
+    },
+    "lightClient": {
+     "type": "string",
+     "pattern": "^0x[0-9a-f]{40}$"
+    },
+    "steps": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/step"
+     },
+     "minItems": 100,
+     "maxItems": 100
+    }
+   }
   },
   "epochs": {
    "type": "array",
@@ -385,11 +462,30 @@
        ]
       },
       "steps": {
-       "type": "array",
-       "items": {
-        "$ref": "#/$defs/step"
-       },
-       "maxItems": 16384
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "backfills",
+          "updates"
+         ],
+         "properties": {
+          "backfills": {
+           "type": "array",
+           "items": {
+            "$ref": "#/$defs/path"
+           }
+          },
+          "updates": {
+           "$ref": "#/$defs/path"
+          }
+         }
+        }
+       ]
       },
       "accumulateReceipt": {
        "anyOf": [
@@ -617,7 +713,8 @@
    "required": [
     "additions",
     "core",
-    "format"
+    "format",
+    "segments"
    ],
    "properties": {
     "format": {
@@ -637,6 +734,13 @@
         "$ref": "#/$defs/state"
        }
       ]
+     }
+    },
+    "segments": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^0x([0-9a-f]{2})*$"
      }
     }
    }

@@ -33,6 +33,20 @@ def no_floats(v):
     return v
 
 
+def risky(code):
+    """the instructions that run foreign code in this contract's storage, remove it, or make others (C07 1.4). The same walk as in snapshot.mjs"""
+    names = {0xf0: "CREATE", 0xf2: "CALLCODE", 0xf4: "DELEGATECALL", 0xf5: "CREATE2", 0xff: "SELFDESTRUCT"}
+    if code[:1] == b"\xef":
+        return ["DELEGATION"]
+    at = len(code) - 2 - int.from_bytes(code[-2:], "big")  # the compiler's metadata, if there is any: a CBOR map that starts with a text
+    i, end, found = 0, at if at > 0 and code[at] >> 4 == 0xa and code[at + 1] >> 4 == 6 else len(code), set()
+    while i < end:
+        if code[i] in names:
+            found.add(names[code[i]])
+        i += code[i] - 0x5e if 0x60 <= code[i] <= 0x7f else 1
+    return sorted(found)
+
+
 def generate(folder, plan):
     def rd(n):
         with open(os.path.join(folder, n), encoding="utf-8") as f:
@@ -45,19 +59,22 @@ def generate(folder, plan):
     codes, marks = rd("code-hashes.json"), rd("checkpoints.json")
     used = {"code-hashes.json", "checkpoints.json"}
 
-    def code(chain, address, what):
+    def code(chain, address, what, keeps_records=False):
+        """keeps_records: anchor and light client. A later state speaks for the deciding block only if nothing can rewrite or replace them"""
         e = codes["chains"].get(str(chain), {}).get(address)
         check(e is not None, "no code hash recorded for %s %s on %s" % (what, address, chain))
         check(len(e["providers"]) >= 2, "fewer than two providers for " + address)
+        if keeps_records:
+            check(e["risky"] == [], "%s on %s can change or replace its records: %s" % (address, chain, ", ".join(e["risky"])))
         return e["codeHash"]
 
-    releases, before, seen = [], None, set()
+    releases, times, seen = [], set(), set()
     for p in plan:
         check(p["id"] not in seen, "release id used twice")
         seen.add(p["id"])
         t = int(p["validFrom"])
-        check(before is None or t > before, "validFrom must ascend")
-        before = t
+        check(t not in times, "two releases with one validFrom")
+        times.add(t)
         rows = []
         for d in p["deployments"]:
             r = rd(d["record"])
@@ -74,11 +91,11 @@ def generate(folder, plan):
                     "adapter": a["KernelAdapter"], "adapterCodeHash": code(chain, a["KernelAdapter"], "adapter"),
                     "aggProgramA": m["aggProgramA"], "aggProgramB": m["aggProgramB"],
                     "allowedExecutorVersions": r["allowedExecutorVersions"],
-                    "anchor": a["CertenAnchorZK"], "anchorCodeHash": code(chain, a["CertenAnchorZK"], "anchor"),
+                    "anchor": a["CertenAnchorZK"], "anchorCodeHash": code(chain, a["CertenAnchorZK"], "anchor", True),
                     "chainId": chain, "chainIdHash": m["chainIdHash"],
                     "checkpoint": {k: m[k] for k in ("height", "headerHash", "nextValsHash", "timeSeconds", "timeNanos")},
                     "intentProgramA": r["programIds"]["intentA"], "intentProgramB": r["programIds"]["intentB"],
-                    "lightClient": lc, "lightClientCodeHash": code(chain, lc, "light client"),
+                    "lightClient": lc, "lightClientCodeHash": code(chain, lc, "light client", True),
                     "minHeaderHeight": marks["chains"][chain][a["KernelAdapter"]]["minHeaderHeight"],
                     "partition": chain_id, "requiredFlags": r["requiredFlags"],
                     "stepProgramA": r["programIds"]["stepA"], "stepProgramB": r["programIds"]["stepB"],
@@ -91,6 +108,7 @@ def generate(folder, plan):
             b = rd(k)
             used.add(k)
             check(tohex(keccak(unhex(b["creationCode"]))) == b["creationHash"], k + ": creation hash")
+            check(risky(unhex(b["runtimeCode"])) == [], k + ": the kernel can change or replace its records")
             kernels.append({x: b[x] for x in ("controlHashOffsets", "creationCode", "creationHash", "deployer", "principalHashOffsets", "runtimeCode",
                                               "salt")})
         releases.append({"deployments": rows, "effectAsserter": None, "id": p["id"], "kernels": kernels, "validFrom": str(t)})

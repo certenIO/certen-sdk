@@ -23,13 +23,19 @@ lists = {"release": json.load(open(lst))}
 for f in os.listdir(os.path.join(fix, "release-lists")):
     lists[f[:-5]] = json.load(open(os.path.join(fix, "release-lists", f)))
 bases = {f[:-5]: json.load(open(os.path.join(fix, "bases", f))) for f in os.listdir(os.path.join(fix, "bases"))}
-vectors = json.load(open(os.path.join(fix, "core-vectors.json")))
+vectors = json.load(open(os.path.join(fix, "core-vectors.json"))) + json.load(open(os.path.join(fix, "step-vectors.json")))
+row = next(r for r in lists["release"]["releases"][0]["deployments"] if r["chainId"] == "84532")
 
 
-def run(v):
+def run(v, of=ref):
+    if "steps" in v:
+        try:
+            return of.judge_steps(v, row)
+        except Exception as e:
+            return "no answer", type(e).__name__
     raw = gen.vector_bytes(v, bases)
     try:
-        r = ref.verify(raw, lists[v["releaseList"]], [(int(t["chainId"]), lib.unhex(t["hash"])) for t in v["trustedBlocks"]], v["require"])
+        r = of.verify(raw, lists[v["releaseList"]], [(int(t["chainId"]), lib.unhex(t["hash"])) for t in v["trustedBlocks"]], v["require"])
         return r["verdict"], r["reason"]
     except Exception as e:  # without a rule, a later line may fail: no answer is another answer
         return "no answer", type(e).__name__
@@ -105,7 +111,14 @@ ALTERED = [
     ("the block of the state need not be known", 'S.rests_on("the block of the state", W)', "pass"),
     ("the block of the first proof need not be known", 'S.rests_on("the first proof", h)', "pass"),
     ("the block of a kernel event need not be known", "    S.rests_on(where, h)\n", ""),
-    ("the block of a wrapped step need not be known", 'S.rests_on("a header of the light client", h)', "pass"),
+    ("a wrapped step is believed", 'S.unver("headers", "step_hop_missing", "nothing proves the wrapped step to header %s" % s["to"])', "pass"),
+    ("a missing segment is passed over", 'S.unver("headers", "segment_missing", "no file for segment " + str(e))', "pass"),
+    ("a backfill may start above the updates", 'need(a in up, "step_chain_gap", "the update path has no header %d" % a)', "pass"),
+    ("the start of a backfill is not needed", "            needed.add(root)\n", ""),
+    ("the next validators are not compared", "(w[4], w[5], n[6], n[7]) == start", "(w[4], n[6], n[7]) == start[:1] + start[2:]"),
+    ("the nanoseconds are not compared", "(w[4], w[5], n[6], n[7]) == start", "(w[4], w[5], n[6]) == start[:3]"),
+    ("a backfill of any number of items", "need(not backfill or n[15] == 1", "need(not backfill or n[15] >= 1"),
+    ("an aggregate by backfill", ' is not None and not backfill\n', " is not None\n"),
     ("a run of afterTx may be shown although its slot is empty", "ran == word(shown), T,", "ran == word(shown) or (shown and ran == ZERO), T,"),
     ("any run explains afterTx", 'x = run_of(out["afterRun"], "the run of afterTx", kernel, T_EXECUTED, leg["afterTx"], T, chain, S)[0]',
      'x = kernel_log(out["afterRun"], "", T, kernel, T_EXECUTED, 3, chain, S)[0]'),
@@ -124,7 +137,7 @@ ALTERED = [
     ("a new verifier goes to the end of the list", 'now[now.index(EMPTY)] = (who, y["data"])', 'now = [x for x in now if x != EMPTY] + [(who, y["data"])]\n                now += [EMPTY] * (4 - len(now))'),
     ("all additions, then all removals", "for y in logs[since + 1:at]:", 'for y in sorted(logs[since + 1:at], key=lambda y: y["topics"][:1] == [T_REMOVED]):'),
     ("the verifiers are compared without their order", 'need(ks["set"] == h.sets[-1]', 'need(sorted(ks["set"]) == sorted(h.sets[-1])'),
-    ("only the first state is checked", 'for a in adds]\n        launch', "for a in adds[:1]]\n        launch"),
+    ("only the first state is checked", 'for a in adds]\n        need(parent', "for a in adds[:1]]\n        need(parent"),
     ("a state on a leg that ran is allowed", 'a["kind"] != "state" or v["outcome"]["status"] == "not_executed"', "True"),
 ]
 source = open(os.path.join(HERE, "zkev_ref.py"), encoding="utf-8").read()
@@ -134,9 +147,7 @@ for name, old, new in ALTERED:
     m.__file__ = os.path.join(HERE, "zkev_ref.py")
     exec(compile(source.replace(old, new), "zkev_ref_cut.py", "exec"), m.__dict__)
     m._cache = ref._cache
-    real, ref.verify = ref.verify, m.verify
-    changed = [(v["name"], r) for v in vectors for r in [run(v)] if r != base[v["name"]] and r[0] != "no answer"]
-    ref.verify = real
+    changed = [(v["name"], r) for v in vectors for r in [run(v, m)] if r != base[v["name"]] and r[0] != "no answer"]
     state = "killed" if changed else "unkilled"
     count[state] += 1
     print("%-9s altered: %s | %d vectors | %s" % (state, name, len(changed), changed[0] if changed else ""))

@@ -8,7 +8,7 @@ from Crypto.Hash import keccak as _k
 
 OFF = set()   # rule_kill only: (file, line) of need() calls that are switched off
 HIT = set()   # (file, line) of need() calls that refused
-MAX_FILE, MAX_STEPS, MAX_NODES, MAX_NODE = 64 << 20, 16384, 8192, 65536
+MAX_FILE, MAX_NODES = 64 << 20, 8192
 U64, U256, WEEK = (1 << 64) - 1, (1 << 256) - 1, 7 * 86400
 
 
@@ -215,7 +215,6 @@ class Nodes:
         self.m, last = {}, b""
         for x in nodes:
             raw = unhex(x)
-            need(len(raw) <= MAX_NODE, "too_large", where + " node")
             h = keccak(raw)
             need(h > last, "format", where + ": nodes are not in ascending order or repeat")
             self.m[h], last = raw, h

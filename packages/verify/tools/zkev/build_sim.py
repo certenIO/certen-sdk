@@ -204,7 +204,12 @@ def emit(v):
     if st is None:
         return core
     return {"additions": [dict(block=st["block"], nodes=st["nodes"], later={k: x for k, x in st.items() if k not in ("block", "nodes")},
-                               core=tohex(sha256(canonical(core))), format="zkev-add/1", kind="state")], "core": core, "format": "zkev-file/1"}
+                               core=tohex(sha256(canonical(core))), format="zkev-add/1", kind="state")], "core": core, "format": "zkev-file/1", "segments": []}
+
+
+def all_steps(steps):
+    """the steps in a core, by path: the updates, then each backfill path"""
+    return [x for p in ([steps["updates"]] + steps["backfills"] if steps else []) for x in p["rest"]]
 
 
 def asked(raw, lst):
@@ -214,6 +219,8 @@ def asked(raw, lst):
 
 # a true state on a leg that ran: the form does not allow it (9.2)
 REFUSED = ("executed-with-state-cfdc0555",)
+# true files with a wrapped step: their form waits for C07 draft 6 (13)
+WAITING = ("executed-wrapped-step-cfdc0555", "not-executed-window-wrapped-step-cfdc0555")
 
 
 # ------------------------------------------------------------------ the builder
@@ -340,7 +347,7 @@ class Sim:
         anchor = H(self.row["anchor"])
         found = listed and one(anchor, ref.T_PROVEN, tx_hash, -1, D)
         status = "proven_on_chain" if found else "not_proven_on_chain" if not executed and ref.all_ours(chosen, ours) else "verifier_not_in_release"
-        auth = {"status": status, "adapter": None, "anchor": None, "lightClient": None, "event": None, "steps": [], "accumulateReceipt": None}
+        auth = {"status": status, "adapter": None, "anchor": None, "lightClient": None, "event": None, "steps": None, "accumulateReceipt": None}
         known = []
         if found:
             auth.update({k: self.row[k] for k in ("adapter", "anchor", "lightClient")})
@@ -349,7 +356,7 @@ class Sim:
             d, g = words(logs[found["logIndex"]]["data"]), words(logs[found["logIndex"] + 1]["data"])
             heights = [int.from_bytes(x, "big") for x in (d[1], g[0], g[2])]
             auth["steps"] = self.steps(heights, D)
-            known = set(heights) | {int(x["to"]) for x in auth["steps"] if x["kind"] == "wrapped"}
+            known = set(heights)
             s2 = H(rpc("eth_getStorageAt", self.row["lightClient"], tohex(plus(keccak(word(heights[0]) + word(3)), 2)), "latest"))
             time = int.from_bytes(s2[24:], "big")
         else:
@@ -387,7 +394,7 @@ class Sim:
         done = emit(c)
         self.world = self.chain(W, c["state"]["block"] if state else None)
         r = ref.verify(canonical(done), self.lst, asked(canonical(done), self.lst))
-        assert r["verdict"] == "verified" or (executed and state and r["reason"] == "addition_core"), (r["reason"], r["detail"])
+        assert r["verdict"] == "verified" or (executed and state and r["reason"] == "addition_core") or r["reason"] == "step_hop_missing", (r["reason"], r["detail"])
         return done
 
     def chain(self, W, shown):
@@ -403,9 +410,10 @@ class Sim:
         return [H(rpc("eth_getStorageAt", tohex(kernel), hex(i), hex(block))) for i in range(2, 6)]
 
     def steps(self, heights, D):
+        """C7: the path of updates up to the last one needed, and a path for each named height that was backfilled"""
         lc = H(self.row["lightClient"])
-        by = {}
-        head = int(self.row["checkpoint"]["height"])
+        by, checkpoint = {}, int(self.row["checkpoint"]["height"])
+        head = checkpoint
         ev = sorted(rpc("eth_getLogs", {"address": tohex(lc), "fromBlock": "0x0", "toBlock": hex(D)}), key=lambda x: (i16(x["blockNumber"]), i16(x["logIndex"])))
         t_back = keccak(b"HeaderBackfilled(uint64,uint64,bytes32,bytes32,uint64,uint32,bytes32,bytes32)")
         t_head = keccak(b"HeadUpdated(uint64,bytes32,bytes32,uint64,uint32,bytes32,bytes32)")
@@ -417,23 +425,26 @@ class Sim:
             head = head if t0 == t_back else h
             t = decode_envelope(tx_rlp(rpc("eth_getTransactionByHash", x["transactionHash"])))
             args = step_args(t, lc, self.row)
-            s = {"kind": "wrapped", "from": str(a), "to": str(h), "event": (x, t0)}  # its inclusion is made below, when it is needed
+            d = words(H(x["data"]))
+            s = {"kind": "wrapped", "from": str(a), "to": str(h), "headerHash": tohex(d[0]), "nextValidatorsHash": tohex(d[1]),
+                 "seconds": str(int.from_bytes(d[2], "big")), "nanos": int.from_bytes(d[3], "big")}
             if args:
                 ids = ("aggProgramA", "aggProgramB") if len(args[0]) == 480 else ("stepProgramA", "stepProgramB")
                 s = {"kind": "direct", "from": str(a), "to": str(h), "programA": self.row[ids[0]], "programB": self.row[ids[1]],
                      "proofA": tohex(args[1]), "proofB": tohex(args[2]), "publicValues": tohex(args[0])}
-            by[h] = s
-        need_, todo = {}, list(heights)
-        while todo:
-            h = todo.pop()
-            if h != int(self.row["checkpoint"]["height"]) and h not in need_:
-                need_[h] = by[h]
-                todo.append(int(by[h]["from"]))
-        for h, s in need_.items():
-            if s["kind"] == "wrapped":
-                x, t0 = s["event"]
-                s["event"] = inclusion(i16(x["blockNumber"]), x["transactionHash"], lc, t0, word(h))
-        return [need_[h] for h in sorted(need_)]
+            by[h] = s, t0 == t_back
+
+        def path(h, back):
+            """the steps of one kind that end at h -> the height they start from, the path"""
+            at, out = h, []
+            while at != checkpoint and by[at][1] == back:
+                out.insert(0, by[at][0])
+                at = int(by[at][0]["from"])
+            assert len(out) < ref.SEGMENT, "no segment files are made here: the recorded chain has fewer steps"
+            return at, {"rest": out, "segments": [], "to": str(h)}
+        backfills = [path(h, True) for h in sorted(set(heights)) if h in by and by[h][1]]
+        ends = [h for h in heights if h not in by or not by[h][1]] + [at for at, _ in backfills]
+        return {"backfills": [p for _, p in backfills], "updates": path(max(ends), False)[1]}
 
 
 # calldata = 32 bytes target, then the call data for it
@@ -468,7 +479,7 @@ def run(sim, out):
     def save(name, core):
         worlds[name] = sim.world
         open(os.path.join(out, name + ".json"), "wb").write(canonical(core))
-        print("%-40s %7d bytes, %2d steps" % (name, len(canonical(core)), len(view(core)["authorization"]["steps"])))
+        print("%-40s %7d bytes, %2d steps" % (name, len(canonical(core)), len(all_steps(view(core)["authorization"]["steps"]))))
 
     t = lambda p: sim.find(p)
     acc = lambda p: sim.find(p, sim.intents)
@@ -509,24 +520,27 @@ def run(sim, out):
         f()
         assert rpc("evm_revert", s)
 
-    # a forwarder sends the last header and the proof: both are wrapped
-    def wrapped():
-        rpc("anvil_setCode", tohex(VIA), tohex(FORWARDER))
-        for h in (stop["head"], stop["prove"]):
-            x = sim.h[h]["tx"]
-            sim.call(VIA, word(H(x["to"])) + H(x["input"]), sim.h[h]["ts"])
-        sim.send([stop["cfdc"]])
-        save("executed-wrapped-cfdc0555", sim.core(CFDC, i16(rpc("eth_blockNumber"))))
-
-    def wrapped_dead():  # the same, and nobody runs the leg
-        rpc("anvil_setCode", tohex(VIA), tohex(FORWARDER))
-        for h in (stop["head"], stop["prove"]):
-            x = sim.h[h]["tx"]
-            sim.call(VIA, word(H(x["to"])) + H(x["input"]), sim.h[h]["ts"])
-        sim.mine(end_cfdc)
-        save("not-executed-window-wrapped-cfdc0555", sim.core(CFDC, sim.mine(end_cfdc + 2), "window_passed"))
-    branch(wrapped)
-    branch(wrapped_dead)
+    # a forwarder sends the proof, or the last header and the proof: these are wrapped
+    def wrapped(name, step, runs):
+        def f():
+            rpc("anvil_setCode", tohex(VIA), tohex(FORWARDER))
+            for h in (stop["head"], stop["prove"]):
+                x = sim.h[h]["tx"]
+                if h == stop["prove"] or step:
+                    sim.call(VIA, word(H(x["to"])) + H(x["input"]), sim.h[h]["ts"])
+                else:
+                    sim.send([h])
+            if runs:
+                sim.send([stop["cfdc"]])
+                save(name, sim.core(CFDC, i16(rpc("eth_blockNumber"))))
+            else:  # nobody runs the leg
+                sim.mine(end_cfdc)
+                save(name, sim.core(CFDC, sim.mine(end_cfdc + 2), "window_passed"))
+        return f
+    branch(wrapped("executed-wrapped-cfdc0555", False, True))
+    branch(wrapped("executed-wrapped-step-cfdc0555", True, True))
+    branch(wrapped("not-executed-window-wrapped-cfdc0555", False, False))
+    branch(wrapped("not-executed-window-wrapped-step-cfdc0555", True, False))
 
     play(at[stop["head"]], at[stop["prove"]])
 
