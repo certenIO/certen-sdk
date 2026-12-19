@@ -116,40 +116,56 @@ def edit_tx(raw, f):
     return raw[:1] + rlp_encode(v)
 
 
+def events(c):
+    """every event in the file, as the object that holds it"""
+    out = [c["outcome"]["event"], c["outcome"]["created"], c["outcome"]["afterRun"], c["authorization"]["event"]]
+    out += [x["event"] for x in c["outcome"]["epochs"]] + [x.get("event") for x in c["authorization"]["steps"]]
+    if c["state"]:
+        out += [c["state"]["afterRun"], c["state"]["legRun"]] + [x["event"] for x in c["state"]["proofs"]] + [x["event"] for x in c["state"]["epochs"]]
+    return [x for x in out if x is not None]
+
+
 class Core:
-    """a mutable copy of a base with the repairs an attacker would make"""
+    """a mutable copy of a base (as build_sim.view gives it) with the repairs an attacker would make"""
 
     def __init__(self, base):
-        self.c = copy.deepcopy(base)
+        self.c = copy.deepcopy(base if "state" in base else sim.view(base))
 
-    def block(self, f):
-        """change the deciding block's header and keep the link to the event in it"""
-        old = self.c["outcome"]["block"]
-        h = rlp_decode(unhex(old))
-        f(h)
-        new = tohex(rlp_encode(h))
-        for where in [self.c["outcome"]["event"], self.c["authorization"]["event"]] + [x["event"] for x in self.c["outcome"]["epochs"]]:
-            if where is not None and where["header"] == old:
-                where["header"] = new
-        self.c["outcome"]["block"] = new
+    def out(self):
+        return sim.emit(self.c)
+
+    def reheader(self, old, new):
+        """one block in the place of another, wherever the file shows it"""
+        for x in events(self.c) + [self.c["outcome"], self.c["state"] or {}]:
+            for k in ("header", "block"):
+                if x.get(k) == old:
+                    x[k] = new
         return self
 
-    def relog(self, where, edit_r=None, edit_t=None):
-        """change the receipt or the transaction of an event, and build the block around it again. where: "outcome", "authorization", or the
-        place of a CONTROL in the list"""
-        inc = self.c["outcome"]["epochs"][where]["event"] if isinstance(where, int) else self.c[where]["event"]
+    def block(self, f, state=False):
+        """change the header of the deciding block, or of the block of the state, and keep the events in it linked to it"""
+        old = (self.c["state"] if state else self.c["outcome"])["block"]
+        h = rlp_decode(unhex(old))
+        f(h)
+        return self.reheader(old, tohex(rlp_encode(h)))
+
+    def relog(self, inc, edit_r=None, edit_t=None):
+        """change the receipt or the transaction of an event, and build the block around it again. inc: the event, or "outcome", "authorization", or
+        the place of a CONTROL in the list"""
+        if not isinstance(inc, dict):
+            inc = self.c["outcome"]["epochs"][inc]["event"] if isinstance(inc, int) else (self.c[inc]["event"] or self.c[inc]["created"])
         tx, rc = open_tries(inc)
         tx = edit_tx(tx, edit_t) if edit_t else tx
         rc = edit_receipt(rc, edit_r) if edit_r else rc
         was = inc["header"]
         inc.update(seal(inc, tx, rc))
-        if was == self.c["outcome"]["block"]:
-            self.c["outcome"]["block"] = inc["header"]
+        if was in (self.c["outcome"]["block"], self.c["state"] and self.c["state"]["block"]):
+            self.reheader(was, inc["header"])
         return self
 
     def state(self, edits):
         """change accounts and slots under the state root, rebuild the paths. edits: {address: {slot or "code": value}}"""
-        h = decode_header(unhex(self.c["outcome"]["block"]))
+        h = decode_header(unhex(self.c["state"]["block"]))
         m = {keccak(unhex(x)): unhex(x) for x in self.c["state"]["nodes"]}
         root = h["state"]
         for a, e in edits.items():
@@ -161,19 +177,15 @@ class Core:
                     acc[2] = _put(m, acc[2], keccak(word(k)), rlp_encode(v.lstrip(b"\0")))
             root = _put(m, root, keccak(a), rlp_encode(acc))
         self.c["state"]["nodes"] = sorted_nodes([tohex(x) for x in m.values()])
-
-        def put(f):
-            f[3] = root
-        self.block(put)
+        self.block(lambda f: f.__setitem__(3, root), state=True)
         return self.prune()
 
     def prune(self):
         """drop the nodes that the checks do not use"""
-        c = self.c
-        n = Nodes(c["state"]["nodes"], "")
-        r = judge(c, nodes=n)
-        c["state"]["nodes"] = [x for x in c["state"]["nodes"] if keccak(unhex(x)) in n.used]
-        del r
+        st = self.c["state"]
+        n = Nodes(st["nodes"], "")
+        judge(self.out(), nodes=n)
+        st["nodes"] = [x for x in st["nodes"] if keccak(unhex(x)) in n.used]
         return self
 
 
@@ -228,22 +240,30 @@ LIST = None
 
 
 def judge(core, nodes=None, **kw):
+    """block: what the caller vouches for. Without it: every block in the file, as a deceived caller would"""
     lst = kw.pop("lst", LIST)
     raw = core if isinstance(core, bytes) else canonical(core)
-    if "block" not in kw:
+    real, ref.Nodes = ref.Nodes, (lambda n, where: nodes if nodes is not None and where == "state" else real(n, where))
+    try:
+        return ref.verify(raw, lst, trusted(raw, lst, kw), kw.get("require", ()))
+    finally:
+        ref.Nodes = real
+
+
+def trusted(raw, lst, kw):
+    if "block" in kw:
+        return kw["block"]
+    out = sim.asked(raw, lst)
+    if not out:  # refused: then every block in the file that can be read
         try:
-            c = json.loads(raw)
-            c = c.get("core", c)
-            kw["block"] = (CHAIN, keccak(unhex(c["outcome"]["block"])))
-        except (ValueError, TypeError, KeyError, AttributeError):
-            kw["block"] = None
-    if nodes is not None:
-        real, ref.Nodes = ref.Nodes, lambda n, where: nodes if where == "state" else real(n, where)
-        try:
-            return ref.verify(raw, lst, kw["block"], kw.get("require", ()))
-        finally:
-            ref.Nodes = real
-    return ref.verify(raw, lst, kw["block"], kw.get("require", ()))
+            x = sim.view(json.loads(raw))
+            for h in [x["outcome"]["block"], (x["state"] or {}).get("block")] + [e["header"] for e in events(x)]:
+                h = h and decode_header(unhex(h))
+                if h and h["number"] not in [n for _, n, _ in out]:
+                    out.append((CHAIN, h["number"], h["hash"]))
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+            pass
+    return out
 
 
 def main(src, lst_path, out):
@@ -253,8 +273,8 @@ def main(src, lst_path, out):
     vectors = []
 
     def add(name, base, result, expect, **kw):
-        """result: a core, or bytes. kw: block (None, or "other"), require, release (name of a list), source"""
-        vectors.append(dict(kw, name=name, base=base, result=result.c if isinstance(result, Core) else result, expect=expect))
+        """result: a file, or bytes. kw: block (what the caller vouches for), require, release (name of a list), source"""
+        vectors.append(dict(kw, name=name, base=base, result=result.out() if isinstance(result, Core) else result, expect=expect))
 
     for n in bases:
         add(n, n, bases[n], ("verified", None))
@@ -274,19 +294,12 @@ def main(src, lst_path, out):
         names.add(v["name"])
         raw = v["result"] if isinstance(v["result"], bytes) else canonical(v["result"])
         entry = {"name": v["name"], "base": v["base"], "expect": {"verdict": v["expect"][0], "reason": v["expect"][1]},
-                 "trustedBlock": None, "require": list(v.get("require", ())), "releaseList": v.get("release", "release")}
+                 "trustedBlocks": [], "require": list(v.get("require", ())), "releaseList": v.get("release", "release")}
         kw = {}
         if "block" in v:
-            kw["block"] = v["block"] and (v["block"][0], v["block"][1])
+            kw["block"] = v["block"]
         r = judge(raw, lst=lists[entry["releaseList"]], require=entry["require"], **kw)
-        b = kw.get("block", "own")
-        if b == "own":
-            try:
-                c = json.loads(raw)
-                b = (CHAIN, keccak(unhex(c.get("core", c)["outcome"]["block"])))
-            except (ValueError, TypeError, KeyError, AttributeError):
-                b = None
-        entry["trustedBlock"] = b and {"chainId": str(b[0]), "hash": tohex(b[1])}
+        entry["trustedBlocks"] = [{"chainId": str(c), "number": str(n), "hash": tohex(x)} for c, n, x in trusted(raw, lists[entry["releaseList"]], kw)]
         if isinstance(v["result"], bytes):
             if len(raw) > 1 << 20 and raw == raw[:1] * len(raw):
                 entry["run"] = [raw[:1].hex(), len(raw)]
@@ -366,7 +379,9 @@ STRICTER = {
 }
 # Vectors that hold a good proof, unchanged, in a file where it does not belong. The contracts accept the proof; the file is refused.
 GOOD_PROOF = {"proof-of-another-intent", "authorization-of-another-intent", "proof-claimed", "event-for-not-proven",
-              "shown-as-proven", "with-an-anchor-part", "set-after-the-control-taken"}
+              "shown-as-proven", "with-an-anchor-part", "set-after-the-control-taken",
+              "proof-claimed-by-the-block", "proof-in-the-wrong-part",
+              "later-proof-claimed-with-another-number"}
 
 
 def disagreement(m):

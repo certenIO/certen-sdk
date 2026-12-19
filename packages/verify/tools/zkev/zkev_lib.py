@@ -447,6 +447,45 @@ def step_args(tx, light_client, row):
     return args
 
 
+SIG_EXECUTE = b"execute((uint32,bytes32,bytes32,uint64,uint64,bytes32),(address,uint256,bytes,uint256,bool)[],address,bytes)"
+SIG_CONTROL = b"control((uint32,bytes32,bytes32,uint64,uint64,bytes32),(uint8,address,bytes32)[],bytes32,address,bytes)"
+
+
+def is_kernel_call(tx, kernel, kind):
+    """7.3: the transaction calls the kernel itself, and its input is the canonical encoding of its own decoded arguments"""
+    raw = tx["input"]
+    if tx["type"] not in (0, 1, 2, 4) or tx["to"] != kernel or raw[:4] != keccak(SIG_EXECUTE if kind == 1 else SIG_CONTROL)[:4]:
+        return False
+    b = raw[4:]
+
+    def u(p, bits=256):
+        if p + 32 > len(b) or int.from_bytes(b[p:p + 32], "big") >> bits:
+            raise ValueError("ends early, or too wide")
+        return int.from_bytes(b[p:p + 32], "big")
+
+    def data(p):
+        n = u(p)
+        if p + 32 + n > len(b):
+            raise ValueError("ends early")
+        return abi_bytes(b[p + 32:p + 32 + n])
+    try:
+        fields = word(u(0, 32)) + b[32:96] + word(u(96, 64)) + word(u(128, 64)) + b[160:192]
+        at, more = u(192), kind - 1  # `control` has the salt after the list
+        n = u(at)
+        if n > len(b):
+            return False
+        if kind == 1:
+            call = lambda p: b"".join(word(x) for x in (u(p, 160), u(p + 32), 160, u(p + 96), u(p + 128, 1))) + data(p + u(p + 64))
+            body = word(n) + abi_tuple([call(at + 32 + u(at + 32 + 32 * i)) for i in range(n)])
+        else:
+            body = word(n) + b"".join(word(u(p, 8)) + word(u(p + 32, 160)) + word(u(p + 64)) for p in range(at + 32, at + 32 + 96 * n, 96))
+        size = 32 * (9 + more)
+        end = 224 + 32 * more
+        return b == fields + word(size) + b[224:end] + word(u(end, 160)) + word(size + len(body)) + body + data(u(end + 32))
+    except ValueError:
+        return False
+
+
 # ------------------------------------------------------------------ target chain pieces
 def decode_header(raw):
     f = rlp_decode(raw)

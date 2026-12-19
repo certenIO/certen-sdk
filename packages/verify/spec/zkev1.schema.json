@@ -146,11 +146,15 @@
      "type": "object",
      "additionalProperties": false,
      "required": [
+      "event",
       "from",
       "kind",
       "to"
      ],
      "properties": {
+      "event": {
+       "$ref": "#/$defs/inclusion"
+      },
       "kind": {
        "const": "wrapped"
       },
@@ -166,6 +170,31 @@
     }
    ]
   },
+  "epochs": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "event",
+     "salt",
+     "txHash"
+    ],
+    "properties": {
+     "event": {
+      "$ref": "#/$defs/inclusion"
+     },
+     "salt": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{64}$"
+     },
+     "txHash": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{64}$"
+     }
+    }
+   }
+  },
   "core": {
    "type": "object",
    "additionalProperties": false,
@@ -176,8 +205,7 @@
     "kernel",
     "leg",
     "outcome",
-    "release",
-    "state"
+    "release"
    ],
    "properties": {
     "format": {
@@ -379,7 +407,9 @@
      "type": "object",
      "additionalProperties": false,
      "required": [
+      "afterRun",
       "block",
+      "created",
       "epochs",
       "event",
       "parent",
@@ -426,75 +456,38 @@
         }
        ]
       },
-      "epochs": {
-       "type": "array",
-       "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-         "event",
-         "salt",
-         "transaction",
-         "txHash"
-        ],
-        "properties": {
-         "event": {
-          "$ref": "#/$defs/inclusion"
-         },
-         "salt": {
-          "type": "string",
-          "pattern": "^0x[0-9a-f]{64}$"
-         },
-         "transaction": {
-          "anyOf": [
-           {
-            "type": "null"
-           },
-           {
-            "type": "string",
-            "pattern": "^0x([0-9a-f]{2})*$"
-           }
-          ]
-         },
-         "txHash": {
-          "type": "string",
-          "pattern": "^0x[0-9a-f]{64}$"
-         }
+      "created": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "$ref": "#/$defs/inclusion"
         }
-       }
+       ]
+      },
+      "epochs": {
+       "$ref": "#/$defs/epochs"
+      },
+      "afterRun": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "$ref": "#/$defs/inclusion"
+        }
+       ]
       }
      }
-    },
-    "state": {
-     "anyOf": [
-      {
-       "type": "null"
-      },
-      {
-       "type": "object",
-       "additionalProperties": false,
-       "required": [
-        "nodes"
-       ],
-       "properties": {
-        "nodes": {
-         "type": "array",
-         "items": {
-          "type": "string",
-          "pattern": "^0x([0-9a-f]{2})*$"
-         },
-         "maxItems": 8192
-        }
-       }
-      }
-     ]
     }
    }
   },
-  "addition": {
+  "finality": {
    "type": "object",
    "additionalProperties": false,
    "required": [
+    "block",
     "core",
     "evidence",
     "format",
@@ -502,6 +495,10 @@
     "level"
    ],
    "properties": {
+    "block": {
+     "type": "string",
+     "pattern": "^0x[0-9a-f]{64}$"
+    },
     "core": {
      "type": "string",
      "pattern": "^0x[0-9a-f]{64}$"
@@ -523,6 +520,97 @@
     }
    }
   },
+  "state": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "block",
+    "core",
+    "format",
+    "kind",
+    "later",
+    "nodes"
+   ],
+   "properties": {
+    "block": {
+     "type": "string",
+     "pattern": "^0x([0-9a-f]{2})*$"
+    },
+    "core": {
+     "type": "string",
+     "pattern": "^0x[0-9a-f]{64}$"
+    },
+    "format": {
+     "const": "zkev-add/1"
+    },
+    "kind": {
+     "const": "state"
+    },
+    "nodes": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^0x([0-9a-f]{2})*$"
+     },
+     "maxItems": 8192
+    },
+    "later": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "afterRun",
+      "epochs",
+      "legRun",
+      "proofs"
+     ],
+     "properties": {
+      "afterRun": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "$ref": "#/$defs/inclusion"
+        }
+       ]
+      },
+      "epochs": {
+       "$ref": "#/$defs/epochs"
+      },
+      "legRun": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "$ref": "#/$defs/inclusion"
+        }
+       ]
+      },
+      "proofs": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "adapter",
+         "event"
+        ],
+        "properties": {
+         "adapter": {
+          "type": "string",
+          "pattern": "^0x[0-9a-f]{40}$"
+         },
+         "event": {
+          "$ref": "#/$defs/inclusion"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "file": {
    "type": "object",
    "additionalProperties": false,
@@ -541,7 +629,14 @@
     "additions": {
      "type": "array",
      "items": {
-      "$ref": "#/$defs/addition"
+      "oneOf": [
+       {
+        "$ref": "#/$defs/finality"
+       },
+       {
+        "$ref": "#/$defs/state"
+       }
+      ]
      }
     }
    }

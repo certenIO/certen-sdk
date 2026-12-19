@@ -2,7 +2,7 @@
  {
   "name": "format",
   "section": "2.1, 2.2",
-  "rule": "not canonical JSON of the schema, or nodes or additions out of order",
+  "rule": "not canonical JSON of the schema, or nodes or additions out of order, or two states",
   "verdict": "refused"
  },
  {
@@ -104,7 +104,7 @@
  {
   "name": "kernel_code",
   "section": "7.2",
-  "rule": "other code at the kernel address, or none for an executed leg",
+  "rule": "other code at the kernel address, or none",
   "verdict": "refused"
  },
  {
@@ -133,20 +133,20 @@
  },
  {
   "name": "replay_slot_unset",
-  "section": "7.3",
+  "section": "9.2",
   "rule": "executed, but the kernel did not mark the transaction as used",
   "verdict": "refused"
  },
  {
   "name": "replay_slot_set",
-  "section": "7.4",
-  "rule": "not executed, but the kernel marked the transaction as used",
+  "section": "9.2",
+  "rule": "not executed, but the kernel marked the transaction as used, and nothing shows a later use by something else",
   "verdict": "refused"
  },
  {
   "name": "event_block",
-  "section": "7.3, 7.4",
-  "rule": "the deciding event is in another block",
+  "section": "7.3",
+  "rule": "the event is in another block than the deciding one",
   "verdict": "refused"
  },
  {
@@ -199,26 +199,38 @@
  },
  {
   "name": "adapter_not_in_kernel",
-  "section": "7.3",
-  "rule": "the kernel does not trust this adapter at the deciding block",
+  "section": "9.2",
+  "rule": "the kernel does not trust this adapter, and its epoch is still the leg's",
   "verdict": "refused"
  },
  {
   "name": "epoch_history",
-  "section": "7.4",
-  "rule": "the list of CONTROLs does not lead to the kernel's epoch and verifier set, or an element of it is wrong",
+  "section": "7.4, 9.2",
+  "rule": "the list of CONTROLs does not lead to the kernel's epoch and verifier set, or an element of it is wrong or on the wrong side of the deciding block",
   "verdict": "refused"
  },
  {
   "name": "outcome_reason",
-  "section": "7.4",
+  "section": "7.4, 9.2",
   "rule": "the stated reason is not the reason at this block",
   "verdict": "refused"
  },
  {
   "name": "created_log",
   "section": "7.4",
-  "rule": "the event is not the creation of this kernel",
+  "rule": "`created` is not the creation of this kernel",
+  "verdict": "refused"
+ },
+ {
+  "name": "kernel_not_created",
+  "section": "7.4",
+  "rule": "the kernel is younger than the deciding block",
+  "verdict": "refused"
+ },
+ {
+  "name": "after_tx_unproven",
+  "section": "7.4, 9.2",
+  "rule": "the run of `afterTx` is not this kernel's event for it, is not shown, or is on the wrong side of the deciding block",
   "verdict": "refused"
  },
  {
@@ -259,19 +271,19 @@
  },
  {
   "name": "anchor_code",
-  "section": "7.2",
+  "section": "9.2",
   "rule": "other code at the anchor address",
   "verdict": "refused"
  },
  {
   "name": "light_client_code",
-  "section": "7.2",
+  "section": "9.2",
   "rule": "other code at the light client address",
   "verdict": "refused"
  },
  {
   "name": "anchor_record",
-  "section": "6.5",
+  "section": "9.2",
   "rule": "the anchor's record is missing or differs from the statement",
   "verdict": "refused"
  },
@@ -450,14 +462,20 @@
   "verdict": "refused"
  },
  {
-  "name": "header_anchored",
+  "name": "step_event",
   "section": "6.4",
+  "rule": "a wrapped step without the light client's event for it, or whose transaction shows the proof",
+  "verdict": "refused"
+ },
+ {
+  "name": "header_anchored",
+  "section": "9.2",
   "rule": "the light client has no header at this height",
   "verdict": "refused"
  },
  {
   "name": "header_fork",
-  "section": "6.4",
+  "section": "9.2",
   "rule": "the steps and the light client give different headers",
   "verdict": "refused"
  },
@@ -474,21 +492,39 @@
   "verdict": "refused"
  },
  {
+  "name": "state_before_block",
+  "section": "9.2",
+  "rule": "the state is of a block before the deciding one, or of another with its number",
+  "verdict": "refused"
+ },
+ {
+  "name": "state_events",
+  "section": "9.2",
+  "rule": "an element of `later` is wrong or not needed",
+  "verdict": "refused"
+ },
+ {
+  "name": "proof_event_missing",
+  "section": "9.2",
+  "rule": "an anchor holds a record, and its first event is not shown",
+  "verdict": "refused"
+ },
+ {
   "name": "finality_invalid",
-  "section": "9",
-  "rule": "the finality evidence does not hold for this block",
+  "section": "9.1",
+  "rule": "the finality evidence does not hold, or is for a block that the answer does not rest on",
   "verdict": "refused"
  },
  {
   "name": "block_authentication",
   "section": "1.1",
-  "rule": "the caller named another block",
+  "rule": "the caller named another block with that number, or a block of another chain",
   "verdict": "refused"
  },
  {
   "name": "state",
-  "section": "10",
-  "rule": "no state proof, or a node is missing",
+  "section": "9.2",
+  "rule": "a leg that did not run without a state proof, or a node is missing",
   "verdict": "unverifiable"
  },
  {
@@ -506,7 +542,7 @@
  {
   "name": "block_authentication",
   "section": "1.1",
-  "rule": "nothing shows that the deciding block is on the chain",
+  "rule": "nothing shows that a block that the answer rests on is on the chain",
   "verdict": "unverifiable"
  },
  {

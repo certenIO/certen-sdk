@@ -141,14 +141,15 @@ def run(s, row, src, fix):
     bases = {f[:-5]: json.load(open(os.path.join(fix, "bases", f))) for f in sorted(os.listdir(os.path.join(fix, "bases")))}
     out = {}
     for v in json.load(open(os.path.join(fix, "core-vectors.json"))):
-        raw, base = gen.vector_bytes(v, bases), bases[v["base"]]
+        raw, base = gen.vector_bytes(v, bases), sim.view(bases[v["base"]])
         mark = len(WHY)
         got = {"intent": None, "steps": None, "errors": [], "why": "nothing that the vector changes is seen by a contract"}
         out[tohex(sha256(raw))] = got
         own = v["name"] == v["base"]
         if "ops" not in v:
             continue
-        auth, old = gen.apply(base, v["ops"])["authorization"], base["authorization"]
+        auth, old = json.loads(raw), base["authorization"]
+        auth = auth.get("core", auth).get("authorization")
         ev = auth["event"] if isinstance(auth, dict) else None
 
         def call(inc):

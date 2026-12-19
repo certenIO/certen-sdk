@@ -27,9 +27,8 @@ vectors = json.load(open(os.path.join(fix, "core-vectors.json")))
 
 def run(v):
     raw = gen.vector_bytes(v, bases)
-    t = v["trustedBlock"]
     try:
-        r = ref.verify(raw, lists[v["releaseList"]], t and (int(t["chainId"]), lib.unhex(t["hash"])), v["require"])
+        r = ref.verify(raw, lists[v["releaseList"]], [(int(t["chainId"]), int(t["number"]), lib.unhex(t["hash"])) for t in v["trustedBlocks"]], v["require"])
         return r["verdict"], r["reason"]
     except Exception as e:  # without a rule, a later line may fail: no answer is another answer
         return "no answer", type(e).__name__

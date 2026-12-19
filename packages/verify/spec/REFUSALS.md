@@ -1,12 +1,12 @@
 # zkev/1: every refusal
 
-Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authentication` has both verdicts: refused when the caller names another block, unverifiable when nobody names one.
+Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authentication` has both verdicts: refused when the caller names another block, unverifiable when nobody names one that the answer rests on.
 
 ## Refused: the file is wrong
 
 | Name | Section | When |
 |---|---|---|
-| `format` | 2.1, 2.2 | not canonical JSON of the schema, or nodes or additions out of order |
+| `format` | 2.1, 2.2 | not canonical JSON of the schema, or nodes or additions out of order, or two states |
 | `too_large` | 2.1 | a limit is passed |
 | `addition_core` | 9 | the addition names another core |
 | `addition_unknown` | 9 | a kind of addition this version does not know |
@@ -23,14 +23,14 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `kernel_build` | 7.2 | the creation code is not a build of the release |
 | `kernel_address` | 7.2 | the construction gives another address |
 | `kernel_source` | 6.1 | the transaction is not on the account this kind of leg needs |
-| `kernel_code` | 7.2 | other code at the kernel address, or none for an executed leg |
+| `kernel_code` | 7.2 | other code at the kernel address, or none |
 | `header_rlp` | 3 | not a block header |
 | `outcome_form` | 7.3, 7.4 | fields that do not belong to this status or reason, or that are missing |
 | `parent_link` | 7.4 | `parent` is not the parent of `block` |
 | `state_form` | 2.2 | a trie node or an account value is malformed |
-| `replay_slot_unset` | 7.3 | executed, but the kernel did not mark the transaction as used |
-| `replay_slot_set` | 7.4 | not executed, but the kernel marked the transaction as used |
-| `event_block` | 7.3, 7.4 | the deciding event is in another block |
+| `replay_slot_unset` | 9.2 | executed, but the kernel did not mark the transaction as used |
+| `replay_slot_set` | 9.2 | not executed, but the kernel marked the transaction as used, and nothing shows a later use by something else |
+| `event_block` | 7.3 | the event is in another block than the deciding one |
 | `receipt` | 4 | the transaction or receipt is not in the block, or it failed, or the log does not exist |
 | `node_unused` | 2.2 | a trie node that no check needs |
 | `executed_log` | 7.3 | the log is not this kernel's event for this transaction, or has another leaf |
@@ -39,19 +39,21 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `adapter_not_in_release` | 5, 6.5 | the adapter is not in the release |
 | `anchor_not_in_release` | 5 | the anchor is not that adapter's in the release |
 | `light_client_not_in_release` | 5 | the light client is not that anchor's in the release |
-| `adapter_not_in_kernel` | 7.3 | the kernel does not trust this adapter at the deciding block |
-| `epoch_history` | 7.4 | the list of CONTROLs does not lead to the kernel's epoch and verifier set, or an element of it is wrong |
-| `outcome_reason` | 7.4 | the stated reason is not the reason at this block |
-| `created_log` | 7.4 | the event is not the creation of this kernel |
+| `adapter_not_in_kernel` | 9.2 | the kernel does not trust this adapter, and its epoch is still the leg's |
+| `epoch_history` | 7.4, 9.2 | the list of CONTROLs does not lead to the kernel's epoch and verifier set, or an element of it is wrong or on the wrong side of the deciding block |
+| `outcome_reason` | 7.4, 9.2 | the stated reason is not the reason at this block |
+| `created_log` | 7.4 | `created` is not the creation of this kernel |
+| `kernel_not_created` | 7.4 | the kernel is younger than the deciding block |
+| `after_tx_unproven` | 7.4, 9.2 | the run of `afterTx` is not this kernel's event for it, is not shown, or is on the wrong side of the deciding block |
 | `before_leg` | 7.4 | the deciding block is older than the leg |
 | `leg_time` | 6.4 | `leg.time` is not the time of the header that the statement names |
 | `canonical_choice` | 6.5, 7.4 | true, but an earlier block or another row of the release is the one to show |
 | `authorization_status` | 6.5 | the anchors, the event or the verifier set say something else |
 | `authorization_form` | 6.5 | fields that do not belong to this status, or that are missing |
 | `accumulate_receipt` | 6.5 | the receipt does not lead to its anchor |
-| `anchor_code` | 7.2 | other code at the anchor address |
-| `light_client_code` | 7.2 | other code at the light client address |
-| `anchor_record` | 6.5 | the anchor's record is missing or differs from the statement |
+| `anchor_code` | 9.2 | other code at the anchor address |
+| `light_client_code` | 9.2 | other code at the light client address |
+| `anchor_record` | 9.2 | the anchor's record is missing or differs from the statement |
 | `intent_proven_log` | 6.5 | not the anchor's first event for this transaction, or it differs from the statement |
 | `statement_id` | 6.1 | not a P_intent statement |
 | `statement_version` | 6.1 | an older version of P_intent |
@@ -81,20 +83,24 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `step_chain_gap` | 6.4 | a step starts at a header nobody has shown |
 | `step_statement` | 6.4 | a step statement with a wrong value |
 | `step_unneeded` | 6.4 | a step that leads to no named header |
-| `header_anchored` | 6.4 | the light client has no header at this height |
-| `header_fork` | 6.4 | the steps and the light client give different headers |
+| `step_event` | 6.4 | a wrapped step without the light client's event for it, or whose transaction shows the proof |
+| `header_anchored` | 9.2 | the light client has no header at this height |
+| `header_fork` | 9.2 | the steps and the light client give different headers |
 | `header_hash` | 6.4 | the statement names another header hash |
 | `time_rule` | 6.4 | the leg's window ends more than 7 days after the header |
-| `finality_invalid` | 9 | the finality evidence does not hold for this block |
-| `block_authentication` | 1.1 | the caller named another block |
+| `state_before_block` | 9.2 | the state is of a block before the deciding one, or of another with its number |
+| `state_events` | 9.2 | an element of `later` is wrong or not needed |
+| `proof_event_missing` | 9.2 | an anchor holds a record, and its first event is not shown |
+| `finality_invalid` | 9.1 | the finality evidence does not hold, or is for a block that the answer does not rest on |
+| `block_authentication` | 1.1 | the caller named another block with that number, or a block of another chain |
 
 ## Unverifiable: something is not shown
 
 | Name | Section | When |
 |---|---|---|
-| `state` | 10 | no state proof, or a node is missing |
+| `state` | 9.2 | a leg that did not run without a state proof, or a node is missing |
 | `header_full` | 6.4 | no step reaches a named header |
 | `effects_format` | 7.5 | the release has an effect format that this version cannot read |
-| `block_authentication` | 1.1 | nothing shows that the deciding block is on the chain |
+| `block_authentication` | 1.1 | nothing shows that a block that the answer rests on is on the chain |
 | `finality_level` | 8 | below the level the caller asked for |
 | `authority` | 8 | the caller asked who approved, and the file does not show it |

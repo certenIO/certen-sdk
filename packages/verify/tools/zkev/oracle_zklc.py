@@ -64,7 +64,6 @@ def main(path, fix):
             c = json.loads(raw)
             c = c.get("core", c)
             txs = {"intent": c["intent"]["transaction"]}
-            txs.update({"control-%d" % i: e["transaction"] for i, e in enumerate(c["outcome"]["epochs"])})
             txs = {k: unhex(x) for k, x in txs.items() if x is not None}
         except (ValueError, TypeError, KeyError, AttributeError):
             continue
