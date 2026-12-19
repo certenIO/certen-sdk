@@ -8,7 +8,7 @@ from Crypto.Hash import keccak as _k
 
 OFF = set()   # rule_kill only: (file, line) of need() calls that are switched off
 HIT = set()   # (file, line) of need() calls that refused
-MAX_FILE, MAX_STEPS, MAX_NODES, MAX_NODE = 64 << 20, 4096, 8192, 65536
+MAX_FILE, MAX_STEPS, MAX_NODES, MAX_NODE = 64 << 20, 16384, 8192, 65536
 U64, U256, WEEK = (1 << 64) - 1, (1 << 256) - 1, 7 * 86400
 
 
@@ -437,6 +437,14 @@ def direct_args(tx, to, selectors, length):
         args.append(tx["input"][off + 32:off + 32 + size])
         off += 32 + size + (-size % 32)
     return args if sel + abi_tuple([abi_bytes(a) for a in args]) == tx["input"] else None
+
+
+def step_args(tx, light_client, row):
+    """6.2 for a header: the arguments of a direct `update` or `backfill`, or None. Only `update` takes an aggregate, where the row has its programs"""
+    args = direct_args(tx, light_client, (SEL_UPDATE, SEL_BACKFILL), 512)
+    if args is None and row["aggProgramA"] is not None:
+        args = direct_args(tx, light_client, (SEL_UPDATE,), 480)
+    return args
 
 
 # ------------------------------------------------------------------ target chain pieces

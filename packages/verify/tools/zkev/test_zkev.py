@@ -28,6 +28,33 @@ def facts(r):
     return canonical([r["actionKey"], r["outcome"], r["effects"]])
 
 
+AFTER_RAN = CORES["not-executed-window-after-tx-ran-synthetic"]
+RAN = {tohex(decode_index(decode_transaction(unhex(AFTER_RAN["intent"]["transaction"]))[2][0])[0]["afterTx"])}  # build_sim.py ran() executed it
+
+
+def truth(c):
+    """what C07's rule C2 says about a leg that did not run, worked out apart from the verifier. The chain's history up to a block is taken from
+    the true file that has this block. -> {reason}, or None when the block does not decide"""
+    g = decode_index(decode_transaction(unhex(c["intent"]["transaction"]))[2][0])[c["leg"]["legIndex"]]
+    home = next(x for x in CORES.values() if x["outcome"]["block"] == c["outcome"]["block"] and x["leg"]["kernel"] == c["leg"]["kernel"])
+    at, before = [decode_header(unhex(home["outcome"][k] or home["outcome"]["block"]))["timestamp"] for k in ("block", "parent")]
+    epochs = [bytes(32)]
+    for e in home["outcome"]["epochs"]:
+        epochs.append(ref.inclusion(e["event"], "")[2][e["event"]["logIndex"]]["data"][32:])
+    late = sum(e["event"]["header"] == home["outcome"]["block"] for e in home["outcome"]["epochs"])
+    ran = {x["leg"]["txHash"] for x in CORES.values() if x["outcome"]["status"] == "executed"} | RAN
+
+    def dead(t, n):
+        if g["epoch"] in epochs[:n]:
+            return "epoch_moved"
+        if t <= g["notAfter"]:
+            return None
+        return "window_passed" if g["afterTx"] == bytes(32) or tohex(g["afterTx"]) in ran else "after_tx_unused"
+    n, T = len(epochs) - 1, int(c["leg"]["time"])
+    born = home["outcome"]["event"] is not None  # the kernel is created in this block
+    return dead(at, n) if at >= T and (before < T or born or not dead(before, n - late)) else None
+
+
 class Release(unittest.TestCase):
     def run_with(self, edit):
         with tempfile.TemporaryDirectory() as d:
@@ -87,6 +114,28 @@ class Release(unittest.TestCase):
         self.assertEqual(canonical(self.run_with(edit)), canonical(LIST))
 
 
+class DirectCalls(unittest.TestCase):
+    """which calls of the light client are direct (6.2, C07 review B5)"""
+    ROW = {"aggProgramA": "0x01"}
+
+    def call(self, selector, size, tail=b""):
+        lc = b"\x22" * 20
+        data = selector + abi_tuple([abi_bytes(bytes([7]) * n) for n in (size, 356, 260)]) + tail
+        return {"type": 2, "to": lc, "input": data}, lc
+
+    def test_a_step_and_an_aggregate(self):
+        for selector, size, row, direct in ((SEL_UPDATE, 512, self.ROW, True), (SEL_BACKFILL, 512, self.ROW, True), (SEL_UPDATE, 480, self.ROW, True),
+                                            (SEL_BACKFILL, 480, self.ROW, False), (SEL_UPDATE, 480, {"aggProgramA": None}, False),
+                                            (SEL_UPDATE, 544, self.ROW, False), (SEL_PROVE, 512, self.ROW, False)):
+            args = step_args(*self.call(selector, size), row)
+            self.assertEqual(args is not None, direct, (selector.hex(), size, row))
+            if direct:
+                self.assertEqual([len(x) for x in args], [size, 356, 260])
+
+    def test_one_more_byte_is_not_direct(self):
+        self.assertIsNone(step_args(*self.call(SEL_UPDATE, 480, b"\0"), self.ROW))
+
+
 class Attack1RealBlocks(unittest.TestCase):
     """real headers, transactions, receipts and state of the four chains"""
     @classmethod
@@ -131,6 +180,9 @@ class Attack1RealBlocks(unittest.TestCase):
 class Attack2Mixtures(unittest.TestCase):
     def test_no_mixture_of_two_true_files_says_anything_false(self):
         """every part of every file in the place of the same part of every other file"""
+        for n, c in CORES.items():
+            if c["outcome"]["status"] == "not_executed":
+                self.assertEqual(truth(c), c["outcome"]["reason"], n)
         true = {}
         for n, c in CORES.items():
             r = ref.verify(canonical(c), LIST, block_of(c))
@@ -158,13 +210,13 @@ class Attack2Mixtures(unittest.TestCase):
                         key = canonical(r["actionKey"]) + keccak(unhex(c["outcome"]["block"]))
                         names = tuple(next(k for k in CORES if CORES[k] is x) for x in (a, b))
                         if facts(r) not in true.get(key, ()):
-                            # open item F8 (ZKEV1.md 13): a file can keep silent about the predecessor, and the answer says that this is not proven
-                            self.assertIn("predecessor_unproven", r["trust"], ("a mixture says something new", group, names))
-                            self.assertEqual(r["outcome"]["status"], "not_executed")
+                            # a leg of one file judged at the block of another: true when the rule of C07 gives the same answer
+                            self.assertEqual(r["outcome"]["status"], "not_executed", (group, names))
+                            self.assertEqual(truth(c), r["outcome"]["reason"], ("a mixture says something false", group, names))
                             new.append(names)
                         if canonical(c) not in known:
                             other += 1
-        print("mixtures: %d; %d verified, all with facts of a true file but %d that hide a predecessor; %d are other files for the same facts"
+        print("mixtures: %d; %d verified, all true (%d of them in no file of ours); %d are other files for the same facts"
               % (tried, passed, len(new), other))
         self.assertGreater(tried, 8000)
 
@@ -173,9 +225,10 @@ class Attack3EveryPlace(unittest.TestCase):
     def test_a_change_anywhere_is_noticed(self):
         """one changed character at random places of every file, and at least one in every field"""
         rng = random.Random(20261219)
-        tried = loose = 0
+        tried = loose = timed = 0
         for n, c in CORES.items():
             t, raw = block_of(c), canonical(c).decode()
+            c_trust = ref.verify(raw.encode(), LIST, t)["trust"]
             places = []
 
             def strings(v, path):
@@ -208,14 +261,20 @@ class Attack3EveryPlace(unittest.TestCase):
                 self.assertNotEqual(canonical(d).decode(), raw)
                 r = ref.verify(canonical(d), LIST, t)
                 tried += 1
-                if p == ["authorization", "event", "header"] and c["authorization"]["event"]["header"] != c["outcome"]["block"]:
-                    # the one open place, stated in ZKEV1.md 6.5 and 11: this block is not shown to be on the chain. The facts stay the same
+                if p[-1] == "header" and v != c["outcome"]["block"]:
+                    # an open place, stated in ZKEV1.md 6.5, 7.4 and 11: this older block is not shown to be on the chain. The facts stay the same
                     if r["verdict"] == "verified":
                         self.assertEqual(facts(r), facts(ref.verify(raw.encode(), LIST, t)))
                         loose += 1
                     continue
+                if p == ["leg", "time"] and "leg_time_unproven" in c_trust:
+                    # stated in 7.4 and 11: nothing proves this time, and it is no part of the facts
+                    if r["verdict"] == "verified":
+                        self.assertEqual(facts(r), facts(ref.verify(raw.encode(), LIST, t)))
+                        timed += 1
+                    continue
                 self.assertNotEqual(r["verdict"], "verified", (n, p))
-        print("changes:", tried, "of which in the one open place, with the same facts:", loose)
+        print("changes: %d, of which with the same facts: %d in the header of an older block, %d in a time that is not proven" % (tried, loose, timed))
         self.assertGreater(loose, 0)
 
 

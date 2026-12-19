@@ -11,6 +11,7 @@ Out: bases/<name>.json            a positive core
 
 The expected verdict is written here by hand, per mutation. The oracle (zkev_ref.py) is asked afterwards and must agree: a
 difference stops the run. The second oracle is the vendored Solidity (oracle_sol.py), merged from solidity.json.
+The third is the light client project's own Python (oracle_zklc.py), merged from zklc.json: it judges the Accumulate transactions.
 
 "raw" holds the bytes themselves (latin-1) and "run" one byte repeated, where the file is not a mutated object.
 ops: ["set", path, value] | ["del", path] | ["splice", path, start, end, hex] (byte offsets in a hex string)
@@ -127,15 +128,16 @@ class Core:
         h = rlp_decode(unhex(old))
         f(h)
         new = tohex(rlp_encode(h))
-        for where in (self.c["outcome"]["event"], self.c["authorization"]["event"]):
+        for where in [self.c["outcome"]["event"], self.c["authorization"]["event"]] + [x["event"] for x in self.c["outcome"]["epochs"]]:
             if where is not None and where["header"] == old:
                 where["header"] = new
         self.c["outcome"]["block"] = new
         return self
 
     def relog(self, where, edit_r=None, edit_t=None):
-        """change the receipt or the transaction of an event, and build the block around it again"""
-        inc = self.c[where]["event"]
+        """change the receipt or the transaction of an event, and build the block around it again. where: "outcome", "authorization", or the
+        place of a CONTROL in the list"""
+        inc = self.c["outcome"]["epochs"][where]["event"] if isinstance(where, int) else self.c[where]["event"]
         tx, rc = open_tries(inc)
         tx = edit_tx(tx, edit_t) if edit_t else tx
         rc = edit_receipt(rc, edit_r) if edit_r else rc
@@ -162,21 +164,6 @@ class Core:
 
         def put(f):
             f[3] = root
-        self.block(put)
-        return self.prune()
-
-    def parent_state(self, address, key, value):
-        """change one slot in the state of D's parent, and link the two blocks again"""
-        m = {keccak(unhex(x)): unhex(x) for x in self.c["state"]["nodes"]}
-        p = rlp_decode(unhex(self.c["outcome"]["parent"]))
-        acc = rlp_decode(_get(m, p[3], keccak(address)))
-        acc[2] = _put(m, acc[2], keccak(word(key)), rlp_encode(value.lstrip(b"\0")))
-        p[3] = _put(m, p[3], keccak(address), rlp_encode(acc))
-        self.c["outcome"]["parent"] = tohex(rlp_encode(p))
-        self.c["state"]["nodes"] = sorted_nodes([tohex(x) for x in m.values()])
-
-        def put(h):
-            h[0] = keccak(rlp_encode(p))
         self.block(put)
         return self.prune()
 
@@ -328,8 +315,10 @@ def main(src, lst_path, out):
     if bad:
         raise SystemExit("\n".join(bad))
     sol = json.load(open(os.path.join(src, "solidity.json"))) if os.path.exists(os.path.join(src, "solidity.json")) else {}
+    zklc = json.load(open(os.path.join(src, "zklc.json")))["answers"] if os.path.exists(os.path.join(src, "zklc.json")) else {}
     for m in manifest:
         m["oracles"]["solidity"] = sol.get(m["sha256"])
+        m["oracles"]["zklc_ref"] = zklc.get(m["sha256"])
         bad += disagreement(m)
     if bad:
         raise SystemExit("\n".join(bad))

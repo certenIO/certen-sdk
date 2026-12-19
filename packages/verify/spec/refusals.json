@@ -206,31 +206,37 @@
  {
   "name": "epoch_history",
   "section": "7.4",
-  "rule": "the list of CONTROLs does not end at the kernel's epoch",
-  "verdict": "refused"
- },
- {
-  "name": "predecessor_form",
-  "section": "7.4",
-  "rule": "the predecessor is not the one the leg names, or does not qualify",
+  "rule": "the list of CONTROLs does not lead to the kernel's epoch and verifier set, or an element of it is wrong",
   "verdict": "refused"
  },
  {
   "name": "outcome_reason",
   "section": "7.4",
-  "rule": "the stated reason is not true at this block",
+  "rule": "the stated reason is not the reason at this block",
   "verdict": "refused"
  },
  {
-  "name": "control_log",
+  "name": "created_log",
   "section": "7.4",
-  "rule": "the event is not the CONTROL that ended the leg's epoch",
+  "rule": "the event is not the creation of this kernel",
+  "verdict": "refused"
+ },
+ {
+  "name": "before_leg",
+  "section": "7.4",
+  "rule": "the deciding block is older than the leg",
+  "verdict": "refused"
+ },
+ {
+  "name": "leg_time",
+  "section": "6.4",
+  "rule": "`leg.time` is not the time of the header that the statement names",
   "verdict": "refused"
  },
  {
   "name": "canonical_choice",
   "section": "6.5, 7.4",
-  "rule": "true, but another choice comes first by the rules",
+  "rule": "true, but an earlier block or another row of the release is the one to show",
   "verdict": "refused"
  },
  {
@@ -483,12 +489,6 @@
   "name": "state",
   "section": "10",
   "rule": "no state proof, or a node is missing",
-  "verdict": "unverifiable"
- },
- {
-  "name": "verifier_set",
-  "section": "6.5",
-  "rule": "the leg's epoch began and ended inside the deciding block, so no block's end state shows its verifier set",
   "verdict": "unverifiable"
  },
  {

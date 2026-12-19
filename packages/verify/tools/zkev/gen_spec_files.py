@@ -40,11 +40,12 @@ adapter_not_in_release|5, 6.5|the adapter is not in the release
 anchor_not_in_release|5|the anchor is not that adapter's in the release
 light_client_not_in_release|5|the light client is not that anchor's in the release
 adapter_not_in_kernel|7.3|the kernel does not trust this adapter at the deciding block
-epoch_history|7.4|the list of CONTROLs does not end at the kernel's epoch
-predecessor_form|7.4|the predecessor is not the one the leg names, or does not qualify
-outcome_reason|7.4|the stated reason is not true at this block
-control_log|7.4|the event is not the CONTROL that ended the leg's epoch
-canonical_choice|6.5, 7.4|true, but another choice comes first by the rules
+epoch_history|7.4|the list of CONTROLs does not lead to the kernel's epoch and verifier set, or an element of it is wrong
+outcome_reason|7.4|the stated reason is not the reason at this block
+created_log|7.4|the event is not the creation of this kernel
+before_leg|7.4|the deciding block is older than the leg
+leg_time|6.4|`leg.time` is not the time of the header that the statement names
+canonical_choice|6.5, 7.4|true, but an earlier block or another row of the release is the one to show
 authorization_status|6.5|the anchors, the event or the verifier set say something else
 authorization_form|6.5|fields that do not belong to this status, or that are missing
 accumulate_receipt|6.5|the receipt does not lead to its anchor
@@ -87,7 +88,6 @@ time_rule|6.4|the leg's window ends more than 7 days after the header
 finality_invalid|9|the finality evidence does not hold for this block
 block_authentication|1.1|the caller named another block'''
 U='''state|10|no state proof, or a node is missing
-verifier_set|6.5|the leg's epoch began and ended inside the deciding block, so no block's end state shows its verifier set
 header_full|6.4|no step reaches a named header
 effects_format|7.5|the release has an effect format that this version cannot read
 block_authentication|1.1|nothing shows that the deciding block is on the chain
@@ -118,10 +118,10 @@ sch={"$schema":"https://json-schema.org/draft/2020-12/schema","title":"zkev/1 co
  "inclusion":o(header=HX,index=it(0,2**31),logIndex=it(0,2**31),nodes=ar(HX,maxItems=8192)),
  "receipt":o(anchor=H32,entries=ar(o(hash=H32,right={"type":"boolean"}))),
  "step":{"oneOf":[o(**{"kind":c("direct"),"from":N,"to":N,"programA":H32,"programB":H32,"proofA":nul(HX),"proofB":nul(HX),"publicValues":HX}),o(**{"kind":c("wrapped"),"from":N,"to":N})]},
- "core":o(format=c("zkev/1"),release=o(id=T,sha256=H32),leg=o(chainId=N,kernel=AD,kind=it(1,2),legIndex=it(0,15),txHash=H32),intent=o(transaction=HX),
+ "core":o(format=c("zkev/1"),release=o(id=T,sha256=H32),leg=o(chainId=N,kernel=AD,kind=it(1,2),legIndex=it(0,15),time=N,txHash=H32),intent=o(transaction=HX),
   kernel=o(creationHash=H32,principalUrl=T,controlUrl=T,launchVerifiers=ar(AD),launchCodeHashes=ar(H32)),
-  authorization=o(status={"enum":["proven_on_chain","not_proven_on_chain","verifier_not_in_release"]},adapter=nul(AD),anchor=nul(AD),lightClient=nul(AD),event=nul(ref("inclusion")),steps=ar(ref("step"),maxItems=4096),accumulateReceipt=nul(ref("receipt"))),
-  outcome=o(status={"enum":["executed","not_executed"]},reason={"enum":[None,"epoch_moved","after_tx_unused","window_passed"]},block=HX,parent=nul(HX),event=nul(ref("inclusion")),epochs=ar(o(salt=H32,txHash=H32)),predecessor=nul(o(transaction=HX,accumulateReceipt=ref("receipt")))),
+  authorization=o(status={"enum":["proven_on_chain","not_proven_on_chain","verifier_not_in_release"]},adapter=nul(AD),anchor=nul(AD),lightClient=nul(AD),event=nul(ref("inclusion")),steps=ar(ref("step"),maxItems=16384),accumulateReceipt=nul(ref("receipt"))),
+  outcome=o(status={"enum":["executed","not_executed"]},reason={"enum":[None,"epoch_moved","after_tx_unused","window_passed"]},block=HX,parent=nul(HX),event=nul(ref("inclusion")),epochs=ar(o(event=ref("inclusion"),salt=H32,transaction=nul(HX),txHash=H32))),
   state=nul(o(nodes=ar(HX,maxItems=8192)))),
  "addition":o(core=H32,evidence=HX,format=c("zkev-add/1"),kind=c("finality"),level=it(2,3)),
  "file":o(format=c("zkev-file/1"),core=ref("core"),additions=ar(ref("addition")))}}

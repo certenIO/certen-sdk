@@ -10,10 +10,12 @@ from zkev_lib import *  # noqa: F403
 import build_sim as sim, zkev_ref as ref
 
 E, K, X, WR, PAD = "executed-cfdc0555", "executed-control-cff7de37", "executed-27a6f15d", "executed-wrapped-cfdc0555", "executed-padded-proof-cfdc0555"
-FV, NR, ND = "executed-verifier-not-in-release-synthetic", "not-executed-adapter-removed-at-the-end-cfdc0555", "not-executed-adapter-added-at-the-end-cfdc0555"
+FV, NR, ND = "executed-verifier-not-in-release-synthetic", "not-executed-adapter-removed-at-the-end-cfdc0555", "not-executed-adapter-added-at-the-end-synthetic"
 NW, NP, NE = "not-executed-window-cfdc0555", "not-executed-window-not-proven-cfdc0555", "not-executed-epoch-moved-cfdc0555"
-NA, NT, NV = "not-executed-after-tx-synthetic", "not-executed-after-tx-tie-synthetic", "not-executed-window-epoch-never-synthetic"
-N2, NK, N8 = "not-executed-window-second-leg-synthetic", "not-executed-window-no-kernel-synthetic", "not-executed-epoch-moved-80b43429"
+NA, NQ, NV = "not-executed-after-tx-synthetic", "not-executed-window-after-tx-ran-synthetic", "not-executed-window-epoch-never-synthetic"
+N2, NC, NM = "not-executed-window-second-leg-synthetic", "not-executed-kernel-created-late-synthetic", "not-executed-epoch-moved-synthetic"
+NS, NB, NI = "not-executed-window-not-proven-synthetic", "not-executed-before-the-leg-synthetic", "not-executed-epoch-inside-a-block-synthetic"
+NL, NO, NX = "not-executed-after-tx-later-epoch-synthetic", "not-executed-after-tx-other-verifier-synthetic", "not-executed-epoch-window-tie-cfdc0555"
 OTHER = "0x" + "a7" * 20
 
 
@@ -34,6 +36,8 @@ def release_lists(lst):
     bvn2 = next(r for r in lst["releases"][1]["deployments"] if r["partition"] == "DevNet.BVN2" and r["chainId"] == "84532")
     variant("other-partition", lambda r, d: d.update(chainIdHash=bvn2["chainIdHash"], checkpoint=bvn2["checkpoint"], partition=bvn2["partition"]))
     variant("other-checkpoint", lambda r, d: d["checkpoint"].update(headerHash="0x" + "11" * 32))
+
+    variant("starts-later", lambda r, d: r.update(validFrom="1797000000"))  # after the blocks of the first positives
 
     def second(r, d):
         r["deployments"].insert(0, dict(d, adapter=OTHER, anchor="0x" + "a8" * 20))
@@ -111,7 +115,7 @@ def core_vectors(bases, add, Core, lst):
     js("event-nodes-order", K, [O, "event", "nodes"], lambda x: x[::-1], R, "format")
     js("node-too-large", E, ["state", "nodes"], lambda x: ["0x" + "00" * 65537], R, "too_large")
     js("nodes-too-many", NP, ["state", "nodes"], ["0x00"] * 8193, R, "too_large")
-    js("steps-too-many", E, [A, "steps"], lambda x: [{"kind": "wrapped", "from": "1", "to": "2"}] * 4097, R, "too_large")
+    js("steps-too-many", E, [A, "steps"], lambda x: [{"kind": "wrapped", "from": "1", "to": "2"}] * 16385, R, "too_large")
 
     # ---------------------------------------------------------------- 5 the release
     js("release-unknown", E, ["release", "id"], "testnet-2026-12-10", R, "release_unknown")
@@ -211,7 +215,7 @@ def core_vectors(bases, add, Core, lst):
     js("parent-missing", NP, [O, "parent"], None, R, "outcome_form")
     js("parent-for-executed", E, [O, "parent"], bases[NP][O]["parent"], R, "outcome_form")
     ts = lambda t: lambda h: h.__setitem__(11, minimal(t))
-    mut("block-before-any-release", E, lambda c: c.block(ts(1796774399)), R, "release_not_in_force")
+    other("block-before-any-release", E, "starts-later", "verified", None)
     mut("block-under-the-next-release", E, lambda c: c.block(ts(1797811200)), R, "release_not_in_force")
     mut("block-after-the-window", E, lambda c: c.block(ts(leg["notAfter"] + 1)), R, "window_rule")
     mut("block-before-the-window", E, lambda c: c.block(ts(leg["notBefore"] - 1)), R, "window_rule")
@@ -275,7 +279,6 @@ def core_vectors(bases, add, Core, lst):
     js("event-of-another-leg", E, [O], bases[X][O], R, "executed_log")
     js("reason-for-executed", E, [O, "reason"], "window_passed", R, "outcome_form")
     js("epochs-for-executed", E, [O, "epochs"], bases[NP][O]["epochs"], R, "outcome_form")
-    js("predecessor-for-executed", E, [O, "predecessor"], bases[NA][O]["predecessor"], R, "outcome_form")
     log = lambda i, f: lambda r: f(r[3][i])
     rl = lambda i, f, where=O: lambda c: c.relog(where, edit_r=log(i, f))
     mut("receipt-failed", E, lambda c: c.relog(O, edit_r=lambda r: r.__setitem__(0, b"")), R, "receipt")
@@ -283,7 +286,7 @@ def core_vectors(bases, add, Core, lst):
     mut("log-event", E, rl(0, lambda x: x[1].__setitem__(0, ref.T_CONTROL)), R, "executed_log")
     mut("log-transaction", E, rl(0, lambda x: x[1].__setitem__(1, decode_transaction(a6)[0])), R, "executed_log")
     mut("log-leaf", E, rl(0, lambda x: x.__setitem__(2, b"\x11" * 32)), R, "executed_log")
-    mut("log-adapter-own", E, rl(0, lambda x: x[1].__setitem__(2, word(unhex(OTHER)))), R, "authorization_status")
+    mut("log-adapter-own", E, rl(0, lambda x: x[1].__setitem__(2, word(unhex(OTHER)))), R, "adapter_not_in_kernel")
     old = unhex("0x" + "4d0dc67c91b1f2f997eb96f956a846d6af147259")
     mut("log-adapter-of-version-3", E, rl(0, lambda x: x[1].__setitem__(2, word(old))), R, "authorization_status")
     mut("transaction-of-another-chain", E, lambda c: c.relog(O, edit_t=lambda t: t.__setitem__(0, minimal(8453))), R, "transaction_chain")
@@ -297,16 +300,16 @@ def core_vectors(bases, add, Core, lst):
     js("light-client-own", E, [A, "lightClient"], OTHER, R, "light_client_not_in_release")
     js("adapter-missing", E, [A, "adapter"], None, R, "authorization_form")
     js("receipt-for-proven", E, [A, "accumulateReceipt"], bases[NP][A]["accumulateReceipt"], R, "authorization_form")
-    js("executed-but-not-proven", E, [A], bases[NP][A], R, "authorization_status")
-    js("proof-hidden", NW, [A], bases[NP][A], R, "authorization_status")
+    js("executed-but-not-proven", E, [A], dict(bases[NP][A], status="not_proven_on_chain"), R, "authorization_status")
+    js("proof-hidden", NW, [A], dict(bases[NP][A], status="not_proven_on_chain"), R, "authorization_status")
     js("proof-claimed", NP, [A], bases[E][A], R, "authorization_status")
     js("event-for-not-proven", NP, [A, "event"], bases[E][A]["event"], R, "authorization_form")
     # which verifier set, and a verifier that the release does not know (6.5)
-    none = bases[NP][A]
-    foreign = dict(none, status="verifier_not_in_release")
+    foreign = bases[NP][A]
+    none = dict(foreign, status="not_proven_on_chain")
     js("shown-as-verifier-not-in-release", E, [A], foreign, R, "authorization_status")
     js("shown-as-verifier-not-in-release", NW, [A], foreign, R, "authorization_status")
-    js("shown-as-verifier-not-in-release", NP, [A], foreign, R, "authorization_status")
+    js("shown-as-verifier-not-in-release", NS, [A, "status"], "verifier_not_in_release", R, "authorization_status")
     js("shown-as-not-proven", FV, [A, "status"], "not_proven_on_chain", R, "authorization_status")
     js("shown-as-proven", FV, [A], bases[E][A], R, "authorization_status")
     js("with-an-anchor-part", FV, [A, "event"], bases[E][A]["event"], R, "authorization_form")
@@ -315,8 +318,7 @@ def core_vectors(bases, add, Core, lst):
     js("set-after-the-control-taken", ND, [A], bases[NE][A], R, "authorization_status")
     js("set-after-the-control-not-proven", ND, [A, "status"], "not_proven_on_chain", R, "authorization_status")
     js("verifier-removed-shown-as-foreign", NR, [A], foreign, R, "authorization_status")
-    mut("epoch-born-and-ended-in-the-block", NR, lambda c: c.parent_state(kernel, 1, b"\x11" * 32), "unverifiable", "verifier_set")
-    mut("adapter-hidden-in-the-parent", NR, lambda c: c.parent_state(kernel, slot_of, unhex(OTHER)), R, "authorization_status")
+    js("other-verifier-in-the-set-hidden", NP, [A, "status"], "not_proven_on_chain", R, "authorization_status")
     for i in range(len(bases[NR]["state"]["nodes"])):
         if i % 4 == 0:
             js("state-node-%d-missing" % i, NR, ["state", "nodes"], lambda x, i=i: x[:i] + x[i + 1:], "unverifiable", "state")
@@ -394,6 +396,31 @@ def core_vectors(bases, add, Core, lst):
     mut("flag-ledger-at-height-missing", WR, reported(flags=13), R, "flags_required")
     mut("flag-results-missing", WR, reported(flags=28), R, "flags_required")
     mut("ledger-hash-other", WR, reported(ledger=(1, b"\x11" * 32)), R, "header_hash")
+    # the anchor records more than the adapter accepts. A leg that could never run for that reason has a true outcome (6.1, C07 review B3)
+
+    def wrapped_not_run(flags=29, time=None):
+        def f(c):
+            at = c.c[A]["event"]["logIndex"]
+
+            def e(r):
+                d = words(r[3][at][2])
+                d[3] = word(flags)
+                r[3][at][2] = b"".join(d)
+            c.relog(A, edit_r=e, edit_t=lambda t: t.__setitem__(5, unhex(OTHER)))
+            edits = {anchor: {rec + 3: packed(flags=flags)}}
+            if time:  # the last header by the contract's word, so that its time can be another
+                g = c.c[A]["steps"][-1]
+                assert g["to"] == str(H0)
+                c.c[A]["steps"][-1] = {"kind": "wrapped", "from": g["from"], "to": g["to"]}
+                c.c["leg"]["time"] = str(time)
+                edits[lc] = {head(H0, 2): word(time)}
+            c.state(edits)
+        return f
+    mut("recorded-without-own-authority", NW, wrapped_not_run(flags=25), "verified", None)
+    mut("recorded-without-kernel-url", NW, wrapped_not_run(flags=21), "verified", None)
+    mut("recorded-without-results", NW, wrapped_not_run(flags=28), R, "flags_required")
+    mut("recorded-with-a-window-of-more-than-7-days", NW, wrapped_not_run(time=leg["notAfter"] - 7 * 86400 - 1), "verified", None)
+    other("recorded-below-the-adapters-height", NW, "min-height", "verified", None)
     absent = absent_height(bases[WR], lc)
     mut("ledger-height-not-in-light-client", WR, reported(ledger=(0, word(absent))), R, "header_anchored")
     mut("header-hash-other", WR, lambda c: c.state({lc: {head(H0, 0): b"\x11" * 32}}), R, "header_hash")
@@ -406,8 +433,8 @@ def core_vectors(bases, add, Core, lst):
     mut("account-id-other-everywhere", WR, lambda c: c.state({anchor: {rec + 2: bad}}), R, "statement_account")
     mut("index-above-64-bits", WR, lambda c: ev(2, word(1 << 64))(c).c.update(state=None), R, "statement_range")
     mut("ledger-height-above-64-bits", WR, lambda c: ev(0, word(1 << 64), la + 1)(c).c.update(state=None), R, "header_height")
-    mut("window-ends-after-7-days", WR, lambda c: c.state({lc: {head(H0, 2): word(leg["notAfter"] - 7 * 86400 - 1)}}), R, "time_rule")
-    mut("window-ends-at-7-days", WR, lambda c: c.state({lc: {head(H0, 2): word(leg["notAfter"] - 7 * 86400)}}), "verified", None)
+    mut("window-ends-after-7-days", WR, lambda c: c.state({lc: {head(H0, 2): word(leg["notAfter"] - 7 * 86400 - 1)}}).c["leg"].update(time=str(leg["notAfter"] - 7 * 86400 - 1)), R, "time_rule")
+    mut("window-ends-at-7-days", WR, lambda c: c.state({lc: {head(H0, 2): word(leg["notAfter"] - 7 * 86400)}}).c["leg"].update(time=str(leg["notAfter"] - 7 * 86400)), "verified", None)
 
     # ---------------------------------------------------------------- 6.3, 6.4 steps
     S = [A, "steps"]
@@ -469,27 +496,20 @@ def core_vectors(bases, add, Core, lst):
     js("epoch-order", NP, [O, "epochs"], lambda x: x[::-1], R, "epoch_history")
     js("reason-missing", NP, [O, "reason"], None, R, "outcome_form")
     js("reason-after-tx-without-one", NP, [O, "reason"], "after_tx_unused", R, "outcome_reason")
-    js("reason-epoch-without-event", NP, [O, "reason"], "epoch_moved", R, "outcome_form")
-    js("reason-window-with-event", NE, [O, "reason"], "window_passed", R, "outcome_form")
-    js("reason-window-after-epoch", NE, [O], lambda o: dict(o, reason="window_passed", event=None), R, "canonical_choice")
-    js("reason-window-after-predecessor", NT, [O, "reason"], "window_passed", R, "canonical_choice")
-    js("reason-window-before-the-end", NA, [O, "reason"], "window_passed", R, "outcome_reason")
-    js("reason-epoch-for-an-epoch-never-had", NV, [O], lambda o: dict(o, reason="epoch_moved", event=bases[NE][O]["event"]), R, "outcome_reason")
-    js("predecessor-hidden", NA, [O, "predecessor"], None, R, "outcome_reason")
-    js("predecessor-of-a-leg-without-one", NP, [O, "predecessor"], bases[NA][O]["predecessor"], R, "predecessor_form")
-    js("predecessor-other", NA, [O, "predecessor", "transaction"], tohex(a6), R, "predecessor_form")
-    js("predecessor-truncated", NA, [O, "predecessor", "transaction"], lambda h: h[:-2], R, "predecessor_form")
-    js("predecessor-receipt", NA, [O, "predecessor", "accumulateReceipt", "anchor"], flip(0), R, "accumulate_receipt")
-
-    def pred(tx, **k):
-        g = L(afterTx=decode_transaction(tx)[0], notBefore=leg["notAfter"] - 100, **k)
-        t = made("successor", [g])
-        return intent(t, lambda c: c.c[O].update(predecessor={"transaction": tohex(tx), "accumulateReceipt": sim.receipt_for(decode_transaction(tx)[0], "p")})
-                      or c.c[A].update(accumulateReceipt=sim.receipt_for(decode_transaction(t)[0], "r")))
-    mut("predecessor-on-another-kernel", NA, pred(made("p", [L(kernel=unhex(OTHER))])), R, "predecessor_form")
-    mut("predecessor-on-another-account", NA, pred(made("p", [L()], who="acc://other.acme/kernel")), R, "predecessor_form")
-    mut("predecessor-dies-after-the-window", NA, pred(cf, notAfter=leg["notAfter"] - 1), R, "canonical_choice")
-    mut("predecessor-that-ran", NA, lambda c: c.state({kernel: {used(cf_hash): word(1)}}), R, "outcome_reason")
+    js("reason-epoch-for-the-present-epoch", NS, [O, "reason"], "epoch_moved", R, "outcome_reason")
+    js("reason-window-before-the-end", NE, [O, "reason"], "window_passed", R, "outcome_reason")
+    js("reason-window-after-epoch", NX, [O, "reason"], "window_passed", R, "outcome_reason")
+    js("reason-epoch-for-an-epoch-never-had", NV, [O, "reason"], "epoch_moved", R, "outcome_reason")
+    js("reason-window-with-the-slot-empty", NA, [O, "reason"], "window_passed", R, "outcome_reason")
+    js("reason-window-with-the-slot-empty", NL, [O, "reason"], "window_passed", R, "outcome_reason")
+    js("reason-window-with-the-slot-empty", NO, [O, "reason"], "window_passed", R, "outcome_reason")
+    js("reason-after-tx-with-the-slot-used", NQ, [O, "reason"], "after_tx_unused", R, "outcome_reason")
+    js("predecessor-shown", NA, [O], lambda o: dict(o, predecessor=None), R, "format")  # a field of the earlier drafts
+    first = decode_index(decode_transaction(unhex(bases[NA]["intent"]["transaction"]))[2][0])[0]
+    theirs, dead = first["kernel"], first["notAfter"]
+    js("state-missing", NA, ["state"], None, "unverifiable", "state")
+    js("state-missing", NM, ["state"], None, "unverifiable", "state")
+    mut("after-tx-slot-used", NA, lambda c: c.state({theirs: {used(first["afterTx"]): word(1)}}), R, "outcome_reason")
     mut("leg-that-ran", NP, lambda c: c.state({kernel: {used(cf_hash): word(1)}}), R, "replay_slot_set")
     end = leg["notAfter"]
     mut("window-not-over", NP, lambda c: c.block(ts(end)), R, "outcome_reason")
@@ -499,19 +519,83 @@ def core_vectors(bases, add, Core, lst):
         p[11] = minimal(t)
         c.c[O]["parent"] = tohex(rlp_encode(p))
         c.block(lambda h: h.__setitem__(0, keccak(rlp_encode(p))))
-    mut("window-over-one-block-before", NP, lambda c: older(c, end + 1), R, "outcome_reason")
+    mut("window-over-one-block-before", NP, lambda c: older(c, end + 1), R, "canonical_choice")
     mut("window-over-exactly-at-the-parent", NP, lambda c: older(c, end), "verified", None)
-    mut("predecessor-over-one-block-before", NA, lambda c: older(c, end + 1), R, "outcome_reason")
-    tp = made("p", [L(notAfter=leg["notBefore"])])
-    mut("epoch-moved-after-the-predecessor-died", NE, intent(made("s", [L(afterTx=decode_transaction(tp)[0])]), lambda c: c.c[O].update(
-        predecessor={"transaction": tohex(tp), "accumulateReceipt": sim.receipt_for(decode_transaction(tp)[0], "p")})), R, "canonical_choice")
+    mut("window-over-one-block-before", NA, lambda c: older(c, dead + 1), R, "canonical_choice")
+    mut("window-not-over", NA, lambda c: c.block(ts(dead)), R, "outcome_reason")
     mut("epoch-moved-after-the-window", NE, lambda c: older(c, end + 1) or c.block(ts(end + 2)), R, "canonical_choice")
-    ci = bases[NE][O]["event"]["logIndex"]
-    js("epoch-event-in-another-block", NE, [O, "event"], bases[N8][O]["event"], R, "event_block")
-    js("epoch-event-other-log", NE, [O, "event", "logIndex"], 0, R, "control_log")
-    mut("epoch-event-other-epoch", NE, rl(ci, lambda x: x.__setitem__(2, x[2][:32] + b"\x11" * 32)), R, "control_log")
-    mut("epoch-event-other-kernel", NE, rl(ci, lambda x: x.__setitem__(0, unhex(OTHER))), R, "control_log")
-    mut("epoch-event-of-another-chain", NE, lambda c: c.relog(O, edit_t=lambda t: t.__setitem__(0, minimal(8453))), R, "transaction_chain")
+
+    # the leg's time
+    born = int(bases[E]["leg"]["time"])
+    js("leg-time-other", E, ["leg", "time"], str(born + 1), R, "leg_time")
+    js("leg-time-other", NW, ["leg", "time"], str(born - 1), R, "leg_time")
+    js("leg-time-earlier", NB, ["leg", "time"], lambda t: str(int(t) - 5), R, "canonical_choice")
+    js("leg-time-after-the-block", NB, ["leg", "time"], lambda t: str(int(t) + 6), R, "before_leg")
+    js("leg-time-at-the-block", NB, ["leg", "time"], lambda t: str(int(t) + 5), "verified", None)
+
+    # the creation of the kernel, when that is what makes the block decide
+    js("creation-hidden", NC, [O, "event"], None, R, "canonical_choice")
+    js("creation-not-needed", NS, [O, "event"], bases[NC][O]["event"], R, "outcome_form")
+    js("creation-in-another-block", NC, [O, "event"], bases[E][O]["event"], R, "event_block")
+    at = bases[NC][O]["event"]["logIndex"]
+    js("creation-other-log", NC, [O, "event", "logIndex"], at - 1, R, "created_log")
+    mut("creation-of-another-kernel", NC, rl(at, lambda x: x.__setitem__(0, unhex(OTHER))), R, "created_log")
+    mut("creation-on-another-chain", NC, lambda c: c.relog(O, edit_t=lambda t: t.__setitem__(0, minimal(8453))), R, "transaction_chain")
+
+    # the list of CONTROLs: every element is an event in a block, and while the set is ours also an Accumulate transaction
+    H = "epoch_history"
+    ep = lambda i, k: [O, "epochs", i, k]
+    js("control-transaction-missing", NM, ep(0, "transaction"), None, R, H)
+    js("control-transaction-missing", NB, ep(1, "transaction"), None, R, H)
+    js("control-transaction-other", NB, ep(0, "transaction"), bases[NB][O]["epochs"][1]["transaction"], R, H)
+    js("control-transaction-truncated", NB, ep(0, "transaction"), lambda h: h[:-2], R, H)
+    js("control-transaction-bit", NB, ep(0, "transaction"), flip(-1), R, H)
+    js("control-transaction-under-another-verifier", NB, ep(2, "transaction"), bases[NB][O]["epochs"][1]["transaction"], R, H)
+    js("control-node-missing", NB, ep(0, "event") + ["nodes"], lambda x: x[1:], R, "receipt")
+    js("control-node-extra", NB, ep(0, "event") + ["nodes"], lambda x: nodes_with(x, ["0xc0"]), R, "node_unused")
+    js("control-header", NB, ep(0, "event") + ["header"], "0xc0", R, "header_rlp")
+    js("control-other-log", NB, ep(1, "event") + ["logIndex"], 0, R, H)
+    js("control-event-of-the-next", NB, ep(0, "event"), bases[NB][O]["epochs"][1]["event"], R, H)
+    last_log = bases[NB][O]["epochs"][1]["event"]["logIndex"]
+    el = lambda i, j, f: lambda c: c.relog(i, edit_r=log(j, f))
+    mut("control-other-kernel", NB, el(1, last_log, lambda x: x.__setitem__(0, unhex(OTHER))), R, H)
+    mut("control-other-transaction", NB, el(1, last_log, lambda x: x[1].__setitem__(1, b"\x11" * 32)), R, H)
+    mut("control-other-epoch", NB, el(1, last_log, lambda x: x.__setitem__(2, x[2][:32] + b"\x11" * 32)), R, H)
+    mut("control-receipt-failed", NB, lambda c: c.relog(1, edit_r=lambda r: r.__setitem__(0, b"")), R, "receipt")
+    mut("control-of-another-chain", NB, lambda c: c.relog(1, edit_t=lambda t: t.__setitem__(0, minimal(8453))), R, "transaction_chain")
+    v1 = unhex(bases[E]["kernel"]["launchVerifiers"][0])
+    mut("control-adds-another-verifier", NB, el(1, 0, lambda x: x[1].__setitem__(1, word(unhex(OTHER)))), R, H)
+    # the forger keeps the state in step with the log: then only the Accumulate transaction speaks against him
+    mut("control-adds-another-verifier-state-too", NB, lambda c: (el(1, 0, lambda x: x[1].__setitem__(1, word(unhex(OTHER))))(c),
+                                                                  c.state({theirs: {3: unhex(OTHER)}})), R, H)
+    mut("control-adds-other-code-state-too", NB, lambda c: (el(1, 0, lambda x: x.__setitem__(2, b"\x11" * 32))(c),
+                                                            c.state({theirs: {7: b"\x11" * 32}})), R, H)
+    mut("control-helper-hidden", NB, lambda c: c.relog(0, edit_r=lambda r: r[3].pop(0) and None) and c.c[O]["epochs"][0]["event"].update(logIndex=0), R, H)
+    mut("control-addition-hidden", NB, lambda c: c.relog(1, edit_r=lambda r: r[3].pop(0) and None) and c.c[O]["epochs"][1]["event"].update(logIndex=0), R, H)
+    gone = [x for x in bases[NR][O]["epochs"]][-1]["event"]["logIndex"] - 1
+    mut("control-removes-a-stranger", NR, el(3, gone, lambda x: x[1].__setitem__(1, word(unhex(OTHER)))), R, H)
+
+    def crowd(c):
+        def f(r):
+            x = r[3][0]
+            r[3][:0] = [[x[0], [x[1][0], word(i + 1)], x[2]] for i in range(4)]
+        c.relog(1, edit_r=f)
+        c.c[O]["epochs"][1]["event"]["logIndex"] += 4
+    mut("control-adds-a-fifth-verifier", NB, crowd, R, H)
+    mut("set-at-the-end-other", NB, lambda c: c.state({theirs: {3: unhex(OTHER)}}), R, H)
+    mut("code-hash-at-the-end-other", NB, lambda c: c.state({theirs: {7: b"\x11" * 32}}), R, H)
+
+    def number(i, f):
+        def g(c):
+            e = c.c[O]["epochs"][i]["event"]
+            h = rlp_decode(unhex(e["header"]))
+            h[8] = minimal(f(uint(h[8]), uint(rlp_decode(unhex(c.c[O]["block"]))[8])))
+            e["header"] = tohex(rlp_encode(h))
+        return g
+    mut("control-after-the-block", NB, number(2, lambda n, d: d + 1), R, H)
+    mut("control-in-another-block-of-that-number", NB, number(2, lambda n, d: d), R, H)
+    mut("controls-back-in-time", NB, number(1, lambda n, d: n - 2), R, H)
+    mut("control-of-the-block-shown-as-older", NE, number(len(bases[NE][O]["epochs"]) - 1, lambda n, d: d - 1), R, "canonical_choice")
 
     def executed_as_not(c):
         o, p = c.c[O], rlp_decode(unhex(bases[NP][O]["parent"]))

@@ -40,11 +40,12 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `anchor_not_in_release` | 5 | the anchor is not that adapter's in the release |
 | `light_client_not_in_release` | 5 | the light client is not that anchor's in the release |
 | `adapter_not_in_kernel` | 7.3 | the kernel does not trust this adapter at the deciding block |
-| `epoch_history` | 7.4 | the list of CONTROLs does not end at the kernel's epoch |
-| `predecessor_form` | 7.4 | the predecessor is not the one the leg names, or does not qualify |
-| `outcome_reason` | 7.4 | the stated reason is not true at this block |
-| `control_log` | 7.4 | the event is not the CONTROL that ended the leg's epoch |
-| `canonical_choice` | 6.5, 7.4 | true, but another choice comes first by the rules |
+| `epoch_history` | 7.4 | the list of CONTROLs does not lead to the kernel's epoch and verifier set, or an element of it is wrong |
+| `outcome_reason` | 7.4 | the stated reason is not the reason at this block |
+| `created_log` | 7.4 | the event is not the creation of this kernel |
+| `before_leg` | 7.4 | the deciding block is older than the leg |
+| `leg_time` | 6.4 | `leg.time` is not the time of the header that the statement names |
+| `canonical_choice` | 6.5, 7.4 | true, but an earlier block or another row of the release is the one to show |
 | `authorization_status` | 6.5 | the anchors, the event or the verifier set say something else |
 | `authorization_form` | 6.5 | fields that do not belong to this status, or that are missing |
 | `accumulate_receipt` | 6.5 | the receipt does not lead to its anchor |
@@ -92,7 +93,6 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | Name | Section | When |
 |---|---|---|
 | `state` | 10 | no state proof, or a node is missing |
-| `verifier_set` | 6.5 | the leg's epoch began and ended inside the deciding block, so no block's end state shows its verifier set |
 | `header_full` | 6.4 | no step reaches a named header |
 | `effects_format` | 7.5 | the release has an effect format that this version cannot read |
 | `block_authentication` | 1.1 | nothing shows that the deciding block is on the chain |
