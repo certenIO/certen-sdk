@@ -45,7 +45,7 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `outcome_reason` | 7.4 | the stated reason is not true at this block |
 | `control_log` | 7.4 | the event is not the CONTROL that ended the leg's epoch |
 | `canonical_choice` | 6.5, 7.4 | true, but another choice comes first by the rules |
-| `authorization_status` | 6.5 | the anchors say the opposite |
+| `authorization_status` | 6.5 | the anchors, the event or the verifier set say something else |
 | `authorization_form` | 6.5 | fields that do not belong to this status, or that are missing |
 | `accumulate_receipt` | 6.5 | the receipt does not lead to its anchor |
 | `anchor_code` | 7.2 | other code at the anchor address |
@@ -92,6 +92,7 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | Name | Section | When |
 |---|---|---|
 | `state` | 10 | no state proof, or a node is missing |
+| `verifier_set` | 6.5 | the leg's epoch began and ended inside the deciding block, so no block's end state shows its verifier set |
 | `header_full` | 6.4 | no step reaches a named header |
 | `effects_format` | 7.5 | the release has an effect format that this version cannot read |
 | `block_authentication` | 1.1 | nothing shows that the deciding block is on the chain |

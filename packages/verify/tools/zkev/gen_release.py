@@ -34,10 +34,13 @@ def no_floats(v):
 
 
 def generate(folder, plan):
-    rd = lambda n: json.load(open(os.path.join(folder, n), encoding="utf-8"), parse_float=no_floats)
+    def rd(n):
+        with open(os.path.join(folder, n), encoding="utf-8") as f:
+            return json.load(f, parse_float=no_floats)
     sources = rd("SOURCES.json")
     for name, s in sources.items():
-        raw = open(os.path.join(folder, name), "rb").read()
+        with open(os.path.join(folder, name), "rb") as f:
+            raw = f.read()
         check(tohex(sha256(raw)) == s["sha256"], name + " is not the file SOURCES.json names")
     codes, marks = rd("code-hashes.json"), rd("checkpoints.json")
     used = {"code-hashes.json", "checkpoints.json"}

@@ -28,7 +28,9 @@
   "commit": "b8a2b69371716f75ecf8bacb7c6f44f308c535c2",
   "path": "kernel-spec/release/testnet_kernel_deployment.json",
   "repository": "certen-contracts",
-  "sha256": "0xa95925ab4d379271ca322dae9404a963a0a7c5015a0c5b3eea0ae3428c786096"
+  "sha256": "0x1d8ab4862ca4878d006c13e1af3bfb872021ade2a435dd0d3ec032a3f0ae5cc6",
+  "originalSha256": "0xa95925ab4d379271ca322dae9404a963a0a7c5015a0c5b3eea0ae3428c786096",
+  "note": "line ends changed to LF, nothing else"
  },
  "testnet-v4-bvn2.json": {
   "commit": "111ab34f623bedbde4c259f3e8155a923b00abe8",

@@ -10,7 +10,7 @@ usage: python build_sim.py <history.json> <corpus folder> <release-list.json> <o
 needs: anvil on PATH. Uses only localhost. The output differs between runs in block hashes (anvil's randomness), so it is recorded
 once as an input of gen_vectors.py, which is deterministic.
 """
-import glob, gzip, json, os, subprocess, sys, time, urllib.request
+import glob, gzip, json, os, subprocess, sys, time, types, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from zkev_lib import *  # noqa: E402,F403
@@ -20,8 +20,8 @@ PORT = 18545
 CHAIN = 84532
 HEADER = ["parentHash", "sha3Uncles", "miner", "stateRoot", "transactionsRoot", "receiptsRoot", "logsBloom", "difficulty", "number", "gasLimit",
           "gasUsed", "timestamp", "extraData", "mixHash", "nonce", "baseFeePerGas", "withdrawalsRoot", "blobGasUsed", "excessBlobGas",
-          "parentBeaconBlockRoot", "requestsHash"]
-NUMBERS = {"difficulty", "number", "gasLimit", "gasUsed", "timestamp", "baseFeePerGas", "blobGasUsed", "excessBlobGas"}
+          "parentBeaconBlockRoot", "requestsHash", "blockAccessListHash", "slotNumber"]
+NUMBERS = {"difficulty", "number", "gasLimit", "gasUsed", "timestamp", "baseFeePerGas", "blobGasUsed", "excessBlobGas", "slotNumber"}
 
 
 def rpc(method, *params):
@@ -216,13 +216,17 @@ class Sim:
             assert rpc("eth_sendRawTransaction", tohex(tx_rlp(t))) == h
         return self.mine(ts or self.h[hashes[0]]["ts"], len(hashes))
 
-    def call(self, to, data, ts):
+    def call(self, to, data, ts, before=None):
+        """before: (address, data) of a call to put first in the same block"""
         rpc("evm_setAutomine", False)
         who = rpc("eth_accounts")[0]
         rpc("anvil_setBalance", who, hex(10 ** 21))
+        if before:
+            rpc("eth_sendTransaction", {"from": who, "to": tohex(before[0]), "data": tohex(before[1]), "gas": hex(9_000_000), "maxFeePerGas": "0x3b9aca00",
+                                        "maxPriorityFeePerGas": "0x0"})
         h = rpc("eth_sendTransaction", {"from": who, "to": tohex(to), "data": tohex(data), "gas": hex(6_000_000), "maxFeePerGas": "0x3b9aca00",
                                         "maxPriorityFeePerGas": "0x0"})
-        self.mine(ts, 1)
+        self.mine(ts, 2 if before else 1)
         return h
 
     def mine(self, ts, count=0):
@@ -239,8 +243,8 @@ class Sim:
         return rpc("eth_getLogs", {"address": tohex(address), "fromBlock": "0x0", "toBlock": hex(upto),
                                    "topics": [tohex(topic0)] + ([] if topic1 is None else [tohex(topic1)])})
 
-    def state_nodes(self, D, walk):
-        """-> (state root, the nodes that `walk(State)` uses). anvil keeps a leaf for a slot that became zero, which no real chain does,
+    def dump(self, D):
+        """-> (state root, trie nodes) of the newest block, which must be D. anvil keeps a leaf for a slot that became zero, which no real chain does,
         so the state trie is rebuilt here from anvil's full state, by the rules of the Ethereum trie"""
         assert i16(rpc("eth_blockNumber")) == D
         dump = json.loads(gzip.decompress(H(rpc("anvil_dumpState"))))
@@ -257,9 +261,12 @@ class Sim:
                 accounts.append((keccak(H(a)), rlp_encode([minimal(nonce), minimal(balance), root, keccak(code)])))
         root, n = build_trie(accounts)
         store.update(n)
-        rec = Recorder(store, None)
-        walk(State(root, rec))
-        return root, rec.nodes()
+        return root, store
+
+    def keep(self):
+        """remember the state before the block that decides"""
+        n = i16(rpc("eth_blockNumber"))
+        self.kept = (n, rpc("eth_getBlockByNumber", hex(n), False)["hash"]) + self.dump(n)
 
     def core(self, tx, D, reason=None, leg_index=0, predecessor=None, construction=None):
         """the canonical core for the leg, with the deciding block D (spec sections 3 to 7 and 10)"""
@@ -288,9 +295,18 @@ class Sim:
                 if reason == "epoch_moved" and was == leg["epoch"]:
                     assert i16(log["blockNumber"]) == D
                     event = inclusion(D, log["transactionHash"], kernel, ref.T_CONTROL, h)
+        # the verifier set during the leg's epoch: at D, or before it when D's CONTROL ended the epoch
+        before = None
+        if reason == "epoch_moved":
+            assert self.kept[0] == D - 1 and self.kept[1] == head["parentHash"], "call keep() before the CONTROL"
+            before = self.kept[2:]
+        members = [x[12:] for x in self.slots(kernel, D - 1 if before else D)] or [H(x) for x in (construction or self.kc)["launchVerifiers"]]
+        if executed:
+            members = [H(next(x for x in self.logs(kernel, topic0, D, tx_hash))["topics"][2])[12:]]
         anchor = H(self.row["anchor"])
-        found = self.logs(anchor, ref.T_PROVEN, D, tx_hash)
-        auth = {"status": "proven_on_chain" if found else "not_proven_on_chain", "adapter": None, "anchor": None, "lightClient": None, "event": None,
+        listed = H(self.row["adapter"]) in members
+        found = listed and self.logs(anchor, ref.T_PROVEN, D, tx_hash)
+        auth = {"status": "proven_on_chain" if found else "not_proven_on_chain" if listed else "verifier_not_in_release", "adapter": None, "anchor": None, "lightClient": None, "event": None,
                 "steps": [], "accumulateReceipt": None}
         want = []
         if found:
@@ -307,7 +323,8 @@ class Sim:
 
         def walk(st):
             ref.read_kernel(st, kernel, leg, tx_hash, executed)
-            ref.read_record(st, self.row, tx_hash, bool(found))
+            if listed:
+                ref.read_record(st, self.row, tx_hash, bool(found))
             if found:
                 ref.read_headers(st, self.row, want)
 
@@ -320,15 +337,33 @@ class Sim:
                          "predecessor": None if predecessor is None else {"transaction": tohex(predecessor), "accumulateReceipt": receipt_for(
                              decode_transaction(predecessor)[0], "predecessor")}},
              "state": None}
-        root, nodes = self.state_nodes(D, walk)
+        root, store = self.dump(D)
+        rec = Recorder(store, None)
+        walk(State(root, rec))
+        if before:
+            store.update(before[1])
+            x = types.SimpleNamespace(state=types.SimpleNamespace(nodes=rec))
+            assert ref.set_before(x, {"state": before[0]}, kernel, leg, construction or self.kc) == members
+        nodes = rec.nodes()
         old = header_rlp(head)
         new = rlp_decode(old)
         new[3] = root
+        if before:
+            p = rlp_decode(H(c["outcome"]["parent"]))
+            p[3] = before[0]
+            c["outcome"]["parent"] = tohex(rlp_encode(p))
+            new[0] = keccak(rlp_encode(p))
         c = json.loads(canonical(c).replace(old.hex().encode(), rlp_encode(new).hex().encode()))
         c["state"] = {"nodes": nodes}
         r = ref.verify(canonical(c), self.lst, (CHAIN, keccak(rlp_encode(new))))
         assert r["verdict"] == "verified", (r["reason"], r["detail"])
         return c
+
+    def slots(self, kernel, block):
+        """the four verifier slots, or [] without a kernel"""
+        if rpc("eth_getCode", tohex(kernel), hex(block)) == "0x":
+            return []
+        return [H(rpc("eth_getStorageAt", tohex(kernel), hex(i), hex(block))) for i in range(2, 6)]
 
     def steps(self, heights, D):
         lc = H(self.row["lightClient"])
@@ -362,6 +397,9 @@ class Sim:
 # calldata = 32 bytes target, then the call data for it
 FORWARDER = bytes.fromhex("602036038060206000376000600082600060006000355af115601d57005b5f5ffd")
 VIA = keccak(b"zkev/1 vector forwarder")[12:]
+# a verifier that answers 1 to everything
+ACCEPTS = bytes.fromhex("600160005260206000f3")
+ANY = keccak(b"zkev/1 vector verifier outside the release")[12:]
 
 
 def main(history, corpus, releases, out):
@@ -395,7 +433,7 @@ def run(sim, out):
             groups[-1].append(h)
         else:
             groups.append([h])
-    stop = {"cfdc": t("0x7e9e8da0"), "prove": t("0xfc1d83a3"), "cff7": t("0x4623565e"), "cff7p": t("0x98576974"), "head": t("0x083141e9")}
+    stop = {"cfdc": t("0x7e9e8da0"), "prove": t("0xfc1d83a3"), "cff7": t("0x4623565e"), "cff7p": t("0x98576974"), "head": t("0xa346ced5")}
     at = {h: i for i, g in enumerate(groups) for h in g}
     blocks = {}
 
@@ -416,7 +454,9 @@ def run(sim, out):
     rpc("anvil_setBalance", tohex(sim.kernel), "0x64")  # two early legs send 1 wei each
     # every core is built while its deciding block is the newest: the state dump is of the newest block
     moved2 = t("0x0c513680")
-    play(0, at[moved2] + 1)
+    play(0, at[moved2])
+    sim.keep()
+    play(at[moved2], at[moved2] + 1)
     save("not-executed-epoch-moved-80b43429", sim.core(B434, blocks[moved2], "epoch_moved"))
     play(at[moved2] + 1, at[stop["head"]])
     base = lambda: rpc("evm_snapshot")
@@ -451,11 +491,80 @@ def run(sim, out):
     leg = lambda epoch, a, b, after=bytes(32), kernel=sim.kernel, kind=1: {"chainId": CHAIN, "kernel": kernel, "kind": kind, "epoch": epoch, "notBefore": a,
                                                                           "notAfter": b, "afterTx": after}
 
+    # A verifier that is not in the release: it accepts every leaf. It is put into a free place of the kernel's set directly.
+    def foreign():
+        rpc("anvil_setCode", tohex(ANY), tohex(ACCEPTS))
+        free = next(i for i in range(4) if not any(sim.slots(sim.kernel, i16(rpc("eth_blockNumber")))[i]))
+        rpc("anvil_setStorageAt", tohex(sim.kernel), hex(2 + free), tohex(word(ANY)))
+        rpc("anvil_setStorageAt", tohex(sim.kernel), hex(6 + free), tohex(keccak(ACCEPTS)))
+
+    def kernel_call(tx, ts, before=None):
+        """execute or control, certified by ANY, with the item of the transaction as the payload"""
+        h, _, items, _ = decode_transaction(tx)
+        g = decode_index(items[0])[0]
+        real = H(sim.h[stop["cfdc"]]["tx"]["input"])
+        f = real[4:36] + h + g["epoch"] + word(g["notBefore"]) + word(g["notAfter"]) + g["afterTx"]
+        p = items[1]
+        if g["kind"] == 1:  # item: abi.encode(calls)
+            args, body = [word(9 * 32), word(ANY), word(9 * 32 + len(p) - 32)], p[32:]
+            sel = ref.keccak(b"execute((uint32,bytes32,bytes32,uint64,uint64,bytes32),(address,uint256,bytes,uint256,bool)[],address,bytes)")[:4]
+        else:  # item: abi.encode(ops, salt)
+            args, body = [word(10 * 32), p[32:64], word(ANY), word(10 * 32 + len(p) - 64)], p[64:]
+            sel = ref.keccak(b"control((uint32,bytes32,bytes32,uint64,uint64,bytes32),(uint8,address,bytes32)[],bytes32,address,bytes)")[:4]
+        return sim.call(g["kernel"], sel + f + b"".join(args) + body + word(0), ts, before)
+
+    def with_payload(who, label, g, payload):
+        g["payloadHash"] = keccak(payload)
+        return encode_transaction(who, sha256(b"zkev/1 vector " + label.encode()), "zkev/1 vector, synthetic", [encode_index([g]), payload])
+
+    def through_foreign():
+        foreign()
+        t0 = sim.h[stop["prove"]]["ts"]
+        calls = decode_transaction(sim.intents[CFDC])[2][1]
+        x = with_payload(principal, "foreign", leg(epoch2, t0 - 100, t0 + 5000), calls)
+        kernel_call(x, t0 + 50)
+        save("executed-verifier-not-in-release-synthetic", sim.core(x, i16(rpc("eth_blockNumber"))))
+    branch(through_foreign)
+
+    def born_at_end():
+        """a kernel created and controlled in one block: the leg's epoch 0 ends in the block that creates the kernel"""
+        rpc("anvil_setCode", tohex(ANY), tohex(ACCEPTS))
+        con = dict(sim.kc, principalUrl=other, controlUrl="acc://zkev1-vector.acme/control", launchVerifiers=[sim.row["adapter"], tohex(ANY)],
+                   launchCodeHashes=[sim.row["adapterCodeHash"], tohex(keccak(ACCEPTS))])
+        code = H(sim.build["creationCode"]) + constructor_args(con["principalUrl"], con["controlUrl"], [H(x) for x in con["launchVerifiers"]],
+                                                                [H(x) for x in con["launchCodeHashes"]])
+        new = keccak(b"\xff" + H(sim.build["deployer"]) + H(sim.build["salt"]) + keccak(code))[12:]
+        t0 = sim.h[stop["prove"]]["ts"]
+        sim.mine(t0)
+        sim.keep()
+        first = with_payload(con["controlUrl"], "first", leg(bytes(32), t0 - 100, t0 + 5000, kernel=new, kind=2), word(64) + sha256(b"salt") + word(0))
+        kernel_call(first, t0 + 10, (H(sim.build["deployer"]), H(sim.build["salt"]) + code))
+        x = synthetic(other, "zero", [leg(bytes(32), t0 - 100, t0 + 5000, kernel=new)])
+        save("not-executed-epoch-moved-kernel-born-synthetic", sim.core(x, i16(rpc("eth_blockNumber")), "epoch_moved", construction=con))
+    branch(born_at_end)
+
+    def swapped(removed):
+        """the CONTROL that ends the leg's epoch removes, or adds, the release adapter. The leg was proven before"""
+        foreign()
+        a, n = H(sim.row["adapter"]), i16(rpc("eth_blockNumber"))
+        if not removed:  # before the CONTROL the kernel has no release adapter
+            i = [x[12:] for x in sim.slots(sim.kernel, n)].index(a)
+            rpc("anvil_setStorageAt", tohex(sim.kernel), hex(2 + i), tohex(word(0)))
+            rpc("anvil_setStorageAt", tohex(sim.kernel), hex(6 + i), tohex(word(0)))
+        t0 = i16(rpc("eth_getBlockByNumber", "latest", False)["timestamp"]) + 20
+        sim.mine(t0)
+        sim.keep()
+        ops = word(1) + word(2 if removed else 1) + word(a) + (bytes(32) if removed else H(sim.row["adapterCodeHash"]))
+        x = with_payload(sim.kc["controlUrl"], "swap", leg(epoch2, t0 - 100, t0 + 5000, kind=2), word(64) + sha256(b"salt") + ops)
+        kernel_call(x, t0 + 10)
+        save("not-executed-adapter-%s-at-the-end-cfdc0555" % ("removed" if removed else "added"), sim.core(CFDC, i16(rpc("eth_blockNumber")), "epoch_moved"))
+
     # nobody proves or runs cfdc0555
     def unproven():
         play(at[stop["prove"]], at[stop["cff7"]], (stop["prove"], stop["cfdc"]))
 
         def moved():
+            sim.keep()
             sim.send([stop["cff7"]])
             save("not-executed-epoch-moved-not-proven-cfdc0555", sim.core(CFDC, i16(rpc("eth_blockNumber")), "epoch_moved"))
         branch(moved)
@@ -486,15 +595,19 @@ def run(sim, out):
         play(at[stop["prove"]], at[stop["cff7"]], (stop["cfdc"],))
 
         def moved():
+            sim.keep()
             sim.send([stop["cff7"]])
             save("not-executed-epoch-moved-cfdc0555", sim.core(CFDC, i16(rpc("eth_blockNumber")), "epoch_moved"))
         branch(moved)
 
         def tie():
             sim.mine(end_cfdc)
+            sim.keep()
             sim.send([stop["cff7"]], end_cfdc + 2)
             save("not-executed-epoch-window-tie-cfdc0555", sim.core(CFDC, i16(rpc("eth_blockNumber")), "epoch_moved"))
         branch(tie)
+        branch(lambda: swapped(True))
+        branch(lambda: swapped(False))
         sim.mine(end_cfdc - 1)
         save("not-executed-window-cfdc0555", sim.core(CFDC, sim.mine(end_cfdc + 1), "window_passed"))
         sim.mine(end_cff7)

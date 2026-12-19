@@ -1,6 +1,6 @@
 # zkev/1: evidence for one leg of a kernel intent
 
-Draft 1, 2026-12-19, for hostile review. Programme VR, child C08, phase OV-1. Nothing here is frozen.
+Draft 2, 2026-12-19, for hostile review. Draft 2 takes in F1, F4 and M5 of `evidence/C07/REVIEW-DESIGN-1.md`. F2, F3, F5 to F8, M1, M2, M4 are open here until C07 draft 2 gives the wording (section 13). Programme VR, child C08, phase OV-1. Nothing here is frozen.
 Law: VR `DESIGN.md` 3, 4, 6, 7; `children/C08`; OV runbook OV-1; lead decisions on C07 C5, C6, C9.
 Sources: LC = accumulate-zk-lightclient `dcce98ac`, KS = certen-contracts `b8a2b693` (`kernel-spec/`), ST = LC `spec/STATEMENTS.md`, SB = LC `spec/SPEC-B-accumulate.md`.
 Companions: `public-inputs.md` (both proof systems), `zkev1.schema.json`, `release.schema.json`, `refusals.json` (the names), `REFUSALS.md` (the same, as a table).
@@ -58,11 +58,11 @@ So for a given block and set of facts there is exactly one array.
   "intent": { "transaction" },
   "kernel": { "creationHash", "principalUrl", "controlUrl", "launchVerifiers": [], "launchCodeHashes": [] },
   "authorization": {
-     "status": "proven_on_chain" | "not_proven_on_chain",
-     "adapter", "anchor", "lightClient",            // null when not proven
+     "status": "proven_on_chain" | "not_proven_on_chain" | "verifier_not_in_release",
+     "adapter", "anchor", "lightClient",            // null unless proven
      "event": Inclusion | null,                     // the first IntentProven on that anchor
      "steps": [ Step ],                             // P_step chain, ascending by "to"
-     "accumulateReceipt": Receipt | null },         // only when not proven
+     "accumulateReceipt": Receipt | null },         // in the other two cases
   "outcome": {
      "status": "executed" | "not_executed",
      "reason": null | "epoch_moved" | "after_tx_unused" | "window_passed",
@@ -90,7 +90,7 @@ The file holds no derived value: no leaf, slot key, account state or block numbe
 | `intent.transaction` | R: decodes strictly and hashes to `leg.txHash` |
 | `kernel.creationHash` | P: a kernel build of the release |
 | `kernel.*Url`, `launch*` | R: with the pinned creation code they give the address `leg.kernel` |
-| `authorization.status` | M: the anchor's record in the state of D says which |
+| `authorization.status` | M: the verifier set and the anchor's record say which (6.5) |
 | `authorization.adapter`, `anchor`, `lightClient` | P: one deployment of the release, all three from the same row |
 | `Inclusion` | M: transaction and receipt at `index` under the header's roots. `logIndex` counts inside this receipt, from 0 |
 | the proof of the intent, `steps` | Z |
@@ -100,7 +100,7 @@ The file holds no derived value: no leaf, slot key, account state or block numbe
 | `outcome.block`, `parent` | R: `parent` hashes to D's parent hash. D itself: section 1.1 |
 | `outcome.epochs` | R: a hash chain from zero to the epoch in the state of D |
 | `outcome.predecessor` | R: hashes to the leg's `afterTx`. `null` is a statement that is not proven (section 7.4) |
-| `state.nodes` | M under D's state root. `null` means the builder could not get them: `unverifiable{state}` |
+| `state.nodes` | M under D's state root, and for `epoch_moved` also under its parent's (6.5). `null` means the builder could not get them: `unverifiable{state}` |
 
 ## 5. Release list
 
@@ -111,8 +111,8 @@ The file holds no derived value: no leaf, slot key, account state or block numbe
 - **A release must be published before its `validFrom`.** Otherwise entries already written would change their evidence. The generator refuses a `validFrom` in the past, except for the first release.
 - **A release is cumulative.** It lists every deployment still accepted, of every generation. Leaving one out withdraws it from `validFrom` on.
 - A deployment row holds: chain id, partition, `chainIdHash`, adapter, anchor, light client and both proof verifiers (address and runtime code hash), program ids for intent, step and aggregate, allowed executor versions, required flags, lowest header height, and the **checkpoint**: height, header hash, next validators hash, seconds, nanoseconds.
-- The checkpoint is the light client's own first header, or a later one. A later one keeps the step chain short: about 5 steps a day, 2 KB each. The generator accepts it only with the step proofs that lead to it from the checkpoint of the release before.
-- Legs run through an older statement (v2 and v3 adapters, before 2026-12-09) are not covered: `adapter_not_in_release`.
+- **The checkpoint is always the light client's own first header**, in every release. A release must not move it up: a first proof may name any header the light client ever accepted, however old (`CertenAnchorZKV4.sol:214`), and a header below a raised checkpoint could never be reached. The price is a longer step chain: about 5 steps a day, 2 KB each. The generator takes the value from the contract's constants, so the plan cannot set it.
+- A leg run through a verifier that the release does not list (another verifier such as V1, the v2 and v3 adapters) still has a true outcome: `verifier_not_in_release` (6.5). Its authorisation is not judged.
 - Evidence names no address that the release does not hold. **The right code at another address is refused** (`adapter_not_in_release`, `anchor_not_in_release`, `light_client_not_in_release`): the wiring between the three is in constructor values, so equal code says nothing about what it trusts.
 - A kernel build holds creation code, runtime code, deployer, salt and the places of the two account ids. Two are listed: the release build, and the build of the test kernel `0xe20a…74f9` (same source, other compiler settings and salt).
 - `effectAsserter` is `null` until DESIGN 7 is built.
@@ -153,7 +153,7 @@ Otherwise it is **wrapped**. The length rule matters: both contracts ignore byte
 
 The verifier decides this from the transaction. A core has no field for it, so it cannot claim the wrong one.
 
-- *Direct:* the public values and proofs are the arguments. The two events must say the same as the public values (`intent_proven_log`).
+- *Direct:* the public values and proofs are the arguments. The two events must say the same as the public values (`intent_proven_log`); word 8 is judged by the table in 6.1 (`statement_tx`).
 - *Wrapped:* there are no proof bytes that can be checked. The words are rebuilt: 3, 7, 8, 9, 10, 11, 12 from `IntentProven`; 15 to 18 from `IntentLedgerHeaders`; 4 from the light client's record at word 3; 14 from the anchor's record; 0, 1, 2, 5, 6, 13 are fixed by the anchor's code and row. All checks of 6.1 and 6.4 run on them. What vouches for the proof is then the anchor's code, so the answer carries the trust line `proof_checked_by_contract`.
 
 A wrapped core can be `verified` only because D is authenticated (1.1). Without that, anyone could invent one.
@@ -181,12 +181,18 @@ Both must give the same hash and the same time at each height, and equal words 4
 **Who signed first.** The rule for the canonical hop is C07 C7: each height is stored once per light client (`update` goes above the head, `backfill` never overwrites), so its event is unique. The file does not prove that a direct step's bytes are those of that event. Another valid proof of the same hop would give another core hash, never another truth.
 
 ### 6.5 Which anchor, and when there is none
-- *Executed:* the adapter is the `verifier` in the kernel's log. Not in the release: `refused{adapter_not_in_release}`.
-- *Not executed:* the release adapters in the kernel's verifier set at D (the launch set, if the kernel has no code at D), in the order of the release rows. For each, the anchor's record of `txHash` in D's state says whether it was proven at or before D. None: `not_proven_on_chain`. Otherwise the first such row is the one to show; another is `refused{canonical_choice}`. Its `event` is the first on that anchor. **An `IntentProven` after D is ignored (C07 C5)**: D's state cannot show it.
+- *Executed:* the adapter is the `verifier` in the kernel's log. In the release: `proven_on_chain`. Not in the release: `verifier_not_in_release`.
+- *Not executed:* the release adapters in the kernel's verifier set **during the leg's epoch**, in the order of the release rows. That set is fixed between two CONTROLs.
+  - Reason `epoch_moved`: the CONTROL in D may have changed the set, so it is read in the state of D's **parent**, where the epoch must be the leg's. No kernel code there and epoch 0: the launch set. Another epoch there means that the leg's epoch began and ended inside D. No block's end state shows its set: `unverifiable{verifier_set}`.
+  - Otherwise the epoch is still the leg's at D, or the kernel never had it by D: the set at D (the launch set, if the kernel has no code at D).
+  - No release adapter in that set: `verifier_not_in_release`.
+- For each such adapter, the anchor's record of `txHash` in D's state says whether it was proven at or before D. None: `not_proven_on_chain`. Otherwise the first such row is the one to show; another is `refused{canonical_choice}`. Its `event` is the first on that anchor. **An `IntentProven` after D is ignored (C07 C5)**: D's state cannot show it.
 - *First event.* The anchor emits `IntentLedgerHeaders` directly after the first `IntentProven` for a hash and never again. So the next log must be that event for the same hash; otherwise `refused{intent_proven_log}`.
 - *What is not proven:* that the header of `event` is on D's chain, when it is another block. Nothing rests on it. The record in D's state is what shows the proof was accepted, and the record and the event must agree.
 - The anchor's record must equal the statement: words 7, 9, 14, 3, 10, 11, and word 12 (`anchor_record`). Flag bits 0 and 4 may be set in the record and not in word 12: the anchor adds them when a later proof has them.
-- *Not proven:* the state shows a zero record for every release anchor of the kernel. A claim `not_proven_on_chain` against a record is `refused{authorization_status}`.
+- *Not proven:* the state shows a zero record for every release anchor concerned. It speaks of those anchors only. If the set also held a verifier outside the release, the trust line `kernel_other_verifiers` says so.
+- *Verifier not in the release:* no anchor part. `adapter`, `anchor`, `lightClient` and `event` are `null`, `steps` is `[]`, `accumulateReceipt` is present. The outcome is checked in full: the kernel's log, its state and the leaf. Nothing is said about the proof, and the answer carries the trust line `verifier_not_in_release`. The address of the verifier is in the kernel's log.
+- A status that the chain contradicts is `refused{authorization_status}`.
 
 **Open, stated:** for a leg never proven on chain, `accumulateReceipt` ends at a root that no signed header in the file covers. It proves nothing about Accumulate, and the answer says so (`accumulate_not_proven`). The outcome does not need it: the chain shows that the leg did not run and cannot run. An addition that carries a signed header and a receipt to it can close this; its name `accumulate` is reserved.
 
@@ -194,7 +200,7 @@ Both must give the same hash and the same time at each height, and equal words 4
 
 ### 7.1 The leg
 `intent.transaction` is the binary Accumulate transaction, read by the strict decoder of SB 1.3 and 3: header (fields 1 to 8 in order, principal required, not 64 bytes), body `WriteData` with a `DoubleHash` entry, no `Scratch`. Else `intent_encoding`. `txHash = sha256(sha256(header) || sha256(sha256(body without entry) || entryHash))`.
-Item 0 is the index (LC `DerivationV1.sol`, `legCount` and `find`). The leg at `legIndex` must have the action key's chain, kernel and kind, and item `legIndex + 1` must hash (keccak-256) to its payload hash. The number of items is one more than the number of legs. For an executed leg the adapter opened every item, so every item must match its leg and none may be 64 bytes long (`item_64_bytes`). The **leaf** is recomputed as `DerivationV1.derive` does.
+Item 0 is the index (LC `DerivationV1.sol`, `legCount` and `find`). The leg at `legIndex` must have the action key's chain, kernel and kind, and item `legIndex + 1` must hash (keccak-256) to its payload hash. The number of items is one more than the number of legs. For an executed leg with status `proven_on_chain` the adapter opened every item, so every item must match its leg and none may be 64 bytes long (`item_64_bytes`). Another verifier need not have done that. The **leaf** is recomputed as `DerivationV1.derive` does.
 
 ### 7.2 The kernel
 - Address: CREATE2 with the pinned deployer, salt 0 and `keccak256(creationCode || abi.encode(principalUrl, controlUrl, launchVerifiers, launchCodeHashes))`. URLs obey the kernel's grammar (KS 1.1). Else `kernel_address`.
@@ -278,7 +284,7 @@ Two honest builders on different days must write the same bytes. All reads are o
 | Release | section 5 |
 | Not in the core | who signed, finality, provider answers, wall-clock time, host names, anything a service decided |
 
-**State proofs are needed at exactly D.** Public nodes serve them for a short time only (measured 2026-12-19, see the report): the newest block only on Adiri, between 100 and 1,000 blocks on Arbitrum Sepolia and Sepolia, under 10,000 on Base Sepolia. So a builder takes them when D appears, before D is final, and keeps them; or it needs an archive node.
+**State proofs are needed at exactly D**, and for `epoch_moved` at its parent too (the kernel's account and slots 1 to 5). Public nodes serve them for a short time only (measured 2026-12-19, see the report): the newest block only on Adiri, between 100 and 1,000 blocks on Arbitrum Sepolia and Sepolia, under 10,000 on Base Sepolia. So a builder takes them when D appears, before D is final, and keeps them; or it needs an archive node.
 
 ## 11. Ways a file could pass and still be false
 
@@ -293,12 +299,15 @@ Two honest builders on different days must write the same bytes. All reads are o
 | 7 | Not executed, shown before the window closed | p and t are in the linked headers |
 | 8 | Not executed, with an epoch that never existed | epoch history ends at the proven epoch |
 | 9 | A later, weaker or stronger proof | first event by log order, D's state, all flags compared |
+| 9a | The verifier set after the CONTROL that killed the leg shown as the set of the leg | 6.5: the state of the parent, whose epoch must be the leg's |
 | 10 | `wrapped` used to hide a bad proof | wrapped only if the transaction is not direct; the record in D's state shows the contract accepted it |
 | 11 | Proof for a fork of Accumulate | `full` and `anchored` must agree |
 | 12 | Old executor version, old statement | words 0, 1, 11 |
 | 13 | Executed leg shown as not executed | used slot at D, and D is past every chance to run |
 | 14 | A finality proof for another block | bound to D's hash |
-| 15 | Junk that changes the hash but not the meaning | one encoding, sorted and used nodes, no unknown keys |
+| 15 | Junk that changes the hash but not the meaning | one encoding, sorted and used nodes, no unknown keys. **Not complete:** see below |
+
+Not stopped, and without effect on any fact: the header of `authorization.event`, when it is not D, can be altered or made up around the same transaction and receipt (6.5). `accumulateReceipt` can be any path from `txHash` (6.5), and a step can carry another valid proof of the same hop (6.4). Each gives another file with the same answer and another `evidenceHash`. So equal facts do not imply equal hashes: a hash names one file, and which file is the canonical one follows from section 10, not from `verified`.
 
 Not stopped, and said in the answer: Accumulate's consensus or the target chain's consensus being wrong; a wrong release list; for a leg never proven on chain, whether Accumulate holds it (6.5); whether the predecessor landed in time (7.4).
 
@@ -312,3 +321,18 @@ Not stopped, and said in the answer: Accumulate's consensus or the target chain'
 | `finality` inside the file | an addition | C08, DESIGN 4 |
 | `outcome` reserved for Infrix | the chain's outcome; Infrix is the reserved addition `outcome_proof` | C08 |
 | Midnight legs | not in this version: `chain_not_in_release` | the authorisation part can be reused unchanged; a Midnight module needs its own deciding block |
+
+## 13. Open until C07 draft 2
+
+These rules are not final, and no outcome vector may be frozen on them. Draft 2 of the C07 design will end with a list "changes for ZKEV1".
+
+| Review item | What is open here |
+|---|---|
+| F2 | 6.5 filters by the release (address). Whether the code hash must also match for the filter, and the order between anchors, is C07's word. This draft takes the order of the release rows |
+| F3 | 7.4 accepts `after_tx_unused` although a verifier outside the release could still run the predecessor under another leaf. The same trick leaves a leg whose hash is used with another leaf: neither outcome of section 7 is true then, and the file is refused |
+| F5 | D can lie before the leg existed, and before the first release. Then `release_not_in_force`. A floor for D changes 7.4 (p and t) and 6.5 (the parent of D no longer shows the leg's epoch) |
+| F6 | section 10: who keeps the state proofs |
+| F7 | 7.5: a slot value at the end of D is not the leg's own effect |
+| F8 | 7.4: that a predecessor did not land is not proven, and the block time that counts (header N+1) is not named |
+| M1, M2 | C07 copies 6.2 and "at D" from here |
+| M4 | section 5 has the rule that a release is published before its `validFrom`. The age limit of a list is the writer's |

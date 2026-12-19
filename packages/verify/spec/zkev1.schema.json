@@ -304,7 +304,8 @@
       "status": {
        "enum": [
         "proven_on_chain",
-        "not_proven_on_chain"
+        "not_proven_on_chain",
+        "verifier_not_in_release"
        ]
       },
       "adapter": {

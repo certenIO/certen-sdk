@@ -236,7 +236,7 @@
  {
   "name": "authorization_status",
   "section": "6.5",
-  "rule": "the anchors say the opposite",
+  "rule": "the anchors, the event or the verifier set say something else",
   "verdict": "refused"
  },
  {
@@ -483,6 +483,12 @@
   "name": "state",
   "section": "10",
   "rule": "no state proof, or a node is missing",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "verifier_set",
+  "section": "6.5",
+  "rule": "the leg's epoch began and ended inside the deciding block, so no block's end state shows its verifier set",
   "verdict": "unverifiable"
  },
  {
