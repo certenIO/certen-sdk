@@ -175,7 +175,7 @@ def core_vectors(bases, add, Core, lst):
     other("effect-asserter-named", E, "effect-asserter", "unverifiable", "effects_format")
     other("header-of-another-partition", E, "other-partition", R, "chain_id_hash")
     other("checkpoint-of-another-chain", E, "other-checkpoint", R, "step_statement")
-    other("aggregate-not-deployed", E, "no-aggregate", R, "public_values_length",
+    other("aggregate-not-deployed", E, "no-aggregate", R, "step_statement",
           f=lambda c: put(S + [0, "publicValues"], lambda h: h[:2 + 960])(c.c))
 
     other("another-release-adapter-shown", E, "second-adapter", R, "canonical_choice",
@@ -291,6 +291,7 @@ def core_vectors(bases, add, Core, lst):
     rec = int.from_bytes(keccak(cf_hash + word(0)), "big")
     head = lambda h, i: int.from_bytes(keccak(word(h) + word(3)), "big") + i
     H0, H1 = 19210664, 19210663
+    Z = "state"
     for i, nm in enumerate(("account", "commitment", "account-id")):
         mut("anchor-record-" + nm, NW, lambda c, i=i: c.state({anchor: {rec + i: b"\x11" * 32}}), R, "anchor_record")
 
@@ -476,7 +477,7 @@ def core_vectors(bases, add, Core, lst):
     mut("recorded-without-own-authority", NW, wrapped_not_run(flags=25), "verified", None)
     mut("recorded-without-kernel-url", NW, wrapped_not_run(flags=21), "verified", None)
     mut("recorded-without-results", NW, wrapped_not_run(flags=28), R, "flags_required")
-    mut("recorded-with-a-window-of-more-than-7-days", NW, wrapped_not_run(time=leg["notAfter"] - 7 * 86400 - 1, on="early-checkpoint"), "unverifiable", "step_hop_missing",
+    mut("recorded-with-a-window-of-more-than-7-days", NW, wrapped_not_run(time=leg["notAfter"] - 7 * 86400 - 1, on="early-checkpoint"), "unverifiable", "step_record_missing",
         release="early-checkpoint")
     other("recorded-below-the-adapters-height", NW, "min-height", "verified", None)
     absent = absent_height(bases[NWW], lc)
@@ -493,16 +494,67 @@ def core_vectors(bases, add, Core, lst):
     mut("ledger-height-above-64-bits", WR, lambda c: ev(0, word(1 << 64), la + 1)(c), R, "header_height")
     late_by = leg["notAfter"] - 7 * 86400
     other("window-ends-after-7-days", WR, "early-checkpoint", R, "time_rule", f=lambda c: wrapped_path(c, late_by - 1) and None)
-    other("window-ends-at-7-days", WR, "early-checkpoint", "unverifiable", "step_hop_missing", f=lambda c: wrapped_path(c, late_by) and None)
+    other("window-ends-at-7-days", WR, "early-checkpoint", "unverifiable", "step_record_missing", f=lambda c: wrapped_path(c, late_by) and None)
 
-    # a wrapped step says what the light client stored. What proves it waits for C07 draft 6 (13): nothing that rests on one is verified
-    last = S + [6]
-    js("step-claimed-hash", NWS, last + ["headerHash"], tohex(bad), R, "header_hash")
-    js("step-claimed-validators", NWS, last + ["nextValidatorsHash"], tohex(bad), R, "header_fork")
-    js("step-claimed-validators", WS, last + ["nextValidatorsHash"], tohex(bad), "unverifiable", "step_hop_missing")
-    mut("step-claimed-time", NWS, lambda c: (step_time(1796859033)(c), c.c["leg"].update(time="1796859033")) and None, R, "header_fork")
+    # a wrapped step states a header. A records file shows that the light client holds it, and a hop of direct steps proves it (6.4)
+    HOP = [*S, 6]
+    claims = (("hash", "headerHash", tohex(bad)), ("validators", "nextValidatorsHash", tohex(bad)), ("time", "seconds", "1796859033"), ("nanoseconds", "nanos", 5))
+    for n in (WS, NWS):
+        x = bases[n][A]["steps"]["updates"]["rest"][6]
+        b = int.from_bytes(keccak(word(int(x["to"])) + word(3)), "big")
+        held = lambda k, v, x=x: {0: unhex(v)} if k == "headerHash" else {1: unhex(v)} if k == "nextValidatorsHash" else {
+            2: word(int(v if k == "nanos" else x["nanos"]) << 64 | int(v if k == "seconds" else x["seconds"]))}
+        for nm, k, v in claims:
+            record = {lc: {b + i: y for i, y in held(k, v).items()}}
+            js("step-claimed-" + nm, n, HOP + [k], v, R, "step_record")
+            mut("step-record-" + nm, n, lambda c: c.edit(c.c["records"][0], record), R, "step_record")
+            # the forger makes a block of his own in which the light client holds the false header: the proofs speak against him
+            mut("step-claimed-%s-record-too" % nm, n, lambda c: (put(HOP + [k], v)(c.c), c.edit(c.c["records"][0], record)) and None, R, "step_hop")
+        mut("step-record-of-another-contract", n, lambda c: c.edit(c.c["records"][0], {lc: {"code": keccak(b"other")}}), R, "light_client_code")
+        js("step-record-missing", n, ["records"], [], "unverifiable", "step_record_missing")
+        js("step-record-empty", n, ["records", 0, "nodes"], [], "unverifiable", "step_record_missing")
+        for i in (0, 3, len(bases[n]["records"][0]["nodes"]) - 1):
+            js("step-record-node-%d-missing" % i, n, ["records", 0, "nodes"], lambda y: y[:i] + y[i + 1:], "unverifiable", "step_record_missing")
+        js("step-record-node-extra", n, ["records", 0, "nodes"], lambda y: nodes_with(y, ["0xc0"]), R, "node_unused")
+        js("step-record-node-order", n, ["records", 0, "nodes"], lambda y: y[::-1], R, "format")
+        mut("step-record-not-a-trie", n, lambda c: c.reroot(c.c["records"][0], ["0xc3010203"]), R, "state_form")
+        js("step-record-block-not-a-header", n, ["records", 0, "block"], "0xc0", R, "header_rlp")
+        js("step-hop-missing", n, ["hops"], [], "unverifiable", "step_hop_missing")
+        js("step-hop-empty", n, ["hops", 0, "steps"], [], "unverifiable", "step_hop_missing")
+        js("step-hop-twice", n, ["hops"], lambda h: h + h, R, "format")
+        js("step-hop-for-no-step", n, ["hops"], lambda h: h + [dict(h[0], to=str(int(h[0]["to"]) + 1))], R, "step_not_needed")
+        js("step-hop-starts-elsewhere", n, ["hops", 0, "steps"], bases[E][A]["steps"]["updates"]["rest"][5:6], R, "step_chain_gap")
+        js("step-hop-of-a-wrapped-step", n, ["hops", 0, "steps"], [x], R, "step_statement")
+        js("step-hop-wrong-proof", n, ["hops", 0, "steps", 0, "proofA"], flip(131), R, "groth16_a")
+        js("step-hop-wrong-proof-b", n, ["hops", 0, "steps", 0, "proofB"], flip(35), R, "groth16_b")
+        js("step-hop-other-programs", n, ["hops", 0, "steps", 0, "programA"], row["aggProgramA"], R, "step_statement")
+        js("step-hop-unknown-key", n, ["hops", 0], lambda h: dict(h, note=1), R, "format")
+        want = sim.asked(canonical(files[n]), lst)
+        for i in range(len(want)):
+            mut("caller-without-block-%d" % i, n, lambda c: None, "unverifiable", "block_authentication", block=want[:i] + want[i + 1:])
     mut("step-claimed-earlier", WS, step_time(1796859030), R, "step_statement")
-    js("step-claimed-wrapped", NW, [A, "steps"], bases[NWS][A]["steps"], "unverifiable", "step_hop_missing")
+    js("step-claimed-wrapped", NW, [A, "steps"], bases[NWS][A]["steps"], "unverifiable", "step_record_missing")
+    js("step-hop-for-a-leg-without-steps", NP, ["hops"], bases[WS]["hops"], R, "step_not_needed")
+    js("step-hop-for-direct-steps", E, ["hops"], bases[WS]["hops"], R, "step_not_needed")
+    js("step-records-for-a-leg-without-steps", NP, ["records"], bases[WS]["records"], R, "step_not_needed")
+    js("step-records-for-direct-steps", E, ["records"], bases[WS]["records"], R, "step_not_needed")
+    mut("step-records-of-two-days", NWS, lambda c: c.c["records"].append(record_file(c.c, row, [H0], retime(c.c[Z]["block"], 1))), "verified", None)
+    mut("step-records-in-another-order", NWS, lambda c: canonical(disorder(c, "records", lambda: c.c["records"].append(record_file(c.c, row, [H0], retime(c.c[Z]["block"], 1))))), R, "format")
+    mut("step-record-of-a-header-nobody-asks-for", NWS, lambda c: c.c["records"].append(record_file(c.c, row, [H1], retime(c.c[Z]["block"], 1))), R, "step_not_needed")
+    # C07 review 5, B1: one wrapped step for all steps before it
+    real = bases[E][A]["steps"]["updates"]["rest"]
+
+    def one_for_all(hop):
+        def f(c):
+            a, z = dict(wrapped_of(real[5]), **{"from": real[0]["from"]}), wrapped_of(real[6])
+            c.c[A]["steps"]["updates"]["rest"] = [a, z]
+            c.c["records"] = [record_file(c.c, row, [H0, H1])]
+            c.c["hops"] = [{"from": a["from"], "steps": hop(real[:6]), "to": a["to"]}, {"from": z["from"], "steps": [real[6]], "to": z["to"]}]
+        return f
+    mut("one-wrapped-step-for-all-before", NWS, one_for_all(lambda h: h), "verified", None)
+    mut("one-wrapped-step-for-all-with-the-last-hop", NWS, one_for_all(lambda h: h[-1:]), R, "step_chain_gap")
+    mut("one-wrapped-step-for-all-with-a-gap-in-the-hop", NWS, one_for_all(lambda h: h[:2] + h[3:]), R, "step_chain_gap")
+    mut("one-wrapped-step-for-all-with-a-short-hop", NWS, one_for_all(lambda h: h[:-1]), R, "step_hop")
 
     def unstored(c):
         """a header that the light client does not hold"""
@@ -513,8 +565,16 @@ def core_vectors(bases, add, Core, lst):
         p["to"] = str(absent)
         w = words(open_log(c.c, A, 1)[1])
         p["rest"][7]["headerHash"] = tohex(w[1])
-    mut("header-not-in-the-light-client", NWS, unstored, R, "header_anchored")
-    mut("header-not-in-the-light-client", WS, unstored, "unverifiable", "step_hop_missing")
+    mut("header-not-in-the-light-client", NWS, unstored, R, "step_record")
+    mut("header-not-in-the-light-client", WS, unstored, R, "step_record")
+
+    def unstored_in_the_state(c):
+        """the forger's own records file holds the header, the state does not"""
+        unstored(c)
+        x = c.c[A]["steps"]["updates"]["rest"][7]
+        c.c["records"] = [record_file(c.c, row, [H0, absent], retime(c.c[Z]["block"], 1))]
+        c.edit(c.c["records"][0], {lc: {head(absent, 0): unhex(x["headerHash"]), head(absent, 1): unhex(x["nextValidatorsHash"]), head(absent, 2): word(x["nanos"] << 64 | int(x["seconds"]))}})
+    mut("header-in-a-record-and-not-in-the-state", NWS, unstored_in_the_state, R, "header_anchored")
 
     # ---------------------------------------------------------------- 6.3, 6.4 steps
     def sw(i, v):
@@ -578,15 +638,15 @@ def core_vectors(bases, add, Core, lst):
     js("last-step-as-a-backfill", E, [A, "steps"], as_backfill(), "verified", None)
     js("backfill-twice", E, [A, "steps"], as_backfill(times=2), R, "step_not_needed")
     js("backfill-of-two-items", E, [A, "steps"], as_backfill(lambda p: put(["rest", 0, "publicValues"], lambda h: sw(15, word(2))(h))(p)), R, "step_statement")
-    js("backfill-of-480-bytes", E, [A, "steps"], as_backfill(cut480), R, "public_values_length")
+    js("backfill-of-480-bytes", E, [A, "steps"], as_backfill(cut480), R, "step_statement")
     js("backfill-with-another-end", E, [A, "steps"], as_backfill(lambda p: p.update(to=str(H0 + 1))), R, "step_not_needed")
     js("backfill-without-steps", E, B, [{"rest": [], "segments": [], "to": str(H0)}], R, "step_not_needed")
     js("backfill-of-a-header-of-the-updates", E, B, lambda x: [{"rest": bases[E][A]["steps"]["updates"]["rest"][-1:], "segments": [], "to": str(H0)}], R, "step_not_needed")
     js("backfill-from-an-unknown-header", E, [A, "steps"], as_backfill(lambda p: p["rest"][0].update({"from": "19210662"})), R, "step_chain_gap")
     step = bases[E][A]["steps"]["updates"]["rest"][0]
-    js("step-programs-swapped", E, S + [0], lambda s: dict(s, programA=s["programB"], programB=s["programA"]), R, "program_id")
-    js("step-program-of-intent", E, S + [0, "programA"], row["intentProgramA"], R, "program_id")
-    js("step-program-b-other", E, S + [1, "programB"], flip(0), R, "program_id")
+    js("step-programs-swapped", E, S + [0], lambda s: dict(s, programA=s["programB"], programB=s["programA"]), R, "step_statement")
+    js("step-program-of-intent", E, S + [0, "programA"], row["intentProgramA"], R, "step_statement")
+    js("step-program-b-other", E, S + [1, "programB"], flip(0), R, "step_statement")
     js("step-proofs-swapped", E, S + [0], lambda s: dict(s, proofA=s["proofB"], proofB=s["proofA"]), R, "proof_length")
     js("step-proof-of-another-step", E, S + [0, "proofA"], bases[E][A]["steps"]["updates"]["rest"][1]["proofA"], R, "groth16_a")
     js("step-proof-b-of-another-step", E, S + [0, "proofB"], bases[E][A]["steps"]["updates"]["rest"][1]["proofB"], R, "groth16_b")
@@ -600,7 +660,7 @@ def core_vectors(bases, add, Core, lst):
 
     w = words(unhex(step["publicValues"]))
     for nm, i, v, why in (("statement", 0, ref.STATEMENT_4, "step_statement"), ("version", 1, word(1), "step_statement"),
-                          ("partition", 2, unhex(bvn2["chainIdHash"]), "chain_id_hash"), ("from", 3, word(1), "step_statement"),
+                          ("partition", 2, unhex(bvn2["chainIdHash"]), "step_statement"), ("from", 3, word(1), "step_statement"),
                           ("from-hash", 4, b"\x11" * 32, "step_statement"), ("from-validators", 5, b"\x11" * 32, "step_statement"),
                           ("from-time", 6, word(1), "step_statement"), ("from-nanos", 7, word(1), "step_statement"), ("time-above-64-bits", 11, word(1 << 64), "step_statement"),
                           ("to", 8, word(1), "step_statement"), ("to-hash", 9, b"\x11" * 32, "groth16_a"),
@@ -608,10 +668,10 @@ def core_vectors(bases, add, Core, lst):
                           ("nanos", 12, word(10 ** 9), "step_statement"), ("app-hash", 13, b"\x11" * 32, "groth16_a"),
                           ("no-items", 15, word(0), "step_statement")):
         js("step-word-%d-%s" % (i, nm), E, S + [0, "publicValues"], sw(i, v), R, why)
-    js("step-values-truncated", E, S + [0, "publicValues"], lambda h: h[:-2], R, "public_values_length")
-    js("step-values-appended", E, S + [0, "publicValues"], lambda h: h + "00", R, "public_values_length")
+    js("step-values-truncated", E, S + [0, "publicValues"], lambda h: h[:-2], R, "step_statement")
+    js("step-values-appended", E, S + [0, "publicValues"], lambda h: h + "00", R, "step_statement")
     js("step-values-480", E, S + [0, "publicValues"], lambda h: h[:2 + 960], R, "step_statement")
-    js("step-claims-aggregate", E, S + [0], lambda s: dict(s, publicValues=tohex(ref.AGG_1 + word(1) + b"".join(w[2:15]))), R, "program_id")
+    js("step-claims-aggregate", E, S + [0], lambda s: dict(s, publicValues=tohex(ref.AGG_1 + word(1) + b"".join(w[2:15]))), R, "step_statement")
     js("step-aggregate-without-proof", E, S + [0], lambda s: dict(s, publicValues=tohex(ref.AGG_1 + word(1) + b"".join(w[2:15])),
                                                                  programA=row["aggProgramA"], programB=row["aggProgramB"]), R, "groth16_a")
     js("step-going-back", E, S + [0], lambda s: dict(s, to="5", publicValues=sw(8, word(5))(s["publicValues"])), R, "step_statement")
@@ -678,63 +738,118 @@ def core_vectors(bases, add, Core, lst):
     # the list of CONTROLs: every element is an event in a block, and while the set is ours also an Accumulate transaction
     H = "epoch_history"
     genuine = lambda n: sim.asked(canonical(files[n]), lst)  # what a caller says who knows the chain of this file
-    ep = lambda i, k: [O, "epochs", i, k]
+    tx_at = lambda n, i: bases[n][O]["epochs"][i]["txHash"]
+    receipt = lambda n, i: ["controls", tx_at(n, i)]
     js("control-transaction-shown", NB, [O, "epochs", 0], lambda x: dict(x, transaction=None), R, "format")  # a field of the earlier drafts
-    js("control-node-missing", NB, ep(0, "event") + ["nodes"], lambda x: x[1:], R, "receipt")
-    js("control-node-extra", NB, ep(0, "event") + ["nodes"], lambda x: nodes_with(x, ["0xc0"]), R, "node_unused")
-    js("control-header", NB, ep(0, "event") + ["header"], "0xc0", R, "header_rlp")
-    js("control-other-log", NB, ep(1, "event") + ["logIndex"], 0, R, H)
-    js("control-event-of-the-next", NB, ep(0, "event"), bases[NB][O]["epochs"][1]["event"], R, H)
-    last_log = bases[NB][O]["epochs"][1]["event"]["logIndex"]
-    el = lambda i, j, f: lambda c: c.relog(i, edit_r=log(j, f))
-    mut("control-other-kernel", NB, el(1, last_log, lambda x: x.__setitem__(0, unhex(OTHER))), R, H)
-    mut("control-other-transaction", NB, el(1, last_log, lambda x: x[1].__setitem__(1, b"\x11" * 32)), R, H)
-    mut("control-other-epoch", NB, el(1, last_log, lambda x: x.__setitem__(2, x[2][:32] + b"\x11" * 32)), R, H)
+    js("control-receipt-in-the-core", NB, [O, "epochs", 0], lambda x: dict(x, event=bases[NB]["controls"][x["txHash"]]), R, "format")
+    js("control-receipt-unknown-key", NB, receipt(NB, 0), lambda x: dict(x, note=1), R, "format")
+    js("control-node-missing", NB, receipt(NB, 0) + ["nodes"], lambda x: x[1:], R, "receipt")
+    js("control-node-extra", NB, receipt(NB, 0) + ["nodes"], lambda x: nodes_with(x, ["0xc0"]), R, "node_unused")
+    js("control-header", NB, receipt(NB, 0) + ["header"], "0xc0", R, "header_rlp")
+    js("control-other-log", NB, receipt(NB, 1) + ["logIndex"], 0, R, "control_receipt")
+    # the receipts are files of their own (9.3). One is missing, or is there for nobody, or twice
+    for i in range(3):
+        mut("control-receipt-%d-missing" % i, NB, lambda c: c.c["controls"].pop(tx_at(NB, i)) and None, "unverifiable", "control_receipt_missing")
+    js("control-receipts-missing", NW, ["controls"], {}, "unverifiable", "control_receipt_missing")
+    mut("later-control-receipt-missing", NWL, lambda c: c.c["controls"].pop(c.c[Z]["epochs"][0]["txHash"]) and None, "unverifiable", "control_receipt_missing")
+    js("control-receipt-for-a-leg-that-ran", E, ["controls"], bases[NP]["controls"], R, "control_receipt")
+    js("control-receipt-nobody-asks-for", NW, ["controls"], bases[NWL]["controls"], R, "control_receipt")
+    js("control-receipt-of-another-kernel", NW, ["controls"], lambda x: dict(x, **{tx_at(NB, 0): bases[NB]["controls"][tx_at(NB, 0)]}), R, "control_receipt")
+    js("control-receipt-twice", NB, ["controls"], lambda x: dict(x, again=x[tx_at(NB, 0)]), R, "format")
+    mut("control-receipts-in-another-order", NB, lambda c: canonical(disorder(c, "control")), R, "format")
+
+    def second_file(c):
+        """a second, false receipt beside the true one"""
+        x = copy.deepcopy(c.c["controls"][tx_at(NB, 1)])
+        renumber(x, 1)
+        c.c["controls"]["again"] = x
+    mut("control-receipt-and-a-false-one", NB, second_file, R, "control_receipt")
+    # what the core names, against the receipt
+    js("control-block-other", NB, [O, "epochs", 1, "blockHash"], tohex(b"\x11" * 32), R, "control_receipt")
+    js("control-number-other", NB, [O, "epochs", 1, "blockNumber"], lambda n: str(int(n) + 1), R, "control_receipt")
+    js("control-number-too-wide", NB, [O, "epochs", 1, "blockNumber"], str(1 << 64), R, "format")
+    js("control-change-of-two-forms", NB, [O, "epochs", 1, "changes", 0], lambda x: dict(x, remove=x["add"]), R, "format")
+    js("control-change-without-code", NB, [O, "epochs", 1, "changes", 0], lambda x: {"add": x["add"]}, R, "format")
+    js("control-change-missing", NB, [O, "epochs", 1, "changes"], [], R, H)
+    come_and_go = [{"add": OTHER, "codeHash": tohex(b"\x11" * 32)}, {"remove": OTHER}]
+    js("control-change-invented", NB, [O, "epochs", 0, "changes"], come_and_go, R, "control_receipt")
+
+    def two_more(order):
+        """the receipt shows a verifier that comes and goes, then the true changes; the core has the same changes in another order. Both end at the same set"""
+        def f(c):
+            k = unhex(c.c["leg"]["kernel"])
+
+            def e(rc):
+                i = next(i for i, x in enumerate(rc[3]) if x[1][0] == ref.T_REMOVED)
+                rc[3][i:i] = [[k, [ref.T_ADDED, word(unhex(OTHER))], b"\x11" * 32], [k, [ref.T_REMOVED, word(unhex(OTHER))], b""]]
+            c.relog(0, edit_r=e)
+            c.c["controls"][tx_at(NRA, 0)]["logIndex"] += 2
+            x = c.c[O]["epochs"][0]
+            x["changes"] = come_and_go + x["changes"] if order else x["changes"] + come_and_go
+        return f
+    mut("control-changes-as-in-the-receipt", NRA, two_more(True), "verified", None)
+    mut("control-changes-in-another-order-with-the-same-end", NRA, two_more(False), R, "control_receipt")
+    last_log = bases[NB]["controls"][tx_at(NB, 1)]["logIndex"]
+    el = lambda i, j, f: lambda c: c.relog(i, edit_r=log(j, f)) and None
+    also = lambda f: lambda c: (f(c), c.follow()) and None  # the core says the same as the changed receipt
+    mut("control-other-kernel", NB, el(1, last_log, lambda x: x.__setitem__(0, unhex(OTHER))), R, "control_receipt")
+    mut("control-other-transaction", NB, el(1, last_log, lambda x: x[1].__setitem__(1, b"\x11" * 32)), R, "control_receipt")
+    mut("control-other-epoch", NB, el(1, last_log, lambda x: x.__setitem__(2, x[2][:32] + b"\x11" * 32)), R, "control_receipt")
     mut("control-receipt-failed", NB, lambda c: c.relog(1, edit_r=lambda r: r.__setitem__(0, b"")), R, "receipt")
     mut("control-of-another-chain", NB, lambda c: c.relog(1, edit_t=lambda t: t.__setitem__(0, minimal(8453))), R, "transaction_chain")
     v1 = unhex(bases[E]["kernel"]["launchVerifiers"][0])
-    mut("control-adds-another-verifier", NB, el(1, 0, lambda x: x[1].__setitem__(1, word(unhex(OTHER)))), R, H)
-    # the forger keeps the state in step with the log: then only the block of the CONTROL speaks against him
-    mut("control-adds-another-verifier-state-too", NB, lambda c: (el(1, 0, lambda x: x[1].__setitem__(1, word(unhex(OTHER))))(c),
-                                                                  c.state({theirs: {3: unhex(OTHER)}})) and None, "unverifiable", "block_authentication", block=genuine(NB))
-    mut("control-adds-other-code-state-too", NB, lambda c: (el(1, 0, lambda x: x.__setitem__(2, b"\x11" * 32))(c),
-                                                            c.state({theirs: {7: b"\x11" * 32}})) and None, "unverifiable", "block_authentication", block=genuine(NB))
-    mut("control-helper-hidden", NB, lambda c: c.relog(0, edit_r=lambda r: r[3].pop(0) and None) and c.c[O]["epochs"][0]["event"].update(logIndex=0), "unverifiable", "block_authentication", block=genuine(NB))
-    mut("control-addition-hidden", NB, lambda c: c.relog(1, edit_r=lambda r: r[3].pop(0) and None) and c.c[O]["epochs"][1]["event"].update(logIndex=0), R, H)
-    gone = [x for x in bases[NR][O]["epochs"]][-1]["event"]["logIndex"] - 1
-    mut("control-removes-a-stranger", NR, el(3, gone, lambda x: x[1].__setitem__(1, word(unhex(OTHER)))), R, H)
+    adds = el(1, 0, lambda x: x[1].__setitem__(1, word(unhex(OTHER))))
+    mut("control-adds-another-verifier", NB, adds, R, "control_receipt")
+    mut("control-adds-another-verifier-core-too", NB, also(adds), R, H)
+    mut("control-change-with-no-address", NB, el(1, 0, lambda x: x[1].pop()), R, "control_receipt")
+    mut("control-change-with-a-long-code-hash", NB, el(1, 0, lambda x: x.__setitem__(2, x[2] + bytes(1))), R, "control_receipt")
+    # the forger keeps the state and the core in step with the log: then only the block of the CONTROL speaks against him
+    mut("control-adds-another-verifier-state-too", NB, lambda c: (also(adds)(c), c.state({theirs: {3: unhex(OTHER)}})) and None, "unverifiable", "block_authentication", block=genuine(NB))
+    other_code = el(1, 0, lambda x: x.__setitem__(2, b"\x11" * 32))
+    mut("control-adds-other-code-state-too", NB, lambda c: (also(other_code)(c), c.state({theirs: {7: b"\x11" * 32}})) and None, "unverifiable", "block_authentication", block=genuine(NB))
+
+    def hide(i):  # the log before the CONTROL's own
+        def f(c):
+            c.relog(i, edit_r=lambda r: r[3].pop(0) and None)
+            c.c["controls"][tx_at(NB, i)]["logIndex"] = 0
+        return f
+    mut("control-helper-hidden", NB, hide(0), "unverifiable", "block_authentication", block=genuine(NB))
+    mut("control-addition-hidden", NB, hide(1), R, "control_receipt")
+    mut("control-addition-hidden-core-too", NB, also(hide(1)), R, H)
+    gone = bases[NR]["controls"][tx_at(NR, -1)]["logIndex"] - 1
+    stranger = el(3, gone, lambda x: x[1].__setitem__(1, word(unhex(OTHER))))
+    mut("control-removes-a-stranger", NR, stranger, R, "control_receipt")
+    mut("control-removes-a-stranger-core-too", NR, also(stranger), R, H)
 
     def crowd(c):
         def f(r):
             x = r[3][0]
             r[3][:0] = [[x[0], [x[1][0], word(i + 1)], x[2]] for i in range(4)]
         c.relog(1, edit_r=f)
-        c.c[O]["epochs"][1]["event"]["logIndex"] += 4
-    mut("control-adds-a-fifth-verifier", NB, crowd, R, H)
+        c.c["controls"][tx_at(NB, 1)]["logIndex"] += 4
+    mut("control-adds-a-fifth-verifier", NB, also(crowd), R, H)
     mut("set-at-the-end-other", NB, lambda c: c.state({theirs: {3: unhex(OTHER)}}), R, H)
     mut("code-hash-at-the-end-other", NB, lambda c: c.state({theirs: {7: b"\x11" * 32}}), R, H)
 
     def number(i, f):
-        def g(c):
-            e = c.c[O]["epochs"][i]["event"]
-            h = rlp_decode(unhex(e["header"]))
-            h[8] = minimal(f(uint(h[8]), uint(rlp_decode(unhex(c.c[O]["block"]))[8])))
-            e["header"] = tohex(rlp_encode(h))
-        return g
+        """the block of a CONTROL gets another number, in the core and in the receipt's header"""
+        return lambda c: move(c, c.c[O]["epochs"][i], f(int(c.c[O]["epochs"][i]["blockNumber"]), number_of(c.c[O]["block"])))
     mut("control-after-the-block", NB, number(2, lambda n, d: d + 1), R, H)
     mut("control-in-another-block-of-that-number", NB, number(2, lambda n, d: d), R, H)
     mut("controls-back-in-time", NB, number(1, lambda n, d: n - 2), R, H)
+    mut("control-before-the-creation", NB, number(0, lambda n, d: 1), R, H)
     mut("control-of-the-block-shown-as-older", NE, number(len(bases[NE][O]["epochs"]) - 1, lambda n, d: d - 1), R, "canonical_choice")
+    js("control-of-the-block-named-with-an-older-number", NE, [O, "epochs", len(bases[NE][O]["epochs"]) - 1, "blockNumber"], lambda n: str(int(n) - 1), R, "control_receipt")
 
     def executed_as_not(c):
         o, p = c.c[O], rlp_decode(unhex(bases[NP][O]["parent"]))
         c.c[O] = dict(o, status="not_executed", reason="window_passed", event=None, created=copy.deepcopy(bases[NP][O]["created"]), parent=tohex(rlp_encode(p)), epochs=copy.deepcopy(bases[NP][O]["epochs"]))
+        c.c["controls"] = copy.deepcopy(bases[NP]["controls"])
         c.block(lambda h: (h.__setitem__(0, keccak(rlp_encode(p))), h.__setitem__(11, minimal(end + 2))))
         c.prune()
     mut("shown-as-not-executed", ES, executed_as_not, R, "replay_slot_set")
 
     # ---------------------------------------------------------------- 7.4, 9 the state of a later block W, and what happened between D and W
-    Z = "state"
     ended = lambda c, **k: c.c[Z].update(k)
     blk = lambda n: bases[n][O]["block"]
     js("state-before-the-block", NWL, [Z, "block"], bases[NWL][O]["parent"], R, "state_before_block")
@@ -773,11 +888,11 @@ def core_vectors(bases, add, Core, lst):
             if number:
                 renumber(x, number)
         return f
-    mut("after-tx-claimed-later", NQL, ran_later(), R, "after_tx_unproven")
-    mut("after-tx-claimed-later", NQD, ran_later(), R, "after_tx_unproven")
-    mut("after-tx-claimed-later", NQ, ran_later(), R, "after_tx_unproven")
+    mut("after-tx-claimed-later", NQL, ran_later(), R, H)
+    mut("after-tx-claimed-later", NQD, ran_later(), R, H)
+    mut("after-tx-claimed-later", NQ, ran_later(), R, H)
     mut("after-tx-claimed-later-with-another-number", NQD, ran_later(1), "unverifiable", "block_authentication", block=genuine(NQD))
-    js("after-tx-of-another-leg", NAL, [Z, "afterRun"], bases[E][O]["event"], R, "after_tx_unproven")
+    js("after-tx-of-another-leg", NAL, [Z, "afterRun"], bases[E][O]["event"], R, H)
     js("after-tx-log-of-another-leg", NQL, [O, "afterRun"], bases[E][O]["event"], R, "after_tx_unproven")
     mut("after-tx-log-other-transaction", NQL, lambda c: c.relog(c.c[O]["afterRun"], edit_r=log(c.c[O]["afterRun"]["logIndex"], lambda x: x[1].__setitem__(1, bad))), R, "after_tx_unproven")
     mut("after-tx-other-transaction", NAL, lambda c: c.relog(c.c[Z]["afterRun"], edit_r=log(c.c[Z]["afterRun"]["logIndex"], lambda x: x[1].__setitem__(1, bad))), R, "after_tx_unproven")
@@ -804,7 +919,7 @@ def core_vectors(bases, add, Core, lst):
             c.c[O]["epochs"].append(x)
             c.c[O]["reason"] = "epoch_moved"
             if number:
-                renumber(x["event"], number)
+                move(c, x, int(x["blockNumber"]) + number)
         return f
     mut("later-control-claimed-by-the-block", NWL, control_by(), R, H)
     mut("later-control-claimed-with-another-number", NWL, control_by(-4), R, "canonical_choice")
@@ -813,8 +928,8 @@ def core_vectors(bases, add, Core, lst):
         c.c[Z]["epochs"].insert(0, c.c[O]["epochs"].pop())
     mut("control-by-the-block-claimed-later", NWL, control_later, R, H)
     mut("control-by-the-block-claimed-later", NPL, control_later, R, H)
-    mut("later-control-after-the-state", NWL, lambda c: renumber(c.c[Z]["epochs"][0]["event"], 10 ** 6), R, H)
-    mut("later-control-of-another-chain", NWL, lambda c: c.relog(c.c[Z]["epochs"][0]["event"], edit_t=lambda t: t.__setitem__(0, minimal(8453))), R, "transaction_chain")
+    mut("later-control-after-the-state", NWL, lambda c: move(c, c.c[Z]["epochs"][0], 10 ** 6), R, H)
+    mut("later-control-of-another-chain", NWL, lambda c: c.relog(c.c["controls"][c.c[Z]["epochs"][0]["txHash"]], edit_t=lambda t: t.__setitem__(0, minimal(8453))), R, "transaction_chain")
 
     # the first proof between D and W
     mut("later-proof-hidden", NPL, lambda c: ended(c, proofs=[]), R, "proof_event_missing")
@@ -876,8 +991,8 @@ def core_vectors(bases, add, Core, lst):
         R, "replay_slot_set")
     mut("later-use-is-the-leg", NH, use(lambda x: x.__setitem__(2, own_leaf)), R, "replay_slot_set")
     mut("later-use-of-another-hash", NH, use(lambda x: x[1].__setitem__(1, bad)), R, "state_events")
-    mut("later-use-by-the-block", NH, lambda c: renumber(c.c[Z]["legRun"], -10 ** 1), R, "replay_slot_set")
-    mut("later-use-after-the-state", NH, lambda c: renumber(c.c[Z]["legRun"], 10 ** 6), R, "replay_slot_set")
+    mut("later-use-by-the-block", NH, lambda c: renumber(c.c[Z]["legRun"], -10 ** 1), R, H)
+    mut("later-use-after-the-state", NH, lambda c: renumber(c.c[Z]["legRun"], 10 ** 6), R, H)
 
     # ---------------------------------------------------------------- C07 review 4
     # B1: the places of the verifiers. The files of the swap hold what the real kernel wrote; a list that only grows gives another order
@@ -888,29 +1003,64 @@ def core_vectors(bases, add, Core, lst):
         mut("code-hashes-swapped", n, lambda c, k4=k4, v=(a0, a1, h0, h1): c.state({k4: {6: v[3], 7: v[2]}}), R, H)
         mut("a-third-verifier-in-the-state", n, lambda c, k4=k4: c.state({k4: {4: word(unhex(OTHER))}}), R, H)
         mut("a-code-hash-in-a-free-place", n, lambda c, k4=k4: c.state({k4: {9: b"\x11" * 32}}), R, H)
-    i_rm = bases[NRA][O]["epochs"][0]["event"]["logIndex"] - 2
+    i_rm = bases[NRA]["controls"][tx_at(NRA, 0)]["logIndex"] - 2
 
     def added_again(r):  # the removal of a verifier shown as another addition of it
         x = next(x for x in r[3] if x[1][:1] == [ref.T_REMOVED])
         x[1][0], x[2] = ref.T_ADDED, unhex(row["adapterCodeHash"])
-    mut("verifier-added-twice", NSA, lambda c: c.relog(1, edit_r=added_again), R, H)
+    mut("verifier-added-twice", NSA, also(lambda c: c.relog(1, edit_r=added_again)), R, H)
 
     def swapped(r):  # the addition before the removal
         r[3][i_rm], r[3][i_rm + 1] = r[3][i_rm + 1], r[3][i_rm]
-    mut("changes-of-a-control-in-another-order", NRA, lambda c: c.relog(0, edit_r=swapped), R, H)
+    mut("changes-of-a-control-in-another-order", NRA, also(lambda c: c.relog(0, edit_r=swapped)), R, H)
     # B4: a run cannot explain the slot of a CONTROL, nor a CONTROL that of a run
-    for n, topic in ((NH, ref.T_CONTROL), (NHC, ref.T_EXECUTED)):
-        mut("later-use-of-the-other-kind", n, lambda c, t=topic: c.relog(c.c[Z]["legRun"], edit_r=log(c.c[Z]["legRun"]["logIndex"], lambda x: x[1].__setitem__(0, t))), R, "state_events")
-    js("later-use-hidden", NHC, [Z, "legRun"], None, R, "replay_slot_set")
+    mut("later-use-of-the-other-kind", NH, lambda c: c.relog(c.c[Z]["legRun"], edit_r=log(c.c[Z]["legRun"]["logIndex"], lambda x: x[1].__setitem__(0, ref.T_CONTROL))), R, "state_events")
+    # a later CONTROL under the hash of a dead CONTROL leg is in `epochs`. Its leaf is in its receipt
+    again_ = bases[NHC][Z]["epochs"][-1]["txHash"]
+    assert again_ == bases[NHC]["leg"]["txHash"]
+    use_ = lambda f: lambda c: c.relog(c.c["controls"][again_], edit_r=log(c.c["controls"][again_]["logIndex"], f))
+    mut("later-use-of-the-other-kind", NHC, use_(lambda x: x[1].__setitem__(0, ref.T_EXECUTED)), R, "control_receipt")
+    js("later-use-hidden", NHC, [Z, "epochs"], lambda x: x[:-1], R, H)
+
+    def a_run_too(c):
+        """an EXECUTE under the hash of the CONTROL leg: true, perhaps, and asked for by nobody"""
+        inc = copy.deepcopy(c.c["controls"][again_])
+        renumber(inc, 1)
+        c.c[Z]["legRun"] = inc
+        c.relog(inc, edit_r=log(inc["logIndex"], lambda x: x[1].__setitem__(0, ref.T_EXECUTED)))
+        c.block(lambda h: h.__setitem__(8, minimal(number_of(inc["header"]) + 1)), state=True)
+    mut("later-run-shown-for-a-control-leg", NHC, a_run_too, R, "state_events")
+
+    def control_of_this_hash(c):
+        """a later CONTROL under the hash of a dead EXECUTE leg, and the slot of the EXECUTE set with no run shown: a CONTROL does not explain it"""
+        x, kernel_, at = c.c[Z]["epochs"][-1], unhex(c.c["leg"]["kernel"]), bytes(32)
+        for y in c.c[O]["epochs"] + c.c[Z]["epochs"][:-1]:
+            at = keccak(at + unhex(y["salt"]) + unhex(y["txHash"]))
+        h = unhex(c.c["leg"]["txHash"])
+        new, e = keccak(at + unhex(x["salt"]) + h), c.c["controls"].pop(x["txHash"])
+        c.c["controls"][tohex(h)] = e
+        x["txHash"] = tohex(h)
+
+        def f(y):
+            y[1][1], y[2] = h, y[2][:32] + new
+        c.relog(e, edit_r=log(e["logIndex"], f))
+        c.state({kernel_: {1: new, used(h): word(1)}})
+    mut("slot-explained-by-a-control-of-this-hash", NWL, control_of_this_hash, R, "replay_slot_set")
+    mut("later-use-in-legrun-too", NHC, lambda c: c.c[Z].update(legRun=c.c["controls"][again_]), R, "state_events")
+    mut("later-use-with-the-slot-otherwise", NHC, lambda c: c.state({unhex(c.c["leg"]["kernel"]): {used(unhex(again_), 2): word(2)}}), R, "replay_slot_set")
+    g3 = decode_index(decode_transaction(unhex(bases[NHC]["intent"]["transaction"]))[2][0])[0]
+    leaf3 = leaf_of(g3, sha256(bases[NHC]["kernel"]["controlUrl"][6:].encode()), unhex(again_))
+    mut("later-use-is-the-leg", NHC, use_(lambda x: x.__setitem__(2, leaf3 + x[2][32:])), R, "replay_slot_set")
+    js("later-use-receipt-missing", NHC, ["controls"], {}, "unverifiable", "control_receipt_missing")
     mut("log-event-of-the-other-kind", K, lambda c: c.relog(O, edit_r=log(c.c[O]["event"]["logIndex"], lambda x: x[1].__setitem__(0, ref.T_EXECUTED))), R, "executed_log")
     # another leg's event of the other kind under the same hash does not say that ours ran
     js("shown-as-run-by-the-control", NUC, [O], lambda o: dict(o, status="executed", reason=None, parent=None, created=None, afterRun=None, epochs=[],
-                                                               event=o["epochs"][-1]["event"]), R, "addition_core")
+                                                               event=bases[NUC]["controls"][o["epochs"][-1]["txHash"]]), R, "addition_core")
 
     def ran_by_control(c):
         o = c.c[O]
-        c.c[O] = dict(o, status="executed", reason=None, parent=None, created=None, afterRun=None, epochs=[], event=o["epochs"][-1]["event"])
-        c.c["state"] = None
+        c.c[O] = dict(o, status="executed", reason=None, parent=None, created=None, afterRun=None, epochs=[], event=c.c["controls"][o["epochs"][-1]["txHash"]])
+        c.c["state"], c.c["controls"] = None, {}
     mut("shown-as-run-by-the-control-without-state", NUC, ran_by_control, R, "executed_log")
     # B4: the release in force is neither always the first nor always the last, and the code hash of its row counts
     for n in (NW, NP, E):
@@ -941,7 +1091,7 @@ def core_vectors(bases, add, Core, lst):
     # ---------------------------------------------------------------- 2, 8, 9 container, additions, requirements
     def file(additions, **more):
         return lambda c: canonical(dict({"format": "zkev-file/1", "segments": [], "core": core_of(c.c), "additions": additions(core_of(c.c))}, **more))
-    core_of = lambda c: {k: x for k, x in c.items() if k != "state"}
+    core_of = lambda c: {k: x for k, x in c.items() if k not in sim.BESIDE}
     h = lambda c: tohex(sha256(canonical(core_of(c))))
     fin = lambda c, **k: dict({"block": tohex(keccak(unhex(c[O]["block"]))), "core": h(c), "evidence": "0x00", "format": "zkev-add/1", "kind": "finality", "level": 2}, **k)
     mut("file-without-additions", E, file(lambda c: []), "verified", None)
@@ -955,12 +1105,14 @@ def core_vectors(bases, add, Core, lst):
     mut("finality-junk", E, file(lambda c: [fin(c)]), R, "finality_invalid")
     mut("finality-level-1", E, file(lambda c: [fin(c, level=1)]), R, "finality_invalid")
     mut("finality-for-another-block", E, file(lambda c: [fin(c, block="0x" + "11" * 32)]), R, "finality_invalid")
-    two = lambda f: lambda c: canonical(dict(c.out(), additions=f(c.out()["additions"][0])))
+    states = lambda x: [a for a in x["additions"] if a["kind"] == "state"]
+    rest = lambda *x: sorted({canonical(a): a for y in x for a in y["additions"] if a["kind"] != "state"}.values(), key=sim.place)
+    two = lambda f: lambda c: canonical(dict(c.out(), additions=rest(c.out()) + f(states(c.out())[0])))
     mut("state-twice", NWL, two(lambda a: [a, a]), R, "format")
     # several states of one core, each from another day (9.2): all are checked
     assert files[NAL]["core"] == files[NSL]["core"]
-    pair = sorted([files[NAL]["additions"][0], files[NSL]["additions"][0]], key=lambda a: a["block"])
-    both = lambda f: lambda c: canonical(dict(c.out(), additions=f(copy.deepcopy(pair))))
+    pair = sorted(states(files[NAL]) + states(files[NSL]), key=lambda a: a["block"])
+    both = lambda f: lambda c: canonical(dict(c.out(), additions=rest(files[NAL], files[NSL]) + f(copy.deepcopy(pair))))
     mut("two-states", NAL, both(lambda p: p), "verified", None)
     mut("two-states-in-another-order", NAL, both(lambda p: p[::-1]), R, "format")
     for i in (0, 1):
@@ -999,6 +1151,37 @@ def one_block(proof, run):
 
 def number_of(header):
     return uint(rlp_decode(unhex(header))[8])
+
+
+def move(c, x, number):
+    """the block of a CONTROL gets this number, in the core and in the receipt"""
+    inc = c.c["controls"][x["txHash"]]
+    renumber(inc, number - number_of(inc["header"]))
+    x.update(blockNumber=str(number), blockHash=tohex(keccak(unhex(inc["header"]))))
+
+
+def wrapped_of(s):
+    """a direct step, as a wrapped one states it"""
+    w = words(unhex(s["publicValues"]))
+    return {"from": s["from"], "headerHash": tohex(w[9]), "kind": "wrapped", "nanos": int.from_bytes(w[12], "big"), "nextValidatorsHash": tohex(w[10]),
+            "seconds": str(int.from_bytes(w[11], "big")), "to": s["to"]}
+
+
+def record_file(c, row, heights, block=None):
+    """a records file from the nodes of the state. block: another header with the same root"""
+    st = State(decode_header(unhex(c["state"]["block"]))["state"], Nodes(c["state"]["nodes"], ""))
+    ref.read_headers(st, row, heights)
+    return {"block": block or c["state"]["block"], "nodes": [x for x in c["state"]["nodes"] if keccak(unhex(x)) in st.nodes.used]}
+
+
+def disorder(c, kind, f=lambda: None):
+    """the file with the first two additions of this kind exchanged"""
+    f()
+    x = c.out()
+    i = next(i for i, a in enumerate(x["additions"]) if a["kind"] == kind)
+    assert x["additions"][i + 1]["kind"] == kind
+    x["additions"][i:i + 2] = x["additions"][i:i + 2][::-1]
+    return x
 
 
 def renumber(inc, by):
@@ -1173,13 +1356,13 @@ def rerandomised(seal):
 
 def step_vectors(row, real):
     """the paths alone (C07 C7), with real proofs of BVN1 and few steps in a segment. real: {(from, to): direct step}.
-    -> [(name, size, named, steps, segment files, verdict, reason)]"""
+    -> [(name, size, named, steps, {segments, records, hops, checkpoint}, verdict, reason)]"""
     out = []
     w = lambda s: words(unhex(s["publicValues"]))
     cp = int(row["checkpoint"]["height"])
     main, at = [], cp
     while at != 19700964:  # every real step but one backfill: from 19675396 the light client took 19675920 by `update` and 19675919 by `backfill`
-        s = real[max(k for k in real if k[0] == at)]
+        s = real[max(k for k, x in real.items() if k[0] == at and len(unhex(x["publicValues"])) == 512)]
         main.append(s)
         at = int(s["to"])
     side = real[19675396, 19675919]
@@ -1200,11 +1383,11 @@ def step_vectors(row, real):
             return p
         return {"backfills": [path(b) for b in backs], "updates": path(ups, None if ups else str(cp))}, files
 
-    def add(name, want, named=(19675919, 19700964), size=3, ups=main, backs=([side],), change=lambda s, f: None, **kw):
+    def add(name, want, named=(19675919, 19700964), size=3, ups=main, backs=([side],), change=lambda s, f: None, hops=(), records=(), checkpoint=None, **kw):
         s, f = copy.deepcopy(make(size, ups, backs, **kw))
         hashes = {str(h): hash_of[str(h)] for h in named}
         change(s, f)
-        out.append((name, size, hashes, s, f, *want))
+        out.append((name, size, hashes, s, copy.deepcopy({"checkpoint": checkpoint, "hops": list(hops), "records": list(records), "segments": f}), *want))
     R = lambda why: ("refused", why)
     ok, U = ("verified", None), "updates"
     n = len(main)
@@ -1263,4 +1446,72 @@ def step_vectors(row, real):
         add("a-backfill-starts-from-another-%s" % nm, R("step_statement"), change=lambda s, f, i=i: word_(i, word(7))(s["backfills"][0]["rest"][0]))
     add("a-backfill-of-two-items", R("step_statement"), change=lambda s, f: word_(15, word(2))(s["backfills"][0]["rest"][0]))
     add("an-update-of-two-items", R("groth16_a"), change=first(word_(15, word(2))))
+
+    # ---- wrapped steps
+    def joined(steps):
+        """direct steps in a row, as one wrapped step states them"""
+        return dict(wrapped_of(steps[-1]), **{"from": steps[0]["from"]})
+
+    def held(x, **k):
+        """the light client's record"""
+        return dict({"height": x["to"], **{n: x[n] for n in ("headerHash", "nextValidatorsHash", "seconds", "nanos")}}, **k)
+
+    def way(x, steps):
+        return {"from": x["from"], "steps": steps, "to": x["to"]}
+
+    def wrapped(name, want, i, j=None, hop=None, record=None, step=lambda x: x, **kw):
+        """the updates i to j-1 as one wrapped step"""
+        j = i + 1 if j is None else j
+        x = step(joined(main[i:j]))
+        add("wrapped/" + name, want, ups=main[:i] + [x] + main[j:], records=[held(x)] if record is None else record(x),
+            hops=[way(x, main[i:j])] if hop is None else hop(x), **kw)
+    last, alone = n - 1, {"named": (19700964,), "backs": ()}
+    wrapped("the-last-step", ok, last)
+    wrapped("a-step-in-a-segment", ok, 1)
+    wrapped("the-first-step", ok, 0)
+    wrapped("three-steps-in-one", ok, n - 4, n - 1, **alone)
+    wrapped("all-steps-in-one", ok, 0, n, **alone)
+    back, up = joined([side]), joined([real[19675396, 19675920]])
+    for nm, want, kw in (("a-backfill", ok, {}), ("a-backfill-without-a-hop", ("unverifiable", "step_hop_missing"), {"hops": []}),
+                         ("a-backfill-without-a-record", ("unverifiable", "step_record_missing"), {"records": []}),
+                         ("a-backfill-with-the-hop-of-the-update", R("step_hop"), {"hops": [way(back, [real[19675396, 19675920]])]})):
+        add("wrapped/" + nm, want, backs=([back],), **dict({"hops": [way(back, [side])], "records": [held(back)]}, **kw))
+    # the light client took 19675920 by `update`, and a file shows it as a backfill. The hop is valid, so the header is true (C07 11, item 21)
+    add("wrapped/an-update-shown-as-a-backfill", ok, named=(19675920,), ups=until(19675396), backs=([up],), hops=[way(up, [real[19675396, 19675920]])], records=[held(up)])
+    wrapped("no-hop", ("unverifiable", "step_hop_missing"), last, hop=lambda x: [])
+    wrapped("a-hop-without-steps", ("unverifiable", "step_hop_missing"), last, hop=lambda x: [way(x, [])])
+    wrapped("the-hop-of-another-step", R("step_not_needed"), last, hop=lambda x: [way(main[-2], main[-2:-1])])
+    wrapped("no-record", ("unverifiable", "step_record_missing"), last, record=lambda x: [])
+    wrapped("no-record-and-a-false-hop", R("step_hop"), n - 4, n - 1, record=lambda x: [], hop=lambda x: [way(x, main[n - 4:n - 2])], **alone)
+    wrapped("a-record-of-another-height", R("step_not_needed"), last, record=lambda x: [held(x), held(x, height="5")])
+    wrapped("all-steps-in-one-with-the-hop-of-the-last", R("step_chain_gap"), 0, n, hop=lambda x: [way(x, main[-1:])], **alone)
+    wrapped("a-gap-in-the-hop", R("step_chain_gap"), n - 4, n - 1, hop=lambda x: [way(x, [main[n - 4], main[n - 2]])], **alone)
+    wrapped("the-hop-ends-too-early", R("step_hop"), n - 4, n - 1, hop=lambda x: [way(x, main[n - 4:n - 2])], **alone)
+    wrapped("the-hop-goes-too-far", R("step_hop"), n - 4, n - 2, hop=lambda x: [way(x, main[n - 4:n - 1])], **alone)
+    wrapped("a-wrapped-step-in-the-hop", R("step_statement"), last, hop=lambda x: [way(x, [x])])
+    back_to = lambda s: dict(s, to="5", publicValues=tohex(b"".join(word(5) if i == 8 else x for i, x in enumerate(w(s)))))
+    wrapped("a-step-down-in-the-hop", R("step_statement"), last, hop=lambda x: [way(x, [back_to(main[-1])])])
+    wrapped("a-wrong-proof-in-the-hop", R("groth16_a"), last, hop=lambda x: [way(x, [dict(main[-1], proofA=flip(131)(main[-1]["proofA"]))])])
+    wrapped("not-later-than-before", R("step_statement"), last, step=lambda x: dict(x, seconds="5"))
+    wrapped("to-a-lower-height", R("step_statement"), last, step=lambda x: dict(x, to="5"), named=(19675919,))
+    for nm, k, v in (("hash", "headerHash", "0x" + "11" * 32), ("validators", "nextValidatorsHash", "0x" + "11" * 32), ("seconds", "seconds", "1899999999"),
+                     ("nanoseconds", "nanos", 7)):
+        wrapped("a-record-of-another-%s" % nm, R("step_record"), last, record=lambda x: [held(x, **{k: v})])
+        wrapped("step-and-record-of-another-%s" % nm, R("step_hop"), last, step=lambda x: dict(x, **{k: v}))
+
+    # ---- a real aggregate proof of BVN1, for a light client that begins where the proof begins
+    (key, g), = [(k, x) for k, x in real.items() if len(unhex(x["publicValues"])) == 480]
+    v = w(g)
+    number = lambda i: str(int.from_bytes(v[i], "big"))
+    begin = {"headerHash": tohex(v[4]), "height": g["from"], "nextValsHash": tohex(v[5]), "timeNanos": number(7), "timeSeconds": number(6)}
+    hash_of[g["to"]] = tohex(v[9])
+    x, kw = wrapped_of(g), {"named": (key[1],), "checkpoint": begin}
+    stay = lambda s, f: s[U].update(to=g["from"])
+    add("aggregate/as-an-update", ok, ups=[g], backs=(), **kw)
+    add("aggregate/as-a-hop", ok, ups=[x], backs=(), hops=[way(x, [g])], records=[held(x)], **kw)
+    add("aggregate/as-the-hop-of-a-backfill", ok, ups=[], backs=([x],), change=stay, hops=[way(x, [g])], records=[held(x)], **kw)
+    add("aggregate/as-a-backfill", R("step_statement"), ups=[], backs=([g],), change=stay, **kw)
+    add("aggregate/another-program", R("step_statement"), ups=[dict(g, programA=row["stepProgramA"], programB=row["stepProgramB"])], backs=(), **kw)
+    add("aggregate/another-end", R("groth16_a"), ups=[dict(g, publicValues=tohex(b"".join(b"\x11" * 32 if i == 9 else z for i, z in enumerate(v))))], backs=(), **kw)
+    out[-1][2][g["to"]] = "0x" + "11" * 32
     return out

@@ -119,10 +119,15 @@ def edit_tx(raw, f):
 def events(c):
     """every event in the file, as the object that holds it"""
     out = [c["outcome"]["event"], c["outcome"]["created"], c["outcome"]["afterRun"], c["authorization"]["event"]]
-    out += [x["event"] for x in c["outcome"]["epochs"]]
+    out += list(c["controls"].values())
     if c["state"]:
-        out += [c["state"]["afterRun"], c["state"]["legRun"]] + [x["event"] for x in c["state"]["proofs"]] + [x["event"] for x in c["state"]["epochs"]]
+        out += [c["state"]["afterRun"], c["state"]["legRun"]] + [x["event"] for x in c["state"]["proofs"]]
     return [x for x in out if x is not None]
+
+
+def elements(c):
+    """every CONTROL that the core and the state name"""
+    return c["outcome"]["epochs"] + (c["state"]["epochs"] if c["state"] else [])
 
 
 class Core:
@@ -136,10 +141,14 @@ class Core:
 
     def reheader(self, old, new):
         """one block in the place of another, wherever the file shows it"""
-        for x in events(self.c) + [self.c["outcome"], self.c["state"] or {}]:
+        for x in events(self.c) + [self.c["outcome"], self.c["state"] or {}] + self.c["records"]:
             for k in ("header", "block"):
                 if x.get(k) == old:
                     x[k] = new
+        for x in elements(self.c):
+            if x["blockHash"] == tohex(keccak(unhex(old))):
+                h = decode_header(unhex(new))
+                x.update(blockHash=tohex(h["hash"]), blockNumber=str(h["number"]))
         return self
 
     def block(self, f, state=False):
@@ -153,20 +162,38 @@ class Core:
         """change the receipt or the transaction of an event, and build the block around it again. inc: the event, or "outcome", "authorization", or
         the place of a CONTROL in the list"""
         if not isinstance(inc, dict):
-            inc = self.c["outcome"]["epochs"][inc]["event"] if isinstance(inc, int) else (self.c[inc]["event"] or self.c[inc]["created"])
+            inc = self.c["controls"][self.c["outcome"]["epochs"][inc]["txHash"]] if isinstance(inc, int) else (self.c[inc]["event"] or self.c[inc]["created"])
         tx, rc = open_tries(inc)
         tx = edit_tx(tx, edit_t) if edit_t else tx
         rc = edit_receipt(rc, edit_r) if edit_r else rc
         was = inc["header"]
         inc.update(seal(inc, tx, rc))
-        if was in (self.c["outcome"]["block"], self.c["state"] and self.c["state"]["block"]):
+        if was in [self.c["outcome"]["block"], self.c["state"] and self.c["state"]["block"]] + [x["block"] for x in self.c["records"]] or inc in self.c["controls"].values():
             self.reheader(was, inc["header"])
         return self
 
     def state(self, edits, lst=None):
         """change accounts and slots under the state root, rebuild the paths. edits: {address: {slot or "code": value}}"""
-        h = decode_header(unhex(self.c["state"]["block"]))
-        m = {keccak(unhex(x)): unhex(x) for x in self.c["state"]["nodes"]}
+        return self.edit(self.c["state"], edits).prune(lst)
+
+    def reroot(self, part, nodes):
+        """other nodes, the first of them as the root"""
+        part["nodes"] = nodes
+        h = rlp_decode(unhex(part["block"]))
+        h[3] = keccak(unhex(nodes[0]))
+        self.reheader(part["block"], tohex(rlp_encode(h)))
+
+    def follow(self):
+        """the core says of every CONTROL what its receipt shows"""
+        for x in elements(self.c):
+            e = self.c["controls"][x["txHash"]]
+            x["changes"] = ref.changes_before(decode_receipt(open_tries(e)[1])[2], e["logIndex"], unhex(self.c["leg"]["kernel"]))
+        return self
+
+    def edit(self, part, edits):
+        """part: the state or a records file. From a records file the nodes that nothing needs any more are dropped"""
+        h = decode_header(unhex(part["block"]))
+        m = {keccak(unhex(x)): unhex(x) for x in part["nodes"]}
         root = h["state"]
         for a, e in edits.items():
             acc = rlp_decode(_get(m, root, keccak(a)))
@@ -176,9 +203,22 @@ class Core:
                 else:
                     acc[2] = _put(m, acc[2], keccak(word(k)), rlp_encode(v.lstrip(b"\0")))
             root = _put(m, root, keccak(a), rlp_encode(acc))
-        self.c["state"]["nodes"] = sorted_nodes([tohex(x) for x in m.values()])
-        self.block(lambda f: f.__setitem__(3, root), state=True)
-        return self.prune(lst)
+        if part is not self.c["state"]:
+            live, todo = set(), [root]
+            while todo:
+                x = todo.pop()
+                if isinstance(x, list):
+                    todo += x
+                elif x in m and x not in live:
+                    live.add(x)
+                    todo.append(rlp_decode(m[x]))
+                elif len(x) > 32 and x[0] >= 0xc0:  # an account
+                    todo += rlp_decode(x)
+            m = {k: x for k, x in m.items() if k in live}
+        part["nodes"] = sorted_nodes([tohex(x) for x in m.values()])
+        f = rlp_decode(unhex(part["block"]))
+        f[3] = root
+        return self.reheader(part["block"], tohex(rlp_encode(f)))
 
     def prune(self, lst=None):
         """drop the nodes that the checks do not use"""
@@ -257,11 +297,11 @@ def trusted(raw, lst, kw):
     if not out:  # refused: then every block in the file that can be read
         try:
             x = sim.view(json.loads(raw))
-            for h in [x["outcome"]["block"], (x["state"] or {}).get("block")] + [e["header"] for e in events(x)]:
-                h = h and decode_header(unhex(h))
-                if h and (CHAIN, h["hash"]) not in out:
-                    out.append((CHAIN, h["hash"]))
-        except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+            heads = [x["outcome"]["block"], (x["state"] or {}).get("block")] + [e["header"] for e in events(x)] + [r["block"] for r in x["records"]]
+            for h in [decode_header(unhex(h))["hash"] for h in heads if h] + [unhex(e["blockHash"]) for e in elements(x)]:
+                if (CHAIN, h) not in out:
+                    out.append((CHAIN, h))
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError, AssertionError, Refused, Missing):
             pass
     return out
 
@@ -277,7 +317,7 @@ def main(src, lst_path, out):
         vectors.append(dict(kw, name=name, base=base, result=result.out() if isinstance(result, Core) else result, expect=expect))
 
     for n in bases:
-        add(n, n, bases[n], ("refused", "addition_core") if n in sim.REFUSED else ("unverifiable", "step_hop_missing") if n in sim.WAITING else ("verified", None))
+        add(n, n, bases[n], ("refused", "addition_core") if n in sim.REFUSED else ("verified", None))
     import mutations
     mutations.core_vectors(bases, add, Core, LIST)
     proofs = json.load(open(os.path.join(src, "proofs.json")))
@@ -329,16 +369,17 @@ def main(src, lst_path, out):
     real = {(int(s["from"]), int(s["to"])): s for x in bases.values() for s in sim.all_steps(sim.view(x)["authorization"]["steps"]) if s["kind"] == "direct"}
     for p in json.load(open(os.path.join(src, "proofs.json"))):
         v = words(unhex(p["publicValues"]))
-        if p["name"].startswith("chain-") and tohex(v[2]) == row["chainIdHash"]:
+        if p["name"].startswith(("chain-", "k8-agg-")):
+            assert tohex(v[2]) == row["chainIdHash"]
             a, b = (str(int.from_bytes(v[i], "big")) for i in (3, 8))
-            real[int(a), int(b)] = {"from": a, "kind": "direct", "programA": row["stepProgramA"], "programB": row["stepProgramB"], "proofA": p["proofA"],
+            real[int(a), int(b)] = {"from": a, "kind": "direct", "programA": p["programs"][0], "programB": p["programs"][1], "proofA": p["proofA"],
                                     "proofB": p["proofB"], "publicValues": p["publicValues"], "to": b}
     steps_out = []
-    for name, size, named, steps, files_, verdict, reason in mutations.step_vectors(row, real):
+    for name, size, named, steps, beside, verdict, reason in mutations.step_vectors(row, real):
         name = "steps/" + name
         assert name not in names, name
         names.add(name)
-        body = {"named": named, "segments": files_, "size": size, "steps": steps}
+        body = dict(beside, named=named, size=size, steps=steps)
         got, want = ref.judge_steps(body, row), {"verdict": verdict, "reason": reason}
         if got != (verdict, reason):
             bad.append("%s: expected %s, the reference says %s" % (name, want, got))
@@ -398,6 +439,7 @@ STRICTER = {
     "program_id": "a proof of another known program is a good proof of another statement",
     "public_values_mismatch_between_stacks": "each verifier sees one stack",
     "step_hop_missing": "the proof of a wrapped step is what is missing; the contracts had it",
+    "step_record_missing": "the same",
     "segment_missing": "the contracts are asked only about what the file shows",
 }
 # Vectors that hold a good proof, unchanged, in a file where it does not belong. The contracts accept the proof; the file is refused.
@@ -408,7 +450,7 @@ GOOD_PROOF = {"proof-of-another-intent", "authorization-of-another-intent", "pro
 
 
 # Step vectors in which a public value is changed: no proof can hold, whatever rule refuses them first
-WRONG_VALUES = ("-from-another-hash", "-from-another-validators", "-from-another-seconds", "-from-another-nanoseconds", "a-backfill-of-two-items")
+WRONG_VALUES = ("-from-another-hash", "-from-another-validators", "-from-another-seconds", "-from-another-nanoseconds", "a-backfill-of-two-items", "aggregate/another-program", "a-step-down-in-the-hop")
 
 
 def disagreement(m):

@@ -62,8 +62,8 @@ describe('zkev/1 vectors', () => {
       const { programA, programB, publicValuesA, publicValuesB, proofA, proofB } = p;
       expect(sha(Buffer.from(canonical({ programA, programB, publicValuesA, publicValuesB, proofA, proofB }))), p.name).toBe(byName.get(p.name).sha256);
     }
-    for (const { named, segments, size, steps: s, name } of steps) {
-      expect(sha(Buffer.from(canonical({ named, segments, size, steps: s }))), name).toBe(byName.get(name).sha256);
+    for (const { checkpoint, hops, named, records, segments, size, steps: s, name } of steps) {
+      expect(sha(Buffer.from(canonical({ checkpoint, hops, named, records, segments, size, steps: s }))), name).toBe(byName.get(name).sha256);
     }
   });
 
@@ -73,7 +73,7 @@ describe('zkev/1 vectors', () => {
 
   it('the contracts do not contradict it, and were asked wherever they could judge', () => {
     // a contract may accept what only zkev/1 forbids; each such vector is named by its reason
-    const stricter = new Set(['trailing_bytes', 'stack_missing', 'program_id', 'public_values_mismatch_between_stacks', 'step_hop_missing', 'segment_missing']);
+    const stricter = new Set(['trailing_bytes', 'stack_missing', 'program_id', 'public_values_mismatch_between_stacks', 'step_hop_missing', 'step_record_missing', 'segment_missing']);
     const goodProof = /(^executed-with-state-cfdc0555|\/(proof-of-another-intent|authorization-of-another-intent|proof-claimed|event-for-not-proven|shown-as-proven|with-an-anchor-part|set-after-the-control-taken|proof-claimed-by-the-block|proof-in-the-wrong-part|later-proof-claimed-with-another-number|step-hex-upper-case))$/;
     let asked = 0;
     for (const v of manifest.vectors) {
@@ -84,7 +84,7 @@ describe('zkev/1 vectors', () => {
       if (said.length === 0) continue;
       asked++;
       if (v.class === 'steps') { // each proof alone: how steps join is not a question for a contract
-        const changed = v.expect.reason === 'groth16_a' || /-from-another-(hash|validators|seconds|nanoseconds)$|a-backfill-of-two-items$/.test(v.name);
+        const changed = v.expect.reason === 'groth16_a' || /-from-another-(hash|validators|seconds|nanoseconds)$|(a-backfill-of-two-items|aggregate\/another-program|a-step-down-in-the-hop)$/.test(v.name);
         expect(said, v.name).toEqual([changed ? 'revert' : 'accept']);
       } else if (v.expect.verdict === 'verified') expect(said, v.name).not.toContain('revert');
       else if (!stricter.has(v.expect.reason) && !goodProof.test(v.name)) expect(said, v.name).toContain('revert');
@@ -110,6 +110,27 @@ describe('zkev/1 vectors', () => {
       if (ok) expect(valid(JSON.parse(bytesOf(v).toString())) || valid.errors, v.name).toBe(true);
     }
     expect(valid({ ...structuredClone(base.values().next().value), note: 1 })).toBe(false);
+  });
+
+  it('no file with a wrapped step is verified without a hop and a record for it', () => {
+    const all = (p: any, files: any = {}): any[] => [...p.segments.flatMap((n: string) => JSON.parse(Buffer.from(files[n].slice(2), 'hex').toString()).steps), ...p.rest];
+    let n = 0;
+    const held = (name: string, steps: any, hops: any[], records: any[], files?: any): void => {
+      for (const s of [...steps.backfills, steps.updates].flatMap((p: any) => all(p, files)).filter((x: any) => x.kind === 'wrapped')) {
+        const hop = hops.filter((h: any) => h.from === s.from && h.to === s.to);
+        expect(hop.length === 1 && hop[0].steps.length > 0 && hop[0].steps.every((x: any) => x.kind === 'direct'), name).toBe(true);
+        expect(records.length, name).toBeGreaterThan(0);
+        n++;
+      }
+    };
+    for (const v of cores.filter((x) => x.expect.verdict === 'verified')) {
+      const f = JSON.parse(bytesOf(v).toString());
+      const of = (kind: string): any[] => (f.additions ?? []).filter((a: any) => a.kind === kind);
+      const s = (f.core ?? f).authorization.steps;
+      if (s !== null && (f.segments ?? []).length === 0) held(v.name, s, of('hop'), of('records'));
+    }
+    for (const v of steps.filter((x) => x.expect.verdict === 'verified')) held(v.name, v.steps, v.hops, v.records, v.segments);
+    expect(n).toBeGreaterThan(10);
   });
 
   it('every segment file of a true path fits its schema and is named by its hash', () => {

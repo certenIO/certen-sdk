@@ -8,6 +8,7 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 |---|---|---|
 | `format` | 2.1, 2.2 | not canonical JSON of the schema, or nodes, additions or segments out of order or twice |
 | `addition_core` | 9 | the addition names another core, or is a state for a leg that ran |
+| `control_receipt` | 9.3 | the receipt of a CONTROL shows another block, epoch or changes than the core and the state give, is no CONTROL of this kernel, is there twice, or nobody asks for it |
 | `addition_unknown` | 9 | a kind of addition this version does not know |
 | `release_unknown` | 5 | the id is not in the list, or the hash is not that release's |
 | `chain_not_in_release` | 5 | no deployment on this chain |
@@ -37,11 +38,11 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `adapter_not_in_release` | 5, 6.5 | the adapter is not in the release |
 | `anchor_not_in_release` | 5 | the anchor is not that adapter's in the release |
 | `light_client_not_in_release` | 5 | the light client is not that anchor's in the release |
-| `epoch_history` | 7.4, 9.2 | the list of CONTROLs does not lead to the kernel's epoch and its four verifier places, or an element of it, or a later proof, is wrong or on the wrong side of the deciding block |
+| `epoch_history` | 7.4, 9.2 | the list of CONTROLs does not lead to the kernel's epoch and its four verifier places, or an element of it, or an event of `later`, is on the wrong side of the deciding block |
 | `outcome_reason` | 7.4, 9.2 | the stated reason is not the reason at this block |
 | `created_log` | 7.4 | `created` is not the creation of this kernel |
 | `kernel_not_created` | 7.4 | the kernel is younger than the deciding block |
-| `after_tx_unproven` | 7.4, 9.2 | the run of `afterTx` is not this kernel's event for it, is not shown, or is on the wrong side of the deciding block |
+| `after_tx_unproven` | 7.4, 9.2 | the run of `afterTx` is not this kernel's event for it, is not shown, or is shown by the deciding block and comes after it |
 | `before_leg` | 7.4 | the deciding block is older than the leg |
 | `leg_time` | 6.4 | `leg.time` is not the time of the header that the statement names |
 | `canonical_choice` | 6.5, 7.4 | true, but an earlier block or another row of the release is the one to show |
@@ -49,13 +50,13 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `authorization_form` | 6.5 | fields that do not belong to this status, or that are missing |
 | `accumulate_receipt` | 6.5 | the receipt does not lead to its anchor |
 | `anchor_code` | 9.2 | other code at the anchor address |
-| `light_client_code` | 9.2 | other code at the light client address |
+| `light_client_code` | 9.2, 9.4 | other code at the light client address |
 | `anchor_record` | 9.2 | the anchor's record is missing or differs from the statement |
 | `intent_proven_log` | 6.5 | not the anchor's first event for this transaction, or it differs from the statement |
 | `statement_id` | 6.1 | not a P_intent statement |
 | `statement_version` | 6.1 | an older version of P_intent |
 | `guest_version` | 6.1 | word 1 is not 4 |
-| `chain_id_hash` | 6.1, 6.4 | a header of another partition |
+| `chain_id_hash` | 6.1 | the statement is for another partition |
 | `header_height` | 6.1 | a height below the lowest allowed, or too wide |
 | `statement_chain` | 6.1 | the statement is for another target chain |
 | `statement_anchor` | 6.1 | the statement is for another anchor |
@@ -65,10 +66,9 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `executor_version` | 6.1 | an Accumulate executor version that is not allowed |
 | `flags_unknown` | 6.1 | an undefined flag bit |
 | `flags_required` | 6.1 | a required flag is missing |
-| `public_values_length` | 6.4 | a step statement of another length |
 | `public_values_mismatch_between_stacks` | 12 | a pair of proof files with different public values |
 | `stack_missing` | 6.3 | a proof of one stack is missing |
-| `program_id` | 6.3 | not the program of the release |
+| `program_id` | 6.3, 12 | a pair of proof files for programs that belong to no release |
 | `trailing_bytes` | 6.3 | bytes after the proof |
 | `proof_length` | 6.3 | the proof is too short |
 | `selector` | 6.3 | another verifier version |
@@ -77,10 +77,12 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `groth16_a` | 6.3 | stack A does not verify |
 | `groth16_b` | 6.3 | stack B does not verify |
 | `step_chain_gap` | 6.4 | a step does not start where its path stands, a backfill path starts at no header of the updates, or no path leads to a named height |
-| `step_statement` | 6.4 | a step with a wrong value |
-| `step_not_needed` | 6.4 | a path, the end of the updates, or a segment that no named height needs, or a path that ends at another height than its `to` |
+| `step_statement` | 6.4 | a step with a wrong value, length, partition or program, or a step in a hop that is not direct |
+| `step_not_needed` | 6.4 | a path, the end of the updates, a segment, a hop or a records file that nothing needs, or a path that ends at another height than its `to` |
+| `step_record` | 6.4, 9.4 | the light client holds another header than the wrapped step states, or none |
+| `step_hop` | 6.4, 9.5 | the proofs of a hop end at another header than the wrapped step states |
 | `step_cut` | 6.4 | a segment that does not hold 100 steps, or 100 or more steps outside the segments |
-| `segment_hash` | 6.4, 9.3 | a segment file under the name of another |
+| `segment_hash` | 6.4, 9.6 | a segment file under the name of another |
 | `segment_format` | 6.4 | a segment file that is not canonical, or is of another light client |
 | `header_anchored` | 9.2 | the light client has no header at this height |
 | `header_fork` | 9.2 | the steps and the light client give different headers |
@@ -99,8 +101,10 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 |---|---|---|
 | `too_large` | 2.1 | the file or a list of nodes is larger than this verifier takes |
 | `state` | 9.2 | a leg that did not run without a state proof, or a node is missing |
-| `segment_missing` | 6.4, 9.3 | nobody gave the file of a segment |
-| `step_hop_missing` | 6.4, 13 | a wrapped step, and nothing that proves it. No form of that proof is settled yet |
+| `segment_missing` | 6.4, 9.6 | nobody gave the file of a segment |
+| `control_receipt_missing` | 9.3 | nobody gave the receipt of a CONTROL |
+| `step_record_missing` | 6.4, 9.4 | nothing shows that the light client holds the header of a wrapped step |
+| `step_hop_missing` | 6.4, 9.5 | no proofs lead to the header of a wrapped step |
 | `effects_format` | 7.5 | the release has an effect format that this version cannot read |
 | `block_authentication` | 1.1 | nothing shows that a block that the answer rests on is on the chain |
 | `finality_level` | 8 | below the level the caller asked for |

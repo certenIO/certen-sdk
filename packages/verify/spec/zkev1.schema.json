@@ -79,68 +79,71 @@
     }
    }
   },
-  "step": {
-   "oneOf": [
-    {
-     "type": "object",
-     "additionalProperties": false,
-     "required": [
-      "from",
-      "kind",
-      "programA",
-      "programB",
-      "proofA",
-      "proofB",
-      "publicValues",
-      "to"
-     ],
-     "properties": {
-      "kind": {
-       "const": "direct"
+  "direct": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "from",
+    "kind",
+    "programA",
+    "programB",
+    "proofA",
+    "proofB",
+    "publicValues",
+    "to"
+   ],
+   "properties": {
+    "kind": {
+     "const": "direct"
+    },
+    "from": {
+     "type": "string",
+     "pattern": "^(0|[1-9][0-9]{0,77})$"
+    },
+    "to": {
+     "type": "string",
+     "pattern": "^(0|[1-9][0-9]{0,77})$"
+    },
+    "programA": {
+     "type": "string",
+     "pattern": "^0x[0-9a-f]{64}$"
+    },
+    "programB": {
+     "type": "string",
+     "pattern": "^0x[0-9a-f]{64}$"
+    },
+    "proofA": {
+     "anyOf": [
+      {
+       "type": "null"
       },
-      "from": {
-       "type": "string",
-       "pattern": "^(0|[1-9][0-9]{0,77})$"
-      },
-      "to": {
-       "type": "string",
-       "pattern": "^(0|[1-9][0-9]{0,77})$"
-      },
-      "programA": {
-       "type": "string",
-       "pattern": "^0x[0-9a-f]{64}$"
-      },
-      "programB": {
-       "type": "string",
-       "pattern": "^0x[0-9a-f]{64}$"
-      },
-      "proofA": {
-       "anyOf": [
-        {
-         "type": "null"
-        },
-        {
-         "type": "string",
-         "pattern": "^0x([0-9a-f]{2})*$"
-        }
-       ]
-      },
-      "proofB": {
-       "anyOf": [
-        {
-         "type": "null"
-        },
-        {
-         "type": "string",
-         "pattern": "^0x([0-9a-f]{2})*$"
-        }
-       ]
-      },
-      "publicValues": {
+      {
        "type": "string",
        "pattern": "^0x([0-9a-f]{2})*$"
       }
-     }
+     ]
+    },
+    "proofB": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "string",
+       "pattern": "^0x([0-9a-f]{2})*$"
+      }
+     ]
+    },
+    "publicValues": {
+     "type": "string",
+     "pattern": "^0x([0-9a-f]{2})*$"
+    }
+   }
+  },
+  "step": {
+   "oneOf": [
+    {
+     "$ref": "#/$defs/direct"
     },
     {
      "type": "object",
@@ -247,19 +250,67 @@
     }
    }
   },
+  "change": {
+   "oneOf": [
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "add",
+      "codeHash"
+     ],
+     "properties": {
+      "add": {
+       "type": "string",
+       "pattern": "^0x[0-9a-f]{40}$"
+      },
+      "codeHash": {
+       "type": "string",
+       "pattern": "^0x[0-9a-f]{64}$"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "remove"
+     ],
+     "properties": {
+      "remove": {
+       "type": "string",
+       "pattern": "^0x[0-9a-f]{40}$"
+      }
+     }
+    }
+   ]
+  },
   "epochs": {
    "type": "array",
    "items": {
     "type": "object",
     "additionalProperties": false,
     "required": [
-     "event",
+     "blockHash",
+     "blockNumber",
+     "changes",
      "salt",
      "txHash"
     ],
     "properties": {
-     "event": {
-      "$ref": "#/$defs/inclusion"
+     "blockHash": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{64}$"
+     },
+     "blockNumber": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,77})$"
+     },
+     "changes": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/change"
+      }
      },
      "salt": {
       "type": "string",
@@ -707,6 +758,94 @@
     }
    }
   },
+  "control": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "event",
+    "format",
+    "kind"
+   ],
+   "properties": {
+    "event": {
+     "$ref": "#/$defs/inclusion"
+    },
+    "format": {
+     "const": "zkev-add/1"
+    },
+    "kind": {
+     "const": "control"
+    }
+   }
+  },
+  "hop": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "format",
+    "from",
+    "kind",
+    "steps",
+    "to"
+   ],
+   "properties": {
+    "format": {
+     "const": "zkev-add/1"
+    },
+    "from": {
+     "type": "string",
+     "pattern": "^(0|[1-9][0-9]{0,77})$"
+    },
+    "kind": {
+     "const": "hop"
+    },
+    "steps": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/direct"
+     }
+    },
+    "to": {
+     "type": "string",
+     "pattern": "^(0|[1-9][0-9]{0,77})$"
+    }
+   }
+  },
+  "records": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "block",
+    "core",
+    "format",
+    "kind",
+    "nodes"
+   ],
+   "properties": {
+    "block": {
+     "type": "string",
+     "pattern": "^0x([0-9a-f]{2})*$"
+    },
+    "core": {
+     "type": "string",
+     "pattern": "^0x[0-9a-f]{64}$"
+    },
+    "format": {
+     "const": "zkev-add/1"
+    },
+    "kind": {
+     "const": "records"
+    },
+    "nodes": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^0x([0-9a-f]{2})*$"
+     },
+     "maxItems": 8192
+    }
+   }
+  },
   "file": {
    "type": "object",
    "additionalProperties": false,
@@ -728,7 +867,16 @@
      "items": {
       "oneOf": [
        {
+        "$ref": "#/$defs/control"
+       },
+       {
         "$ref": "#/$defs/finality"
+       },
+       {
+        "$ref": "#/$defs/hop"
+       },
+       {
+        "$ref": "#/$defs/records"
        },
        {
         "$ref": "#/$defs/state"

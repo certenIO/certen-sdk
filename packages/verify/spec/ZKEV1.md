@@ -1,6 +1,6 @@
 # zkev/1: evidence for one leg of a kernel intent
 
-Draft 6, 2026-12-19, for hostile review. It takes in section 11 of C07's draft 5, as far as `REVIEW-DESIGN-5.md` "Question 6" and `LEAD-DECISIONS-6.md` allow. **Nothing here is frozen.** Three parts wait for C07's draft 6 and are marked so: what a CONTROL leaves in the core (`epochs`), what proves a wrapped step, and item 21 (section 13). Programme VR, child C08, phase OV-1.
+Draft 7, 2026-12-19. It follows section 11 of C07's draft 7. C07 review 6 froze items 1 to 11 and 13 to 23 of that section, and item 12 for every chain but 2017 (Adiri). **This text itself has not been reviewed.** Item 24, the ends of an Adiri epoch, is not in it. The published form of the release list is a proposal (`RELEASE-LIST-PROPOSAL.md`). Programme VR, child C08, phase OV-1.
 Law: VR `DESIGN.md` 3, 4, 6, 7; `children/C08`; OV runbook OV-1; lead decisions on C07 C5, C6, C9.
 Sources: LC = accumulate-zk-lightclient `dcce98ac`, KS = certen-contracts `b8a2b693` (`kernel-spec/`), ST = LC `spec/STATEMENTS.md`, SB = LC `spec/SPEC-B-accumulate.md`.
 Companions: `public-inputs.md` (both proof systems), `zkev1.schema.json`, `release.schema.json`, `refusals.json` (the names), `REFUSALS.md` (the same, as a table).
@@ -26,9 +26,10 @@ Anyone can write a block header, a state and a receipt that agree with each othe
 The answer rests on these blocks, and lists them (`blocks`, section 8):
 - D, the deciding block;
 - W, the block of the state, when there is a `state` addition (9.2);
-- the block of every event in the file: the creation of the kernel, every CONTROL, the first proofs and the runs.
+- the block of every event in the file: the creation of the kernel, every CONTROL, the first proofs and the runs;
+- the block of every `records` file (9.4).
 
-A header can be made up, and only its number says on which side of D an event is. So an event counts only when its block is authenticated. D's parent needs nothing, as D names it. A direct step needs nothing, as its proof stands by itself.
+A header can be made up, and only its number says on which side of D an event is. So an event counts only when its block is authenticated. D's parent needs nothing, as D names it. A step needs nothing: a direct one is proven by itself, and a wrapped one by its hop (9.5). The block of a CONTROL is the one that the core names.
 
 A needed block that nobody names is `unverifiable{block_authentication}`, with all other checks listed. This name comes before any other missing part. A needed block that the caller names for another chain only is `refused{block_authentication}`. Entries for blocks that are not needed change nothing. This closes C07 risk 3.
 
@@ -37,9 +38,9 @@ A needed block that nobody names is `unverifiable{block_authentication}`, with a
 | Format | Content |
 |---|---|
 | `zkev/1` | the **core**. `evidenceHash = sha256(core bytes)`. Never changes once written |
-| `zkev-add/1` | one addition, keyed by the core hash: `finality` or `state` (section 9). Many may exist. Never changes the core hash |
+| `zkev-add/1` | one addition (section 9): `finality`, `state` or `records`, which name the core they belong to, or `control` or `hop`, which serve every core that asks for them. Many may exist. Never changes the core hash |
 | `zkev-seg/1` | 100 header steps that the core names by hash (6.4) |
-| `zkev-file/1` | `{"additions":[…],"core":{…},"format":"zkev-file/1","segments":[…]}`, for handing over. `additions`: the `finality` ones first, ascending by (block, level), then the `state` ones, ascending by block. `segments`: the bytes of segment files as hex, ascending by their SHA-256. No repeats |
+| `zkev-file/1` | `{"additions":[…],"core":{…},"format":"zkev-file/1","segments":[…]}`, for handing over. `additions`: ascending by `kind`, and inside a kind `control` by (header, index, log index) of the event, `finality` by (block, level), `hop` by (from, to) as numbers, `records` and `state` by block. `segments`: the bytes of segment files as hex, ascending by their SHA-256. No repeats |
 
 A verifier accepts a bare core or a `zkev-file/1`. The hash is always over the canonical bytes of the core object: it covers no addition and no segment file, only the names of the segments.
 
@@ -79,10 +80,11 @@ So for a given block and set of facts there is exactly one array.
      "parent": <header RLP> | null,                 // not executed
      "event": Inclusion | null,                     // executed: Executed or ControlApplied
      "created": Inclusion | null,                   // not executed: KernelCreated
-     "epochs": [ Epoch ],                           // not executed: every CONTROL of this kernel up to D
+     "epochs": [ Epoch ],                           // not executed: every CONTROL of this kernel up to D, in the order of the chain
      "afterRun": Inclusion | null } }               // window_passed with an afterTx: the Executed event of that leg
 
-Epoch     = { "event": Inclusion, "salt", "txHash" }
+Epoch     = { "blockHash", "blockNumber", "changes": [ Change ], "salt", "txHash" }
+Change    = { "add", "codeHash" } | { "remove" }                  // address of a verifier; in the order of the logs
 
 Inclusion = { "header", "index", "logIndex", "nodes" }
 Step      = { "kind": "direct", "from", "to", "programA", "programB", "proofA", "proofB", "publicValues" }
@@ -91,6 +93,8 @@ Path      = { "rest": [ Step ], "segments": [ <sha256 of a segment file> ], "to"
 Segment   = { "chainId", "format": "zkev-seg/1", "lightClient", "steps": [ 100 Steps ] }     // a file of its own
 Receipt   = { "anchor", "entries": [ { "hash", "right" } ] }
 ```
+
+**A CONTROL leaves small values only (C07 D12).** Anybody may relay it through a contract that makes its receipt as long as a block allows. So the receipt is a file of its own (9.3).
 
 **The core holds only what D fixes.** No state proof is in it, and nothing that depends on when or by whom it was written. What a state must show is in the `state` addition (9.2).
 
@@ -112,11 +116,11 @@ The file holds no derived value: no leaf, slot key, account state or block numbe
 | the proof of the intent, `steps` | Z |
 | `steps.*.segments` | R: the SHA-256 of the file given under this name |
 | `steps.*.to`, `step.from`, `step.to` | S for `direct` (must equal the public values), and R: where the path stands |
-| values of a `wrapped` step | stated. What proves them waits (13), so an answer that rests on one is never `verified` |
+| values of a `wrapped` step | M: the light client's record in a `records` file (9.4). Z: the hop that leads to them (9.5) |
 | `accumulateReceipt` | R to its own `anchor`, and **that anchor is not proven** (section 6.5) |
 | `outcome.status`, `reason` | M: section 7 |
 | `outcome.block`, `parent` | R: `parent` hashes to D's parent hash. D itself: section 1.1 |
-| `outcome.epochs` | R: the epochs are a hash chain from zero, and with those of the `state` addition they end at the epoch and the set in the state of W |
+| `outcome.epochs` | R: the epochs are a hash chain from zero, and with those of the `state` addition they end at the epoch and the set in the state of W. M: the receipt of each (9.3) |
 | `outcome.created`, `afterRun` | M: the kernel's events |
 
 ## 5. Release list
@@ -125,7 +129,7 @@ The file holds no derived value: no leaf, slot key, account state or block numbe
 
 - `sha256` of a release is over the canonical bytes of that release object.
 - **In force (C07 C9).** The release whose `validFrom` is the latest at or before D's timestamp. If there is none, the **first of the list**, not the one with the lowest `validFrom`: a later entry may name an earlier time, and an answer already given must not change when it appears. Two releases never share a `validFrom`. Another one is `refused{release_not_in_force}`.
-- **Published in time (C07 C9, rules 1 and 2).** The list is an Accumulate data account with its own book. A release counts only if its entry is on the account's main chain, is signed by that book, parses, and its time is at least one hour before its `validFrom`; the first that meets the other conditions is excepted. Of two with one `validFrom` the lower position counts. A void entry stays void. C07's `list.go` holds these rules. The list here holds the releases that count, in the order of the account. The account does not exist yet, and neither does the form in which the position, time, signing book and voidness of each entry reach a verifier (13).
+- **Published in time (C07 C9, rules 1 and 2).** The list is an Accumulate data account with its own book. A release counts only if its entry is on the account's main chain, is signed by that book, parses, and its time is at least one hour before its `validFrom`; the first that meets the other conditions is excepted. Of two with one `validFrom` the lower position counts. A void entry stays void. C07's `list.go` holds these rules. The list here holds the releases that count, in the order of the account. The account does not exist yet. `RELEASE-LIST-PROPOSAL.md` proposes the form in which position, time, signing book and voidness of each entry reach a verifier.
 - **Read late enough (rule 3).** A list may judge D only if it was read at an Accumulate block at or after D's timestamp, from two operators. A verifier with an embedded list cannot know this, so it says which list it used (`release.source`). The writer holds the leg (`release_list_old`).
 - **No effect asserter** in this format. Naming one needs `certen-release-list/2`.
 - **Records must be permanent (C07 1.4).** A later state speaks for D only if nothing can rewrite or replace the records. The generator reads the code of each row from two providers and refuses a row whose anchor, light client or kernel holds `DELEGATECALL`, `CALLCODE`, `SELFDESTRUCT`, `CREATE` or `CREATE2`, or is an EIP-7702 delegation. That an anchor logs every first record, and that the storage layout is the one of 9.2, is read from the source of the pinned code, not by a tool.
@@ -134,7 +138,7 @@ The file holds no derived value: no leaf, slot key, account state or block numbe
 - **The checkpoint is always the light client's own first header**, in every release. A release must not move it up: a first proof may name any header the light client ever accepted, however old (`CertenAnchorZKV4.sol:214`), and a header below a raised checkpoint could never be reached. The price is a longer step chain: about 5 steps a day, 2 KB each. The generator takes the value from the contract's constants, so the plan cannot set it.
 - A leg run through a verifier that the release does not list (another verifier such as V1, the v2 and v3 adapters) still has a true outcome: `verifier_not_in_release` (6.5). Its authorisation is not judged.
 - Evidence names no address that the release does not hold. **The right code at another address is refused** (`adapter_not_in_release`, `anchor_not_in_release`, `light_client_not_in_release`): the wiring between the three is in constructor values, so equal code says nothing about what it trusts.
-- A kernel build holds creation code, runtime code, deployer, salt and the places of the two account ids. Two are listed: the release build, and the build of the test kernel `0xe20a…74f9` (same source, other compiler settings and salt).
+- A kernel build holds creation code, runtime code, deployer, salt and the places of the two account ids. Two are listed: the release build, and a **test build**, that of the test kernel `0xe20a…74f9` (same source, other compiler settings and salt). No product account uses the test build.
 - `effectAsserter` is `null` until DESIGN 7 is built.
 
 ## 6. Authorisation
@@ -197,10 +201,15 @@ Two checks exist. `full`, here, is in the core. `anchored` (9.2) is in the `stat
 Checked, along each path:
 - `rest` has fewer than 100 steps, a segment exactly 100 (`step_cut`). A named file that nobody gives is `unverifiable{segment_missing}`, never `verified`. One whose bytes have another hash is `segment_hash`. One that is not canonical, or names another chain or light client, is `segment_format`.
 - Each step starts at the height where the path stands: the checkpoint, or the end of the step before it. A backfill path starts at a header on the update path. Else `step_chain_gap`.
-- *Direct:* 512 bytes (else `public_values_length`), word 0 `sha256("ZKLC/P_step/v3")`, word 1 is 3, word 2 the `chainIdHash`, words 3 to 7 equal the header reached so far (height, hash, **next validators hash**, seconds, nanoseconds), word 8 above word 3 and equal to `to`, time strictly later, all numbers inside their widths (heights and seconds 64 bits, nanoseconds below 10^9), word 15 at least 1, and **exactly 1 in a backfill path**. Both proofs verify under the step program ids. Words 8 to 12 are the new header. A wrong value is `step_statement`.
+- *Direct:* 512 bytes, word 0 `sha256("ZKLC/P_step/v3")`, word 1 is 3, word 2 the `chainIdHash`, words 3 to 7 equal the header reached so far (height, hash, **next validators hash**, seconds, nanoseconds), word 8 above word 3 and equal to `to`, time strictly later, all numbers inside their widths (heights and seconds 64 bits, nanoseconds below 10^9), word 15 at least 1, and **exactly 1 in a backfill path**. The programs are the step programs of the row, and both proofs verify. Words 8 to 12 are the new header. Any wrong length, value or program is `step_statement`.
 - 480 bytes is a `P_agg` statement (ST 15): word 0 `sha256("ZKLC/P_agg/v1")`, word 1 is 1, no word 15, the aggregate program ids. Only on the update path, and only for a row that has these ids: the light client of BVN1 does, those of BVN2 and BVN3 do not.
-- *Wrapped:* **waiting for C07 draft 6.** The step says what the light client stored. Its time must be later than the header before it, and the values are used for the checks below and for `anchored`. Nothing here proves it, so the answer is at best `unverifiable{step_hop_missing}`.
-- Each path ends at its `to`, and a path has at least one step, except `updates` when no update is needed: then both lists are empty and `to` is the checkpoint. The end of `updates` is a named height or the start of a backfill path. A backfill path ends at a named height that is not on the update path. No path is there twice or out of order, and a container holds no segment that no path names. Else `step_not_needed`.
+- *Wrapped:* the proof bytes are out of reach, so the step states the header. Three checks, in this order:
+  1. the height is above the one before, and the time is strictly later (`step_statement`);
+  2. a `records` file (9.4) shows that the light client holds exactly this header. No file shows it: `unverifiable{step_record_missing}`. Another header, or none at that height: `step_record`;
+  3. a `hop` file (9.5) leads by valid proofs from the header before to this one. None, or an empty one: `unverifiable{step_hop_missing}`.
+
+  The hop is what makes the step true. Without it one wrapped step could stand for any number of updates, and everything before it would be unproven (C07 review 5, B1).
+- Each path ends at its `to`, and a path has at least one step, except `updates` when no update is needed: then both lists are empty and `to` is the checkpoint. The end of `updates` is a named height or the start of a backfill path. A backfill path ends at a named height that is not on the update path. No path is there twice or out of order. A container holds no segment that no path names, no hop that no wrapped step asks for, and no `records` file that shows no such step. Else `step_not_needed`.
 - A named height that no path reaches: `step_chain_gap`.
 
 A verifier may remember a segment it has checked, by name, program ids and start header.
@@ -209,7 +218,7 @@ A header that differs from words 4, 15 or 17 is `refused{header_hash}`.
 
 **Time rule (D-8), for a leg that ran.** `notAfter <= seconds of header H + 7 days`, else `refused{time_rule}`.
 
-**What a step does not show.** Which hops are in the core follows from C07 C7: each height is stored once per light client (`update` goes above the head, `backfill` never overwrites), so its event is unique. The file does not prove that a step is the one in that event, nor that the light client took it by `update` rather than `backfill`. Another valid proof or path to the same header gives another core hash, never another truth.
+**What a step does not show.** Which hops are in the core follows from C07 C7: each height is stored once per light client (`update` goes above the head, `backfill` never overwrites), so its event is unique. Nothing in a core proves that a step, direct or wrapped, is the one in that event, nor that the light client took it by `update` rather than `backfill`. Another valid proof or path to the same header gives another core hash, never another truth. For a wrapped step this holds only because of its hop.
 
 ### 6.5 Which anchor, and when there is none
 - *Executed:* the adapter is the `verifier` in the kernel's log. In the release: `proven_on_chain`, and `adapter` is that one (`canonical_choice`). Not in the release: `verifier_not_in_release`.
@@ -257,14 +266,15 @@ The core says why the leg was dead at D. That it did not run is in the state of 
 **Creation.** `created` is the kernel's `KernelCreated` (`created_log`), in D or before it (`kernel_not_created`): the state of a later block does not show that the kernel was there at D. `event` is `null`.
 
 **Epoch history.** e0 = 0 and e(i+1) = `keccak256(e(i), salt, txHash)` over `outcome.epochs`: the CONTROLs by the end of D. With those of the `state` addition the last value must be the epoch in the state of W. So nothing can be left out.
-Each element also shows its event, so the verifier sets can be replayed from the launch set:
-- the log at `logIndex` is `ControlApplied` of this kernel with this `txHash`, and its second data word is e(i+1);
-- between it and the kernel's `ControlApplied` (or `KernelCreated`) before it in the same receipt, the kernel's `VerifierAdded` and `VerifierRemoved` logs are the changes of the set, in order. The changes are applied one by one in the order of the logs. **An addition takes the first free place, as the kernel does** (KS 397 to 402): after a removal a new verifier can stand before an older one. A change that the kernel cannot make is refused: a fifth verifier, the addition of one that is there, the removal of one that is not;
-- block numbers do not go down from the creation on, and none is above D's. An event with D's number must be in D itself;
+The verifier sets are replayed from the launch set with the `changes` of each element:
+- they are applied one by one, in their order. **An addition takes the first free place, as the kernel does** (KS 397 to 402): after a removal a new verifier can stand before an older one. A change that the kernel cannot make is refused: a fifth verifier, the addition of one that is there, the removal of one that is not;
+- block numbers do not go down from the creation on, and none is above D's. An element with D's number must name D itself;
 - the four places at the end, after the CONTROLs of the `state` addition too, equal slots 2 to 9 in the state of W, place by place, free places included.
 
+That the `changes` and the block are the true ones is shown by the receipt of each CONTROL (9.3). The state of W alone does not show it: an earlier set leaves no trace there.
+
 Every one of these blocks is authenticated (1.1), so the logs are the kernel's own and the sets are proven. The salt is in no log: the epoch proves it.
-Everything wrong in this part is `refused{epoch_history}`, apart from a malformed event (`receipt`, `node_unused`, `header_rlp`, `transaction_chain`).
+Everything wrong in this part is `refused{epoch_history}`.
 
 **Times.** D is not older than its parent: else `refused{block_time_invalid}`.
 
@@ -283,7 +293,7 @@ So one block has one answer, and no tie remains. A leg whose epoch is **not in t
 
 **D is the lowest block with code at the kernel, a timestamp at or above T, and a true reason.** The verifier checks D and the block before it:
 - the stated reason is the one at D, else `outcome_reason`;
-- D's parent does not decide: its timestamp is below T, or no reason is true there, or the kernel was created in D. Else `canonical_choice`. The parent's epoch and set are those before the CONTROLs whose events are in D. The run of `afterTx` does not matter here: it chooses the word, not the block. A CONTROL that decides needs no second copy: it is in `epochs`.
+- D's parent does not decide: its timestamp is below T, or no reason is true there, or the kernel was created in D. Else `canonical_choice`. The parent's epoch and set are those before the CONTROLs that name D as their block. The run of `afterTx` does not matter here: it chooses the word, not the block. A CONTROL that decides needs no second copy: it is in `epochs`.
 
 One block earlier is enough: a dead leg stays dead, as long as block times do not go back. Equal times are fine: Adiri has them. Only D and its parent are compared (C07 review 4, N5). If times went back somewhere before D's parent, an earlier block could also have had a true reason. The statement stays true: the leg is dead at D, and can never run. Only "the lowest block" would then be wrong, and two builders could differ.
 
@@ -296,7 +306,7 @@ No declared slot is part of the answer or of the entry (lead decision, 2026-12-1
 ## 8. Order of checks and the answer
 
 The first failure in this order names the reason, so that all implementations agree:
-1. `too_large`, `format` 2. additions are known (`addition_unknown`) and name this core (`addition_core`) 3. release, chain 4. intent and leg (7.1) 5. kernel address and source 6. D's header, `parent`, release in force 7. outcome: 7.3, or for a leg that did not run in the order of C07 11: W, the two times, the creation, the history by D, for each state checks 1 to 3 of 9.2, the run of `afterTx` (check 4), the floor, the reason, the parent 8. adapter, anchor, light client; for each state the records (check 5); the status against the set or the log 9. the event of the proof 10. statement words in order, proof A, proof B 11. the update path, each backfill path, each named height, what is not needed, `leg_time`, `time_rule` 12. for each state checks 6 to 8 of 9.2 13. effects 14. `finality` additions 15. blocks (1.1), then what the caller asked for.
+1. `too_large`, `format` 2. additions are known (`addition_unknown`) and name this core (`addition_core`) 3. release, chain 4. intent and leg (7.1) 5. kernel address and source 6. D's header, `parent`, release in force 7. outcome: 7.3, or for a leg that did not run in the order of C07 11: W, the two times, the creation, the history by D, for each state checks 1 and 2 of 9.2, the receipts of the CONTROLs (9.3), for each state check 3, the run of `afterTx` (check 4), the floor, the reason, the parent 8. adapter, anchor, light client; for each state the records (check 5); the status against the set or the log 9. the event of the proof 10. statement words in order, proof A, proof B 11. the update path, each backfill path, each named height, what is not needed, `leg_time`, `time_rule` 12. for each state checks 6 to 8 of 9.2 13. effects 14. `finality` additions 15. blocks (1.1), then what the caller asked for.
 
 An `unverifiable` is recorded and checking goes on where it can. The top answer is `refused` if any check refused, else `unverifiable` if any is (`block_authentication` before the others, then the first in order), else `verified`. A crash or an internal error is never an answer: it must not exit as `verified` (exit codes: 0 verified, 1 refused, 2 unverifiable, 3 no answer).
 
@@ -320,7 +330,7 @@ An `unverifiable` is recorded and checking goes on where it can. The top answer 
 
 ## 9. Additions
 
-Both are keyed by `core`, the hash of the core. The core's hash does not cover them, and the entry names the core only. That costs nothing: each proves itself against a block, so it does not matter who supplies it.
+`finality`, `state` and `records` are keyed by `core`, the hash of the core. `control` and `hop` have no such key, as one file serves every core. The core's hash covers none of them, and the entry names the core only. That costs nothing: each proves itself against a block or by its proofs, so it does not matter who supplies it. **A false file says nothing about the core.** The verdict is about what was handed over: whoever gets `refused` for one of these files can ask for another copy.
 
 ### 9.1 `finality`
 `{"block":<hash>,"core":<hash>,"evidence":<hex>,"format":"zkev-add/1","kind":"finality","level":2|3}`
@@ -347,9 +357,9 @@ Why a later block can speak for D: the facts needed only ever change one way, or
 
 Checks, in this order. Section 8 says how they stand between the checks of the core:
 1. W is D, or its number is above D's. Else `refused{state_before_block}`.
-2. The kernel's code is the pinned runtime code with the two account ids in its immutable places (`kernel_code`). `epochs` continues the replay of 7.4 with every CONTROL after D up to W, and ends at the epoch and the four places of W. Every event of `proofs` is after D and up to W. Else `epoch_history`.
-3. `used[kind, txHash]` is 0 and `legRun` is `null`, or it is 1 and `legRun` is the kernel's event **for this kind** and hash, with another leaf, after D and up to W (`replay_slot_set`). An event of the other kind explains nothing: each kind has its own slot. `legRun` of another hash or kind is `state_events`. A CONTROL that is shown here is in `epochs` too.
-4. `afterTx` not zero and the reason not `epoch_moved`: the slot `used[1, afterTx]` is 1 exactly when one of `outcome.afterRun` and `later.afterRun` is there. The first is by D, the second after D and up to W. Both are the kernel's `Executed` for exactly that hash. Else `after_tx_unproven`.
+2. The kernel's code is the pinned runtime code with the two account ids in its immutable places (`kernel_code`). `epochs` continues the replay of 7.4 with every CONTROL after D up to W, and ends at the epoch and the four places of W. **Every event in `later` is after D and up to W.** Else `epoch_history`.
+3. `used[kind, txHash]` is 0 and no later use is shown, or it is 1 and one is (`replay_slot_set`). The later use has another leaf than the leg: the leg itself running after D is `replay_slot_set` too. *Kind 1:* `legRun` is the kernel's `Executed` for this hash. *Kind 2:* the CONTROL under this hash is in `epochs`, its leaf is in its receipt, and `legRun` is `null`. Another hash or kind in `legRun`, or one for a CONTROL leg, is `state_events`.
+4. `afterTx` not zero and the reason not `epoch_moved`: the slot `used[1, afterTx]` is 1 exactly when one of `outcome.afterRun` and `later.afterRun` is there. The first is by D. Both are the kernel's `Executed` for exactly that hash. Else `after_tx_unproven`.
 5. For each row of the release whose adapter is in S, in order, up to the row the core names: the anchor has no record of `txHash`, or the next element of `proofs` names this adapter and shows its first proof (6.5), else `proof_event_missing`. No element is left over (`state_events`).
 6. *`proven_on_chain`:* the anchor has the release's code (`anchor_code`). Its record equals the statement: words 7, 9, 14, 3, 10, 11 and 12 (`anchor_record`). Flag bits 0 and 4 may be set in the record and not in word 12: the anchor adds them when a later proof has them.
 7. *`proven_on_chain`:* **`anchored`.** The light client has the release's code (`light_client_code`) and holds at every named height the header that the steps lead to: hash, next validators hash, seconds and nanoseconds. No record: `header_anchored`. Another: `header_fork`. When a segment file is missing only the first part can be checked.
@@ -361,7 +371,29 @@ Slots (KS 1.2): epoch 1, verifiers 2 to 5, their code hashes 6 to 9, `used` at `
 
 Reserved, refused as `addition_unknown` by this draft: `authority` (who approved, C08 WP1; outside the core because signatures can be added later), `accumulate` (6.5), `outcome_proof` (Infrix).
 
-### 9.3 Segment files
+### 9.3 `control`
+`{"event":Inclusion of ControlApplied,"format":"zkev-add/1","kind":"control"}`
+
+One for each element of `outcome.epochs` and of `later.epochs`, found by kernel and transaction hash. Checked after the history, in the order of the chain:
+- the header has the number and the hash that the element names;
+- the log at `logIndex` is `ControlApplied` of this kernel with this `txHash`, and its second data word is the epoch that the hash chain gives;
+- the kernel's `VerifierAdded` and `VerifierRemoved` logs between the kernel's `ControlApplied` or `KernelCreated` before it in the same receipt (or the start of the receipt) and this log are exactly `changes`, in order. A change of the kernel's helper contracts is another event and is not in `changes`.
+
+Anything else is `refused{control_receipt}`, so is a second file for one CONTROL, and a file that no element asks for. No file: `unverifiable{control_receipt_missing}`.
+
+### 9.4 `records`
+`{"block":<header RLP>,"core":<hash>,"format":"zkev-add/1","kind":"records","nodes":[]}`
+
+The light client's records of the wrapped steps (6.4), in the state of any final block. The block must be authenticated (1.1). There may be several files; together they show every wrapped step, and where two show the same one both must agree. The account holds the release's code (`light_client_code`). Every node was used (`node_unused`). A leg that ran can have such files too: they are no `state` addition.
+
+### 9.5 `hop`
+`{"format":"zkev-add/1","from","kind":"hop","steps":[direct Step],"to"}`
+
+For the wrapped step with the same `from` and `to`. `steps` holds one direct step or more. Each is checked as a step of the **update** path (6.4), also when the wrapped step is a backfill: any number of items from 1, and 480 bytes where the row has aggregate program ids. The first starts at the header before the wrapped step, each other one where the last ended (`step_chain_gap`), and the last header is the step's own: height, hash, next validators hash and time (`step_hop`). A wrapped step in a hop is `step_statement`.
+
+A hop has no date and no author. Whoever has the proofs can make it, and any later prover can make them again from Accumulate's headers.
+
+### 9.6 Segment files
 A segment is no addition: it is part of what the core names (6.4). It is handed over in `segments` of a `zkev-file/1`, or as a file of its own. Any copy will do. A lost one can be made again from the light client's logs and the input of its transactions.
 
 ## 10. Canonical choice, for builders
@@ -401,9 +433,11 @@ Two honest builders on different days must write the same core. Additions may di
 | 8a | A leg written for a long dead epoch, decided in the past | 7.4: T. For a leg not proven on chain T is only stated: the answer says so |
 | 9 | A later, weaker or stronger proof | first event by log order, the record in the state of W, all flags compared |
 | 9b | A run of the other kind under the same hash, shown as the run of this leg, or as the reason for a set slot | 7.3, 9.2 check 3: event and slot are those of the kind |
-| 9a | The verifier set after the CONTROL that killed the leg shown as the set of the leg, or a made-up history of sets | 7.4: the replay ends at the epoch and the slots of W, and every CONTROL is in an authenticated block |
+| 9a | The verifier set after the CONTROL that killed the leg shown as the set of the leg, or a made-up history of sets | 7.4: the replay ends at the epoch and the slots of W, and every CONTROL shows its receipt from an authenticated block |
 | 10 | `wrapped` used to hide a bad proof of the intent | wrapped only if the transaction is not direct. Not run: the records at W show that the contracts accepted it. Run: the kernel's log does |
-| 10a | `wrapped` used to hide a bad step | a file with a wrapped step is never `verified` |
+| 10a | `wrapped` used to hide a bad step, or to jump over many | 6.4: the hop proves the whole way, and the light client holds the header |
+| 10e | A hop or record for another step, or a made-up record | the hop starts and ends at the headers of the path; the block of the record must be authenticated |
+| 10f | Another receipt for a CONTROL, or the changes in another order | 9.3: block, epoch and changes must be those of the core |
 | 10b | A step left out, doubled, moved, or a cut in another place | 6.4: one path, one cut, every end needed |
 | 10c | A missing file passed over | `unverifiable{segment_missing}`; stripping the files of a container lowers the answer |
 | 10d | A step from the right header with another validator set | word 5 equals the header reached |
@@ -421,7 +455,7 @@ Not stopped, and said in the answer: Accumulate's consensus or the target chain'
 
 | OV | Here | Why |
 |---|---|---|
-| `zk` holds public values and proofs of the intent | not a field: they are the input of the transaction in `event` | one copy cannot differ from itself. The names `public_values_mismatch_between_stacks`, `program_id` and `stack_missing` stay, for steps and for pairs of exported proof files (the `pair` vectors) |
+| `zk` holds public values and proofs of the intent | not a field: they are the input of the transaction in `event` | one copy cannot differ from itself. The names `public_values_mismatch_between_stacks` and `program_id` stay for pairs of exported proof files (the `pair` vectors), `stack_missing` for these and for steps |
 | State proof at D in the core | a `state` addition from any later block | C07 review 3, D5; lead decision. Writers get the same bytes, and nothing has to be caught live |
 | `anchored` required for every core (DEC-OV1) | a check of the `state` addition | the same decision |
 | Verdict at level 1 | `unverifiable` unless the caller names the blocks | OV-1-A2: otherwise a made-up block passes |
@@ -432,18 +466,12 @@ Not stopped, and said in the answer: Accumulate's consensus or the target chain'
 
 ## 13. Open
 
-No outcome vector may be frozen before these are settled. **Waiting** marks what the lead told this package not to build on now; what is there was built before.
-
 | Item | State |
 |---|---|
-| C07 draft 5, section 11 | taken in: items 2, 3, 5 to 14, 16, 17, 19, 20; 1 and 4 but for the rows below; 15 but for the form of the list; 18 for lists, cuts, segments and direct steps |
-| **Waiting for draft 6:** what a CONTROL leaves in the core | D12: the core will hold small values only (block number and hash, transaction hash, salt, ordered changes), the receipts will be files outside the hash, and a missing one is `unverifiable`. Built before this decision and unchanged here: `epochs` with the whole event of each CONTROL in the core. It will be replaced |
-| **Waiting for draft 6:** wrapped steps | D11: the addition `hop` with a valid path of proofs for each wrapped step, beside the record check. Neither is built, and no form is guessed. Until then `unverifiable{step_hop_missing}`. An earlier draft here took the light client's event as the proof; that is gone |
-| **Waiting for draft 6:** item 21 | not taken in as such. 6.4 says of every step what follows from its own checks |
-| The published form of the release list | C07 says what it must give for each entry, not in which keys. Section 5 lists what is checked today |
-| Finality for many blocks | C07: one addition may cover several blocks by parent hashes. Here: one for each block. Covering by parents needs its own format and is not written |
-| An event on the wrong side of D | C07's text has `epoch_history` for "each event on its side", and also `after_tx_unproven` and `replay_slot_set` for two of the events; its code says `epoch_history` for all. Here: the text's own name for these two, `epoch_history` for CONTROLs and proofs |
-| A later CONTROL under the hash of a dead CONTROL leg | here it is in `later.epochs` and in `legRun`. C07's code is content with the first |
-| A hash used by D for something else | when another verifier used the leg's hash by D, the leg did not run and the replay slot is 1 at D. Neither outcome can be shown: `refused{replay_slot_set}` |
+| C07 draft 7, section 11 | taken in: items 1 to 23. For item 4, one finality addition stands for one block (lead decision) |
+| **Item 24**, the ends of an Adiri epoch | waits for C07 review 7. Until it is in, a leg on chain 2017 that did not run is judged here by the rules of the other chains, **and those are too weak there**: the answer may name a block after which the leg can still run. No such answer may be used |
+| The published form of the release list | proposed in `RELEASE-LIST-PROPOSAL.md`, not approved |
+| A hash used by D for something else | when another verifier used the leg's hash by D, the leg did not run and the replay slot is 1 at D. No core can show an outcome: `refused{replay_slot_set}`. Accepted by the lead: there is no entry, and the writer's state is `foreign_leaf` |
+| V6 adapters (P_gov v2) | not in this format (VR-F36). A statement for them does not exist yet |
 | Review 3, B7 | the effects format does not exist. This version answers `no_effect_declared`, `not_executed` or `unverifiable{effects_format}`, nothing else |
 | Legs never proven on chain | `accumulateReceipt` reaches no signed header (6.5), and T is only stated. One addition with a signed header can close both |

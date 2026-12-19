@@ -185,14 +185,15 @@ def run(s, row, src, fix):
         out[tohex(sha256(canonical(body)))] = {"a": a, "b": b, "errors": WHY[n:], "why": None}
     seen = {}
     for v in json.load(open(os.path.join(fix, "step-vectors.json"))):
-        every = sim.all_steps(v["steps"]) + [x for f in v["segments"].values() for x in json.loads(unhex(f))["steps"]]
+        every = sim.all_steps(v["steps"]) + [x for f in v["segments"].values() for x in json.loads(unhex(f))["steps"]] + [x for h in v["hops"] for x in h["steps"]]
+        every = [x for x in every if x["kind"] == "direct"]  # a wrapped step has no proof of its own
         n, said = len(WHY), set()
         for x in every:
             k = x["programA"], x["programB"], x["publicValues"], x["proofA"], x["proofB"]
             if k not in seen:
                 seen[k] = {ask_a(unhex(k[0]), unhex(k[2]), unhex(k[3])), ask_b(unhex(k[1]), unhex(k[2]), unhex(k[4]))}
             said |= seen[k]
-        out[tohex(sha256(canonical({k: v[k] for k in ("named", "segments", "size", "steps")})))] = {
+        out[tohex(sha256(canonical({k: v[k] for k in ("checkpoint", "hops", "named", "records", "segments", "size", "steps")})))] = {
             "steps": None if not every else "revert" if "revert" in said else "accept", "errors": WHY[n:], "why": None if every else "no step"}
     print("reverts by error:", {x: WHY.count(x) for x in sorted(set(WHY))})
     print(len(out), "vectors asked;", sum(x["why"] is None for x in out.values()), "had something for a contract")

@@ -16,7 +16,7 @@ import build_sim as sim, gen_release, zkev_ref as ref  # noqa: E402
 SPEC = os.path.join(HERE, "..", "..", "spec")
 LIST = json.load(open(os.path.join(SPEC, "release-list.json")))
 FILES = {f[:-8]: json.loads(gzip.open(os.path.join(HERE, "sources", "cores", f)).read())
-         for f in sorted(os.listdir(os.path.join(HERE, "sources", "cores"))) if f[:-8] not in sim.REFUSED + sim.WAITING}
+         for f in sorted(os.listdir(os.path.join(HERE, "sources", "cores"))) if f[:-8] not in sim.REFUSED}
 CORES = {n: sim.view(x) for n, x in FILES.items()}
 WORLDS = json.loads(gzip.open(os.path.join(HERE, "sources", "worlds.json.gz")).read())
 # the block of the state has another hash in the file than in the simulator, which keeps leaves for empty slots: see build_sim.dump
@@ -278,7 +278,7 @@ class Finality(unittest.TestCase):
         core, blocks = x["core"], asked(x)
         fin = [{"block": tohex(h), "core": tohex(sha256(canonical(core))), "evidence": tohex(h), "format": "zkev-add/1", "kind": "finality", "level": n}
                for (_, h), n in zip(blocks, levels, strict=True) if n]
-        f = dict(x, additions=sorted(fin, key=lambda a: a["block"]) + x["additions"])
+        f = dict(x, additions=sorted(fin + x["additions"], key=sim.place))
         module = lambda evidence, chain, number, h, level: None if evidence == h and (chain, h) in blocks else "another block"
         return ref.verify(canonical(f), LIST, finality=module, **kw)
 
@@ -303,7 +303,7 @@ class Finality(unittest.TestCase):
         x = FILES["not-executed-window-cfdc0555"]
         a = {"block": tohex(asked(x)[0][1]), "core": tohex(sha256(canonical(x["core"]))), "evidence": "0x00", "format": "zkev-add/1", "kind": "finality", "level": 2}
         for change, ok in (({}, True), ({"block": "0x" + "11" * 32}, False), ({"level": 1}, False), ({"level": 4}, False)):
-            f = dict(x, additions=[dict(a, **change)] + x["additions"])
+            f = dict(x, additions=sorted([dict(a, **change)] + x["additions"], key=sim.place))
             r = ref.verify(canonical(f), LIST, asked(x), finality=lambda *_: None)
             self.assertEqual((r["verdict"], r["reason"]), ("verified", None) if ok else ("refused", "finality_invalid"), change)
 
@@ -320,8 +320,20 @@ class Attack2Mixtures(unittest.TestCase):
         paths += [[k, x] for k in ("authorization", "outcome") for x in CORES["executed-cfdc0555"][k]]
         paths += [["state", x] for x in sim.PARTS]
         groups = [[p] for p in paths] + [[["leg"], ["intent"]], [["outcome"], ["state"]], [["authorization"], ["state"]],
-                                         [["authorization"], ["outcome"], ["state"]], [["outcome"], ["state", "epochs"], ["state", "proofs"], ["state", "afterRun"]],
+                                         [["authorization"], ["outcome"], ["state"]], [["outcome"], ["state", "epochs"], ["state", "proofs"], ["state", "afterRun"]], [["records"]], [["records"], ["authorization"]],
                                          [["state", "block"], ["state", "nodes"]], [["leg"], ["authorization"]]]
+
+        def serve(c, a, b):
+            """the forger hands over every file that the mixture asks for, from either side"""
+            for x in c["outcome"]["epochs"] + (c["state"]["epochs"] if c["state"] else []):
+                for e in (a["controls"].get(x["txHash"]), b["controls"].get(x["txHash"])):
+                    if e and tohex(keccak(unhex(e["header"]))) == x["blockHash"]:
+                        c["controls"][x["txHash"]] = e
+            named = {x["txHash"] for x in c["outcome"]["epochs"] + (c["state"]["epochs"] if c["state"] else [])}
+            c["controls"] = {k: e for k, e in c["controls"].items() if k in named}
+            wrapped = {(x["from"], x["to"]) for x in sim.all_steps(c["authorization"]["steps"]) if x["kind"] == "wrapped"}
+            c["hops"] = [h for h in (a["hops"] or b["hops"]) if (h["from"], h["to"]) in wrapped]
+            c["records"] = (c["records"] or a["records"] or b["records"]) if wrapped else []
         get = lambda c, p: c[p[0]] if len(p) == 1 else c[p[0]] and c[p[0]][p[1]]
         tried = passed = new = 0
         seen, known = {}, {canonical(x) for x in FILES.values()}
@@ -336,6 +348,7 @@ class Attack2Mixtures(unittest.TestCase):
                             c[p[0]] = copy.deepcopy(get(b, p))
                         else:
                             c[p[0]][p[1]] = copy.deepcopy(get(b, p))
+                    serve(c, a, b)
                     raw = canonical(sim.emit(c))
                     tried += 1
                     if raw in known:

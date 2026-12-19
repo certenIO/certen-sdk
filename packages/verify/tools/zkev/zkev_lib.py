@@ -121,6 +121,13 @@ class Kinds:
         self.k = k
 
 
+class Either:
+    """an object of one of several forms, told apart by its keys"""
+
+    def __init__(self, *forms):
+        self.forms = forms
+
+
 def shape(v, s, at="core"):
     if isinstance(s, Null):
         if v is not None:
@@ -128,6 +135,10 @@ def shape(v, s, at="core"):
     elif isinstance(s, Kinds):
         need(isinstance(v, dict) and isinstance(v.get("kind"), str) and v["kind"] in s.k, "format", at + ".kind")
         shape(v, s.k[v["kind"]], at)
+    elif isinstance(s, Either):
+        form = next((f for f in s.forms if isinstance(v, dict) and set(f) == set(v)), None)
+        need(form is not None, "format", at + ": none of the forms")
+        shape(v, form, at)
     elif isinstance(s, dict):
         need(isinstance(v, dict) and set(v) == set(s), "format", at + ": not an object, or unknown or missing keys")
         for k in s:

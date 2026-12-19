@@ -30,7 +30,8 @@ EMPTY = (bytes(20), ZERO)  # a free place in the verifier set
 H32, ADDR, HEX = hexstr(32), hexstr(20), hexstr()
 INCLUSION = {"header": HEX, "index": small(0, 1 << 31), "logIndex": small(0, 1 << 31), "nodes": [HEX]}
 RECEIPT = {"anchor": H32, "entries": [{"hash": H32, "right": boolean}]}
-EPOCHS = [{"event": INCLUSION, "salt": H32, "txHash": H32}]
+CHANGE = Either({"add": ADDR, "codeHash": H32}, {"remove": ADDR})
+EPOCHS = [{"blockHash": H32, "blockNumber": num(64), "changes": [CHANGE], "salt": H32, "txHash": H32}]
 STEP = Kinds(
     direct={"kind": text, "from": num(64), "to": num(64), "programA": H32, "programB": H32, "proofA": Null(HEX), "proofB": Null(HEX), "publicValues": HEX},
     wrapped={"kind": text, "from": num(64), "to": num(64), "headerHash": H32, "nextValidatorsHash": H32, "seconds": num(64), "nanos": small(0, 10 ** 9 - 1)})
@@ -54,11 +55,18 @@ CORE = {
         "reason": Null(oneof("epoch_moved", "after_tx_unused", "window_passed")),
         "block": HEX, "parent": Null(HEX), "event": Null(INCLUSION), "created": Null(INCLUSION), "epochs": EPOCHS, "afterRun": Null(INCLUSION)},
 }
-ADDITIONS = {
-    "finality": {"block": H32, "core": H32, "evidence": HEX, "format": oneof("zkev-add/1"), "kind": text, "level": small(0, 9)},
-    "state": {"block": HEX, "core": H32, "format": oneof("zkev-add/1"), "kind": text, "nodes": [HEX],
+ADD = oneof("zkev-add/1")
+ADDITIONS = {  # `control` and `hop` name no core: one file serves every core that asks for it
+    "control": {"event": INCLUSION, "format": ADD, "kind": text},
+    "hop": {"format": ADD, "from": num(64), "kind": text, "steps": [STEP], "to": num(64)},
+    "records": {"block": HEX, "core": H32, "format": ADD, "kind": text, "nodes": [HEX]},
+    "finality": {"block": H32, "core": H32, "evidence": HEX, "format": ADD, "kind": text, "level": small(0, 9)},
+    "state": {"block": HEX, "core": H32, "format": ADD, "kind": text, "nodes": [HEX],
               "later": {"afterRun": Null(INCLUSION), "epochs": EPOCHS, "legRun": Null(INCLUSION), "proofs": [{"adapter": ADDR, "event": INCLUSION}]}},
 }
+# the place of an addition among those of its kind
+ADDITION_KEY = {"control": lambda a: tuple(a["event"][k] for k in ("header", "index", "logIndex")), "finality": lambda a: (a["block"], a["level"]),
+                "hop": lambda a: (int(a["from"]), int(a["to"])), "records": lambda a: (a["block"],), "state": lambda a: (a["block"],)}
 ONLY_WEAKER = ("block_authentication", "finality_level", "authority")
 
 
@@ -67,6 +75,7 @@ class Session:
         self.checks, self.trust, self.unverifiable = [], ["accumulate_consensus", "release_list", "target_chain_consensus"], []
         self.actionKey = self.outcome = self.effects = self.release = self.D = None
         self.files, self.given, self.read = {}, set(), set()  # segment files; those in the container; those that a path names
+        self.records, self.hops, self.hopped = [], {}, set()  # for wrapped steps: records files; {(from, to): steps}; the hops that a step asked for
         self.blocks = []  # (role, header): the blocks that must be authenticated (1.1)
 
     def ok(self, check, detail=""):
@@ -136,8 +145,9 @@ def both_stacks(program_a, program_b, pv, proof_a, proof_b, where):
         need(bad is None, bad, where)
 
 
-def verify_core(core, lst, S, adds):
-    """adds: the `state` additions"""
+def verify_core(core, lst, S, files):
+    """files: the additions by kind"""
+    adds = files["state"]
     ref, kern, auth, out = core["leg"], core["kernel"], core["authorization"], core["outcome"]
     # ---- 3 release
     S.release = dict(core["release"])
@@ -209,6 +219,7 @@ def verify_core(core, lst, S, adds):
     if executed:
         need(out["reason"] is None and out["epochs"] == [] and out["afterRun"] is None, "outcome_form", "executed")
         need(auth["status"] != "not_proven_on_chain", "authorization_status", "a verifier accepted an executed leg")
+        check_controls(files["control"], [], kernel, chain, S)
         adapter, exec_tx = check_executed(out, leg, kernel, tx_hash, leaf, chain, D, by_adapter, proven, S)
         S.trust.append("checked_by_contract")
         S.ok("outcome", "executed")
@@ -225,13 +236,14 @@ def verify_core(core, lst, S, adds):
         for offsets, i in ((build["principalHashOffsets"], 1), (build["controlHashOffsets"], 2)):
             for o in offsets:
                 code[o:o + 32] = ids[i]
-        replay(out["epochs"], history, kernel, chain, None, D, S)
+        replay(out["epochs"], history, None, D, S)
         for v in views:
-            check_history(v, history, keccak(bytes(code)), kernel, leg, tx_hash, chain, D, S)
+            check_history(v, history, keccak(bytes(code)), kernel, leg, tx_hash, D, S)
             if v["kernel"] is not None and not all_ours(v["kernel"]["set"], ours):
                 S.trust.append("kernel_other_verifiers")
+        leaves = check_controls(files["control"], [x for h in [history] + [v["history"] for v in views] for x in h.controls], kernel, chain, S, bool(adds))
         for v in views:
-            check_unused(v, kernel, leg, tx_hash, leaf, chain, D, S)
+            check_unused(v, kernel, leg, tx_hash, leaf, leaves, chain, S)
         check_after(out, views, leg, kernel, chain, D, S)
         need(D["timestamp"] >= int(ref["time"]), "before_leg", "the deciding block is older than the leg")
         check_not_executed(out, leg, int(ref["time"]), D, parent, history)
@@ -255,6 +267,7 @@ def verify_core(core, lst, S, adds):
         check_records(v, auth, tx_hash, chain, [r for r in rows if is_ours(r) in chosen], S)
     if proven:
         need(executed or is_ours(row) in chosen, "authorization_status", "the kernel did not trust this adapter")
+        S.records, S.hops = [Record(x, S) for x in files["records"]], {(x["from"], x["to"]): x["steps"] for x in files["hop"]}
         facts = check_proven(out["event"], auth, leg, int(ref["time"]), executed, row, tx_hash, entry_hash, ids[leg["kind"]], principal, chain, D, S)
         for v in views:
             check_anchored(v, facts, row, tx_hash, ids[leg["kind"]], S)
@@ -262,6 +275,7 @@ def verify_core(core, lst, S, adds):
         need(executed or (auth["status"] == "not_proven_on_chain") == all_ours(chosen, ours), "authorization_status", "the verifier set says otherwise")
         check_receipt(auth["accumulateReceipt"], tx_hash)
         S.trust += ["accumulate_not_proven", "leg_time_unproven"]
+        need(not files["records"] and not files["hop"], "step_not_needed", "records or hops for a leg without steps")
         if auth["status"] == "verifier_not_in_release":
             S.trust.append("verifier_not_in_release")
             S.ok("authorization", "not judged: the kernel's verifier is not in this release")
@@ -299,29 +313,67 @@ def look(v, S, check, f):
     return got
 
 
-def check_history(v, history, code, kernel, leg, tx_hash, chain, D, S):
+def check_history(v, history, code, kernel, leg, tx_hash, D, S):
     """the CONTROLs by D and those up to W lead to the epoch and to the four verifier slots of W, as the kernel stores them"""
     later, W = v["later"], v["W"]
     ks = v["kernel"] = look(v, S, "kernel_state", lambda: read_kernel(v["state"], kernel, leg, tx_hash))
     need(ks is None or ks["code"] == code, "kernel_code", "no code, or other code")
-    h = replay(later["epochs"], history.copy(), kernel, chain, D, W, S)
-    for x in later["proofs"]:
-        need(is_later(read_header(x["event"]["header"], "a later proof"), D, W), "epoch_history", "a proof on the wrong side of the deciding block")
+    h = v["history"] = replay(later["epochs"], history.copy(), D, W, S)
+    for x in [later["afterRun"], later["legRun"]] + [x["event"] for x in later["proofs"]]:
+        need(x is None or is_later(read_header(x["header"], "a later event"), D, W), "epoch_history", "an event on the wrong side of the deciding block")
     if ks is not None:
         need(ks["epoch"] == h.epochs[-1], "epoch_history", "the history ends at another epoch")
         need(ks["set"] == h.sets[-1], "epoch_history", "the history ends at another verifier set")
 
 
-def check_unused(v, kernel, leg, tx_hash, leaf, chain, D, S):
+def check_controls(files, wanted, kernel, chain, S, all_named=True):
+    """9.3: the receipts of the CONTROLs. wanted: (element, the epoch that the chain gives), in the order of the chain -> {hash: leaf}.
+    all_named: nothing is missing that could name another one"""
+    have, leaves = {}, {}
+    for f in files:
+        _, log, logs = found = kernel_log(f["event"], "the receipt of a CONTROL", "control_receipt", kernel, T_CONTROL, 3, chain)
+        need(log["topics"][1] not in have, "control_receipt", "two files for one CONTROL")
+        have[log["topics"][1]] = found, changes_before(logs, f["event"]["logIndex"], kernel)
+    for x, epoch in wanted:
+        tx_hash = unhex(x["txHash"])
+        if tx_hash not in have:
+            S.unver("control_receipt", "control_receipt_missing", "no file for the CONTROL " + x["txHash"])
+            continue
+        (h, log, _), changes = have[tx_hash]
+        need((h["hash"], h["number"]) == (unhex(x["blockHash"]), int(x["blockNumber"])), "control_receipt", "from another block than the core names")
+        need(log["data"][32:] == epoch, "control_receipt", "the CONTROL leads to another epoch")
+        need(changes == x["changes"], "control_receipt", "other changes of the verifiers, or in another order")
+        leaves[tx_hash] = log["data"][:32]
+    need(not all_named or set(have) <= {unhex(x["txHash"]) for x, _ in wanted}, "control_receipt", "a file that no CONTROL in the core or the state asks for")
+    return leaves
+
+
+def changes_before(logs, at, kernel):
+    """the kernel's changes of its verifiers since the CONTROL, or the creation, before this one in the same transaction"""
+    mine = [(i, y) for i, y in enumerate(logs[:at]) if y["address"] == kernel and y["topics"]]
+    since = max([i for i, y in mine if y["topics"][0] in (T_CONTROL, T_CREATED)], default=-1)
+    out = []
+    for i, y in mine:
+        if i > since and y["topics"][0] in (T_ADDED, T_REMOVED):
+            added = y["topics"][0] == T_ADDED
+            need(len(y["topics"]) == 2 and len(y["data"]) == (32 if added else 0), "control_receipt", "a change of another form")
+            who = tohex(y["topics"][1][12:])
+            out.append({"add": who, "codeHash": tohex(y["data"])} if added else {"remove": who})
+    return out
+
+
+def check_unused(v, kernel, leg, tx_hash, leaf, leaves, chain, S):
     """the leg's own replay slot. Another verifier of the kernel can use the same hash for something else, after D"""
     run, ks = v["later"]["legRun"], v["kernel"]
+    need(run is None or leg["kind"] == 1, "state_events", "a later CONTROL is in `epochs`, not in `legRun`")
+    shown = run is not None or (leg["kind"] == 2 and any(unhex(x["txHash"]) == tx_hash for x in v["later"]["epochs"]))
     if ks is not None:
-        need(ks["used"] == ZERO or run is not None, "replay_slot_set", "the leg ran")
-        need(ks["used"] == word(1) or run is None, "replay_slot_set", "a run is shown, and the state does not hold the hash as used")
+        need(ks["used"] == ZERO or shown, "replay_slot_set", "the leg ran")
+        need(ks["used"] == word(1) or not shown, "replay_slot_set", "a run is shown, and the state does not hold the hash as used")
+    other = leaves.get(tx_hash) if leg["kind"] == 2 else None
     if run is not None:
-        x, other = run_of(run, "a later run of the same hash", kernel, T_EXECUTED if leg["kind"] == 1 else T_CONTROL, tx_hash, "state_events", chain, S)
-        need(other != leaf, "replay_slot_set", "the leg itself ran")
-        need(is_later(x, D, v["W"]), "replay_slot_set", "the hash was used by the deciding block")
+        other = run_of(run, "a later run of the same hash", kernel, T_EXECUTED, tx_hash, "state_events", chain, S)[1]
+    need(other != leaf, "replay_slot_set", "the leg itself ran")
 
 
 def check_after(out, views, leg, kernel, chain, D, S):
@@ -339,8 +391,7 @@ def check_after(out, views, leg, kernel, chain, D, S):
             ran = look(v, S, "after_tx", lambda v=v: v["state"].slot(v["state"].account(kernel), keccak(keccak(word(1) + leg["afterTx"]) + word(12))))
             need(ran is None or ran == word(shown), T, "the slot and the events shown disagree")
         if run is not None:
-            x = run_of(run, "the run of afterTx", kernel, T_EXECUTED, leg["afterTx"], T, chain, S)[0]
-            need(is_later(x, D, v["W"]), T, "on the wrong side of the deciding block")
+            run_of(run, "the run of afterTx", kernel, T_EXECUTED, leg["afterTx"], T, chain, S)
 
 
 def read_kernel(st, kernel, leg, tx_hash):
@@ -365,21 +416,24 @@ def is_by(h, D):
     return h["number"] < D["number"] or h["hash"] == D["hash"]
 
 
-def kernel_log(inc, where, reason, kernel, topic0, topics, chain, S):
-    """-> header, log, logs: the event `topic0` of this kernel"""
+def kernel_log(inc, where, reason, kernel, topic0, topics, chain, S=None):
+    """-> header, log, logs: the event `topic0` of this kernel. S: the answer rests on its block. A CONTROL's block is named in the core"""
     h, t, logs = inclusion(inc, where)
     log = logs[inc["logIndex"]]
     need(log["address"] == kernel and log["topics"][:1] == [topic0] and len(log["topics"]) == topics, reason, where + ": not this event of this kernel")
     need(t["chainId"] in (None, chain), "transaction_chain", where)
-    S.rests_on(where, h)
+    if S:
+        S.rests_on(where, h)
     return h, log, logs
 
 
 class History:
-    """the kernel's epochs, the verifier set during each, the block of its creation and of every CONTROL. `before`: CONTROLs in blocks before D"""
+    """the kernel's epochs, the verifier set during each, the block of its creation and of every CONTROL. `before`: CONTROLs in blocks before D.
+    `controls`: the elements with the epoch that each gives"""
 
     def __init__(self, launch, created):
         self.epochs, self.sets, self.before, self.blocks = [ZERO], [(launch + [EMPTY] * 4)[:4]], 0, [created]
+        self.controls = []
 
     def copy(self):
         h = History([], None)
@@ -387,34 +441,29 @@ class History:
         return h
 
 
-def replay(epochs, h, kernel, chain, after, until, S):
+def replay(epochs, h, after, until, S):
     """7.4: CONTROLs in their order. With after=None: those up to D (`until`). Else those after D (`after`), up to W"""
+    h.controls = []
     for x in epochs:
-        tx_hash, epoch, was, at = unhex(x["txHash"]), h.epochs[-1], list(h.sets[-1]), x["event"]["logIndex"]
-        head, log, logs = kernel_log(x["event"], "a CONTROL", "epoch_history", kernel, T_CONTROL, 3, chain, S)
-        new = keccak(epoch + unhex(x["salt"]) + tx_hash)
-        need(log["topics"][1] == tx_hash and log["data"][32:] == new, "epoch_history", "the CONTROL leads to another epoch")
+        now, head = list(h.sets[-1]), {"hash": unhex(x["blockHash"]), "number": int(x["blockNumber"])}
+        S.rests_on("a CONTROL", head)
         need(h.blocks[-1]["number"] <= head["number"], "epoch_history", "the CONTROLs are not in the order of the chain")
         need(is_by(head, until) if after is None else is_later(head, after, until), "epoch_history", "a CONTROL on the wrong side of the deciding block")
         h.blocks.append(head)
         h.before += after is None and head["hash"] != until["hash"]
-        # the kernel's own logs since the CONTROL, or the creation, before this one in the same transaction
-        since = max([i for i in range(at) if logs[i]["address"] == kernel and logs[i]["topics"][:1] in ([T_CONTROL], [T_CREATED])], default=-1)
-        now = list(was)
-        for y in logs[since + 1:at]:
-            if y["address"] != kernel or y["topics"][:1] not in ([T_ADDED], [T_REMOVED]):
-                continue
-            who = y["topics"][1][12:]
-            if y["topics"][0] == T_ADDED:
-                need(all(x[0] != who for x in now), "epoch_history", "a verifier is added that was there")
+        for y in x["changes"]:
+            who = unhex(y["add"] if "add" in y else y["remove"])
+            if "add" in y:
+                need(all(v[0] != who for v in now), "epoch_history", "a verifier is added that was there")
                 need(EMPTY in now, "epoch_history", "a fifth verifier")
-                now[now.index(EMPTY)] = (who, y["data"])
+                now[now.index(EMPTY)] = (who, unhex(y["codeHash"]))
             else:
                 place = next((i for i in range(4) if now[i][0] == who), None)
                 need(place is not None, "epoch_history", "a verifier is removed that was not there")
                 now[place] = EMPTY
-        h.epochs.append(new)
+        h.epochs.append(keccak(h.epochs[-1] + unhex(x["salt"]) + unhex(x["txHash"])))
         h.sets.append(now)
+        h.controls.append((x, h.epochs[-1]))
     return h
 
 
@@ -614,17 +663,24 @@ def follow(steps, row, heights, hashes, S):
     needed |= set(heights)
     need(end[0] in needed or end[0] == start[0], "step_not_needed", "updates after the last one needed")
     need(S.given <= S.read, "step_not_needed", "a segment that no path names")
+    need(set(S.hops) <= S.hopped, "step_not_needed", "a hop that no wrapped step asks for")
+    for r in () if any(x == "step_record_missing" for x, _ in S.unverifiable) else S.records:  # else this file may be the one that lacks a node
+        need(r.covers, "step_not_needed", "a records file that shows no header of a wrapped step")
+        need(r.state.nodes.all_used(), "node_unused", "records")
     return {x: known[x] for x in heights}
 
 
 def judge_steps(v, row):
-    """a step vector: the steps alone, with v["size"] steps in a segment, since no real path has 100 yet"""
+    """a step vector: the steps alone, with v["size"] steps in a segment, since no real path has 100 yet. The records are given without a trie"""
     global SEGMENT
     S, usual = Session(), SEGMENT
+    row = dict(row, checkpoint=v["checkpoint"] or row["checkpoint"])
     S.files = {n: unhex(x) for n, x in v["segments"].items()}
+    S.records, S.hops = [Given(x) for x in v["records"]], {(x["from"], x["to"]): x["steps"] for x in v["hops"]}
     try:
         SEGMENT = v["size"]
         shape(v["steps"], STEPS)
+        shape([x["steps"] for x in v["hops"]], [[STEP]])
         heights = sorted(v["named"], key=int)
         follow(v["steps"], row, [int(h) for h in heights], [unhex(v["named"][h]) for h in heights], S)
     except Refused as e:
@@ -632,6 +688,21 @@ def judge_steps(v, row):
     finally:
         SEGMENT = usual
     return ("unverifiable", S.unverifiable[0][0]) if S.unverifiable else ("verified", None)
+
+
+class Given:
+    """one record of a light client, in a step vector"""
+
+    def __init__(self, x):
+        self.x, self.covers = x, False
+        self.state = State(None, Nodes([], ""))
+
+    def header(self, row, height):
+        x = self.x
+        if int(x["height"]) != height:
+            return None
+        self.covers = True
+        return row["lightClientCodeHash"], (unhex(x["headerHash"]), unhex(x["nextValidatorsHash"]), int(x["seconds"]), x["nanos"])
 
 
 def walk(path, row, up, at, S):
@@ -646,7 +717,7 @@ def walk(path, row, up, at, S):
         root = a if root is None else root
         need(a == at[0], "step_chain_gap", "a step from %d, after header %d" % (a, at[0]))
         need(b > a, "step_statement", "height")
-        at = b, (check_step if s["kind"] == "direct" else claimed_step)(s, row, at[1], backfill, S)
+        at = b, (check_step if s["kind"] == "direct" else wrapped_step)(s, row, at[1], backfill, S)
         if not backfill:
             up.update([at])
     need(at is not None and int(path["to"]) == at[0], "step_not_needed", "the path does not end at its `to`")
@@ -672,11 +743,50 @@ def all_steps(path, row, S):
     yield from path["rest"]
 
 
-def claimed_step(s, row, start, backfill, S):
-    """a wrapped step: the file says what the light client stored. How that is proved is not settled (13), so nothing that rests on it is verified"""
-    S.unver("headers", "step_hop_missing", "nothing proves the wrapped step to header %s" % s["to"])
-    need((int(s["seconds"]), s["nanos"]) > start[2:], "step_statement", "time")
-    return (unhex(s["headerHash"]), unhex(s["nextValidatorsHash"]), int(s["seconds"]), s["nanos"])
+class Record:
+    """a `records` file: the light client's storage at some final block, for one or more wrapped steps"""
+
+    def __init__(self, add, S):
+        W = read_header(add["block"], "records.block")
+        S.rests_on("the block of a records file", W)
+        self.state, self.covers = State(W["state"], Nodes(add["nodes"], "records")), False
+
+    def header(self, row, height):
+        """-> code hash, header, or None where this file does not show that height"""
+        was = set(self.state.nodes.used)
+        try:
+            got = read_headers(self.state, row, [height])
+        except Missing:
+            self.state.nodes.used = was
+            return None
+        except (ValueError, TypeError, IndexError) as e:
+            raise Refused("state_form", "records: " + str(e))
+        self.covers = True
+        return got["code"], got[height]
+
+
+def wrapped_step(s, row, start, backfill, S):
+    """a wrapped step states a header. A hop of direct steps proves it from the header before it, and the light client holds it"""
+    end = (unhex(s["headerHash"]), unhex(s["nextValidatorsHash"]), int(s["seconds"]), s["nanos"])
+    need(end[2:] > start[2:], "step_statement", "time")
+    shown = [x for x in (r.header(row, int(s["to"])) for r in S.records) if x is not None]
+    if not shown:
+        S.unver("headers", "step_record_missing", "nothing shows that the light client holds header " + s["to"])
+    for code, header in shown:
+        need(code == row["lightClientCodeHash"], "light_client_code", "records")
+        need(header == end, "step_record", "the light client holds another header at %s, or none" % s["to"])
+    S.hopped.add((s["from"], s["to"]))
+    steps = S.hops.get((s["from"], s["to"]))
+    if not steps:
+        S.unver("headers", "step_hop_missing", "nothing proves the way from %s to %s" % (s["from"], s["to"]))
+        return end
+    at = int(s["from"]), start
+    for p in steps:
+        need(p["kind"] == "direct", "step_statement", "a wrapped step in a hop")
+        need(int(p["from"]) == at[0], "step_chain_gap", "in the hop to " + s["to"])
+        at = int(p["to"]), check_step(p, row, at[1], False, S)
+    need(at == (int(s["to"]), end), "step_hop", "the proofs end at another header than the step")
+    return end
 
 
 def check_statement(pv, row, chain, principal, account_id, tx_hash, entry_hash, ran):
@@ -705,18 +815,19 @@ def check_statement(pv, row, chain, principal, account_id, tx_hash, entry_hash, 
 def check_step(s, row, start, backfill, S):
     raw = unhex(s["publicValues"])
     agg = len(raw) == 480 and row["aggProgramA"] is not None and not backfill
-    need(agg or len(raw) == 512, "public_values_length", "step")
+    need(agg or len(raw) == 512, "step_statement", "the length of the public values")
     w = words(raw)
     n = [int.from_bytes(x, "big") for x in w]
     need(w[0] == (AGG_1 if agg else STEP_3), "step_statement", "statement")
     need(n[1] == (1 if agg else 3), "step_statement", "version")
-    need(tohex(w[2]) == row["chainIdHash"], "chain_id_hash", "step")
+    need(tohex(w[2]) == row["chainIdHash"], "step_statement", "another partition")
     need((n[3], n[8]) == (int(s["from"]), int(s["to"])), "step_statement", "heights")
     need((w[4], w[5], n[6], n[7]) == start, "step_statement", "it does not start at the stored header")
+    need(n[8] > n[3], "step_statement", "height")
     need((n[11], n[12]) > (n[6], n[7]) and n[11] <= U64 and n[12] < 10 ** 9, "step_statement", "time")
     need(agg or n[15] >= 1, "step_statement", "item count")
-    need(not backfill or n[15] == 1, "step_statement", "a backfill of more than one item")
-    need((s["programA"], s["programB"]) == ((row["aggProgramA"], row["aggProgramB"]) if agg else (row["stepProgramA"], row["stepProgramB"])), "program_id", "step")
+    need(agg or not backfill or n[15] == 1, "step_statement", "a backfill of more than one item")
+    need((s["programA"], s["programB"]) == ((row["aggProgramA"], row["aggProgramB"]) if agg else (row["stepProgramA"], row["stepProgramB"])), "step_statement", "other programs")
     both_stacks(unhex(s["programA"]), unhex(s["programB"]), raw, s["proofA"] and unhex(s["proofA"]), s["proofB"] and unhex(s["proofB"]), "step")
     return (w[9], w[10], n[11], n[12])
 
@@ -746,12 +857,12 @@ def verify(raw, lst, trusted_blocks=(), require=(), release_source="embedded", f
             need(isinstance(a, dict) and isinstance(a.get("kind"), str), "format", "addition")
             need(a["kind"] in ADDITIONS, "addition_unknown", a["kind"][:40])
             shape(a, ADDITIONS[a["kind"]], "addition")
-            need(unhex(a["core"]) == sha256(core_raw), "addition_core")
+            need("core" not in a or unhex(a["core"]) == sha256(core_raw), "addition_core")
             need(a["kind"] != "state" or v["outcome"]["status"] == "not_executed", "addition_core", "a state for a leg that ran")
-            key = (a["kind"], a["block"]) + ((a["level"],) if a["kind"] == "finality" else ())
+            key = (a["kind"],) + ADDITION_KEY[a["kind"]](a)
             need(key > last, "format", "additions are not in order, or one is there twice")
             last = key
-        verify_core(v, lst, S, [a for a in adds if a["kind"] == "state"])
+        verify_core(v, lst, S, {k: [a for a in adds if a["kind"] == k] for k in ADDITIONS})
         chain = int(v["leg"]["chainId"])
         # ---- 14 finality
         final = {}

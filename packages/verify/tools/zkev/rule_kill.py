@@ -111,19 +111,33 @@ ALTERED = [
     ("the block of the state need not be known", 'S.rests_on("the block of the state", W)', "pass"),
     ("the block of the first proof need not be known", 'S.rests_on("the first proof", h)', "pass"),
     ("the block of a kernel event need not be known", "    S.rests_on(where, h)\n", ""),
-    ("a wrapped step is believed", 'S.unver("headers", "step_hop_missing", "nothing proves the wrapped step to header %s" % s["to"])', "pass"),
+    ("a wrapped step without a hop is believed", '        S.unver("headers", "step_hop_missing", "nothing proves the way from %s to %s" % (s["from"], s["to"]))\n', ""),
+    ("a wrapped step without a record is believed", 'S.unver("headers", "step_record_missing", "nothing shows that the light client holds header " + s["to"])', "pass"),
+    ("a hop may start at any header", 'need(int(p["from"]) == at[0], "step_chain_gap", "in the hop to " + s["to"])\n        at = int(p["to"]), check_step(p, row, at[1], False, S)',
+     'w_ = words(unhex(p["publicValues"]))\n        at = int(p["to"]), check_step(p, row, (w_[4], w_[5], int.from_bytes(w_[6], "big"), int.from_bytes(w_[7], "big")), False, S)'),
+    ("a hop may end at another header of that height", 'at == (int(s["to"]), end), "step_hop"', 'at[0] == int(s["to"]), "step_hop"'),
+    ("a hop of one item only", "check_step(p, row, at[1], False, S)", "check_step(p, row, at[1], True, S)"),
+    ("the record of a wrapped step is not compared whole", 'need(header == end, "step_record"', 'need(header is not None and header[0] == end[0], "step_record"'),
+    ("the block of a records file need not be known", 'S.rests_on("the block of a records file", W)', "pass"),
+    ("the block of a CONTROL need not be known", 'S.rests_on("a CONTROL", head)', "pass"),
+    ("a CONTROL without its receipt is believed", '            S.unver("control_receipt", "control_receipt_missing", "no file for the CONTROL " + x["txHash"])\n', ""),
+    ("the changes of a CONTROL are compared without their order", "need(changes == x[\"changes\"]", "need(sorted(map(str, changes)) == sorted(map(str, x[\"changes\"]))"),
+    ("the changes of a CONTROL are not compared", "need(changes == x[\"changes\"]", "need(True"),
+    ("the number of a CONTROL's block is not compared", '(h["hash"], h["number"]) == (unhex(x["blockHash"]), int(x["blockNumber"]))', 'h["hash"] == unhex(x["blockHash"])'),
+    ("a later CONTROL under the hash of the leg needs no other leaf", 'other = leaves.get(tx_hash) if leg["kind"] == 2 else None', "other = None"),
+    ("a run may be shown for a CONTROL leg", 'need(run is None or leg["kind"] == 1, "state_events"', 'need(True, "state_events"'),
     ("a missing segment is passed over", 'S.unver("headers", "segment_missing", "no file for segment " + str(e))', "pass"),
     ("a backfill may start above the updates", 'need(a in up, "step_chain_gap", "the update path has no header %d" % a)', "pass"),
     ("the start of a backfill is not needed", "            needed.add(root)\n", ""),
     ("the next validators are not compared", "(w[4], w[5], n[6], n[7]) == start", "(w[4], n[6], n[7]) == start[:1] + start[2:]"),
     ("the nanoseconds are not compared", "(w[4], w[5], n[6], n[7]) == start", "(w[4], w[5], n[6]) == start[:3]"),
-    ("a backfill of any number of items", "need(not backfill or n[15] == 1", "need(not backfill or n[15] >= 1"),
+    ("a backfill of any number of items", "or not backfill or n[15] == 1", "or not backfill or n[15] >= 1"),
     ("an aggregate by backfill", ' is not None and not backfill\n', " is not None\n"),
     ("a run of afterTx may be shown although its slot is empty", "ran == word(shown), T,", "ran == word(shown) or (shown and ran == ZERO), T,"),
     ("any run explains afterTx", 'x = run_of(out["afterRun"], "the run of afterTx", kernel, T_EXECUTED, leg["afterTx"], T, chain, S)[0]',
      'x = kernel_log(out["afterRun"], "", T, kernel, T_EXECUTED, 3, chain, S)[0]'),
-    ("a run explains the slot of a CONTROL", 'kernel, T_EXECUTED if leg["kind"] == 1 else T_CONTROL, tx_hash, "state_events"', 'kernel, T_EXECUTED, tx_hash, "state_events"'),
-    ("a CONTROL explains the slot of a run", 'kernel, T_EXECUTED if leg["kind"] == 1 else T_CONTROL, tx_hash, "state_events"', 'kernel, T_CONTROL, tx_hash, "state_events"'),
+    ("a CONTROL explains the slot of a run", 'kernel, T_EXECUTED, tx_hash, "state_events"', 'kernel, T_CONTROL, tx_hash, "state_events"'),
+    ("a later CONTROL explains the slot of a run", 'run is not None or (leg["kind"] == 2 and any(', 'run is not None or (any('),
     ("the replay slot of the other kind", "used(leg[\"kind\"], tx_hash)", "used(1, tx_hash)"),
     ("a later proof may be for another hash", '    need(log["topics"][1] == tx_hash, reason, "transaction hash")\n    nxt', "    nxt"),
     ("the next log may be of another contract", 'nxt["address"] == anchor and ', ""),
@@ -134,8 +148,8 @@ ALTERED = [
     ("equal times are refused", "    now = dead(D", '    need(parent["timestamp"] < D["timestamp"], "canonical_choice", "equal times")\n    now = dead(D'),
     ("a run of the other kind under the same hash", "need(log[\"topics\"][:1] == [T_EXECUTED if leg[\"kind\"] == 1 else T_CONTROL] and len(log[\"topics\"]) == 3",
      "need(log[\"topics\"][0] in (T_EXECUTED, T_CONTROL) and len(log[\"topics\"]) == 3"),
-    ("a new verifier goes to the end of the list", 'now[now.index(EMPTY)] = (who, y["data"])', 'now = [x for x in now if x != EMPTY] + [(who, y["data"])]\n                now += [EMPTY] * (4 - len(now))'),
-    ("all additions, then all removals", "for y in logs[since + 1:at]:", 'for y in sorted(logs[since + 1:at], key=lambda y: y["topics"][:1] == [T_REMOVED]):'),
+    ("a new verifier goes to the end of the list", 'now[now.index(EMPTY)] = (who, unhex(y["codeHash"]))', 'now = [x for x in now if x != EMPTY] + [(who, unhex(y["codeHash"]))]\n                now += [EMPTY] * (4 - len(now))'),
+    ("all additions, then all removals", 'for y in x["changes"]:', 'for y in sorted(x["changes"], key=lambda y: "remove" in y):'),
     ("the verifiers are compared without their order", 'need(ks["set"] == h.sets[-1]', 'need(sorted(ks["set"]) == sorted(h.sets[-1])'),
     ("only the first state is checked", 'for a in adds]\n        need(parent', "for a in adds[:1]]\n        need(parent"),
     ("a state on a leg that ran is allowed", 'a["kind"] != "state" or v["outcome"]["status"] == "not_executed"', "True"),
@@ -147,10 +161,16 @@ for name, old, new in ALTERED:
     m.__file__ = os.path.join(HERE, "zkev_ref.py")
     exec(compile(source.replace(old, new), "zkev_ref_cut.py", "exec"), m.__dict__)
     m._cache = ref._cache
-    changed = [(v["name"], r) for v in vectors for r in [run(v, m)] if r != base[v["name"]] and r[0] != "no answer"]
+    changed = []
+    for v in sorted(vectors, key=lambda v: "base" in v):  # the short ones first. Three that change are enough
+        r = run(v, m)
+        if r != base[v["name"]] and r[0] != "no answer":
+            changed.append((v["name"], r))
+        if len(changed) == 3:
+            break
     state = "killed" if changed else "unkilled"
     count[state] += 1
-    print("%-9s altered: %s | %d vectors | %s" % (state, name, len(changed), changed[0] if changed else ""))
+    print("%-9s altered: %s | %d vectors or more | %s" % (state, name, len(changed), changed[0] if changed else ""), flush=True)
 
 # bn254.py: every `if` that ends in a refusal, an error or False, and every `not` check of a point, made never true. Judged on the pairs.
 import bn254  # noqa: E402

@@ -12,6 +12,12 @@
   "verdict": "refused"
  },
  {
+  "name": "control_receipt",
+  "section": "9.3",
+  "rule": "the receipt of a CONTROL shows another block, epoch or changes than the core and the state give, is no CONTROL of this kernel, is there twice, or nobody asks for it",
+  "verdict": "refused"
+ },
+ {
   "name": "addition_unknown",
   "section": "9",
   "rule": "a kind of addition this version does not know",
@@ -188,7 +194,7 @@
  {
   "name": "epoch_history",
   "section": "7.4, 9.2",
-  "rule": "the list of CONTROLs does not lead to the kernel's epoch and its four verifier places, or an element of it, or a later proof, is wrong or on the wrong side of the deciding block",
+  "rule": "the list of CONTROLs does not lead to the kernel's epoch and its four verifier places, or an element of it, or an event of `later`, is on the wrong side of the deciding block",
   "verdict": "refused"
  },
  {
@@ -212,7 +218,7 @@
  {
   "name": "after_tx_unproven",
   "section": "7.4, 9.2",
-  "rule": "the run of `afterTx` is not this kernel's event for it, is not shown, or is on the wrong side of the deciding block",
+  "rule": "the run of `afterTx` is not this kernel's event for it, is not shown, or is shown by the deciding block and comes after it",
   "verdict": "refused"
  },
  {
@@ -259,7 +265,7 @@
  },
  {
   "name": "light_client_code",
-  "section": "9.2",
+  "section": "9.2, 9.4",
   "rule": "other code at the light client address",
   "verdict": "refused"
  },
@@ -295,8 +301,8 @@
  },
  {
   "name": "chain_id_hash",
-  "section": "6.1, 6.4",
-  "rule": "a header of another partition",
+  "section": "6.1",
+  "rule": "the statement is for another partition",
   "verdict": "refused"
  },
  {
@@ -354,12 +360,6 @@
   "verdict": "refused"
  },
  {
-  "name": "public_values_length",
-  "section": "6.4",
-  "rule": "a step statement of another length",
-  "verdict": "refused"
- },
- {
   "name": "public_values_mismatch_between_stacks",
   "section": "12",
   "rule": "a pair of proof files with different public values",
@@ -373,8 +373,8 @@
  },
  {
   "name": "program_id",
-  "section": "6.3",
-  "rule": "not the program of the release",
+  "section": "6.3, 12",
+  "rule": "a pair of proof files for programs that belong to no release",
   "verdict": "refused"
  },
  {
@@ -428,13 +428,25 @@
  {
   "name": "step_statement",
   "section": "6.4",
-  "rule": "a step with a wrong value",
+  "rule": "a step with a wrong value, length, partition or program, or a step in a hop that is not direct",
   "verdict": "refused"
  },
  {
   "name": "step_not_needed",
   "section": "6.4",
-  "rule": "a path, the end of the updates, or a segment that no named height needs, or a path that ends at another height than its `to`",
+  "rule": "a path, the end of the updates, a segment, a hop or a records file that nothing needs, or a path that ends at another height than its `to`",
+  "verdict": "refused"
+ },
+ {
+  "name": "step_record",
+  "section": "6.4, 9.4",
+  "rule": "the light client holds another header than the wrapped step states, or none",
+  "verdict": "refused"
+ },
+ {
+  "name": "step_hop",
+  "section": "6.4, 9.5",
+  "rule": "the proofs of a hop end at another header than the wrapped step states",
   "verdict": "refused"
  },
  {
@@ -445,7 +457,7 @@
  },
  {
   "name": "segment_hash",
-  "section": "6.4, 9.3",
+  "section": "6.4, 9.6",
   "rule": "a segment file under the name of another",
   "verdict": "refused"
  },
@@ -529,14 +541,26 @@
  },
  {
   "name": "segment_missing",
-  "section": "6.4, 9.3",
+  "section": "6.4, 9.6",
   "rule": "nobody gave the file of a segment",
   "verdict": "unverifiable"
  },
  {
+  "name": "control_receipt_missing",
+  "section": "9.3",
+  "rule": "nobody gave the receipt of a CONTROL",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "step_record_missing",
+  "section": "6.4, 9.4",
+  "rule": "nothing shows that the light client holds the header of a wrapped step",
+  "verdict": "unverifiable"
+ },
+ {
   "name": "step_hop_missing",
-  "section": "6.4, 13",
-  "rule": "a wrapped step, and nothing that proves it. No form of that proof is settled yet",
+  "section": "6.4, 9.5",
+  "rule": "no proofs lead to the header of a wrapped step",
   "verdict": "unverifiable"
  },
  {

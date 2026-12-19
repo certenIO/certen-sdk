@@ -184,27 +184,48 @@ def receipt_for(h, label):
     return {"anchor": tohex(x), "entries": entries}
 
 
-# ------------------------------------------------------------------ a core with its state, as one object to work on
+# ------------------------------------------------------------------ a core with its files, as one object to work on
 LATER = ("afterRun", "epochs", "legRun", "proofs")
 PARTS = ("block", "nodes") + LATER
+BESIDE = ("state", "controls", "hops", "records")
 
 
 def view(x):
-    """a core or a file with one state addition -> the core's fields, and `state`: the fields of the addition, or None"""
+    """a core or a file -> the core's fields, and beside them `state`: the fields of the one state addition, or None; `controls`: {transaction
+    hash: Inclusion}; `hops`: [{from, steps, to}]; `records`: [{block, nodes}]"""
     if x["format"] == "zkev/1":
-        return dict(x, state=None)
-    (a,) = x["additions"]
-    return dict(x["core"], state=dict(a["later"], block=a["block"], nodes=a["nodes"]))
+        return dict(x, state=None, controls={}, hops=[], records=[])
+    of = lambda kind: [a for a in x["additions"] if a["kind"] == kind]
+    state = [dict(a["later"], block=a["block"], nodes=a["nodes"]) for a in of("state")]
+    assert len(state) < 2, "more than one state"
+    return dict(x["core"], state=state[0] if state else None, controls={tx_of_control(a["event"]): a["event"] for a in of("control")},
+                hops=[{k: a[k] for k in ("from", "steps", "to")} for a in of("hop")], records=[{k: a[k] for k in ("block", "nodes")} for a in of("records")])
+
+
+def tx_of_control(event):
+    return tohex(ref.inclusion(event, "")[2][event["logIndex"]]["topics"][1])
 
 
 def emit(v):
-    """the other way. The addition names the core as it is now"""
-    core = {k: x for k, x in v.items() if k != "state"}
-    st = v.get("state")
-    if st is None:
+    """the other way. The additions name the core as it is now"""
+    core = {k: x for k, x in v.items() if k not in BESIDE}
+    st, name = v.get("state"), tohex(sha256(canonical(core)))
+    add = lambda kind, **k: dict(k, format="zkev-add/1", kind=kind)
+    out = [add("control", event=e) for e in v.get("controls", {}).values()] + [add("hop", **h) for h in v.get("hops", [])]
+    out += [add("records", core=name, **r) for r in v.get("records", [])]
+    if st is not None:
+        out.append(add("state", core=name, block=st["block"], nodes=st["nodes"], later={k: x for k, x in st.items() if k not in ("block", "nodes")}))
+    if not out:
         return core
-    return {"additions": [dict(block=st["block"], nodes=st["nodes"], later={k: x for k, x in st.items() if k not in ("block", "nodes")},
-                               core=tohex(sha256(canonical(core))), format="zkev-add/1", kind="state")], "core": core, "format": "zkev-file/1", "segments": []}
+    return {"additions": sorted(out, key=place), "core": core, "format": "zkev-file/1", "segments": []}
+
+
+def place(a):
+    """where an addition stands in a file"""
+    try:
+        return (a["kind"],) + ref.ADDITION_KEY[a["kind"]](a)
+    except (ValueError, TypeError, KeyError):  # a file made wrong on purpose
+        return (a["kind"],)
 
 
 def all_steps(steps):
@@ -219,8 +240,6 @@ def asked(raw, lst):
 
 # a true state on a leg that ran: the form does not allow it (9.2)
 REFUSED = ("executed-with-state-cfdc0555",)
-# true files with a wrapped step: their form waits for C07 draft 6 (13)
-WAITING = ("executed-wrapped-step-cfdc0555", "not-executed-window-wrapped-step-cfdc0555")
 
 
 # ------------------------------------------------------------------ the builder
@@ -319,7 +338,7 @@ class Sim:
         ours = {(H(self.row["adapter"]), H(self.row["adapterCodeHash"]))}
         one = lambda address, topic0, second, a, b: next((inclusion(i16(x["blockNumber"]), x["transactionHash"], address, topic0, second)
                                                           for x in self.logs(address, topic0, b, second) if i16(x["blockNumber"]) > a), None)
-        epochs, later = [], {"block": tohex(header_rlp(end)), "epochs": [], "proofs": [], "afterRun": None, "legRun": None}
+        controls, epochs, later = {}, [], {"block": tohex(header_rlp(end)), "epochs": [], "proofs": [], "afterRun": None, "legRun": None}
         after = created = event = None
         if executed:
             topic0 = ref.T_EXECUTED if leg["kind"] == 1 else ref.T_CONTROL
@@ -329,16 +348,18 @@ class Sim:
         else:
             created = one(kernel, ref.T_CREATED, None, -1, D)
             h = ref.History(launch, ref.inclusion(created, "")[0])
-            later["legRun"] = one(kernel, ref.T_EXECUTED if leg["kind"] == 1 else ref.T_CONTROL, tx_hash, D, W)
+            later["legRun"] = one(kernel, ref.T_EXECUTED, tx_hash, D, W) if leg["kind"] == 1 else None
             chosen = None
             for side, a, b, args in ((epochs, -1, D, (None, at_D)), (later["epochs"], D, W, (at_D, at_W))):
                 for log in self.logs(kernel, ref.T_CONTROL, b):
                     if i16(log["blockNumber"]) <= a:
                         continue
                     call, x = H(rpc("eth_getTransactionByHash", log["transactionHash"])["input"]), H(log["topics"][1])
-                    side.append({"salt": tohex(call[4 + 7 * 32:4 + 8 * 32]), "txHash": tohex(x),
-                                 "event": inclusion(i16(log["blockNumber"]), log["transactionHash"], kernel, ref.T_CONTROL, x)})
-                    ref.replay(side[-1:], h, kernel, CHAIN, *args, ref.Session())
+                    e = controls[tohex(x)] = inclusion(i16(log["blockNumber"]), log["transactionHash"], kernel, ref.T_CONTROL, x)
+                    side.append({"blockHash": log["blockHash"], "blockNumber": str(i16(log["blockNumber"])), "salt": tohex(call[4 + 7 * 32:4 + 8 * 32]),
+                                 "txHash": tohex(x), "changes": ref.changes_before(ref.inclusion(e, "")[2], e["logIndex"], kernel)})
+                    ref.replay(side[-1:], h, *args, ref.Session())
+                    assert tohex(h.epochs[-1]) == "0x" + log["data"][66:], "the epoch"
                 chosen = chosen or h.sets[h.epochs.index(leg["epoch"]) if leg["epoch"] in h.epochs else -1]
             listed = bool(ours & set(chosen))
             if leg["afterTx"] != bytes(32) and reason != "epoch_moved":
@@ -348,14 +369,15 @@ class Sim:
         found = listed and one(anchor, ref.T_PROVEN, tx_hash, -1, D)
         status = "proven_on_chain" if found else "not_proven_on_chain" if not executed and ref.all_ours(chosen, ours) else "verifier_not_in_release"
         auth = {"status": status, "adapter": None, "anchor": None, "lightClient": None, "event": None, "steps": None, "accumulateReceipt": None}
-        known = []
+        known, hops, held = [], [], []  # held: the headers of wrapped steps
         if found:
             auth.update({k: self.row[k] for k in ("adapter", "anchor", "lightClient")})
             auth["event"] = found
             logs = ref.inclusion(found, "")[2]
             d, g = words(logs[found["logIndex"]]["data"]), words(logs[found["logIndex"] + 1]["data"])
             heights = [int.from_bytes(x, "big") for x in (d[1], g[0], g[2])]
-            auth["steps"] = self.steps(heights, D)
+            auth["steps"], hops = self.steps(heights, D)
+            held = [int(x["to"]) for x in all_steps(auth["steps"]) if x["kind"] == "wrapped"]
             known = set(heights)
             s2 = H(rpc("eth_getStorageAt", self.row["lightClient"], tohex(plus(keccak(word(heights[0]) + word(3)), 2)), "latest"))
             time = int.from_bytes(s2[24:], "big")
@@ -381,20 +403,28 @@ class Sim:
              "authorization": auth,
              "outcome": {"status": "executed" if executed else "not_executed", "reason": reason, "block": tohex(header_rlp(head)),
                          "parent": None if executed else tohex(header_rlp(before)), "event": event, "created": created, "epochs": epochs, "afterRun": after},
-             "state": later if state else None}
-        if state:
+             "state": later if state else None, "controls": controls, "hops": hops, "records": []}
+        if state or held:
             root, store = self.dump(W)
-            rec = Recorder(store, None)
-            walk(State(root, rec))
             old = header_rlp(end)
             new = rlp_decode(old)
             new[3] = root
-            later["nodes"] = rec.nodes()
-            c = json.loads(canonical(c).replace(old.hex().encode(), rlp_encode(new).hex().encode()))
+
+            def nodes(f):
+                rec = Recorder(store, None)
+                f(State(root, rec))
+                return rec.nodes()
+            if state:
+                later["nodes"] = nodes(walk)
+            if held:
+                c["records"] = [{"block": later["block"], "nodes": nodes(lambda st: ref.read_headers(st, self.row, held))}]
+            new = rlp_encode(new)
+            for x, y in ((old, new), (keccak(old), keccak(new))):  # the events in that block move with it
+                c = json.loads(canonical(c).replace(x.hex().encode(), y.hex().encode()))
         done = emit(c)
-        self.world = self.chain(W, c["state"]["block"] if state else None)
+        self.world = self.chain(W, tohex(new) if state or held else None)
         r = ref.verify(canonical(done), self.lst, asked(canonical(done), self.lst))
-        assert r["verdict"] == "verified" or (executed and state and r["reason"] == "addition_core") or r["reason"] == "step_hop_missing", (r["reason"], r["detail"])
+        assert r["verdict"] == "verified" or (executed and state and r["reason"] == "addition_core"), (r["reason"], r["detail"])
         return done
 
     def chain(self, W, shown):
@@ -410,9 +440,10 @@ class Sim:
         return [H(rpc("eth_getStorageAt", tohex(kernel), hex(i), hex(block))) for i in range(2, 6)]
 
     def steps(self, heights, D):
-        """C7: the path of updates up to the last one needed, and a path for each named height that was backfilled"""
+        """C7: the path of updates up to the last one needed, and a path for each named height that was backfilled -> steps, hops. The proofs of a
+        wrapped step are in the call data of the forwarder that brought them"""
         lc = H(self.row["lightClient"])
-        by, checkpoint = {}, int(self.row["checkpoint"]["height"])
+        by, hop, checkpoint = {}, {}, int(self.row["checkpoint"]["height"])
         head = checkpoint
         ev = sorted(rpc("eth_getLogs", {"address": tohex(lc), "fromBlock": "0x0", "toBlock": hex(D)}), key=lambda x: (i16(x["blockNumber"]), i16(x["logIndex"])))
         t_back = keccak(b"HeaderBackfilled(uint64,uint64,bytes32,bytes32,uint64,uint32,bytes32,bytes32)")
@@ -428,10 +459,13 @@ class Sim:
             d = words(H(x["data"]))
             s = {"kind": "wrapped", "from": str(a), "to": str(h), "headerHash": tohex(d[0]), "nextValidatorsHash": tohex(d[1]),
                  "seconds": str(int.from_bytes(d[2], "big")), "nanos": int.from_bytes(d[3], "big")}
-            if args:
+            proven = args or step_args(dict(t, to=lc, input=t["input"][32:]), lc, self.row)
+            if proven:
+                args, plain = proven, args is not None
                 ids = ("aggProgramA", "aggProgramB") if len(args[0]) == 480 else ("stepProgramA", "stepProgramB")
-                s = {"kind": "direct", "from": str(a), "to": str(h), "programA": self.row[ids[0]], "programB": self.row[ids[1]],
+                x = {"kind": "direct", "from": str(a), "to": str(h), "programA": self.row[ids[0]], "programB": self.row[ids[1]],
                      "proofA": tohex(args[1]), "proofB": tohex(args[2]), "publicValues": tohex(args[0])}
+                s, hop[a, h] = (x, None) if plain else (s, x)
             by[h] = s, t0 == t_back
 
         def path(h, back):
@@ -444,7 +478,8 @@ class Sim:
             return at, {"rest": out, "segments": [], "to": str(h)}
         backfills = [path(h, True) for h in sorted(set(heights)) if h in by and by[h][1]]
         ends = [h for h in heights if h not in by or not by[h][1]] + [at for at, _ in backfills]
-        return {"backfills": [p for _, p in backfills], "updates": path(max(ends), False)[1]}
+        out = {"backfills": [p for _, p in backfills], "updates": path(max(ends), False)[1]}
+        return out, [{"from": x["from"], "steps": [hop[int(x["from"]), int(x["to"])]], "to": x["to"]} for x in all_steps(out) if x["kind"] == "wrapped"]
 
 
 # calldata = 32 bytes target, then the call data for it
@@ -532,7 +567,10 @@ def run(sim, out):
                     sim.send([h])
             if runs:
                 sim.send([stop["cfdc"]])
-                save(name, sim.core(CFDC, i16(rpc("eth_blockNumber"))))
+                D = i16(rpc("eth_blockNumber"))
+                if step:  # the record of the header is shown at a later block
+                    sim.mine(sim.h[stop["cfdc"]]["ts"] + 2)
+                save(name, sim.core(CFDC, D))
             else:  # nobody runs the leg
                 sim.mine(end_cfdc)
                 save(name, sim.core(CFDC, sim.mine(end_cfdc + 2), "window_passed"))
