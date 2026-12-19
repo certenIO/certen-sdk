@@ -1,0 +1,277 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "certen-release-list/1",
+ "description": "ZKEV1.md section 5. Written by tools/zkev/gen_release.py from records.",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "format",
+  "releases"
+ ],
+ "properties": {
+  "format": {
+   "const": "certen-release-list/1"
+  },
+  "releases": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "deployments",
+     "effectAsserter",
+     "id",
+     "kernels",
+     "validFrom"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[ -~]{0,4096}$"
+     },
+     "validFrom": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,77})$"
+     },
+     "deployments": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "adapter",
+        "adapterCodeHash",
+        "aggProgramA",
+        "aggProgramB",
+        "allowedExecutorVersions",
+        "anchor",
+        "anchorCodeHash",
+        "chainId",
+        "chainIdHash",
+        "checkpoint",
+        "intentProgramA",
+        "intentProgramB",
+        "lightClient",
+        "lightClientCodeHash",
+        "minHeaderHeight",
+        "partition",
+        "requiredFlags",
+        "stepProgramA",
+        "stepProgramB",
+        "verifierA",
+        "verifierACodeHash",
+        "verifierB",
+        "verifierBCodeHash"
+       ],
+       "properties": {
+        "adapter": {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{40}$"
+        },
+        "anchor": {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{40}$"
+        },
+        "lightClient": {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{40}$"
+        },
+        "verifierA": {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{40}$"
+        },
+        "verifierB": {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{40}$"
+        },
+        "adapterCodeHash": {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{64}$"
+        },
+        "anchorCodeHash": {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{64}$"
+        },
+        "lightClientCodeHash": {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{64}$"
+        },
+        "verifierACodeHash": {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{64}$"
+        },
+        "verifierBCodeHash": {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{64}$"
+        },
+        "chainIdHash": {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{64}$"
+        },
+        "intentProgramA": {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{64}$"
+        },
+        "intentProgramB": {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{64}$"
+        },
+        "stepProgramA": {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{64}$"
+        },
+        "stepProgramB": {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{64}$"
+        },
+        "aggProgramA": {
+         "anyOf": [
+          {
+           "type": "null"
+          },
+          {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          }
+         ]
+        },
+        "aggProgramB": {
+         "anyOf": [
+          {
+           "type": "null"
+          },
+          {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          }
+         ]
+        },
+        "chainId": {
+         "type": "string",
+         "pattern": "^(0|[1-9][0-9]{0,77})$"
+        },
+        "partition": {
+         "type": "string",
+         "pattern": "^[ -~]{0,4096}$"
+        },
+        "minHeaderHeight": {
+         "type": "string",
+         "pattern": "^(0|[1-9][0-9]{0,77})$"
+        },
+        "requiredFlags": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 29
+        },
+        "allowedExecutorVersions": {
+         "type": "array",
+         "items": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 255
+         },
+         "minItems": 1
+        },
+        "checkpoint": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "headerHash",
+          "height",
+          "nextValsHash",
+          "timeNanos",
+          "timeSeconds"
+         ],
+         "properties": {
+          "height": {
+           "type": "string",
+           "pattern": "^(0|[1-9][0-9]{0,77})$"
+          },
+          "headerHash": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "nextValsHash": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "timeSeconds": {
+           "type": "string",
+           "pattern": "^(0|[1-9][0-9]{0,77})$"
+          },
+          "timeNanos": {
+           "type": "string",
+           "pattern": "^(0|[1-9][0-9]{0,77})$"
+          }
+         }
+        }
+       }
+      },
+      "minItems": 1
+     },
+     "effectAsserter": {
+      "type": "null"
+     },
+     "kernels": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "controlHashOffsets",
+        "creationCode",
+        "creationHash",
+        "deployer",
+        "principalHashOffsets",
+        "runtimeCode",
+        "salt"
+       ],
+       "properties": {
+        "creationCode": {
+         "type": "string",
+         "pattern": "^0x([0-9a-f]{2})*$"
+        },
+        "creationHash": {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{64}$"
+        },
+        "runtimeCode": {
+         "type": "string",
+         "pattern": "^0x([0-9a-f]{2})*$"
+        },
+        "deployer": {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{40}$"
+        },
+        "salt": {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{64}$"
+        },
+        "principalHashOffsets": {
+         "type": "array",
+         "items": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 24576
+         },
+         "minItems": 1
+        },
+        "controlHashOffsets": {
+         "type": "array",
+         "items": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 24576
+         },
+         "minItems": 1
+        }
+       }
+      },
+      "minItems": 1
+     }
+    }
+   },
+   "minItems": 1
+  }
+ }
+}

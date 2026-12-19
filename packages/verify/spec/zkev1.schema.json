@@ -1,0 +1,553 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "zkev/1 core, container and additions",
+ "description": "Shape only. ZKEV1.md section 4 says how each field is checked. JSON Schema cannot express the canonical encoding (2.1) or the node order (2.2).",
+ "oneOf": [
+  {
+   "$ref": "#/$defs/core"
+  },
+  {
+   "$ref": "#/$defs/file"
+  }
+ ],
+ "$defs": {
+  "inclusion": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "header",
+    "index",
+    "logIndex",
+    "nodes"
+   ],
+   "properties": {
+    "header": {
+     "type": "string",
+     "pattern": "^0x([0-9a-f]{2})*$"
+    },
+    "index": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 2147483648
+    },
+    "logIndex": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 2147483648
+    },
+    "nodes": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^0x([0-9a-f]{2})*$"
+     },
+     "maxItems": 8192
+    }
+   }
+  },
+  "receipt": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "anchor",
+    "entries"
+   ],
+   "properties": {
+    "anchor": {
+     "type": "string",
+     "pattern": "^0x[0-9a-f]{64}$"
+    },
+    "entries": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "hash",
+       "right"
+      ],
+      "properties": {
+       "hash": {
+        "type": "string",
+        "pattern": "^0x[0-9a-f]{64}$"
+       },
+       "right": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  },
+  "step": {
+   "oneOf": [
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "from",
+      "kind",
+      "programA",
+      "programB",
+      "proofA",
+      "proofB",
+      "publicValues",
+      "to"
+     ],
+     "properties": {
+      "kind": {
+       "const": "direct"
+      },
+      "from": {
+       "type": "string",
+       "pattern": "^(0|[1-9][0-9]{0,77})$"
+      },
+      "to": {
+       "type": "string",
+       "pattern": "^(0|[1-9][0-9]{0,77})$"
+      },
+      "programA": {
+       "type": "string",
+       "pattern": "^0x[0-9a-f]{64}$"
+      },
+      "programB": {
+       "type": "string",
+       "pattern": "^0x[0-9a-f]{64}$"
+      },
+      "proofA": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "type": "string",
+         "pattern": "^0x([0-9a-f]{2})*$"
+        }
+       ]
+      },
+      "proofB": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "type": "string",
+         "pattern": "^0x([0-9a-f]{2})*$"
+        }
+       ]
+      },
+      "publicValues": {
+       "type": "string",
+       "pattern": "^0x([0-9a-f]{2})*$"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "from",
+      "kind",
+      "to"
+     ],
+     "properties": {
+      "kind": {
+       "const": "wrapped"
+      },
+      "from": {
+       "type": "string",
+       "pattern": "^(0|[1-9][0-9]{0,77})$"
+      },
+      "to": {
+       "type": "string",
+       "pattern": "^(0|[1-9][0-9]{0,77})$"
+      }
+     }
+    }
+   ]
+  },
+  "core": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "authorization",
+    "format",
+    "intent",
+    "kernel",
+    "leg",
+    "outcome",
+    "release",
+    "state"
+   ],
+   "properties": {
+    "format": {
+     "const": "zkev/1"
+    },
+    "release": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "id",
+      "sha256"
+     ],
+     "properties": {
+      "id": {
+       "type": "string",
+       "pattern": "^[ -~]{0,4096}$"
+      },
+      "sha256": {
+       "type": "string",
+       "pattern": "^0x[0-9a-f]{64}$"
+      }
+     }
+    },
+    "leg": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "chainId",
+      "kernel",
+      "kind",
+      "legIndex",
+      "txHash"
+     ],
+     "properties": {
+      "chainId": {
+       "type": "string",
+       "pattern": "^(0|[1-9][0-9]{0,77})$"
+      },
+      "kernel": {
+       "type": "string",
+       "pattern": "^0x[0-9a-f]{40}$"
+      },
+      "kind": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 2
+      },
+      "legIndex": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 15
+      },
+      "txHash": {
+       "type": "string",
+       "pattern": "^0x[0-9a-f]{64}$"
+      }
+     }
+    },
+    "intent": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "transaction"
+     ],
+     "properties": {
+      "transaction": {
+       "type": "string",
+       "pattern": "^0x([0-9a-f]{2})*$"
+      }
+     }
+    },
+    "kernel": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "controlUrl",
+      "creationHash",
+      "launchCodeHashes",
+      "launchVerifiers",
+      "principalUrl"
+     ],
+     "properties": {
+      "creationHash": {
+       "type": "string",
+       "pattern": "^0x[0-9a-f]{64}$"
+      },
+      "principalUrl": {
+       "type": "string",
+       "pattern": "^[ -~]{0,4096}$"
+      },
+      "controlUrl": {
+       "type": "string",
+       "pattern": "^[ -~]{0,4096}$"
+      },
+      "launchVerifiers": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "pattern": "^0x[0-9a-f]{40}$"
+       }
+      },
+      "launchCodeHashes": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "pattern": "^0x[0-9a-f]{64}$"
+       }
+      }
+     }
+    },
+    "authorization": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "accumulateReceipt",
+      "adapter",
+      "anchor",
+      "event",
+      "lightClient",
+      "status",
+      "steps"
+     ],
+     "properties": {
+      "status": {
+       "enum": [
+        "proven_on_chain",
+        "not_proven_on_chain"
+       ]
+      },
+      "adapter": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{40}$"
+        }
+       ]
+      },
+      "anchor": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{40}$"
+        }
+       ]
+      },
+      "lightClient": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{40}$"
+        }
+       ]
+      },
+      "event": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "$ref": "#/$defs/inclusion"
+        }
+       ]
+      },
+      "steps": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/step"
+       },
+       "maxItems": 4096
+      },
+      "accumulateReceipt": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "$ref": "#/$defs/receipt"
+        }
+       ]
+      }
+     }
+    },
+    "outcome": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "block",
+      "epochs",
+      "event",
+      "parent",
+      "predecessor",
+      "reason",
+      "status"
+     ],
+     "properties": {
+      "status": {
+       "enum": [
+        "executed",
+        "not_executed"
+       ]
+      },
+      "reason": {
+       "enum": [
+        null,
+        "epoch_moved",
+        "after_tx_unused",
+        "window_passed"
+       ]
+      },
+      "block": {
+       "type": "string",
+       "pattern": "^0x([0-9a-f]{2})*$"
+      },
+      "parent": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "type": "string",
+         "pattern": "^0x([0-9a-f]{2})*$"
+        }
+       ]
+      },
+      "event": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "$ref": "#/$defs/inclusion"
+        }
+       ]
+      },
+      "epochs": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "salt",
+         "txHash"
+        ],
+        "properties": {
+         "salt": {
+          "type": "string",
+          "pattern": "^0x[0-9a-f]{64}$"
+         },
+         "txHash": {
+          "type": "string",
+          "pattern": "^0x[0-9a-f]{64}$"
+         }
+        }
+       }
+      },
+      "predecessor": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "accumulateReceipt",
+          "transaction"
+         ],
+         "properties": {
+          "transaction": {
+           "type": "string",
+           "pattern": "^0x([0-9a-f]{2})*$"
+          },
+          "accumulateReceipt": {
+           "$ref": "#/$defs/receipt"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    "state": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "nodes"
+       ],
+       "properties": {
+        "nodes": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^0x([0-9a-f]{2})*$"
+         },
+         "maxItems": 8192
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  "addition": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "core",
+    "evidence",
+    "format",
+    "kind",
+    "level"
+   ],
+   "properties": {
+    "core": {
+     "type": "string",
+     "pattern": "^0x[0-9a-f]{64}$"
+    },
+    "evidence": {
+     "type": "string",
+     "pattern": "^0x([0-9a-f]{2})*$"
+    },
+    "format": {
+     "const": "zkev-add/1"
+    },
+    "kind": {
+     "const": "finality"
+    },
+    "level": {
+     "type": "integer",
+     "minimum": 2,
+     "maximum": 3
+    }
+   }
+  },
+  "file": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "additions",
+    "core",
+    "format"
+   ],
+   "properties": {
+    "format": {
+     "const": "zkev-file/1"
+    },
+    "core": {
+     "$ref": "#/$defs/core"
+    },
+    "additions": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/addition"
+     }
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,518 @@
+[
+ {
+  "name": "format",
+  "section": "2.1, 2.2",
+  "rule": "not canonical JSON of the schema, or nodes or additions out of order",
+  "verdict": "refused"
+ },
+ {
+  "name": "too_large",
+  "section": "2.1",
+  "rule": "a limit is passed",
+  "verdict": "refused"
+ },
+ {
+  "name": "addition_core",
+  "section": "9",
+  "rule": "the addition names another core",
+  "verdict": "refused"
+ },
+ {
+  "name": "addition_unknown",
+  "section": "9",
+  "rule": "a kind of addition this version does not know",
+  "verdict": "refused"
+ },
+ {
+  "name": "release_unknown",
+  "section": "5",
+  "rule": "the id is not in the list, or the hash is not that release's",
+  "verdict": "refused"
+ },
+ {
+  "name": "chain_not_in_release",
+  "section": "5",
+  "rule": "no deployment on this chain",
+  "verdict": "refused"
+ },
+ {
+  "name": "release_not_in_force",
+  "section": "5",
+  "rule": "another release was in force at the deciding block",
+  "verdict": "refused"
+ },
+ {
+  "name": "intent_encoding",
+  "section": "7.1",
+  "rule": "the Accumulate transaction does not decode strictly",
+  "verdict": "refused"
+ },
+ {
+  "name": "intent_mismatch",
+  "section": "7.1",
+  "rule": "the transaction has another hash than the action key",
+  "verdict": "refused"
+ },
+ {
+  "name": "index_invalid",
+  "section": "7.1",
+  "rule": "item 0 is not a valid index, or the number of items is wrong",
+  "verdict": "refused"
+ },
+ {
+  "name": "leg_mismatch",
+  "section": "7.1",
+  "rule": "the leg at this place has another chain, kernel or kind, or does not exist",
+  "verdict": "refused"
+ },
+ {
+  "name": "leaf_mismatch",
+  "section": "6.1, 7.1",
+  "rule": "a payload is not the one the index names, or word 9 is not the entry hash",
+  "verdict": "refused"
+ },
+ {
+  "name": "item_64_bytes",
+  "section": "7.1",
+  "rule": "an executed leg's intent has an item of 64 bytes",
+  "verdict": "refused"
+ },
+ {
+  "name": "kernel_url",
+  "section": "7.2",
+  "rule": "an account URL is outside the kernel's grammar",
+  "verdict": "refused"
+ },
+ {
+  "name": "kernel_build",
+  "section": "7.2",
+  "rule": "the creation code is not a build of the release",
+  "verdict": "refused"
+ },
+ {
+  "name": "kernel_address",
+  "section": "7.2",
+  "rule": "the construction gives another address",
+  "verdict": "refused"
+ },
+ {
+  "name": "kernel_source",
+  "section": "6.1",
+  "rule": "the transaction is not on the account this kind of leg needs",
+  "verdict": "refused"
+ },
+ {
+  "name": "kernel_code",
+  "section": "7.2",
+  "rule": "other code at the kernel address, or none for an executed leg",
+  "verdict": "refused"
+ },
+ {
+  "name": "header_rlp",
+  "section": "3",
+  "rule": "not a block header",
+  "verdict": "refused"
+ },
+ {
+  "name": "outcome_form",
+  "section": "7.3, 7.4",
+  "rule": "fields that do not belong to this status or reason, or that are missing",
+  "verdict": "refused"
+ },
+ {
+  "name": "parent_link",
+  "section": "7.4",
+  "rule": "`parent` is not the parent of `block`",
+  "verdict": "refused"
+ },
+ {
+  "name": "state_form",
+  "section": "2.2",
+  "rule": "a trie node or an account value is malformed",
+  "verdict": "refused"
+ },
+ {
+  "name": "replay_slot_unset",
+  "section": "7.3",
+  "rule": "executed, but the kernel did not mark the transaction as used",
+  "verdict": "refused"
+ },
+ {
+  "name": "replay_slot_set",
+  "section": "7.4",
+  "rule": "not executed, but the kernel marked the transaction as used",
+  "verdict": "refused"
+ },
+ {
+  "name": "event_block",
+  "section": "7.3, 7.4",
+  "rule": "the deciding event is in another block",
+  "verdict": "refused"
+ },
+ {
+  "name": "receipt",
+  "section": "4",
+  "rule": "the transaction or receipt is not in the block, or it failed, or the log does not exist",
+  "verdict": "refused"
+ },
+ {
+  "name": "node_unused",
+  "section": "2.2",
+  "rule": "a trie node that no check needs",
+  "verdict": "refused"
+ },
+ {
+  "name": "executed_log",
+  "section": "7.3",
+  "rule": "the log is not this kernel's event for this transaction, or has another leaf",
+  "verdict": "refused"
+ },
+ {
+  "name": "transaction_chain",
+  "section": "7.3",
+  "rule": "the transaction was signed for another chain",
+  "verdict": "refused"
+ },
+ {
+  "name": "window_rule",
+  "section": "7.3",
+  "rule": "the block is outside the leg's window",
+  "verdict": "refused"
+ },
+ {
+  "name": "adapter_not_in_release",
+  "section": "5, 6.5",
+  "rule": "the adapter is not in the release",
+  "verdict": "refused"
+ },
+ {
+  "name": "anchor_not_in_release",
+  "section": "5",
+  "rule": "the anchor is not that adapter's in the release",
+  "verdict": "refused"
+ },
+ {
+  "name": "light_client_not_in_release",
+  "section": "5",
+  "rule": "the light client is not that anchor's in the release",
+  "verdict": "refused"
+ },
+ {
+  "name": "adapter_not_in_kernel",
+  "section": "7.3",
+  "rule": "the kernel does not trust this adapter at the deciding block",
+  "verdict": "refused"
+ },
+ {
+  "name": "epoch_history",
+  "section": "7.4",
+  "rule": "the list of CONTROLs does not end at the kernel's epoch",
+  "verdict": "refused"
+ },
+ {
+  "name": "predecessor_form",
+  "section": "7.4",
+  "rule": "the predecessor is not the one the leg names, or does not qualify",
+  "verdict": "refused"
+ },
+ {
+  "name": "outcome_reason",
+  "section": "7.4",
+  "rule": "the stated reason is not true at this block",
+  "verdict": "refused"
+ },
+ {
+  "name": "control_log",
+  "section": "7.4",
+  "rule": "the event is not the CONTROL that ended the leg's epoch",
+  "verdict": "refused"
+ },
+ {
+  "name": "canonical_choice",
+  "section": "6.5, 7.4",
+  "rule": "true, but another choice comes first by the rules",
+  "verdict": "refused"
+ },
+ {
+  "name": "authorization_status",
+  "section": "6.5",
+  "rule": "the anchors say the opposite",
+  "verdict": "refused"
+ },
+ {
+  "name": "authorization_form",
+  "section": "6.5",
+  "rule": "fields that do not belong to this status, or that are missing",
+  "verdict": "refused"
+ },
+ {
+  "name": "accumulate_receipt",
+  "section": "6.5",
+  "rule": "the receipt does not lead to its anchor",
+  "verdict": "refused"
+ },
+ {
+  "name": "anchor_code",
+  "section": "7.2",
+  "rule": "other code at the anchor address",
+  "verdict": "refused"
+ },
+ {
+  "name": "light_client_code",
+  "section": "7.2",
+  "rule": "other code at the light client address",
+  "verdict": "refused"
+ },
+ {
+  "name": "anchor_record",
+  "section": "6.5",
+  "rule": "the anchor's record is missing or differs from the statement",
+  "verdict": "refused"
+ },
+ {
+  "name": "intent_proven_log",
+  "section": "6.5",
+  "rule": "not the anchor's first event for this transaction, or it differs from the statement",
+  "verdict": "refused"
+ },
+ {
+  "name": "statement_id",
+  "section": "6.1",
+  "rule": "not a P_intent statement",
+  "verdict": "refused"
+ },
+ {
+  "name": "statement_version",
+  "section": "6.1",
+  "rule": "an older version of P_intent",
+  "verdict": "refused"
+ },
+ {
+  "name": "guest_version",
+  "section": "6.1",
+  "rule": "word 1 is not 4",
+  "verdict": "refused"
+ },
+ {
+  "name": "chain_id_hash",
+  "section": "6.1, 6.4",
+  "rule": "a header of another partition",
+  "verdict": "refused"
+ },
+ {
+  "name": "header_height",
+  "section": "6.1",
+  "rule": "a height below the lowest allowed, or too wide",
+  "verdict": "refused"
+ },
+ {
+  "name": "statement_chain",
+  "section": "6.1",
+  "rule": "the statement is for another target chain",
+  "verdict": "refused"
+ },
+ {
+  "name": "statement_anchor",
+  "section": "6.1",
+  "rule": "the statement is for another anchor",
+  "verdict": "refused"
+ },
+ {
+  "name": "statement_account",
+  "section": "6.1",
+  "rule": "words 7 or 14 are not the source account",
+  "verdict": "refused"
+ },
+ {
+  "name": "statement_tx",
+  "section": "6.1",
+  "rule": "word 8 is not the transaction",
+  "verdict": "refused"
+ },
+ {
+  "name": "statement_range",
+  "section": "6.1",
+  "rule": "word 10 too wide, or word 13 not zero",
+  "verdict": "refused"
+ },
+ {
+  "name": "executor_version",
+  "section": "6.1",
+  "rule": "an Accumulate executor version that is not allowed",
+  "verdict": "refused"
+ },
+ {
+  "name": "flags_unknown",
+  "section": "6.1",
+  "rule": "an undefined flag bit",
+  "verdict": "refused"
+ },
+ {
+  "name": "flags_required",
+  "section": "6.1",
+  "rule": "a required flag is missing",
+  "verdict": "refused"
+ },
+ {
+  "name": "public_values_length",
+  "section": "6.4",
+  "rule": "a step statement of another length",
+  "verdict": "refused"
+ },
+ {
+  "name": "public_values_mismatch_between_stacks",
+  "section": "12",
+  "rule": "a pair of proof files with different public values",
+  "verdict": "refused"
+ },
+ {
+  "name": "stack_missing",
+  "section": "6.3",
+  "rule": "a proof of one stack is missing",
+  "verdict": "refused"
+ },
+ {
+  "name": "program_id",
+  "section": "6.3",
+  "rule": "not the program of the release",
+  "verdict": "refused"
+ },
+ {
+  "name": "trailing_bytes",
+  "section": "6.3",
+  "rule": "bytes after the proof",
+  "verdict": "refused"
+ },
+ {
+  "name": "proof_length",
+  "section": "6.3",
+  "rule": "the proof is too short",
+  "verdict": "refused"
+ },
+ {
+  "name": "selector",
+  "section": "6.3",
+  "rule": "another verifier version",
+  "verdict": "refused"
+ },
+ {
+  "name": "exit_code",
+  "section": "6.3",
+  "rule": "stack A: the program did not end well",
+  "verdict": "refused"
+ },
+ {
+  "name": "vk_root",
+  "section": "6.3",
+  "rule": "stack A: another recursion key",
+  "verdict": "refused"
+ },
+ {
+  "name": "groth16_a",
+  "section": "6.3",
+  "rule": "stack A does not verify",
+  "verdict": "refused"
+ },
+ {
+  "name": "groth16_b",
+  "section": "6.3",
+  "rule": "stack B does not verify",
+  "verdict": "refused"
+ },
+ {
+  "name": "step_order",
+  "section": "6.4",
+  "rule": "steps not ascending",
+  "verdict": "refused"
+ },
+ {
+  "name": "step_chain_gap",
+  "section": "6.4",
+  "rule": "a step starts at a header nobody has shown",
+  "verdict": "refused"
+ },
+ {
+  "name": "step_statement",
+  "section": "6.4",
+  "rule": "a step statement with a wrong value",
+  "verdict": "refused"
+ },
+ {
+  "name": "step_unneeded",
+  "section": "6.4",
+  "rule": "a step that leads to no named header",
+  "verdict": "refused"
+ },
+ {
+  "name": "header_anchored",
+  "section": "6.4",
+  "rule": "the light client has no header at this height",
+  "verdict": "refused"
+ },
+ {
+  "name": "header_fork",
+  "section": "6.4",
+  "rule": "the steps and the light client give different headers",
+  "verdict": "refused"
+ },
+ {
+  "name": "header_hash",
+  "section": "6.4",
+  "rule": "the statement names another header hash",
+  "verdict": "refused"
+ },
+ {
+  "name": "time_rule",
+  "section": "6.4",
+  "rule": "the leg's window ends more than 7 days after the header",
+  "verdict": "refused"
+ },
+ {
+  "name": "finality_invalid",
+  "section": "9",
+  "rule": "the finality evidence does not hold for this block",
+  "verdict": "refused"
+ },
+ {
+  "name": "block_authentication",
+  "section": "1.1",
+  "rule": "the caller named another block",
+  "verdict": "refused"
+ },
+ {
+  "name": "state",
+  "section": "10",
+  "rule": "no state proof, or a node is missing",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "header_full",
+  "section": "6.4",
+  "rule": "no step reaches a named header",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "effects_format",
+  "section": "7.5",
+  "rule": "the release has an effect format that this version cannot read",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "block_authentication",
+  "section": "1.1",
+  "rule": "nothing shows that the deciding block is on the chain",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "finality_level",
+  "section": "8",
+  "rule": "below the level the caller asked for",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "authority",
+  "section": "8",
+  "rule": "the caller asked who approved, and the file does not show it",
+  "verdict": "unverifiable"
+ }
+]
