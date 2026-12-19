@@ -180,11 +180,11 @@ class Core:
         self.block(lambda f: f.__setitem__(3, root), state=True)
         return self.prune()
 
-    def prune(self):
+    def prune(self, lst=None):
         """drop the nodes that the checks do not use"""
         st = self.c["state"]
         n = Nodes(st["nodes"], "")
-        judge(self.out(), nodes=n)
+        judge(self.out(), nodes=n, lst=lst or LIST)
         st["nodes"] = [x for x in st["nodes"] if keccak(unhex(x)) in n.used]
         return self
 
@@ -259,8 +259,8 @@ def trusted(raw, lst, kw):
             x = sim.view(json.loads(raw))
             for h in [x["outcome"]["block"], (x["state"] or {}).get("block")] + [e["header"] for e in events(x)]:
                 h = h and decode_header(unhex(h))
-                if h and h["number"] not in [n for _, n, _ in out]:
-                    out.append((CHAIN, h["number"], h["hash"]))
+                if h and (CHAIN, h["hash"]) not in out:
+                    out.append((CHAIN, h["hash"]))
         except (ValueError, TypeError, KeyError, IndexError, AttributeError):
             pass
     return out
@@ -277,7 +277,7 @@ def main(src, lst_path, out):
         vectors.append(dict(kw, name=name, base=base, result=result.out() if isinstance(result, Core) else result, expect=expect))
 
     for n in bases:
-        add(n, n, bases[n], ("verified", None))
+        add(n, n, bases[n], ("refused", "addition_core") if n in sim.REFUSED else ("verified", None))
     import mutations
     mutations.core_vectors(bases, add, Core, LIST)
     proofs = json.load(open(os.path.join(src, "proofs.json")))
@@ -299,7 +299,7 @@ def main(src, lst_path, out):
         if "block" in v:
             kw["block"] = v["block"]
         r = judge(raw, lst=lists[entry["releaseList"]], require=entry["require"], **kw)
-        entry["trustedBlocks"] = [{"chainId": str(c), "number": str(n), "hash": tohex(x)} for c, n, x in trusted(raw, lists[entry["releaseList"]], kw)]
+        entry["trustedBlocks"] = [{"chainId": str(c), "hash": tohex(x)} for c, x in trusted(raw, lists[entry["releaseList"]], kw)]
         if isinstance(v["result"], bytes):
             if len(raw) > 1 << 20 and raw == raw[:1] * len(raw):
                 entry["run"] = [raw[:1].hex(), len(raw)]
@@ -381,7 +381,7 @@ STRICTER = {
 GOOD_PROOF = {"proof-of-another-intent", "authorization-of-another-intent", "proof-claimed", "event-for-not-proven",
               "shown-as-proven", "with-an-anchor-part", "set-after-the-control-taken",
               "proof-claimed-by-the-block", "proof-in-the-wrong-part",
-              "later-proof-claimed-with-another-number"}
+              "later-proof-claimed-with-another-number", "executed-with-state-cfdc0555"}
 
 
 def disagreement(m):

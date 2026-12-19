@@ -8,6 +8,7 @@ switched off lets the run go on, so only the vectors that it refused can change.
   killed    when at least one of those vectors then gets another verdict or reason,
   backed    when all of them are still refused under the same name by a later rule,
   unkilled  when no vector reaches it.
+Rules that are more than one such line are replaced by a likely mistake (ALTERED).
 `raise Refused` and unver() cannot be switched off without a crash. For them it is enough that a vector ends there.
 Exit code 1 if anything is unkilled.
 """
@@ -28,7 +29,7 @@ vectors = json.load(open(os.path.join(fix, "core-vectors.json")))
 def run(v):
     raw = gen.vector_bytes(v, bases)
     try:
-        r = ref.verify(raw, lists[v["releaseList"]], [(int(t["chainId"]), int(t["number"]), lib.unhex(t["hash"])) for t in v["trustedBlocks"]], v["require"])
+        r = ref.verify(raw, lists[v["releaseList"]], [(int(t["chainId"]), lib.unhex(t["hash"])) for t in v["trustedBlocks"]], v["require"])
         return r["verdict"], r["reason"]
     except Exception as e:  # without a rule, a later line may fail: no answer is another answer
         return "no answer", type(e).__name__
@@ -96,8 +97,52 @@ for title, table, seen in (("raise", raises, ended), ("unver", unvers, seen_unve
         count[state] += 1
         print("%-9s %s:%d %s %s | %d times" % (state, s[0], s[1], title, text, seen.get(s, 0)))
 
+# Rules that are not one line to switch off: each is replaced by the mistake another implementation could make (C07 review 4, B1 and B4).
+import types  # noqa: E402
+
+ALTERED = [
+    ("the deciding block need not be known", 'S.rests_on("the deciding block", D)', "pass"),
+    ("the block of the state need not be known", 'S.rests_on("the block of the state", W)', "pass"),
+    ("the block of the first proof need not be known", 'S.rests_on("the first proof", h)', "pass"),
+    ("the block of a kernel event need not be known", "    S.rests_on(where, h)\n", ""),
+    ("the block of a wrapped step need not be known", 'S.rests_on("a header of the light client", h)', "pass"),
+    ("a run of afterTx may be shown although its slot is empty", "ran == word(shown), T,", "ran == word(shown) or (shown and ran == ZERO), T,"),
+    ("any run explains afterTx", 'x = run_of(out["afterRun"], "the run of afterTx", kernel, T_EXECUTED, leg["afterTx"], T, chain, S)[0]',
+     'x = kernel_log(out["afterRun"], "", T, kernel, T_EXECUTED, 3, chain, S)[0]'),
+    ("a run explains the slot of a CONTROL", 'kernel, T_EXECUTED if leg["kind"] == 1 else T_CONTROL, tx_hash, "state_events"', 'kernel, T_EXECUTED, tx_hash, "state_events"'),
+    ("a CONTROL explains the slot of a run", 'kernel, T_EXECUTED if leg["kind"] == 1 else T_CONTROL, tx_hash, "state_events"', 'kernel, T_CONTROL, tx_hash, "state_events"'),
+    ("the replay slot of the other kind", "used(leg[\"kind\"], tx_hash)", "used(1, tx_hash)"),
+    ("a later proof may be for another hash", '    need(log["topics"][1] == tx_hash, reason, "transaction hash")\n    nxt', "    nxt"),
+    ("the next log may be of another contract", 'nxt["address"] == anchor and ', ""),
+    ("the code hash of the row does not count", '        S.ok("outcome", "not executed: " + out["reason"])\n',
+     '        chosen = [next((x for x in ours if x[0] == a), (a, h)) for a, h in chosen]\n'),
+    ("always the first release", 'force = max(past or lst["releases"][:1], key=lambda r: int(r["validFrom"]))', 'force = lst["releases"][0]'),
+    ("always the last release", 'force = max(past or lst["releases"][:1], key=lambda r: int(r["validFrom"]))', 'force = lst["releases"][-1]'),
+    ("equal times are refused", "    now = dead(D", '    need(parent["timestamp"] < D["timestamp"], "canonical_choice", "equal times")\n    now = dead(D'),
+    ("a run of the other kind under the same hash", "need(log[\"topics\"][:1] == [T_EXECUTED if leg[\"kind\"] == 1 else T_CONTROL] and len(log[\"topics\"]) == 3",
+     "need(log[\"topics\"][0] in (T_EXECUTED, T_CONTROL) and len(log[\"topics\"]) == 3"),
+    ("a new verifier goes to the end of the list", 'now[now.index(EMPTY)] = (who, y["data"])', 'now = [x for x in now if x != EMPTY] + [(who, y["data"])]\n                now += [EMPTY] * (4 - len(now))'),
+    ("all additions, then all removals", "for y in logs[since + 1:at]:", 'for y in sorted(logs[since + 1:at], key=lambda y: y["topics"][:1] == [T_REMOVED]):'),
+    ("the verifiers are compared without their order", 'need(ks["set"] == h.sets[-1]', 'need(sorted(ks["set"]) == sorted(h.sets[-1])'),
+    ("only the first state is checked", 'for a in adds]\n        launch', "for a in adds[:1]]\n        launch"),
+    ("a state on a leg that ran is allowed", 'a["kind"] != "state" or v["outcome"]["status"] == "not_executed"', "True"),
+]
+source = open(os.path.join(HERE, "zkev_ref.py"), encoding="utf-8").read()
+for name, old, new in ALTERED:
+    assert source.count(old) == 1, (name, source.count(old))
+    m = types.ModuleType("zkev_ref_cut")
+    m.__file__ = os.path.join(HERE, "zkev_ref.py")
+    exec(compile(source.replace(old, new), "zkev_ref_cut.py", "exec"), m.__dict__)
+    m._cache = ref._cache
+    real, ref.verify = ref.verify, m.verify
+    changed = [(v["name"], r) for v in vectors for r in [run(v)] if r != base[v["name"]] and r[0] != "no answer"]
+    ref.verify = real
+    state = "killed" if changed else "unkilled"
+    count[state] += 1
+    print("%-9s altered: %s | %d vectors | %s" % (state, name, len(changed), changed[0] if changed else ""))
+
 # bn254.py: every `if` that ends in a refusal, an error or False, and every `not` check of a point, made never true. Judged on the pairs.
-import bn254, types  # noqa: E402
+import bn254  # noqa: E402
 
 path = os.path.join(HERE, "bn254.py")
 text = open(path, encoding="utf-8").read()

@@ -70,7 +70,7 @@ describe('zkev/1 vectors', () => {
   it('the contracts do not contradict it, and were asked wherever they could judge', () => {
     // a contract may accept what only zkev/1 forbids; each such vector is named by its reason
     const stricter = new Set(['trailing_bytes', 'stack_missing', 'program_id', 'public_values_mismatch_between_stacks']);
-    const goodProof = /\/(proof-of-another-intent|authorization-of-another-intent|proof-claimed|event-for-not-proven|shown-as-proven|with-an-anchor-part|set-after-the-control-taken|proof-claimed-by-the-block|proof-in-the-wrong-part|later-proof-claimed-with-another-number)$/;
+    const goodProof = /(^executed-with-state-cfdc0555|\/(proof-of-another-intent|authorization-of-another-intent|proof-claimed|event-for-not-proven|shown-as-proven|with-an-anchor-part|set-after-the-control-taken|proof-claimed-by-the-block|proof-in-the-wrong-part|later-proof-claimed-with-another-number))$/;
     let asked = 0;
     for (const v of manifest.vectors) {
       const s = v.oracles.solidity;

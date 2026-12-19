@@ -209,7 +209,11 @@ def emit(v):
 
 def asked(raw, lst):
     """the blocks that the verifier wants to be vouched for"""
-    return [(CHAIN, int(b["number"]), H(b["hash"])) for b in ref.verify(raw, lst)["blocks"]]
+    return [(CHAIN, H(b["hash"])) for b in ref.verify(raw, lst)["blocks"]]
+
+
+# a true state on a leg that ran: the form does not allow it (9.2)
+REFUSED = ("executed-with-state-cfdc0555",)
 
 
 # ------------------------------------------------------------------ the builder
@@ -383,7 +387,7 @@ class Sim:
         done = emit(c)
         self.world = self.chain(W, c["state"]["block"] if state else None)
         r = ref.verify(canonical(done), self.lst, asked(canonical(done), self.lst))
-        assert r["verdict"] == "verified", (r["reason"], r["detail"])
+        assert r["verdict"] == "verified" or (executed and state and r["reason"] == "addition_core"), (r["reason"], r["detail"])
         return done
 
     def chain(self, W, shown):
@@ -513,8 +517,16 @@ def run(sim, out):
             sim.call(VIA, word(H(x["to"])) + H(x["input"]), sim.h[h]["ts"])
         sim.send([stop["cfdc"]])
         save("executed-wrapped-cfdc0555", sim.core(CFDC, i16(rpc("eth_blockNumber"))))
-        save("executed-wrapped-with-state-cfdc0555", sim.core(CFDC, i16(rpc("eth_blockNumber")), state=True))
+
+    def wrapped_dead():  # the same, and nobody runs the leg
+        rpc("anvil_setCode", tohex(VIA), tohex(FORWARDER))
+        for h in (stop["head"], stop["prove"]):
+            x = sim.h[h]["tx"]
+            sim.call(VIA, word(H(x["to"])) + H(x["input"]), sim.h[h]["ts"])
+        sim.mine(end_cfdc)
+        save("not-executed-window-wrapped-cfdc0555", sim.core(CFDC, sim.mine(end_cfdc + 2), "window_passed"))
     branch(wrapped)
+    branch(wrapped_dead)
 
     play(at[stop["head"]], at[stop["prove"]])
 
@@ -535,8 +547,8 @@ def run(sim, out):
     V1 = H(sim.kc["launchVerifiers"][0])  # the adapter of the first generation: not in the release
     V4 = H(sim.row["adapter"])
 
-    def kernel_calls(txs, ts, verifier, until=None):
-        """EXECUTEs or CONTROLs in one block, each certified by `verifier`. until: another end of the window than the one on Accumulate, which a
+    def kernel_calls(txs, ts, verifier, until=None, under=None):
+        """EXECUTEs or CONTROLs in one block, each certified by `verifier`. under: another hash to run it under. until: another end of the window than the one on Accumulate, which a
         verifier that accepts everything lets pass"""
         real = H(sim.h[stop["cfdc"]]["tx"]["input"])
         calls = []
@@ -545,6 +557,7 @@ def run(sim, out):
         for tx in txs:
             h, _, items, _ = decode_transaction(tx)
             g, p = decode_index(items[0])[0], items[1]
+            h = under or h
             kernels.add(g["kernel"])
             f = real[4:36] + h + g["epoch"] + word(g["notBefore"]) + word(until or g["notAfter"]) + g["afterTx"]
             if g["kind"] == 1:  # item: abi.encode(calls)
@@ -644,6 +657,47 @@ def run(sim, out):
             save("not-executed-before-the-leg-synthetic", sim.core(old, D, "epoch_moved", construction=con, time=a + 45))
         branch(epochs)
 
+        def slots():
+            """C07 review 4, B1: the kernel puts a new verifier in the first empty place, and takes the changes of one CONTROL in their order. The
+            places in these files are what the real kernel wrote"""
+            rpc("anvil_setCode", tohex(ANY), tohex(ACCEPTS))
+            early = s("before-the-swap", on(P, bytes(32), a, a + 5))
+            D = sim.mine(a + 6)
+            c1, e1 = control(con, P, bytes(32), "swap-1", (1, V1, code_of(V1)))
+            c2, e2 = control(con, P, e1, "swap-2", (2, V4, bytes(32)))
+            c3, e3 = control(con, P, e2, "swap-3", (1, ANY, keccak(ACCEPTS)))
+            kernel_calls([c1], a + 10, V4)
+            kernel_calls([c2], a + 20, V1)
+            kernel_calls([c3], a + 30, V1)
+            assert [x[12:] for x in sim.slots(P, newest())] == [ANY, V1, bytes(20), bytes(20)]
+            save("not-executed-state-after-a-swap-synthetic", sim.core(early, D, "window_passed", construction=con))
+            sim.mine(b)
+            save("not-executed-window-after-a-swap-synthetic", sim.core(s("after-the-swap", on(P, e3, a, b)), sim.mine(b + 2), "window_passed", construction=con))
+        branch(slots)
+
+        def removed_and_added():  # in one CONTROL: the kernel keeps the verifier
+            c1, e1 = control(both, B, bytes(32), "again", (2, V4, bytes(32)), (1, V4, code_of(V4)))
+            kernel_calls([c1], a + 10, V1)
+            assert [x[12:] for x in sim.slots(B, newest())] == [V4, V1, bytes(20), bytes(20)]
+            sim.mine(b)
+            save("not-executed-window-removed-and-added-synthetic", sim.core(s("again", on(B, e1, a, b), both), sim.mine(b + 2), "window_passed", construction=both))
+        branch(removed_and_added)
+
+        def one_hash():
+            """another verifier runs something of the other kind under the hash of our leg: each kind has its own replay slot (C07 review 4, B4)"""
+            rpc("anvil_setBalance", tohex(B), hex(10 ** 18))
+            run = with_payload(both["principalUrl"], "pair-run", on(B, bytes(32), a, b), decode_transaction(sim.intents[CFDC])[2][1])
+            change = with_payload(both["controlUrl"], "pair-change", leg(bytes(32), a, b, kernel=B, kind=2), ops("pair", (3, V4, code_of(V4))))
+
+            def control_under_it():
+                D = kernel_calls([change], a + 10, V1, under=decode_transaction(run)[0])
+                save("not-executed-hash-used-by-a-control-synthetic", sim.core(run, D, "epoch_moved", construction=both))
+            branch(control_under_it)
+            kernel_calls([run], a + 10, V1, under=decode_transaction(change)[0])
+            sim.mine(b)
+            save("not-executed-control-hash-used-by-a-run-synthetic", sim.core(change, sim.mine(b + 2), "window_passed", construction=both))
+        branch(one_hash)
+
         def creation_decides():  # the kernel comes after the window
             con2, Q = construct("zkev1-late", [V4])
             x = s("no-kernel-yet", on(Q, bytes(32), a, b), con2)
@@ -674,6 +728,12 @@ def run(sim, out):
         save("not-executed-after-tx-of-nothing-synthetic", sim.core(s("null", on(P, bytes(32), b - 100, b, sha256(b"no such transaction"))), D,
                                                                     "after_tx_unused", construction=con))
 
+        def never_ran():
+            sim.mine(b + 4)
+            sim.mine(b + 6)
+            save("not-executed-after-tx-later-state-synthetic", sim.core(s("after", on(P, bytes(32), b - 100, b, h)), D, "after_tx_unused", construction=con))
+        branch(never_ran)
+
         def ran():  # the earlier leg ran, the later one did not
             kernel_calls([runs], b + 10, V4)
             after = s("after-ran", on(P, bytes(32), b - 100, b + 20, decode_transaction(runs)[0]))
@@ -686,7 +746,9 @@ def run(sim, out):
             save("not-executed-after-tx-ran-later-synthetic", sim.core(waits, D, "after_tx_unused", construction=con))
             c1, e1 = control(con, P, bytes(32), "one", (1, V1, code_of(V1)))
             c2, _ = control(con, P, e1, "two", (2, V4, bytes(32)))
-            kernel_calls([c1], b + 40, V4)
+            moved = kernel_calls([c1], b + 40, V4)
+            save("not-executed-epoch-moved-with-an-after-tx-synthetic", sim.core(s("moved", on(P, bytes(32), b, b + 500, decode_transaction(runs)[0])), moved,
+                                                                                  "epoch_moved", construction=con))
             save("not-executed-state-in-the-block-of-a-control-synthetic", sim.core(pred, D, "window_passed", construction=con))
             kernel_calls([c2], b + 50, V1)
             sim.mine(b + 60)
@@ -698,6 +760,10 @@ def run(sim, out):
             rpc("anvil_setBalance", tohex(B), hex(10 ** 18))
             kernel_calls([x], b + 30, V1, until=b + 1000)
             save("not-executed-hash-used-again-synthetic", sim.core(x, D, "window_passed", construction=both))
+            c = with_payload(both["controlUrl"], "again-control", leg(bytes(32), b - 100, b, kernel=B, kind=2), ops("again", (3, V4, code_of(V4))))
+            kernel_calls([c], b + 40, V1, until=b + 1000)
+            sim.mine(b + 50)
+            save("not-executed-control-hash-used-again-synthetic", sim.core(c, D, "window_passed", construction=both))
         branch(same_hash)
         # a memo that is no text, an Expire, and a payload that the index does not name: never provable, and the outcome is true all the same (7.1)
         g = on(P, bytes(32), b - 100, b)
@@ -771,7 +837,6 @@ def run(sim, out):
         save(name, sim.core(tx, blocks[h]))
         if h == stop["cfdc"]:
             save("executed-with-state-cfdc0555", sim.core(tx, blocks[h], state=True))
-    save("executed-with-later-state-cfdc0555", sim.core(CFDC, blocks[stop["cfdc"]], state=True))
     open(out + "-worlds.json", "wb").write(canonical(worlds))
 
 

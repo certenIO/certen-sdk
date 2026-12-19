@@ -1,14 +1,14 @@
 # zkev/1: every refusal
 
-Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authentication` has both verdicts: refused when the caller names another block, unverifiable when nobody names one that the answer rests on.
+Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authentication` has both verdicts: refused when the caller names the block for another chain, unverifiable when nobody names one that the answer rests on.
 
 ## Refused: the file is wrong
 
 | Name | Section | When |
 |---|---|---|
-| `format` | 2.1, 2.2 | not canonical JSON of the schema, or nodes or additions out of order, or two states |
+| `format` | 2.1, 2.2 | not canonical JSON of the schema, or nodes or additions out of order or twice |
 | `too_large` | 2.1 | a limit is passed |
-| `addition_core` | 9 | the addition names another core |
+| `addition_core` | 9 | the addition names another core, or is a state for a leg that ran |
 | `addition_unknown` | 9 | a kind of addition this version does not know |
 | `release_unknown` | 5 | the id is not in the list, or the hash is not that release's |
 | `chain_not_in_release` | 5 | no deployment on this chain |
@@ -28,7 +28,6 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `outcome_form` | 7.3, 7.4 | fields that do not belong to this status or reason, or that are missing |
 | `parent_link` | 7.4 | `parent` is not the parent of `block` |
 | `state_form` | 2.2 | a trie node or an account value is malformed |
-| `replay_slot_unset` | 9.2 | executed, but the kernel did not mark the transaction as used |
 | `replay_slot_set` | 9.2 | not executed, but the kernel marked the transaction as used, and nothing shows a later use by something else |
 | `event_block` | 7.3 | the event is in another block than the deciding one |
 | `receipt` | 4 | the transaction or receipt is not in the block, or it failed, or the log does not exist |
@@ -39,8 +38,7 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `adapter_not_in_release` | 5, 6.5 | the adapter is not in the release |
 | `anchor_not_in_release` | 5 | the anchor is not that adapter's in the release |
 | `light_client_not_in_release` | 5 | the light client is not that anchor's in the release |
-| `adapter_not_in_kernel` | 9.2 | the kernel does not trust this adapter, and its epoch is still the leg's |
-| `epoch_history` | 7.4, 9.2 | the list of CONTROLs does not lead to the kernel's epoch and verifier set, or an element of it is wrong or on the wrong side of the deciding block |
+| `epoch_history` | 7.4, 9.2 | the list of CONTROLs does not lead to the kernel's epoch and its four verifier places, or an element of it, or a later proof, is wrong or on the wrong side of the deciding block |
 | `outcome_reason` | 7.4, 9.2 | the stated reason is not the reason at this block |
 | `created_log` | 7.4 | `created` is not the creation of this kernel |
 | `kernel_not_created` | 7.4 | the kernel is younger than the deciding block |
@@ -92,7 +90,7 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `state_events` | 9.2 | an element of `later` is wrong or not needed |
 | `proof_event_missing` | 9.2 | an anchor holds a record, and its first event is not shown |
 | `finality_invalid` | 9.1 | the finality evidence does not hold, or is for a block that the answer does not rest on |
-| `block_authentication` | 1.1 | the caller named another block with that number, or a block of another chain |
+| `block_authentication` | 1.1 | the caller names a needed block for another chain |
 
 ## Unverifiable: something is not shown
 

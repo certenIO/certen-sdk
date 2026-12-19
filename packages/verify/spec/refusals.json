@@ -2,7 +2,7 @@
  {
   "name": "format",
   "section": "2.1, 2.2",
-  "rule": "not canonical JSON of the schema, or nodes or additions out of order, or two states",
+  "rule": "not canonical JSON of the schema, or nodes or additions out of order or twice",
   "verdict": "refused"
  },
  {
@@ -14,7 +14,7 @@
  {
   "name": "addition_core",
   "section": "9",
-  "rule": "the addition names another core",
+  "rule": "the addition names another core, or is a state for a leg that ran",
   "verdict": "refused"
  },
  {
@@ -132,12 +132,6 @@
   "verdict": "refused"
  },
  {
-  "name": "replay_slot_unset",
-  "section": "9.2",
-  "rule": "executed, but the kernel did not mark the transaction as used",
-  "verdict": "refused"
- },
- {
   "name": "replay_slot_set",
   "section": "9.2",
   "rule": "not executed, but the kernel marked the transaction as used, and nothing shows a later use by something else",
@@ -198,15 +192,9 @@
   "verdict": "refused"
  },
  {
-  "name": "adapter_not_in_kernel",
-  "section": "9.2",
-  "rule": "the kernel does not trust this adapter, and its epoch is still the leg's",
-  "verdict": "refused"
- },
- {
   "name": "epoch_history",
   "section": "7.4, 9.2",
-  "rule": "the list of CONTROLs does not lead to the kernel's epoch and verifier set, or an element of it is wrong or on the wrong side of the deciding block",
+  "rule": "the list of CONTROLs does not lead to the kernel's epoch and its four verifier places, or an element of it, or a later proof, is wrong or on the wrong side of the deciding block",
   "verdict": "refused"
  },
  {
@@ -518,7 +506,7 @@
  {
   "name": "block_authentication",
   "section": "1.1",
-  "rule": "the caller named another block with that number, or a block of another chain",
+  "rule": "the caller names a needed block for another chain",
   "verdict": "refused"
  },
  {

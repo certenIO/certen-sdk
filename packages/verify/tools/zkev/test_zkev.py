@@ -16,7 +16,7 @@ import build_sim as sim, gen_release, zkev_ref as ref  # noqa: E402
 SPEC = os.path.join(HERE, "..", "..", "spec")
 LIST = json.load(open(os.path.join(SPEC, "release-list.json")))
 FILES = {f[:-8]: json.loads(gzip.open(os.path.join(HERE, "sources", "cores", f)).read())
-         for f in sorted(os.listdir(os.path.join(HERE, "sources", "cores")))}
+         for f in sorted(os.listdir(os.path.join(HERE, "sources", "cores"))) if f[:-8] not in sim.REFUSED}
 CORES = {n: sim.view(x) for n, x in FILES.items()}
 WORLDS = json.loads(gzip.open(os.path.join(HERE, "sources", "worlds.json.gz")).read())
 # the block of the state has another hash in the file than in the simulator, which keeps leaves for empty slots: see build_sim.dump
@@ -28,13 +28,17 @@ def asked(x):
     return sim.asked(canonical(x), LIST)
 
 
+def numbered(raw):
+    return [(int(b["number"]), unhex(b["hash"])) for b in ref.verify(raw, LIST)["blocks"]]
+
+
 def on_chain(blocks, world):
     """what an honest caller who reads this chain says about the blocks he is asked for"""
     out = []
-    for c, n, h in blocks:
+    for n, h in blocks:
         real = world["hashes"][n] if n < len(world["hashes"]) else None
         if real is not None:
-            out.append((c, n, h if SHOWN.get(tohex(h), (n, tohex(h))) == (n, real) else unhex(real)))
+            out.append((84532, h if SHOWN.get(tohex(h), (n, tohex(h))) == (n, real) else unhex(real)))
     return out
 
 
@@ -260,9 +264,9 @@ class Finality(unittest.TestCase):
     def judge(self, x, levels, **kw):
         core, blocks = x["core"], asked(x)
         fin = [{"block": tohex(h), "core": tohex(sha256(canonical(core))), "evidence": tohex(h), "format": "zkev-add/1", "kind": "finality", "level": n}
-               for (_, _, h), n in zip(blocks, levels, strict=True) if n]
+               for (_, h), n in zip(blocks, levels, strict=True) if n]
         f = dict(x, additions=sorted(fin, key=lambda a: a["block"]) + x["additions"])
-        module = lambda evidence, chain, number, h, level: None if evidence == h and (chain, number, h) in blocks else "another block"
+        module = lambda evidence, chain, number, h, level: None if evidence == h and (chain, h) in blocks else "another block"
         return ref.verify(canonical(f), LIST, finality=module, **kw)
 
     def test_all_blocks_and_the_lowest_level(self):
@@ -284,7 +288,7 @@ class Finality(unittest.TestCase):
 
     def test_evidence_for_no_block_of_the_answer_is_refused(self):
         x = FILES["not-executed-window-cfdc0555"]
-        a = {"block": tohex(asked(x)[0][2]), "core": tohex(sha256(canonical(x["core"]))), "evidence": "0x00", "format": "zkev-add/1", "kind": "finality", "level": 2}
+        a = {"block": tohex(asked(x)[0][1]), "core": tohex(sha256(canonical(x["core"]))), "evidence": "0x00", "format": "zkev-add/1", "kind": "finality", "level": 2}
         for change, ok in (({}, True), ({"block": "0x" + "11" * 32}, False), ({"level": 1}, False), ({"level": 4}, False)):
             f = dict(x, additions=[dict(a, **change)] + x["additions"])
             r = ref.verify(canonical(f), LIST, asked(x), finality=lambda *_: None)
@@ -296,7 +300,7 @@ class Attack2Mixtures(unittest.TestCase):
         """every part of every file in the place of the same part of every other file, judged by a caller who reads the chain of the one or of the
         other. The blocks of two files are often of two chains that part somewhere"""
         for n, c in CORES.items():
-            r = ref.verify(canonical(FILES[n]), LIST, on_chain(asked(FILES[n]), WORLDS[n]))
+            r = ref.verify(canonical(FILES[n]), LIST, on_chain(numbered(canonical(FILES[n])), WORLDS[n]))
             self.assertEqual(r["verdict"], "verified", n)
             self.assertEqual(truth(c, WORLDS[n]), tuple(r["outcome"][k] for k in ("status", "reason", "authorization")), n)
         paths = [[k] for k in ("leg", "intent", "kernel", "authorization", "outcome", "state")]
@@ -325,7 +329,7 @@ class Attack2Mixtures(unittest.TestCase):
                         continue
                     if raw not in seen:
                         r = ref.verify(raw, LIST)
-                        seen[raw] = r["blocks"] and [(84532, int(x["number"]), unhex(x["hash"])) for x in r["blocks"]]
+                        seen[raw] = [(int(x["number"]), unhex(x["hash"])) for x in r["blocks"]]
                     for w in {na, nb} if seen[raw] else ():
                         r = ref.verify(raw, LIST, on_chain(seen[raw], WORLDS[w]))
                         if r["verdict"] == "verified":
