@@ -12,8 +12,10 @@ const ADIRI = 2017n;
 export type Member = readonly [Hex, Hex];
 export const NOBODY: Member = ['0x' + '0'.repeat(40), ZERO];
 const isNobody = ([who, code]: Member): boolean => who === NOBODY[0] && code === NOBODY[1];
-/** Every verifier of the set is an adapter of the release, by address and by code. */
-export const allOurs = (set: readonly Member[], ours: readonly Member[]): boolean => set.every((v) => isNobody(v) || ours.some((x) => x[0] === v[0] && x[1] === v[1]));
+/** This verifier is in the set, by address and by code. */
+export const isIn = (set: readonly Member[], [who, code]: Member): boolean => set.some((x) => x[0] === who && x[1] === code);
+/** Every verifier of the set is an adapter of the release. */
+export const allOurs = (set: readonly Member[], ours: readonly Member[]): boolean => set.every((v) => isNobody(v) || isIn(ours, v));
 
 type Control = Core['outcome']['epochs'][number];
 export interface Life {
@@ -111,13 +113,10 @@ export function checkEnds(ends: Ends | null, d: Dead, life: Life, S: Session): v
   const here = life.epochs.slice(0, -1).indexOf(leg.epoch);
   /** the block in which the kernel left the leg's epoch */
   const left = here === -1 ? null : life.blocks[here + 1]!.number;
-  let [askBefore, askAfter, first, wasUp] = [false, false, false, false];
-  if (d.chain === ADIRI) {
-    first = ends?.before.length === 2 && ends.before[1]!.hash === D.hash;
-    wasUp = moved && life.blocks[0]!.hash !== D.hash && tooLate(parentTime);
-    askBefore = D.epoch > 0n && ((left !== null && left < D.number) || wasUp || parentTime > D.timestamp);
-    askAfter = !moved || (wasUp && !first);
-  }
+  const first = ends?.before.length === 2 && ends.before[1]!.hash === D.hash;
+  const wasUp = moved && life.blocks[0]!.hash !== D.hash && tooLate(parentTime);
+  const askBefore = d.chain === ADIRI && D.epoch > 0n && ((left !== null && left < D.number) || wasUp || parentTime > D.timestamp);
+  const askAfter = d.chain === ADIRI && (!moved || (wasUp && !first));
   if (!askBefore && !askAfter) {
     need(ends === null, 'epoch_edges', 'nobody asks for the ends of an epoch');
     return;

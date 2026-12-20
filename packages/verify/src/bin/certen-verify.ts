@@ -5,9 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { isZkev, verifyZkevFile, type ZkevOptions } from '../zk/index.js';
-import { parseSettlementJSON, SettlementJsonError } from '../proof-v2/finality/settlementjson.js';
-import { verifyProofDocumentWithKinds } from '../proof-v2/finality/surface.js';
-import { PORTABLE_FORMAT } from '../proof-v2/verify.js';
+import { judgeOld, type Told } from './old.js';
 
 const USAGE = `certen-verify FILE [options]
 
@@ -22,39 +20,12 @@ Checks an evidence file here, without any network.
 Exit: 0 verified, 1 refused, 2 not established, 3 no answer (bad use, no such file, or a fault here),
       4 the outcome is verified, but nobody showed that the intent was signed (zkev/1)`;
 
-type Told = { json: unknown; lines: string[]; exit: number };
 const WORD: Record<number, string> = { 0: 'VERIFIED', 1: 'REFUSED', 2: 'NOT ESTABLISHED', 4: 'OUTCOME VERIFIED, INTENT NOT SHOWN' };
 
 async function judgeZkev(raw: Uint8Array, o: ZkevOptions): Promise<Told> {
   const r = await verifyZkevFile(raw, o);
   const exit = r.verdict === 'refused' ? 1 : r.verdict === 'unverifiable' ? 2 : r.intentProven ? 0 : 4;
   return { json: r, lines: r.summary, exit };
-}
-
-/** The execution on the target chain that a bundle carries: its finality section is judged against it. Without one that can be read, that section says that nothing was judged. */
-function executionOf(bundle: any): { chain: bigint; settlement: ReturnType<typeof parseSettlementJSON>; source: string } | undefined {
-  const part = bundle?.proof_components?.['5_execution_proof'];
-  if (!/^[0-9]+$/.test(String(part?.chain_id))) return undefined;
-  try {
-    return { chain: BigInt(part.chain_id), settlement: parseSettlementJSON(JSON.stringify(part)), source: 'the execution in the bundle' };
-  } catch (e) {
-    if (e instanceof SettlementJsonError) return undefined;
-    throw e;
-  }
-}
-
-/** The layers of a portable document, as `verifyProofDocument` gives them. */
-async function judgeOld(file: any): Promise<Told> {
-  const bundle = file?.format === PORTABLE_FORMAT ? undefined : (file?.bundle ?? file);
-  const doc = bundle?.proof_v2 ?? file;
-  if (doc === file && bundle?.proof_components) return { json: { overall: 'no_evidence' }, lines: ['The bundle carries no document that can be checked (proof_v2).'], exit: 2 };
-  const settlement = executionOf(bundle);
-  const v = await verifyProofDocumentWithKinds(doc, settlement ? { finality: { settlement } } : {});
-  const { report: _, finality, ...json } = v;
-  const lines = v.layers.map((l) => `${l.id}: ${l.verdict.replaceAll('_', ' ')}. ${l.title}${l.reason ? ` (${l.reason})` : ''}`);
-  if (v.failure) lines.unshift(`Refused at ${v.failure.layer}: ${v.failure.message}`);
-  if (v.overall === 'verified') lines.push(`Proven here: ${v.covers.join(', ')}. Not covered by this file: ${v.notCovered.join(', ')}.`, "Trusted: Accumulate's own validators, from the first set that is pinned in this verifier.");
-  return { json: { ...json, finality: finality?.text }, lines, exit: v.overall === 'verified' ? 0 : v.overall === 'failed' ? 1 : 2 };
 }
 
 async function main(args: string[]): Promise<number> {

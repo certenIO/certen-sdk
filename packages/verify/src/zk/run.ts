@@ -10,7 +10,7 @@ import { need, Refusal } from './refusal.js';
 import { inForce, type ReleaseList } from './release.js';
 import { Session, type Check } from './session.js';
 import type { Prove } from './statement/steps.js';
-import { allOurs, born, checkEnds, checkReason, checkTimes, replay, type Dead, type Member, type Reason } from './outcome/history.js';
+import { allOurs, born, checkEnds, checkReason, checkTimes, isIn, replay, type Dead, type Member, type Reason } from './outcome/history.js';
 import { checkAfter, checkAnchored, checkControls, checkCreated, checkHistory, checkRecords, checkUnused, kernelCode, openView, shownMembers, type View } from './outcome/view.js';
 import { EVENT, included, ofChain, readHeader, RecordsFile, type Header } from './target/block.js';
 
@@ -219,7 +219,7 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
     if (auth.status === 'proven_on_chain') S.trust.add('proof_systems');
     const row = claimedRow(core, f);
     need(run === null || row === null || run.adapter === row.adapter, 'canonical_choice', 'the leg ran through another adapter of the release');
-    const trusted = f.rows.filter((r) => chosen.some((x) => x[0] === r.adapter && x[1] === r.adapterCodeHash));
+    const trusted = f.rows.filter((r) => isIn(chosen, [r.adapter, r.adapterCodeHash]));
     for (const v of views) checkRecords(v, auth.adapter, trusted, f, S);
     if (row !== null) {
       need(trusted.includes(row), 'authorization_status', 'the kernel did not trust this adapter');

@@ -8,7 +8,7 @@ import ts from 'typescript';
 export const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CASES = 'test/helpers/groth16-cases.ts';
 const ZKEV = 'test/helpers/zkev-cases.ts';
-const BESIDE = ['src/s6/rlp.ts', CASES, ZKEV, 'test/helpers/zkev-byte-cases.ts', 'test/helpers/zkev-run-cases.ts', 'test/helpers/zkev-files.ts', 'test/helpers/derivation-cases.ts'];
+const BESIDE = ['src/s6/rlp.ts', CASES, ZKEV, 'test/helpers/zkev-byte-cases.ts', 'test/helpers/zkev-run-cases.ts', 'test/helpers/zkev-history-cases.ts', 'test/helpers/zkev-files.ts', 'test/helpers/derivation-cases.ts'];
 export const sources = readdirSync(join(root, 'src/zk'), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts')).map((f) => 'src/zk/' + f.replaceAll('\\', '/'));
 export const read = (f) => readFileSync(join(root, f), 'utf8');
 
