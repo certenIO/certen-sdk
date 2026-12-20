@@ -51,13 +51,20 @@ const MIDNIGHT_EXECUTION_NAMES = [
   'midnightTransferKind', 'midnightTransferEntryPoint', 'MIDNIGHT_ACCOUNT_VERIFIER_KEYS_BY_VERSION', 'MIDNIGHT_EXECUTE_SHIELDED_ENTRY_POINT',
   'MIDNIGHT_SHIELDED_TRANSFER_DOMAIN',
 ];
+/** the names the evidence files of kernel accounts (src/zk/index.ts, spec/ZKEV1.md) add */
+const ZKEV_NAMES = ['verifyZkevFile', 'isZkev'];
 
 describe('the public entry', () => {
   it('adds exactly the names `finality` and `identity` (the S8 contract-identity namespace) to the 171 names it exported at the base commit', () => {
     expect(captured.exports.length).toBe(171);
     expect(captured.exports).not.toContain('finality');
     expect(captured.exports).not.toContain('identity');
-    expect(Object.keys(entry).sort()).toEqual([...captured.exports, 'finality', 'identity', ...AGENT_PACK_NAMES, ...MIDNIGHT_LEG_NAMES, ...MIDNIGHT_EXECUTION_NAMES].sort());
+    expect(Object.keys(entry).sort()).toEqual([...captured.exports, 'finality', 'identity', ...AGENT_PACK_NAMES, ...MIDNIGHT_LEG_NAMES, ...MIDNIGHT_EXECUTION_NAMES, ...ZKEV_NAMES].sort());
+  });
+
+  it('adds the function for zkev/1 files and the test for one', () => {
+    for (const name of ZKEV_NAMES) expect([name, captured.exports.includes(name), typeof (entry as Record<string, unknown>)[name]]).toEqual([name, false, 'function']);
+    expect(entry.isZkev({ format: 'zkev/1' })).toBe(true);
   });
 
   it('adds exactly the Midnight names (the leg signed for, and its execution proof checked offline) and nothing else', () => {
