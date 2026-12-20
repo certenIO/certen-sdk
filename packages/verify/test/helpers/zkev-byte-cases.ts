@@ -1,9 +1,12 @@
 // Cases about bytes: the text of a file, RLP, tries, headers, envelopes, receipts, slots, the call of a proof, and Accumulate transactions.
 import { createHash } from 'node:crypto';
-import { keccak, unhex, word, words, type Hex } from '../../src/zk/bytes.js';
-import { canonical, parse } from '../../src/zk/json.js';
+import { big, keccak, plus, unhex, word, words, type Hex } from '../../src/zk/bytes.js';
+import { ADDITION, CORE, SEGMENT } from '../../src/zk/format.js';
+import { FORMS } from '../../src/zk/release.js';
+import { anything, canonical, list, obj, parse, sized, yesNo, type Shape } from '../../src/zk/json.js';
 import { directProof, isKernelCall, PROVE } from '../../src/zk/kernel/abi.js';
 import { accountId } from '../../src/zk/kernel/address.js';
+import { decodeIndex } from '../../src/zk/kernel/derivation.js';
 import { checkStatement, eventsAgree, INTENT_BYTES, type Expected } from '../../src/zk/statement/statement.js';
 import { Session } from '../../src/zk/session.js';
 import { decodeTransaction, merkleRoot } from '../../src/zk/statement/transaction.js';
@@ -44,7 +47,39 @@ function texts(add: Add): void {
   for (const bad of [' {}', '{} ', '{"b":1,"a":2}', '{"a":1,"a":1}', '{"a": 1}', '{"a":1.0}', '{"a":01}', '{"a":-0}', '{"a":1e2}', '[1]', '"x"', 'null', '1', '', '{', `{"a":"${escape('0041')}"}`, `{"a":"${String.fromCharCode(233)}"}`,
     String.fromCharCode(0xef, 0xbb, 0xbf) + '{}']) add('text ' + JSON.stringify(bad), 'refused format', () => parse(bytesOf(bad)));
   const good = `{"a":[1,"x",null,true,false],"b":{},"c":"${escape('007f')}${escape('00e9')}${escape('d83d')}${BACKSLASH}n${BACKSLASH}"${BACKSLASH}${BACKSLASH}"}`;
+  for (const c of [127, 128, 255]) add(`byte ${c} as it is`, 'refused format', () => parse(flat(bytesOf('{"a":"'), Uint8Array.of(c), bytesOf('"}'))));
   add('a text that is canonical', good, () => Buffer.from(canonical(parse(bytesOf(good)))).toString());
+}
+
+/** The limits of a file, in bytes and in nodes, and every form with each value changed, as the reference answers (tools/zkev/shape_answers.py). */
+function forms(add: Add, load: Load): void {
+  const file = (n: number): Uint8Array => { const b = new Uint8Array(n).fill(97); b.set(bytesOf('{"a":"')); b.set(bytesOf('"}'), n - 2); return b; };
+  add('a file of 64 MiB', 67108864 - 8, () => (parse(file(67108864)).a as string).length);
+  add('a file of a byte more', 'refused too_large', () => parse(file(67108865)));
+  add('8,192 nodes, and one more', ['taken', 'refused too_large', 'refused too_large'], () => [{ nodes: many(8192, () => 0) }, { nodes: many(8193, () => 0) }, [{ a: { nodes: many(8193, () => 0) } }]].map((v) => said(() => { sized(v); return 'taken'; })));
+  add('many of another thing', 'taken', () => { sized({ steps: many(8193, () => 0) }); return 'taken'; });
+  add('an addition of a kind that is none, and nothing else', ['refused format', 'refused format'], () => ['other', 'constructor'].map((kind) => said(() => ADDITION({ kind }, 'x'))));
+  add('another key in the place of one', ['refused format', 'refused format'], () => [[obj({ a: anything }), { b: 1 }], [obj({ a: anything, b: anything }), { a: 1, c: 1 }]].map(([f, v]) => said(() => (f as Shape<any>)(v, 'x'))));
+  add('where a wrong value is', 'format: x.a[1].b', () => { try { obj({ a: list(obj({ b: yesNo })) })({ a: [{ b: true }, { b: 1 }] }, 'x'); } catch (e) { return (e as Error).message; } return ''; });
+  add('a list where an object has to be', 'refused format', () => obj({})([], 'x'));
+  const { forms: all, values } = load('tools/zkev/sources/shapes.json');
+  const places = (v: any, at: (string | number)[] = []): (string | number)[][] => [at, ...(v !== null && typeof v === 'object' ? (Array.isArray(v) ? [...v.keys()] : Object.keys(v).sort()).flatMap((k) => places(v[k], [...at, k])) : [])];
+  const changed = (v: any, [k, ...rest]: (string | number)[], f: (v: any) => any): any => {
+    if (k === undefined) return f(v);
+    const out = Array.isArray(v) ? [...v] : { ...v };
+    out[k] = changed(v[k], rest, f);
+    return out;
+  };
+  for (const [name, { sample, answers }] of Object.entries<any>(all)) {
+    const shape: Shape<any> = FORMS[name as keyof typeof FORMS] ?? (name === 'core' ? CORE : name === 'segment' ? SEGMENT : ADDITION);
+    const ask = (v: any): string => { const r = said(() => { shape(v, 'x'); return '1'; }); return r === 'refused format' ? '0' : String(r); };
+    add(`the form of ${name}, with each value changed`, answers, () => places(sample).flatMap((at) => {
+      const here = at.reduce((v, k) => v[k], sample);
+      const keys = here !== null && typeof here === 'object' && !Array.isArray(here) ? Object.keys(here).sort() : null;
+      const less = keys?.map((k) => changed(sample, at, ({ [k]: _, ...o }) => o)) ?? [];
+      return [...values.map((x: any) => changed(sample, at, () => x)), ...less, ...(keys ? [changed(sample, at, (o) => ({ ...o, more: 0 }))] : [])].map(ask);
+    }).join(''));
+  }
 }
 
 function rlps(add: Add): void {
@@ -62,6 +97,13 @@ export function blockOf(tx: Uint8Array, receipt: Uint8Array, change = (f: Item[]
   const root = (b: Uint8Array): Uint8Array => unhex(keccak(b));
   const f: Item[] = [zeros(32).fill(1), zeros(32), to, zeros(32).fill(2), root(t), root(r), zeros(256), zeros(0), num(9), num(1), num(1), num(5), zeros(0), zeros(32), zeros(8)];
   return { header: hexOf(rlpOf(change(f))), index, logIndex: 0, nodes: byHash([t, r].map(hexOf)) };
+}
+/** A block with two transactions, as evidence for a log of each. */
+export function blockOfTwo(list: readonly [tx: Uint8Array, receipt: Uint8Array][], change: (f: Item[]) => Item[]): any[] {
+  const tries = [0, 1].map((k) => trieOf(list.map((x, i) => [rlpOf(num(i)), x[k]!])));
+  const [t, r] = tries.map((x) => unhex(keccak(x[0]!))) as [Uint8Array, Uint8Array];
+  const one = blockOf(list[0]![0], list[0]![1], (f) => change(f.with(4, t).with(5, r)));
+  return list.map((_, i) => ({ header: one.header, index: i, logIndex: 0, nodes: byHash(tries.flatMap((x) => [x[0]!, x[i + 1]!]).map(hexOf)) }));
 }
 export interface TestLog { address: Hex; topics: Hex[]; data: Hex }
 export const receiptOf = (type: number, logs: TestLog[]): Uint8Array =>
@@ -119,6 +161,7 @@ function blocks(add: Add): void {
   add('nodes in the other order', 'refused format', seen({ ...b, nodes: [...b.nodes].reverse() }));
   add('a node twice', 'refused format', seen({ ...b, nodes: [b.nodes[0], ...b.nodes] }));
   for (const i of [0, 1]) add(`without node ${i}`, bad, seen({ ...b, nodes: [b.nodes[i]] }));
+  add('a receipt without a transaction', bad, seen({ ...blockOf(legacy(), rc, undefined, 0, 1), index: 1 }));
   add('a transaction without a receipt', bad, seen(blockOf(legacy(), rc, undefined, 0, 1)));
   add('no such transaction', bad, seen({ ...b, index: 1 }));
   add('no such log', bad, seen({ ...b, logIndex: 1 }));
@@ -315,6 +358,19 @@ export function byteCases(load: Load): Case[] {
   rlps(add);
   blocks(add);
   tries(add);
+  const legWords = [1n, 5n, 1n, 6n, 0n, 1n, 2n, 0n].map((x) => word(x));
+  const index = (...w: (Hex | bigint)[]) => (): unknown => decodeIndex(unhex('0x' + w.map((x) => (typeof x === 'bigint' ? word(x) : x).slice(2)).join(''))).length;
+  const magic = ('0x' + Buffer.from('CERTEN-KERNEL-INDEX').toString('hex')).padEnd(66, '0');
+  add('the number in no bytes', '0', () => String(big(zeros(0))));
+  add('the slot behind the last one', word(0), () => plus(word(2n ** 256n - 1n), 1n));
+  add('an index of one leg', 1, index(magic, 1n, 1n, ...legWords));
+  add('an index of no leg', 'Malformed', index(magic, 1n, 0n));
+  for (const b of [1n, 2n ** 248n]) {
+    add(`an index with ${b} more as version`, 'Malformed', index(magic, 1n + b, 1n, ...legWords));
+    add(`an index with ${b} more as count`, 'Malformed', index(magic, 1n, 1n + b, ...legWords));
+  }
+  add('an index and a byte', 'Malformed', () => decodeIndex(flat(unhex(magic), unhex(word(1)), unhex(word(1)), ...legWords.map(unhex), zeros(1))));
+  forms(add, load);
   proofCalls(add, load);
   kernelCalls(add, load);
   statements(add, load);
@@ -348,14 +404,18 @@ export function transactionCases(load: Load): Case[] {
   add('a small one', ['acc://a/k', 1], good);
   add('write to state', ['acc://a/k', 1], make(head, item(3), Uint8Array.of(4, 1)));
   add('every field of the header', ['acc://a/k', 2], make(flat(head, ...[3, 4, 5, 6, 7, 7, 8].map((n) => field(n, bytesOf('m')))), flat(item(3), item(64))));
-  add('an item just below 2^24 bytes', ['acc://a/k', 1], makeTransaction('acc://a/k', [zeros((1 << 24) - 100)]));
-  out.push({ name: 'transaction: an item of 2^24 bytes', want: 'Malformed', got: () => said(() => decodeTransaction(makeTransaction('acc://a/k', [zeros(1 << 24)]))) });
+  // 14 bytes stand before the item in the body
+  add('a body of 2^24 - 1 bytes', ['acc://a/k', 1], makeTransaction('acc://a/k', [zeros((1 << 24) - 15)]));
+  out.push({ name: 'transaction: a body of 2^24 bytes', want: 'Malformed', got: () => said(() => decodeTransaction(makeTransaction('acc://a/k', [zeros((1 << 24) - 14)]))) });
+  for (const n of [0, 127, 128, 129, 16384]) add(`an item of ${n} bytes`, ['acc://a/k', 2], makeTransaction('acc://a/k', [zeros(3), zeros(n)]));
+  add('a principal with byte 127', ['acc://a/' + String.fromCharCode(127), 1], make(flat(field(1, flat(bytesOf('acc://a/'), Uint8Array.of(127))), initiator), item(3)));
   add('an initiator with one bit', ['acc://a/k', 1], make(flat(principal, Uint8Array.of(2), zeros(32).fill(1, 31)), item(3)));
   const bodyAt = head.length + 2;
   for (const [name, b] of [
     ['a byte more', flat(good, zeros(1))], ['a byte less', good.subarray(0, -1)], ['nothing', zeros(0)], ['only a header', good.subarray(0, bodyAt)], ['the body first', flat(good.subarray(bodyAt), good.subarray(0, bodyAt))],
-    ['no principal', make(initiator, item(3))], ['an empty principal', make(flat(field(1, zeros(0)), initiator), item(3))], ['a principal outside ASCII', make(field(1, Uint8Array.of(200)), item(3))], ['a field twice', make(flat(head, memo, memo), item(3))],
-    ['fields in another order', make(flat(initiator, principal), item(3))], ['field 9', make(flat(head, field(9, bytesOf('m'))), item(3))], ['field 0', make(flat(field(0, bytesOf('m')), head), item(3))], ['an initiator of zeros', make(flat(principal, Uint8Array.of(2), zeros(32)), item(3))],
+    ['no principal', make(initiator, item(3))], ['an empty principal', make(flat(field(1, zeros(0)), initiator), item(3))], ['a principal outside ASCII', make(field(1, Uint8Array.of(200)), item(3))], ['a principal with byte 128', make(flat(field(1, flat(bytesOf('acc://a/'), Uint8Array.of(128))), initiator), item(3))], ['a field twice', make(flat(head, memo, memo), item(3))],
+    ['fields in another order', make(flat(initiator, principal), item(3))], ['field 7 after 8', make(flat(head, field(8, bytesOf('m')), field(7, bytesOf('m'))), item(3))], ['an entry that is longer than the body', flat(field(1, head), field(2, flat(Uint8Array.of(1, 5, 2, 8, 1, 3), item(3))))],
+    ['a number that has no end', Uint8Array.of(1, 0x80)], ['a number of 200 bytes', flat(Uint8Array.of(1), zeros(200).fill(0x80), Uint8Array.of(1), good)], ['field 9', make(flat(head, field(9, bytesOf('m'))), item(3))], ['field 0', make(flat(field(0, bytesOf('m')), head), item(3))], ['an initiator of zeros', make(flat(principal, Uint8Array.of(2), zeros(32)), item(3))],
     ['a header of 64 bytes', make(flat(head, field(3, zeros(64 - head.length - 2).fill(65))), item(3))], ['another body', make(head, item(3), undefined, Uint8Array.of(1, 6, 2))], ['no item', make(head, zeros(0))], ['another field in the entry', make(head, memo)],
     ['write to state 0', make(head, item(3), Uint8Array.of(4, 0))], ['scratch', make(head, item(3), Uint8Array.of(3, 1))], ['a number in a longer form', flat(Uint8Array.of(1, 0x80 + head.length, 0), head, good.subarray(bodyAt))],
     ['a number of 11 bytes', flat(Uint8Array.of(1), zeros(10).fill(0x81), Uint8Array.of(1), good)], ['a number above 64 bits', flat(Uint8Array.of(1), zeros(9).fill(0xff), Uint8Array.of(2), good)], ['a value of 2^24 bytes', flat(Uint8Array.of(1, 0x80, 0x80, 0x80, 8), zeros(1 << 24))],

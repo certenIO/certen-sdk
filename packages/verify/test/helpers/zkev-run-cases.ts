@@ -1,14 +1,15 @@
 // Whole files that no vector has: made from a recorded one, with a block, a log or an addition of our own.
 import { sha256, unhex, word, type Hex } from '../../src/zk/bytes.js';
 import { canonical } from '../../src/zk/json.js';
-import { Refusal } from '../../src/zk/refusal.js';
+import { need, Refusal } from '../../src/zk/refusal.js';
+import { checkLeg, checkProof, claimedRow } from '../../src/zk/leg.js';
 import { checkReleaseList } from '../../src/zk/release.js';
 import { verifyRun, type Options } from '../../src/zk/run.js';
 import { Session } from '../../src/zk/session.js';
 import type { Prove } from '../../src/zk/statement/steps.js';
 import { decodeTransaction } from '../../src/zk/statement/transaction.js';
 import { EVENT, included, readHeader } from '../../src/zk/target/block.js';
-import { at, blockOf, callOf, makeTransaction, receiptOf, type TestLog } from './zkev-byte-cases.js';
+import { at, blockOf, blockOfTwo, callOf, makeTransaction, receiptOf, type TestLog } from './zkev-byte-cases.js';
 import { late, said, type Case } from './zkev-cases.js';
 
 const hexOf = (b: Uint8Array): Hex => '0x' + Buffer.from(b).toString('hex');
@@ -72,7 +73,7 @@ export function runCases(load: (path: string) => any, prove: Prove): Case[] {
     const r = verifyRun(canonical(c), checkReleaseList(list), { prove, ...trusting(c) });
     return [checks(r).at(-1), r.outcome, r.effects];
   });
-  add('the words of a refusal', ['a', 'a: b'], () => [new Refusal('a').message, new Refusal('a', 'b').message]);
+  add('the words of a refusal', ['a', 'a: b', 'a'], () => [new Refusal('a').message, new Refusal('a', 'b').message, (() => { try { need(false, 'a'); } catch (e) { return (e as Error).message; } return ''; })()]);
   add('a check without words', [{ id: 'x', verdict: 'ok', reason: null, detail: '' }], () => {
     const S = new Session();
     S.ok('x');
@@ -82,15 +83,15 @@ export function runCases(load: (path: string) => any, prove: Prove): Case[] {
   // ---- the container
   add('a container with nothing beside', open, named(run(), []));
   for (const [name, core, additions, segments] of [['additions as an object', run(), {}, []], ['no core', null, [], []], ['a list as core', [], [], []], ['a text as core', 'x', [], []], ['segments as an object', run(), [], {}], ['segments as a text', run(), [], 'x'],
-    ['a number as segment', run(), [], [1]], ['a text as segment', run(), [], ['x']], ['null as addition', run(), [null], []], ['a text as addition', run(), ['x'], []], ['an addition without a kind', run(), [{}], []], ['a segment twice', run(), [], ['0x01', '0x01']]] as [string, any, any, any][]) {
+    ['a list as segment', run(), [], [['0x01']]], ['a number as segment', run(), [], [1]], ['a text as segment', run(), [], ['x']], ['null as addition', run(), [null], []], ['a text as addition', run(), ['x'], []], ['an addition without a kind', run(), [{}], []], ['a segment twice', run(), [], ['0x01', '0x01']]] as [string, any, any, any][]) {
     add('a container: ' + name, 'refused format', named(core, additions, segments));
   }
   add('a container with a key more', 'refused format', () => { const r = verifyRun(canonical({ additions: [], core: run(), format: 'zkev-file/1', more: 1, segments: [] }), published()); return `${r.verdict} ${r.reason}`; });
   const control = (header: Hex, index: number, logIndex: number): any => ({ event: { header, index, logIndex, nodes: [] }, format: 'zkev-add/1', kind: 'control' });
   const hop = (from: string, to: string): any => ({ format: 'zkev-add/1', from, kind: 'hop', steps: [], to });
   const inOrder: [string, any, any, string][] = [
-    ['by index', control('0x01', 9, 9), control('0x01', 10, 0), 'refused control_receipt'], ['by log', control('0x01', 1, 9), control('0x01', 1, 10), 'refused control_receipt'], ['by header', control('0x01', 5, 5), control('0x02', 1, 1), 'refused control_receipt'],
-    ['by header, one the start of the other', control('0x01', 5, 5), control('0x0100', 1, 1), 'refused control_receipt'], ['hops by from', hop('9', '70'), hop('10', '60'), 'refused step_not_needed'], ['hops by to', hop('9', '70'), hop('9', '100'), 'refused step_not_needed'],
+    ['by index', control('0x01', 9, 9), control('0x01', 10, 0), 'refused header_rlp'], ['by log', control('0x01', 1, 9), control('0x01', 1, 10), 'refused header_rlp'], ['by header', control('0x01', 5, 5), control('0x02', 1, 1), 'refused header_rlp'],
+    ['by header, one the start of the other', control('0x01', 5, 5), control('0x0100', 1, 1), 'refused header_rlp'], ['hops by from', hop('9', '70'), hop('10', '60'), 'refused step_not_needed'], ['hops by to', hop('9', '70'), hop('9', '100'), 'refused step_not_needed'],
     ['hops of 19 and 20 digits', hop('9999999999999999999', '1'), hop('10000000000000000000', '1'), 'refused step_not_needed'],
   ];
   for (const [name, a, b, want] of inOrder) {
@@ -125,6 +126,16 @@ export function runCases(load: (path: string) => any, prove: Prove): Case[] {
     const { logs } = included(event, 'x');
     return [0, 1].map((i) => ({ address: logs[event.logIndex + i]!.address, topics: logs[event.logIndex + i]!.topics, data: hexOf(logs[event.logIndex + i]!.data) })) as [TestLog, TestLog];
   });
+  const controlLog = late((): TestLog => ({ address: run().leg.kernel, topics: [EVENT.control, word(1), word(other)], data: word(1) + word(2).slice(2) }));
+  const besides = (change: (l: TestLog) => TestLog, chain = 84532) => (): unknown => {
+    const { header, index, logIndex, nodes } = blockOf(callOf(other, '0x01', chain), receiptOf(2, [change(controlLog())]), at(D().number, D().timestamp));
+    return named(run(), [{ ...control(header, index, logIndex), event: { header, index, logIndex, nodes } }])();
+  };
+  add('a CONTROL beside a leg that ran', 'refused control_receipt', besides((l) => l));
+  add('a CONTROL of another chain beside a leg that ran', 'refused transaction_chain', besides((l) => l, 1));
+  for (const [name, f] of [['another contract', (l) => ({ ...l, address: other })], ['another event', topics((t) => t.with(0, word(1)))], ['two topics', topics((t) => t.slice(0, 2))], ['no topic', topics(() => [])]] as [string, (l: TestLog) => TestLog][]) {
+    add(`a CONTROL of another chain beside a leg that ran: ${name}`, 'refused control_receipt', besides(f, 1));
+  }
   const proven = (change: (a: TestLog, b: TestLog) => TestLog[], chain = 84532, number = -1n) => (): unknown => {
     const c = run();
     c.authorization.event = blockOf(callOf(other, '0x01', chain), receiptOf(2, change(...proofLogs())), at(D().number + number, D().timestamp - 1n));
@@ -142,6 +153,47 @@ export function runCases(load: (path: string) => any, prove: Prove): Case[] {
   }
   add('no event of its ledger headers', bad, proven((a) => [a]));
   add('an event between the two', bad, proven((a, b) => [a, { ...a, address: other }, b]));
+
+  for (const [i, want] of ['header_hash', 'header_hash', 'step_chain_gap', 'header_hash'].entries()) {
+    add(`the event of its ledger headers: word ${i} is another one`, 'refused ' + want, proven((a, b) => [a, { ...b, data: '0x' + [0, 1, 2, 3].map((k) => (BigInt('0x' + b.data.slice(2 + 64 * k, 66 + 64 * k)) + (k === i ? 1n : 0n)).toString(16).padStart(64, '0')).join('') }]));
+  }
+  // both in the deciding block
+  const together = (logs: (x: TestLog[]) => TestLog[], proofAt: number, runAt: number) => (): unknown => {
+    const c = run();
+    const e = blockOf(callOf(other, '0x01', 84532), receiptOf(2, logs([...proofLogs(), ranLog()])), at(D().number, D().timestamp));
+    c.outcome = { ...c.outcome, block: e.header, event: { ...e, logIndex: runAt } };
+    c.authorization.event = { ...e, logIndex: proofAt };
+    return named(c)();
+  };
+  add('the proof and the run in one transaction', open, together((x) => x, 0, 2));
+  add('the run before the proof in one transaction', bad, together(([a, b, r]) => [r!, a!, b!], 1, 0));
+  for (const [name, proofFirst, want] of [['before', true, open], ['after', false, bad]] as const) {
+    for (const before of [0, 3]) {
+      add(`the proof in the transaction ${name} the run, behind ${before} logs`, want, () => {
+        const c = run();
+        const more = Array.from({ length: before }, (): TestLog => ({ address: other, topics: [], data: '0x' }));
+        const list = [receiptOf(2, [...more, ...proofLogs()]), receiptOf(2, [other, other].map((address): TestLog => ({ address, topics: [], data: '0x' })).concat(ranLog()))].map((r, i): [Uint8Array, Uint8Array] => [callOf(other, `0x0${i}`, 84532), r]);
+        const both = blockOfTwo(proofFirst ? list : list.reverse(), at(D().number, D().timestamp));
+        const [p, r] = proofFirst ? both : both.reverse();
+        c.outcome = { ...c.outcome, block: p.header, event: { ...r, logIndex: 2 } };
+        c.authorization.event = { ...p, logIndex: before };
+        return named(c)();
+      });
+    }
+  }
+  add('how the proof came to the chain', ['direct', 'wrapped'], () => [run(), base('executed-wrapped-cfdc0555')].map((c) => ask(c).checks.find((x: any) => x.id === 'authorization').detail));
+  const alone = (c: any, ran: boolean, notAfter?: bigint) => (): unknown => {
+    const S = new Session();
+    const f = checkLeg(c, c.release.id === published().releases[0]!.id ? published() : forTests(), S);
+    const leg = { ...f.leg, notAfter: notAfter ?? f.leg.notAfter };
+    const place = ran ? c.outcome.event : null;
+    const heads = checkProof(c, { ...f, leg }, claimedRow(c, f)!, readHeader(c.outcome.block, 'x'), place, { segments: new Map(), given: new Set(), records: [], hops: [] }, S, prove);
+    return heads instanceof Map;
+  };
+  add('the proof of a leg that did not run, in its deciding block', true, alone(base('not-executed-proven-in-the-block-cfdc0555').core, false));
+  add('the rule about the time of the proof', [true, true], () => [0n, 604800n].map((x) => alone(run(), true, BigInt(run().leg.time) + x)()));
+  add('a leg that ran, proven too long before its end', 'refused time_rule', alone(run(), true, BigInt(run().leg.time) + 604801n));
+  add('a leg that did not run, proven long before its end', true, alone(run(), false, 1n << 63n));
 
   // ---- a leg without a proof
   add('a path inside Accumulate that ends elsewhere', 'refused accumulate_receipt', () => { const c = foreign(); c.authorization.accumulateReceipt.anchor = word(1); return named(c)(); });

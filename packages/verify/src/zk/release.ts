@@ -1,7 +1,7 @@
 /** The release list (ZKEV1 5, release.schema.json), and the reading of a list from its Accumulate account (RELEASE-LIST-PROPOSAL.md). */
 import { sha256, unhex, type Hex } from './bytes.js';
 import { anything, bytes, canonical, list, num, obj, oneOf, orNull, parse, plain, small, yesNo, type Of } from './json.js';
-import { need, Refusal } from './refusal.js';
+import { need } from './refusal.js';
 
 const H32 = bytes(32);
 const ADDRESS = bytes(20);
@@ -51,8 +51,6 @@ export function inForce(releases: readonly Release[], time: bigint): Release {
 
 /** Seconds between an entry and its validFrom. */
 const LEAD = 3600n;
-/** Accumulate takes no larger transaction. */
-const ENTRY_LIMIT = 20480;
 const VOID = ['not_on_main_chain', 'wrong_signer', 'malformed', 'names_asserter', 'id_taken', 'published_late', 'valid_from_taken'] as const;
 export type VoidReason = (typeof VOID)[number];
 const ENTRY = obj({ format: oneOf('certen-release-entry/1'), id: plain, sha256: H32, validFrom: num(64) });
@@ -60,26 +58,25 @@ const PUBLISHED = obj({
   book: plain, data: bytes(), mainChain: yesNo, position: orNull(num(64)), release: orNull(bytes()), time: num(64), txHash: H32, void: orNull(oneOf(...VOID)),
 });
 const ACCOUNT = obj({ account: plain, book: plain, entries: list(PUBLISHED), format: oneOf('certen-release-list-published/1'), readAt: num(64) });
+/** What is read from outside. */
+export const FORMS = { list: LIST, account: ACCOUNT, entry: ENTRY };
 export type ReleaseAccount = Of<typeof ACCOUNT>;
 
 /** Nobody gave the bytes that an entry names. Then nobody can say whether the entry is malformed. */
 export class ReleaseBytesMissing extends Error {}
 
-/** The release that an entry names, or null when it names none in the right form. */
+/** The release that an entry names, or null when it names none in the right form. Data above the 20,480 bytes that Accumulate takes is never in it: the longest text has 4,096. */
 function releaseOf(e: Of<typeof PUBLISHED>): Release | null {
-  const raw = unhex(e.data);
-  if (raw.length > ENTRY_LIMIT) return null;
   const read = <T>(b: Uint8Array, shape: (v: unknown, at: string) => void): T | null => {
     try {
       const v = parse(b);
       shape(v, 'entry');
       return v as T;
-    } catch (f) {
-      if (f instanceof Refusal) return null;
-      throw f;
+    } catch {
+      return null;
     }
   };
-  const x = read<Of<typeof ENTRY>>(raw, ENTRY);
+  const x = read<Of<typeof ENTRY>>(unhex(e.data), ENTRY);
   if (x === null) return null;
   if (e.release === null || sha256(unhex(e.release)) !== x.sha256) throw new ReleaseBytesMissing(x.sha256);
   const r = read<Release>(unhex(e.release), RELEASE);
@@ -131,7 +128,7 @@ export function releaseAt(readings: readonly { operator: string; account: unknow
     if (found !== null && releaseHash(r) !== releaseHash(found)) return { held: 'providers_disagree' };
     found = r;
   }
-  return found !== null && operators.size >= 2 ? { release: found } : { held: 'release_list_old' };
+  return operators.size >= 2 ? { release: found! } : { held: 'release_list_old' };
 }
 
 /** The name of a release in a core, and of a list in an answer. */

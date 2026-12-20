@@ -56,7 +56,7 @@ function open(raw: Uint8Array, S: Session, sawCore: (bytes: Uint8Array) => void)
   const segments = new Map<Hex, Uint8Array>();
   let [bare, adds]: [unknown, unknown[]] = [v, []];
   if (v.format === 'zkev-file/1') {
-    need(Object.keys(v).join() === 'additions,core,format,segments' && Array.isArray(v.additions) && typeof v.core === 'object' && v.core !== null && !Array.isArray(v.core), 'format', 'container');
+    need(Object.keys(v).join() === 'additions,core,format,segments' && Array.isArray(v.additions), 'format', 'container');
     need(Array.isArray(v.segments) && v.segments.every(isHex), 'format', 'segments');
     let last = '';
     for (const x of v.segments as Hex[]) {
@@ -100,6 +100,16 @@ function orderKey(a: Addition): string {
     : a.kind === 'finality' ? [a.block, n(a.level)]
       : a.kind === 'hop' ? [n(a.from), n(a.to)] : [a.block];
   return [a.kind, ...place].join(' ');
+}
+
+/** 9.3, for a leg that ran: each file is read, so that a broken one is refused by its own name, and then no element of the core asks for it. */
+function refuseControls(files: readonly AdditionOf<'control'>[], f: LegFacts): void {
+  for (const x of files) {
+    const { log, transaction } = included(x.event, 'the receipt of a CONTROL');
+    need(log.address === f.leg.kernel && log.topics.length === 3 && log.topics[0] === EVENT.control, 'control_receipt', 'not this event of this kernel');
+    ofChain(transaction, f.chain, 'the receipt of a CONTROL');
+  }
+  need(files.length === 0, 'control_receipt', 'a file that no CONTROL in the core asks for');
 }
 
 /** 7.3. -> the adapter that the kernel names, and the hash of the transaction */
@@ -179,7 +189,7 @@ export function verifyRun(raw: Uint8Array, list: ReleaseList, o: Options = {}): 
 
     need(out.reason === null && out.epochs.length === 0 && out.afterRun === null, 'outcome_form', 'executed');
     need(auth.status !== 'not_proven_on_chain', 'authorization_status', 'a verifier accepted a leg that ran');
-    need(files.control.length === 0, 'control_receipt', 'a file that no CONTROL in the core asks for');
+    refuseControls(files.control, f);
     const run = checkRun(core, f, D, S);
     S.trust.add('checked_by_contract');
     S.ok('outcome', 'executed');
@@ -197,8 +207,8 @@ export function verifyRun(raw: Uint8Array, list: ReleaseList, o: Options = {}): 
       for (const x of ['accumulate_not_proven', 'leg_time_unproven', 'verifier_not_in_release']) S.notShown.add(x);
       S.ok('authorization', "not judged: the kernel's verifier is not in this release");
     }
-    const asserter = f.release.effectAsserter !== null;
-    if (asserter) S.unverifiable('effects', 'effects_format', 'this version cannot read effect declarations');
+    // then nothing is told, so the answer below never says "no effect" for such a release
+    if (f.release.effectAsserter !== null) S.unverifiable('effects', 'effects_format', 'this version cannot read effect declarations');
     const blocks = checkBlocks(files.finality, ref.chainId, o, S);
     if (blocks.some((b) => b.basis === 'caller')) S.trust.add('block_from_caller');
     const level = Math.min(...blocks.map((b) => b.level));
@@ -213,7 +223,7 @@ export function verifyRun(raw: Uint8Array, list: ReleaseList, o: Options = {}): 
     if (first !== undefined) [verdict, reason, detail] = ['unverifiable', first.reason, first.detail];
     facts = {
       actionKey: { chainId: ref.chainId, kernel: ref.kernel, kind: ref.kind, legIndex: ref.legIndex, txHash: ref.txHash }, blocks,
-      effects: asserter ? null : { declaration: null, verdict: 'no_effect_declared', which: [], why: null },
+      effects: { declaration: null, verdict: 'no_effect_declared', which: [], why: null },
       outcome: { authorization: auth.status, block: { hash: D.hash, number: String(D.number), timestamp: String(D.timestamp) }, leaf: f.leaf, reason: null, status: 'executed', transaction: run.transaction },
     };
   } catch (e) {
@@ -227,7 +237,7 @@ export function verifyRun(raw: Uint8Array, list: ReleaseList, o: Options = {}): 
   const bytes = evidence as Uint8Array | null;
   return {
     verdict, reason, detail, evidenceHash: bytes && sha256(bytes), evidenceSize: bytes && String(bytes.length),
-    intentProven: told === null || basis === 'none' ? null : told.outcome.authorization === 'proven_on_chain',
+    intentProven: basis === 'none' ? null : told!.outcome.authorization === 'proven_on_chain',
     actionKey: told && told.actionKey, outcome: told && told.outcome, effects: told && told.effects,
     block: { basis, level: told === null ? 1 : Math.min(...told.blocks.map((b) => b.level)) }, blocks: facts === null ? [] : facts.blocks,
     checks: S.checks, trust: [...S.trust].sort(), notShown: [...S.notShown].sort(),

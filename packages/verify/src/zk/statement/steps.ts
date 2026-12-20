@@ -157,14 +157,14 @@ export function followSteps(steps: Steps, row: Row, named: readonly (readonly [b
   w.up.set(...start);
   const needed = new Set<bigint | undefined>(named.map(([x]) => x));
   const ends = new Map<bigint, Head>();
-  let last: bigint | null = null;
+  let last = 0n;
   let end: bigint;
   try {
     end = w.walk(steps.updates, start).end[0];
     for (const p of steps.backfills) {
       const { from, end: [height, head] } = w.walk(p, null);
       need(!w.up.has(height) && named.some(([x]) => x === height), 'step_not_needed', `a path to height ${height}`);
-      need(last === null || height > last, 'step_not_needed', 'the paths do not ascend, or one is there twice');
+      need(height > last, 'step_not_needed', 'the paths do not ascend, or one is there twice');
       needed.add(from);
       ends.set(height, head);
       last = height;

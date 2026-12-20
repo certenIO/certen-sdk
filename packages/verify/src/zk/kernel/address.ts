@@ -3,9 +3,9 @@ import { ascii, concat, keccak, unhex, tail20, sha256, type Hex } from '../bytes
 import type { KernelBuild } from '../release.js';
 import { abiBytes, abiTuple, w32 } from './abi.js';
 
-/** Annex A.4: the URLs that the kernel takes. */
+/** Annex A.4: the URLs that the kernel takes. The shortest that fits the pattern has 9 characters. */
 export function kernelUrlOk(u: string): boolean {
-  if (u.length < 9 || u.length > 255) return false;
+  if (u.length > 255) return false;
   const m = /^acc:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)*)\/(.+)$/.exec(u);
   return m !== null && m[2]!.split('/').every((x) => /^[a-z0-9\-._~$&+=:@]+$/.test(x) && /[^.]/.test(x));
 }

@@ -208,15 +208,24 @@ function account(load: Load): Case[] {
   const good = late(() => published(vectors.find((v: any) => v.name === 'void-entries'), '9000000'));
   for (const [name, want, i, o] of [
     ['a position too high', 'refused list_order', 1, { position: '9' }], ['younger than the next', 'refused list_order', 6, { time: '1000000' }], ['a position twice', 'refused list_order', 2, { position: '7' }],
-    ['younger than the reading', 'refused list_order', 7, { time: '9000001' }], ['no position', 'refused list_order', 1, { position: null }],
+    ['the position of the one before', 'refused list_order', 4, { position: '2' }], ['younger than the reading', 'refused list_order', 7, { time: '9000001' }], ['no position', 'refused list_order', 1, { position: null }],
     ['nobody has the bytes', 'ReleaseBytesMissing', 1, { release: null }], ['other bytes', 'ReleaseBytesMissing', 1, { release: '0x00' }],
   ] as const) out.push({ name: 'void-entries: ' + name, want, got: changed(good, i, o) });
   const r0 = embedded.releases[0];
   for (const [name, v] of [
     ['null', null], ['another format', { ...embedded, format: 'x' }], ['no release', { ...embedded, releases: [] }], ['one id twice', { ...embedded, releases: [r0, { ...r0, validFrom: '1' }] }],
     ['one date twice', { ...embedded, releases: [r0, { ...r0, id: 'x' }] }], ['no deployment', { ...embedded, releases: [{ ...r0, deployments: [] }] }], ['no build', { ...embedded, releases: [{ ...r0, kernels: [] }] }],
+    ['a second release without a build', { ...embedded, releases: [r0, { ...r0, id: 'x', validFrom: '1', kernels: [] }] }],
     ['a build twice', { ...embedded, releases: [{ ...r0, kernels: [...r0.kernels, r0.kernels[0]] }] }],
   ] as [string, unknown][]) out.push({ name: 'a release list: ' + name, want: 'RangeError', got: () => said(() => checkReleaseList(v)) });
+  out.push({ name: 'a release list with one deployment and one build', want: 1, got: () => checkReleaseList({ ...embedded, releases: [{ ...r0, deployments: r0.deployments.slice(0, 1), kernels: r0.kernels.slice(0, 1) }] }).releases.length });
+  out.push({ name: 'nobody needs the bytes of an entry by another signer, or beside the main chain', want: [7, 7], got: () => [0, 2].map((i) => { const a = good(); return readReleaseAccount({ ...a, entries: a.entries.with(i, { ...a.entries[i], release: null }) }).ignored.length; }) });
+  const empty = late(() => ({ ...good(), entries: [] }));
+  const ask = (...list: any[]) => (): unknown => { const r = releaseAt(list.map((account, i) => ({ operator: 'abc'[i]!, account: account() })), 2500000n); return 'held' in r ? r.held : r.release.id; };
+  const shorter = late(() => ({ ...good(), entries: good().entries.slice(0, 2) }));
+  for (const [name, want, got] of [['two operators that agree', 'the-second', ask(good, good)], ['an empty one counts for nothing', 'release_list_old', ask(good, empty)], ['two beside an empty one', 'the-second', ask(empty, good, good)],
+    ['two that disagree', 'providers_disagree', ask(good, shorter)], ['one that disagrees with two', 'providers_disagree', ask(good, good, shorter)], ['one alone', 'release_list_old', ask(good)]] as const) out.push({ name: 'readings: ' + name, want, got });
+  out.push({ name: 'an account of another form', want: 'refused format', got: () => said(() => readReleaseAccount({ ...good(), more: 1 })) });
   return out;
 }
 

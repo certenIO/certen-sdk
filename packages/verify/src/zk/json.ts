@@ -1,6 +1,6 @@
 /** The canonical JSON of ZKEV1 2.1, and shapes: what keys an object has, and what a leaf may be. */
 import { ascii, type Hex } from './bytes.js';
-import { need, Refusal } from './refusal.js';
+import { need } from './refusal.js';
 
 export const MAX_FILE = 64 * 1024 * 1024;
 export const MAX_NODES = 8192;
@@ -20,14 +20,14 @@ export const canonical = (v: unknown): Uint8Array => ascii(canonicalText(v));
 /** Reads an object and refuses what is not in the canonical bytes: another order, a key twice, a fraction, a space. */
 export function parse(raw: Uint8Array): Record<string, unknown> {
   need(raw.length <= MAX_FILE, 'too_large', 'the file');
-  need(raw.every((c) => c < 128), 'format', 'a byte above 127');
-  const said = new TextDecoder().decode(raw);
-  let v: unknown, again: string;
+  const said = new TextDecoder('utf-8', { ignoreBOM: true }).decode(raw); // a byte above 127 gives a character that the canonical text never has
+  let v: unknown;
+  let again: string | undefined;
   try {
     v = JSON.parse(said);
     again = canonicalText(v);
   } catch {
-    throw new Refusal('format', 'not JSON of the allowed form');
+    // not JSON, or nested too deep to be a file of ours: refused in the next line
   }
   need(again === said, 'format', 'the bytes are not the canonical encoding');
   need(typeof v === 'object' && v !== null && !Array.isArray(v), 'format', 'not an object');
@@ -63,7 +63,7 @@ export const either = <F extends Fields[]>(...forms: F): Shape<{ [I in keyof F]:
 };
 /** One of several objects, told apart by `kind`. */
 export const kinds = <F extends Record<string, Fields>>(forms: F): Shape<{ [K in keyof F]: Obj<F[K]> & { kind: K } }[keyof F]> => (v, at) => {
-  const f = isObject(v) && typeof v.kind === 'string' && Object.hasOwn(forms, v.kind) ? forms[v.kind] : undefined;
+  const f = isObject(v) && Object.hasOwn(forms, v.kind as string) ? forms[v.kind as string] : undefined;
   need(f !== undefined, 'format', at + '.kind');
   obj({ ...f, kind: anyText })(v, at);
 };
@@ -76,8 +76,8 @@ export const bytes = (n?: number): Shape<Hex> => {
 };
 /** A whole number in decimal text, below 2^bits. */
 export const num = (bits: number): Shape<string> => leaf((v) => typeof v === 'string' && /^(?:0|[1-9][0-9]{0,77})$/.test(v) && BigInt(v) < 1n << BigInt(bits));
-export const small = (low: number, high: number): Shape<number> => leaf((v) => typeof v === 'number' && Number.isInteger(v) && v >= low && v <= high);
-export const oneOf = <const A extends readonly string[]>(...a: A): Shape<A[number]> => leaf((v) => typeof v === 'string' && a.includes(v));
+export const small = (low: number, high: number): Shape<number> => leaf((v) => Number.isInteger(v) && (v as number) >= low && (v as number) <= high);
+export const oneOf = <const A extends readonly string[]>(...a: A): Shape<A[number]> => leaf((v) => a.includes(v as string));
 export const plain: Shape<string> = leaf((v) => typeof v === 'string' && v.length <= 4096 && /^[\x20-\x7e]*$/.test(v));
 export const yesNo: Shape<boolean> = leaf((v) => typeof v === 'boolean');
 export const anything: Shape<unknown> = () => undefined;

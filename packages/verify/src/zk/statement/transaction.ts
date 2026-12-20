@@ -10,19 +10,18 @@ class Reader {
   get done(): boolean {
     return this.at === this.b.length;
   }
-  /** A number of at most 64 bits, 7 bits a byte, the low ones first, in its shortest form. */
+  /** A number: 7 bits a byte, the low ones first, in its shortest form. Each one is a field or a length, so one above 64 bits is refused where it is used. */
   number(): number {
-    let n = 0n;
-    for (let i = 0; i < 10; i++) {
-      form(this.at < this.b.length, 'a number runs past the end');
-      const c = this.b[this.at++]!;
-      n |= BigInt(c & 127) << BigInt(7 * i);
+    let n = 0;
+    for (let scale = 1; ; scale *= 128) {
+      const c = this.b[this.at++];
+      if (c === undefined) return form(false, 'a number runs past the end') as never;
+      n += (c & 127) * scale;
       if (c < 128) {
-        form(i === 0 || c !== 0, 'a number is not in its shortest form'); // each one is a field or a length, so a large one is refused there
-        return Number(n);
+        form(scale === 1 || c !== 0, 'a number is not in its shortest form');
+        return n;
       }
     }
-    return form(false, 'a number is too long') as never;
   }
   take(n: number): Uint8Array {
     form(n <= this.b.length - this.at, 'a value runs past the end');
@@ -75,7 +74,7 @@ export function decodeTransaction(raw: Uint8Array): Transaction {
   let principal: string | null = null;
   while (!h.done) {
     const f = h.number();
-    form(f >= 1 && f <= 8 && (f > last || (f === last && f === 7)), 'the fields of the header');
+    form(f <= 8 && (f > last || (f === last && f === 7)), 'the fields of the header');
     last = f;
     if (f === 2) form(h.take(32).some((c) => c !== 0), 'the initiator is zero');
     else {

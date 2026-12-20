@@ -151,7 +151,8 @@ async function worker(id) {
     }
     const said = await new Promise((done) => {
       const timer = setTimeout(() => answer('KILLED no answer in four minutes'), 240_000);
-      answer = (x) => { clearTimeout(timer); done(x); };
+      const full = setInterval(() => process.memoryUsage().rss > 4e9 && answer('KILLED it takes more than 4 GB: the worker stopped'), 1000);
+      answer = (x) => { clearTimeout(timer); clearInterval(full); done(x); };
       w.postMessage(m);
     });
     if (said.endsWith('in four minutes') || said.endsWith('worker stopped')) {

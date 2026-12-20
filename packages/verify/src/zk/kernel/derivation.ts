@@ -5,8 +5,6 @@ import { form } from '../refusal.js';
 const MAGIC: Hex = hex(ascii('CERTEN-KERNEL-INDEX')).padEnd(66, '0');
 const LEAF_TAG = keccak(ascii('certen:kernel:v1'));
 export const WEEK = 7n * 86400n;
-const HEAD = 96;
-const LEG = 256;
 
 export interface Leg {
   chainId: bigint;
@@ -22,11 +20,13 @@ export interface Leg {
 
 /** The legs of an index. */
 export function decodeIndex(b: Uint8Array): Leg[] {
-  form(b.length >= HEAD + LEG && hex(b.subarray(0, 32)) === MAGIC && big(b.subarray(32, 64)) === 1n, 'not an index of version 1');
-  const n = big(b.subarray(64, 96));
-  form(n >= 1n && n <= 16n && b.length === HEAD + LEG * Number(n), 'the number of legs');
-  const legs = Array.from({ length: Number(n) }, (_, i): Leg => {
-    const w = words(b.subarray(HEAD + LEG * i, HEAD + LEG * (i + 1)));
+  form(b.length % 32 === 0, 'whole words');
+  const [magic, version, count, ...rest] = words(b);
+  form(magic === MAGIC && version === word(1), 'not an index of version 1');
+  const n = rest.length / 8;
+  form(n >= 1 && n <= 16 && count === word(n), 'the number of legs');
+  const legs = Array.from({ length: n }, (_, i): Leg => {
+    const w = rest.slice(8 * i);
     const at = (k: number): bigint => BigInt(w[k]!);
     const [kind, notBefore, notAfter] = [at(2), at(5), at(6)];
     form(at(0) !== 0n && at(1) !== 0n && at(1) >> 160n === 0n, `leg ${i}: chain or kernel`);
