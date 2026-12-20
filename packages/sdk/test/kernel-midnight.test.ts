@@ -279,6 +279,19 @@ describe('a payment through the gateway is signed only as asked', () => {
   for (const [name, got, why] of other) {
     it(`refuses ${name}`, async () => { await expect(check(ask(), got)).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH', message: expect.stringMatching(why) }); });
   }
+  it('refuses a shielded payment to another coin key or another encryption key (review M3-1 S1, S2)', async () => {
+    const shielded = (coin: string, enc: string) => bech32mEncode('mn_shield-addr_preview', Uint8Array.from(Buffer.from(coin.repeat(32) + enc.repeat(32), 'hex')));
+    const asked = ask({ toAddress: shielded('0c', '0e'), targetKind: 'shielded', tokenAddress: TOKEN, tokenDecimals: 0, amount: '5' });
+    const to = (a: string) => ({ payment: { to: a, toKind: 'shielded' as const, token: TOKEN, amount: 5 } });
+    await expect(check(asked, to(shielded('0c', '0e')))).resolves.toBeTruthy();
+    await expect(check(asked, to(shielded('0d', '0e')))).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH', message: expect.stringMatching(/coinKey/) });
+    await expect(check(asked, to(shielded('0c', '0f')))).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH', message: expect.stringMatching(/encKey/) });
+  });
+  it('refuses a payer that has only the last 20 bytes of the one asked for (review M3-1 S3)', async () => {
+    const twin = `0x${'77'.repeat(12)}${V.address.slice(-40)}`;
+    const all: KernelMidnightReader = { kernel: async (c) => ({ ...(await midnight.kernel(c, V.address))!, chainId: c }) };
+    await expect(check(ask(), paid, { midnight: all, legs: [{ chainId: NET, kernel: twin, ...paid }] })).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH', message: expect.stringMatching(/paying account/) });
+  });
   it('refuses another kernel, a change of attestors, and one leg more', async () => {
     await expect(check(ask({ fromAddress: `0x${'a1'.repeat(32)}` }), paid)).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH' });
     const all: KernelMidnightReader = { kernel: async (c, a) => ({ ...(await midnight.kernel(c, V.address))!, controlHash: kernelAccountId(ACCOUNT), chainId: c, epoch: a }) };
