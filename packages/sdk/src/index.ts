@@ -14,13 +14,16 @@ export { CertenAgent, ed25519Signer } from './agent.js';
 export type { AgentSigner, CertenAgentState, ProvisionParams } from './agent.js';
 
 export {
-  CertenSigningDataError, checkIntentSigning, checkCosigning, checkGovernanceSigning, inspectSigningData, legsFromIntent, toBaseUnits,
+  CertenSigningDataError, checkIntentSigning, checkCosigning, checkGovernanceSigning, inspectSigningData, kernelChainsFromIntent, legsFromIntent, toBaseUnits,
   SIGNING_DATA_MISMATCH, SIGNING_DATA_ABSENT, SIGNING_VERIFIER_UNAVAILABLE, SIGNING_EXPECTATION_UNAVAILABLE,
 } from './signing-check.js';
 export type { SigningSummary, ExpectedLeg, ExpectedOperation, Expectation } from './signing-check.js';
 export type { BeforeSign } from './resources/execute.js';
 // Kernel intents: review, then sign and submit through the governance write_data route (Node: the signing check needs proof-verify). See kernel/write.ts.
 export { writeKernelIntent, checkKernelSigningData } from './kernel/write.js';
+export type { KernelAccount, RegisterKernelAccountParams } from './resources/kernel-accounts.js';
+export { matchKernelPayment } from './kernel/signing.js';
+export type { KernelPaymentChain, KernelPaymentRequest } from './kernel/signing.js';
 export type { KernelWriteResult } from './kernel/write.js';
 // Kernel data accounts created with their OWN authority (verifier A's OWN_AUTHORITY), signed through the governance route. See kernel/setup.ts.
 export { planKernelAccounts, setupKernelAccounts, warmUpKernelAccount, KERNEL_ACCOUNT_PLAN_INVALID, KERNEL_WARM_UP_ITEM } from './kernel/setup.js';

@@ -1022,6 +1022,13 @@ const READ_TOOLS: ToolDef[] = [
             'The intent you would pass to certen_transaction_open: either a native transfer ({fromChain,toChain,amount,fromAddress,toAddress,tokenSymbol}) '
             + 'or a multi-leg/contract-call intent ({adiUrl,legs:[...]}). Amounts are base units as STRINGS. Every chain it names must be one this server enables.',
         },
+        execution: {
+          type: 'string',
+          enum: ['kernel'],
+          description:
+            'OPTIONAL. `kernel`: price a payment that runs from the identity\'s kernel account. State it as `legs` (amounts in WHOLE units, e.g. "0.5"; a call\'s value in wei); '
+            + 'the legs of one chain run together or not at all, each chain on its own. Omit for the usual way.',
+        },
         proof_class: {
           type: 'string',
           enum: ['on_demand', 'on_cadence'],
@@ -1335,6 +1342,13 @@ const WRITE_TOOLS: ToolDef[] = [
           + '(the gateway minimum is 60 s; 90 s leaves room for request latency). If signatures '
           + 'are still missing when it passes, the intent ends failed with reason_code "expired" and nothing executes.',
         ),
+        execution: {
+          type: 'string',
+          enum: ['kernel'],
+          description:
+            'OPTIONAL. `kernel`: the payment runs from the identity\'s kernel account. State it as `legs` (amounts in WHOLE units, e.g. "0.5"; a call\'s value in wei); '
+            + 'the legs of one chain run together or not at all, each chain on its own. Omit for the usual way.',
+        },
         idempotencyKey: str('Idempotency key. One is generated if omitted — do not omit it on a retry.'),
         confirm: CONFIRM,
       },
@@ -1345,6 +1359,7 @@ const WRITE_TOOLS: ToolDef[] = [
       await assertIntentChains(c, a.intent);
       const created = await c.transaction.create({
         identityId: s(a, 'identityId'),
+        execution: optS(a, 'execution'),
         intent: a.intent as never,
         // Pass through only when it is the object the endpoint expects; an array here is the caller
         // misreading the field, and forwarding it just produces a confusing 400.
@@ -1370,6 +1385,7 @@ const WRITE_TOOLS: ToolDef[] = [
           signerKeyPage: optS(a, 'signerKeyPage'),
           additionalAuthorities: a.additionalAuthorities as string[] | undefined,
           expiresAt: optS(a, 'expiresAt'),
+          ...(a.execution === 'kernel' ? { execution: 'kernel' as const } : {}),
         });
       });
       return { ...withDestinationNote(created as unknown as Record<string, unknown>), ...signing };

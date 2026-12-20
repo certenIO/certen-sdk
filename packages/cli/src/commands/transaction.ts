@@ -129,6 +129,7 @@ export function registerTransactionCommands(program: Command): void {
         'When the proof runs: on_demand starts now (the cycle takes minutes); on_cadence batches it (cheaper)',
       ).choices(['on_demand', 'on_cadence']),
     )
+    .addOption(new Option('--execution <how>', 'kernel: pay from the identity\'s kernel account (--from then names it, if there are several)').choices(['kernel']))
     .option('--idempotency-key <key>', 'Idempotency key (one is generated if omitted)')
     .option('--sign-with <key>', 'Local key: sign the returned hash and submit it in one step')
     .option('--wait', 'Wait for the proof cycle to reach a terminal state (default off with --json)')
@@ -198,7 +199,9 @@ export function registerTransactionCommands(program: Command): void {
       // needs the identity, and no read is made, exactly as before.
       let identityRead: IdentityResponse | undefined;
       let fromAddress: string | undefined = opts.from;
-      if (!opts.intent && !fromAddress) {
+      // A kernel account is not among an identity's abstract accounts; the gateway knows the one that can pay, and the card shows it.
+      const kernel = opts.execution === 'kernel';
+      if (!opts.intent && !fromAddress && !kernel) {
         identityRead = await client.identity.get(who.id!, { include: ['balances'] });
         fromAddress = abstractAccountFor(identityRead, toChain!);
         if (!fromAddress) {
@@ -236,6 +239,12 @@ export function registerTransactionCommands(program: Command): void {
             'INVALID_INTENT_JSON',
           );
         }
+      } else if (kernel) {
+        if (opts.fromChain && opts.fromChain !== 'accumulate' && opts.fromChain !== toChain) {
+          throw new UsageError('A kernel account pays on its own chain: leave --from-chain out.', 'INCOMPLETE_INTENT');
+        }
+        // As a leg: there an amount is in whole units, as --amount is.
+        intent = { legs: [{ chain: toChain, ...(fromAddress ? { fromAddress } : {}), toAddress: opts.to, amount: String(opts.amount), ...(opts.token ? { tokenSymbol: opts.token } : {}) }] };
       } else {
         // The gateway rejects a native transfer without `fromAddress` ("Native transfer intent is missing required
         // field(s): fromAddress"), which is why it is derived above when not given, rather than left for the gateway to refuse in
@@ -255,10 +264,15 @@ export function registerTransactionCommands(program: Command): void {
       // positively observed zero.
       const executionChain = (intent.toChain ?? intent.to_chain ?? toChain) as string | undefined;
       // The identity read above, when there is one, already carries the balances: no second read of the same numbers.
-      await assertFundedForValue(client, who.id!, executionChain, intent, Boolean(opts.force), identityRead?.balances);
+      // It knows abstract accounts only, so a kernel account is not judged by it.
+      if (!kernel) await assertFundedForValue(client, who.id!, executionChain, intent, Boolean(opts.force), identityRead?.balances);
+
+      // One deadline for the request and for the check of what comes back: computed twice, the two differ as soon as a second has passed.
+      const expiresAt = parseExpiresIn(opts.expiresIn);
 
       const result = await client.transaction.create({
         identityId: who.id!,
+        execution: opts.execution,
         intent,
         contractAddresses: opts.contractAddress,
         signerKeyPage: opts.signerKeyPage,
@@ -267,7 +281,7 @@ export function registerTransactionCommands(program: Command): void {
         additionalAuthorities,
         // Computed here, after the signer prompt and the funding check, so none of that time comes
         // out of the deadline.
-        expiresAt: parseExpiresIn(opts.expiresIn),
+        expiresAt,
         idempotencyKey: opts.idempotencyKey,
       });
 
@@ -306,12 +320,14 @@ export function registerTransactionCommands(program: Command): void {
         signerPublicKey: signer.publicKey,
         signerKeyPage: opts.signerKeyPage,
         additionalAuthorities,
-        expiresAt: parseExpiresIn(opts.expiresIn),
+        expiresAt,
+        ...(kernel ? { execution: 'kernel' as const } : {}),
       });
+      for (const w of result.warnings ?? []) hint(`  note: ${w.message}`);
 
       // A person reads what was rebuilt, and says yes, before the signature. Piped, or with --yes or --json, the card is shown and it goes on.
       const prompter = commandPrompter();
-      const asked = intent as { toAddress?: unknown; amount?: unknown; tokenSymbol?: unknown };
+      const asked = (kernel && !opts.intent ? (intent.legs as Record<string, unknown>[])[0] : intent) as { toAddress?: unknown; amount?: unknown; tokenSymbol?: unknown };
       await confirmBeforeSigning({
         headline: asked.toAddress !== undefined && asked.amount !== undefined
           ? `Send ${String(asked.amount)} ${String(asked.tokenSymbol ?? '')} on ${executionChain ?? 'the destination chain'}`.replace(/ +/g, ' ')
@@ -415,7 +431,7 @@ export function registerTransactionCommands(program: Command): void {
         const adiUrl = typeof asked.adiUrl === 'string' && asked.adiUrl
           ? asked.adiUrl
           : opts.identity ? ((await resolveIdentityRef(opts.identity, { client, need: 'adi' })).adi_url ?? '') : '';
-        summary = await checkIntentSigning(sd, { intentId: id, adiUrl, intent: asked, ...(opts.signerPublicKey ? { signerPublicKey: opts.signerPublicKey } : {}) });
+        summary = await checkIntentSigning(sd, { intentId: id, adiUrl, intent: asked, ...((sd as { kernel?: unknown }).kernel ? { execution: 'kernel' as const } : {}), ...(opts.signerPublicKey ? { signerPublicKey: opts.signerPublicKey } : {}) });
       } else {
         summary = await inspectSigningData(sd, { signerPublicKey: opts.signerPublicKey });
       }

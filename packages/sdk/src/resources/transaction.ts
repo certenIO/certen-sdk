@@ -1,6 +1,7 @@
 import { AxiosInstance } from 'axios';
 import { omitUndefined, apiPath } from '../internal.js';
 import { paginate } from '../client.js';
+import { CertenError } from '../errors.js';
 import { headerFieldsBody } from '../header-fields.js';
 import type {
   CreateTransactionParams,
@@ -28,6 +29,9 @@ export class TransactionResource {
   async create(params: CreateTransactionParams): Promise<CreateTransactionResponse> {
     // Validated before anything is sent — see header-fields.ts.
     const header = headerFieldsBody(params);
+    if (params.execution === 'kernel' && !Array.isArray(params.intent?.legs)) {
+      throw new CertenError('certen: a kernel payment states its transfers as `legs` (amounts in whole units). The single-transfer shape means base units there, so it is not sent.', 0, 'KERNEL_INTENT_INVALID');
+    }
     const headers: Record<string, string> = {};
     if (params.idempotencyKey) {
       headers['Idempotency-Key'] = params.idempotencyKey;
@@ -36,6 +40,7 @@ export class TransactionResource {
       '/v1/transaction',
       omitUndefined({
         identity_id: params.identityId,
+        execution: params.execution,
         intent: params.intent,
         contract_addresses: params.contractAddresses,
         proof_class: params.proofClass,
@@ -61,7 +66,7 @@ export class TransactionResource {
   async quote(params: TransactionQuoteParams): Promise<TransactionQuoteResponse> {
     const { data } = await this.http.post(
       '/v1/transaction/quote',
-      omitUndefined({ intent: params.intent, proof_class: params.proofClass }),
+      omitUndefined({ intent: params.intent, proof_class: params.proofClass, execution: params.execution }),
     );
     return data;
   }

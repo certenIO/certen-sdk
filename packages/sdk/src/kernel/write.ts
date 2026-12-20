@@ -13,10 +13,13 @@
 import type { CertenClient } from '../client.js';
 import { checkGovernanceSigning } from '../signing-check.js';
 import type { PrincipalSigner } from '../principal-entries.js';
-import { KERNEL_ERROR_CODES, encodeKernelHeader, kernelFail, kernelTxHash, type Hex } from './wire.js';
+import { KERNEL_ERROR_CODES, kernelFail } from './wire.js';
+import { checkKernelSigningData } from './signing.js';
 import type { KernelIntent } from './build.js';
 import { kernelReviewRefuses, reviewKernelIntent, type KernelReviewContext, type KernelReviewFinding } from './review.js';
 import { checkKernelIntentForA, type KernelAOptions } from './lightclient.js';
+
+export { checkKernelSigningData };
 
 export interface KernelWriteResult {
   /** The Accumulate transaction hash: what identifies a kernel intent (and what the leaf binds). */
@@ -27,40 +30,6 @@ export interface KernelWriteResult {
   /** The memo the transaction carries, if any. */
   memo?: string;
   writeToState?: boolean;
-}
-
-type Rec = Record<string, unknown>;
-const HEADER_FIELDS = new Set(['principal', 'initiator', 'memo', 'metadata']);
-const isRec = (v: unknown): v is Rec => v !== null && typeof v === 'object' && !Array.isArray(v);
-
-/**
- * Check the gateway's signing data for a kernel intent beyond the generic data-write check: the header names only fields 1 to 4, the body
- * is a non-scratch WriteData, and the transaction hash recomputed from those bytes equals `expectedTxHash`.
- */
-export function checkKernelSigningData(signingData: unknown, intent: KernelIntent, expectedTxHash: string): { memo?: string; writeToState: boolean; txHash: Hex } {
-  const sd = isRec(signingData) ? signingData : {};
-  const tx = isRec(sd.transaction) ? sd.transaction : kernelFail(KERNEL_ERROR_CODES.signing, 'signing data has no transaction');
-  const header = isRec(tx.header) ? tx.header : kernelFail(KERNEL_ERROR_CODES.signing, 'transaction has no header');
-  const body = isRec(tx.body) ? tx.body : kernelFail(KERNEL_ERROR_CODES.signing, 'transaction has no body');
-  const extra = Object.keys(header).filter((k) => !HEADER_FIELDS.has(k) && header[k] !== undefined && header[k] !== null);
-  if (extra.length) kernelFail(KERNEL_ERROR_CODES.header, `the gateway's transaction header carries ${extra.join(', ')}; a kernel intent carries none (D-2)`, { rule: 'D-2', fields: extra });
-  if (body.type !== 'writeData') kernelFail(KERNEL_ERROR_CODES.signing, `the transaction is ${String(body.type)}, not writeData (D-1)`);
-  if (body.scratch === true) kernelFail(KERNEL_ERROR_CODES.signing, 'the transaction writes a scratch entry (D-1)');
-  const writeToState = body.writeToState === true;
-  const memo = typeof header.memo === 'string' && header.memo ? header.memo : undefined;
-  const metadata = typeof header.metadata === 'string' && header.metadata ? header.metadata : undefined;
-  const initiator = typeof header.initiator === 'string' ? header.initiator : undefined;
-  const headerBytes = encodeKernelHeader({
-    principal: String(header.principal ?? ''),
-    ...(initiator ? { initiator: initiator.startsWith('0x') ? initiator : '0x' + initiator } : {}),
-    ...(memo ? { memo } : {}),
-    ...(metadata ? { metadata: metadata.startsWith('0x') ? metadata : '0x' + metadata } : {}),
-  });
-  const txHash = kernelTxHash(headerBytes, intent.entryHash, writeToState);
-  if (txHash.slice(2) !== String(expectedTxHash).toLowerCase().replace(/^0x/, '')) {
-    kernelFail(KERNEL_ERROR_CODES.signing, 'the transaction does not hash, from a kernel header and the entry built here, to the hash returned: it carries something a kernel intent does not');
-  }
-  return { ...(memo ? { memo } : {}), writeToState, txHash };
 }
 
 /**

@@ -1,11 +1,15 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { Command } from 'commander';
 import {
-  CertenError, buildKernelIntent, kernelEvmReaderFromRpc, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
+  CertenClient, CertenError, chainInfo, buildKernelIntent, kernelEvmReaderFromRpc, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
   type BuildKernelIntentParams, type KernelReleaseList, type KernelReviewContext, type KernelReviewFinding,
 } from '@certen.io/sdk';
 import { printOutput, human, isJsonMode } from '../output.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
+import { getApiKey, getApiUrl } from '../config.js';
+import { assertChain } from '../chains.js';
+import { resolveSigner } from '../signer.js';
+import { commandPrompter } from '../prompt.js';
 
 /**
  * `certen kernel`: kernel intents, version 1 (certen-contracts kernel-spec, launch/INTENT_WIRE.md).
@@ -13,7 +17,10 @@ import { CliError, UsageError, EXIT } from '../errors.js';
  *   kernel build --spec <file> --rpc <chainId>=<url> ...   build the WriteData from calls or verifier ops, review it, print both
  *   kernel review <intent.json>                            review an intent (as `build` wrote it, or {account, items, header})
  *
- * Neither signs nor sends. `build` reads each kernel's code and `epoch()` from the node named for its chain (the only network it touches);
+ *   kernel accounts                                        the kernel accounts this organization pays for
+ *   kernel register --chain --kernel --key-page --sign-with    start paying for one: signs the gateway's text after checking it word for word
+ *
+ * `build` and `review` neither sign nor send. `build` reads each kernel's code and `epoch()` from the node named for its chain (the only network it touches);
  * `review` reads nothing. Both exit 1 when any finding refuses, and `build` then writes no intent. No release list is published yet:
  * pass one with --release (kernel-spec release/LAUNCH_SETS.md shape), or a control intent is refused and a payment warned.
  */
@@ -49,10 +56,43 @@ function collect(value: string, previous: string[] = []): string[] {
   return [...previous, value];
 }
 
+async function getClient(): Promise<CertenClient> {
+  return new CertenClient({ apiKey: await getApiKey(), baseUrl: getApiUrl() });
+}
+
 export function registerKernelCommands(program: Command): void {
   const kernel = program
     .command('kernel')
-    .description('Kernel intents (V1): build and review the WriteData a kernel account receives. Signs and sends nothing.');
+    .description('Kernel intents (V1): build and review the WriteData a kernel account receives., and the accounts your organization pays for.');
+
+  kernel
+    .command('accounts')
+    .description('The kernel accounts your organization pays for')
+    .action(async () => { printOutput((await (await getClient()).kernelAccounts.list()) as unknown as Record<string, unknown>); });
+
+  kernel
+    .command('register')
+    .description('Start paying for a kernel account: proofs and gas of its payments are then charged to your organization')
+    .requiredOption('--chain <chain>', 'The chain the account is on, e.g. base-sepolia')
+    .requiredOption('--kernel <address>', 'The kernel account')
+    .requiredOption('--key-page <url>', 'The page your key is on, e.g. acc://org.acme/book/1')
+    .requiredOption('--sign-with <key>', 'Local key that may write the account\'s data account')
+    .option('--yes', 'Say yes to the question in advance (asked at a terminal). The check of the text is never skipped')
+    .action(async (opts: { chain: string; kernel: string; keyPage: string; signWith: string; yes?: boolean }) => {
+      const chainId = chainInfo(assertChain(opts.chain, '--chain'))!.chainId;
+      if (!/^0x[0-9a-fA-F]{40}$/.test(opts.kernel)) throw new UsageError('--kernel takes an address: 0x and 40 hex digits', 'INVALID_ARGUMENT');
+      const client = await getClient();
+      const signer = await resolveSigner(opts.signWith);
+      const prompter = commandPrompter();
+      const done = await client.kernelAccounts.register({
+        chainId, kernel: opts.kernel, keyPage: opts.keyPage, publicKey: signer.publicKey, sign: (h) => signer.sign(h),
+        beforeSign: async (text) => {
+          human(text.split('\n').map((l) => `  ${l}`).join('\n'));
+          return opts.yes || isJsonMode() || !prompter.interactive ? true : prompter.confirm('Sign this?', false);
+        },
+      });
+      printOutput(done as unknown as Record<string, unknown>);
+    });
 
   kernel
     .command('build')

@@ -265,7 +265,18 @@ export interface TransactionLeg {
   [k: string]: unknown;
 }
 
+/**
+ * How an intent runs. `kernel`: as one entry in the data account of a kernel account, which your key signs. A chain's legs run together or not
+ * at all, each chain on its own. The accounts must be deployed, and registered with `POST /v1/kernel-accounts` for CERTEN to run the payment.
+ */
+export type TransactionExecution = 'kernel';
+
+/** What a kernel payment says about itself beside the signing data. A warning never stops it. */
+export interface KernelPaymentWarning { code: string; message: string }
+
 export interface CreateTransactionParams {
+  /** Omit for the usual way. A kernel payment states its transfers as `legs`, in whole units. */
+  execution?: TransactionExecution;
   identityId: string;
   /** REQUIRED by the API. */
   intent: TransactionIntent;
@@ -497,6 +508,14 @@ export interface CreateTransactionResponse {
   proof_id?: string | null;
   /** True when this is an idempotent replay echoing the original intent. */
   idempotent?: boolean;
+  /** `kernel` for a kernel payment; the members below come with it. */
+  execution?: TransactionExecution | (string & {});
+  /** Kernel payment: the data account that is written. */
+  account?: string;
+  /** Kernel payment: one entry for each chain. For showing only; what is signed is read from the entry itself. */
+  kernel_legs?: Array<Record<string, unknown>>;
+  warnings?: KernelPaymentWarning[];
+  expires_at?: string | null;
 }
 
 /**
@@ -568,8 +587,12 @@ export interface ListTransactionsResponse {
 /** Response to `POST /v1/transaction/{id}/signature`. */
 export interface SubmitSignatureResponse {
   intent_id: string;
+  /** Kernel payment: `queued` when other writes to the same account go first. It is sent by itself; do not open it again. */
   status: string;
   tx_hash?: string;
+  /** With `queued`: how many writes go first. */
+  writes_before?: number;
+  reason?: string;
 }
 
 export interface SubmitSignatureParams {
@@ -1809,6 +1832,8 @@ export interface TransactionQuoteParams {
   intent: TransactionIntent;
   /** `on_demand` or `on_cadence`. Omitted, it is priced as unclassified, as admission does. */
   proofClass?: 'on_demand' | 'on_cadence';
+  /** `kernel`: the price of a kernel payment, one charge for each chain. */
+  execution?: TransactionExecution;
 }
 
 /**

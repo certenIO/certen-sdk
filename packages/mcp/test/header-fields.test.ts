@@ -5,6 +5,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CertenClient } from '@certen.io/sdk';
 import { ALL_TOOLS } from '../src/tools.js';
+import { ADI, honestKernel } from '../../sdk/test/helpers/honest-kernel.js';
 
 /**
  * `additionalAuthorities` / `expiresAt` on `certen_transaction_open`.
@@ -86,5 +87,25 @@ describe('certen_transaction_open header fields', () => {
     expect(src).not.toContain('HEADER_FIELDS_UNSUPPORTED');
     expect(src).not.toContain('assertHeaderFieldsSupported');
     expect(src).not.toMatch(/import \* as \w+ from '@certen\.io\/sdk'/);
+  });
+});
+
+describe('certen_transaction_open execution: kernel', () => {
+  const intent = { adiUrl: ADI, legs: [{ chain: 'base-sepolia', toAddress: `0x${'22'.repeat(20)}`, amount: '0.5' }] };
+  const run = async (change?: Parameters<typeof honestKernel>[1]) => {
+    let body: Record<string, unknown> | undefined;
+    const client = { transaction: { create: async (p: { intent: unknown; execution?: string }) => { body = p as never; return (await honestKernel({ intent: p.intent }, { publicKey: '11'.repeat(32), ...change })).body; } }, chains: { list: async () => ({ chains: [] }) } };
+    const out = await open.run(client as never, { identityId: 'id', intent, execution: 'kernel', confirm: true }) as Record<string, any>;
+    return { body, out };
+  };
+  it('is passed on, and comes back with what a signature would authorise', async () => {
+    const { body, out } = await run();
+    expect(body).toMatchObject({ execution: 'kernel' });
+    expect(out.signing).toMatchObject({ kind: 'kernel payment', legs: [{ valueWei: '500000000000000000' }] });
+  });
+  it('a payment that is not the one asked for comes back as a failed check', async () => {
+    const { out } = await run({ change: (p) => { p.legs[0]!.calls![0]!.value = 1n; } });
+    expect(out.signing).toBeUndefined();
+    expect(out.signing_check).toMatchObject({ ok: false, code: 'SIGNING_DATA_MISMATCH' });
   });
 });

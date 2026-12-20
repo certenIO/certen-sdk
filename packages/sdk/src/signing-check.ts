@@ -14,6 +14,9 @@ import { CertenError } from './errors.js';
 import { chainInfo, type ChainCatalogueEntry } from './chains.js';
 import { recipientAddress } from './address.js';
 import { MIDNIGHT_CONTRACT_RECIPIENT_REASON } from './midnight-address.js';
+import { kernelKeccak } from './kernel/wire.js';
+import { hexToBytes as hexBytes } from './bytes.js';
+import { checkKernelSigningData, matchKernelPayment, type KernelPaymentChain } from './kernel/signing.js';
 import type { Expectation, ExpectedLeg, ExpectedOperation, SigningSummary } from '@certen.io/proof-verify';
 
 export type { Expectation, ExpectedLeg, ExpectedOperation, SigningSummary };
@@ -230,11 +233,111 @@ export interface IntentSigningContext {
   signerKeyPage?: string;
   additionalAuthorities?: string[];
   expiresAt?: Date | string;
+  /** `kernel`: the intent was opened with `execution: "kernel"`. */
+  execution?: 'kernel';
+}
+
+/**
+ * The chains and calls a kernel payment must carry: the legs of one chain are one batch, in their order. Amounts are in WHOLE units, a call's
+ * value in wei. A leg whose meaning cannot be stated here is refused.
+ */
+export async function kernelChainsFromIntent(intent: Record<string, unknown>): Promise<KernelPaymentChain[]> {
+  const legs = intent.legs;
+  if (!Array.isArray(legs) || legs.length === 0) return unavailable('a kernel payment is stated as `legs`, whose amounts are in whole units; the single-transfer shape means base units there, which is easily confused');
+  const chains: KernelPaymentChain[] = [];
+  const v = await verifier();
+  const encode = (sig: string, args: unknown[]): string => {
+    try { return v.encodeCall(sig, args); } catch (e) { return asCertenError(v, e); }
+  };
+  for (const [i, l] of legs.entries()) {
+    const leg = (l ?? {}) as Record<string, unknown>;
+    const where = `leg ${i + 1}`;
+    const info = chainInfo((leg.chainId ?? leg.chain) as string | number | undefined);
+    if (!info || info.family !== 'evm') return unavailable(`${where} names no EVM chain of the catalogue, and kernel accounts are on EVM chains`);
+    if (leg.chain !== undefined && chainInfo(leg.chain as string)?.chainId !== info.chainId) return unavailable(`${where}: chain and chainId name different chains`);
+    const asset = (leg.asset && typeof leg.asset === 'object' ? leg.asset : {}) as Record<string, unknown>;
+    const token = leg.tokenAddress ?? asset.address;
+    const decimals = leg.tokenDecimals ?? asset.decimals;
+    const symbol = leg.tokenSymbol ?? asset.symbol;
+    const contract = (leg.contractCall ?? leg.contract_call) as CallLike | undefined;
+    const to = leg.toAddress ?? leg.to;
+    let call: KernelPaymentChain['calls'][number];
+    if (contract) {
+      if (!contract.functionSignature) return unavailable(`${where}: the contract call has no functionSignature`);
+      call = { target: contract.target, value: String(contract.value ?? '0'), data: encode(contract.functionSignature, contract.args ?? []) };
+    } else {
+      const r = recipientAddress(info.slug, to);
+      if (!r.ok) return unavailable(`${where}: ${r.problem}`);
+      if (token) {
+        if (!Number.isInteger(decimals) || (decimals as number) < 0 || (decimals as number) > 255) return unavailable(`${where}: a token needs tokenDecimals; without them the amount cannot be stated`);
+        call = { target: String(token), value: '0', data: encode('transfer(address,uint256)', [r.address, toBaseUnits(String(leg.amount ?? ''), decimals as number)]) };
+      } else {
+        if (symbol !== undefined && String(symbol).toUpperCase() !== info.nativeSymbol.toUpperCase()) return unavailable(`${where}: ${String(symbol)} is not the native asset of ${info.slug}; a token needs its tokenAddress`);
+        call = { target: r.address, value: toBaseUnits(String(leg.amount ?? ''), info.nativeDecimals), data: '0x' };
+      }
+    }
+    if (!/^0x[0-9a-fA-F]{40}$/.test(call.target) || !/^\d+$/.test(call.value)) return unavailable(`${where}: its target or value cannot be read`);
+    const from = (leg.fromAddress ?? leg.from) as string | undefined;
+    const afterTx = leg.afterTx as string | undefined;
+    const same = chains.find((c) => c.chainId === info.chainId);
+    if (!same) { chains.push({ chainId: info.chainId, ...(from ? { from } : {}), ...(afterTx ? { afterTx } : {}), calls: [call] }); continue; }
+    if (from && same.from && from.toLowerCase() !== same.from.toLowerCase()) return unavailable(`${where}: the legs of one chain are paid from one account`);
+    if (from) same.from ??= from;
+    if (afterTx) same.afterTx ??= afterTx;
+    same.calls.push(call);
+  }
+  return chains;
+}
+
+/** The entry is read from its bytes and matched to the request; then the transaction must be exactly that entry, written by the stated key. */
+async function checkKernelPayment(signingData: unknown, c: IntentSigningContext): Promise<SigningSummary> {
+  if (c.additionalAuthorities?.length) return unavailable('a kernel payment is approved by the authorities of its data account; it takes no additional ones');
+  const chains = await kernelChainsFromIntent(c.intent);
+  try {
+    const account = c.intent.account as string | undefined;
+    const intent = matchKernelPayment(signingData, { adiUrl: c.adiUrl, chains, ...(account ? { account } : {}), ...(c.expiresAt ? { expiresAt: c.expiresAt } : {}) });
+    const s = await checkGovernanceSigning(signingData, {
+      adiUrl: c.adiUrl,
+      operations: [{ type: 'write_data', account_url: intent.account, entries: intent.items.map((i) => i.slice(2)) }],
+      ...(c.signerPublicKey ? { signerPublicKey: c.signerPublicKey } : {}),
+      ...(c.signerKeyPage ? { signerKeyPage: c.signerKeyPage } : {}),
+    });
+    checkKernelSigningData(signingData, intent, s.hashes.transaction);
+    return describeKernelPayment(s, intent, c);
+  } catch (e) {
+    if (e instanceof CertenSigningDataError || !(e instanceof CertenError)) throw e;
+    throw new CertenSigningDataError(`certen: ${e.message}`, SIGNING_DATA_MISMATCH, { ...(e.details as Record<string, unknown> | undefined), rule: e.code });
+  }
+}
+
+function describeKernelPayment(s: SigningSummary, intent: ReturnType<typeof matchKernelPayment>, c: IntentSigningContext): SigningSummary {
+  const when = (t: bigint): string => new Date(Number(t) * 1000).toISOString();
+  const end = when(intent.legs.reduce((m, l) => (l.notAfter > m ? l.notAfter : m), 0n));
+  const text = [`You are about to sign: a kernel payment${c.intentId ? ` (intent ${c.intentId})` : ''}`, ...s.text.filter((l) => /^  (written to|signed as) /.test(l))];
+  const legs = intent.legs.flatMap((leg) => {
+    const chain = chainInfo(Number(leg.chainId))?.slug ?? String(leg.chainId);
+    text.push(`  on ${chain} (chain ${leg.chainId}), all together or not at all, from kernel account ${leg.kernel}, not after ${when(leg.notAfter)}:`);
+    if (!/^0x0+$/.test(leg.afterTx)) text.push(`                    only after payment ${leg.afterTx}`);
+    return (leg.calls ?? []).map((call, k) => {
+      const bytes = (call.data.length - 2) / 2;
+      text.push(`    ${bytes === 0 ? 'plain transfer' : `call with ${bytes} bytes of calldata (${call.data.slice(0, 10)}${bytes > 4 ? '...' : ''})`} to ${call.target}, value ${call.value} wei`);
+      return {
+        legId: `${chain}-${k + 1}`, role: 'payment', chain, chainId: Number(leg.chainId), from: leg.kernel, target: call.target, valueWei: call.value.toString(),
+        callData: call.data, callDataBytes: bytes, dataHash: kernelKeccak(hexBytes(call.data)), expectedEvents: [], expectedStateSlots: 0,
+      };
+    });
+  });
+  if (intent.legs.length > 1) text.push('  each chain runs its part on its own: one may run and another not');
+  const asked = (c.intent.legs as Array<{ contractCall?: { expectedEvents?: unknown[] } }>).some((l) => l?.contractCall?.expectedEvents?.length);
+  if (asked) text.push('  the events you expect are not part of what is signed; they are looked at after it has run');
+  text.push(`  signing hash      ${s.hashes.toSign}`);
+  return { ...s, kind: 'kernel payment', ...(c.intentId ? { intentId: c.intentId } : {}), expiresAt: end, legs, operations: [], text };
 }
 
 /** Before signing a new intent (`POST /v1/transaction`). */
 export async function checkIntentSigning(signingData: unknown, c: IntentSigningContext): Promise<SigningSummary> {
   if (!c.adiUrl) unavailable('the identity\'s ADI is not known, so where the intent must be written cannot be checked');
+  if (c.execution === 'kernel') return checkKernelPayment(signingData, c);
   const legs = await legsFromIntent(c.intent);
   return run((v) => v.verifySigningData(signingData, {
     ...(c.intentId ? { intentId: c.intentId } : {}),

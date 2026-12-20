@@ -140,3 +140,32 @@ certen kernel review intent.json --release release.json
 ```
 
 Neither signs nor sends. Both exit 1 when any finding refuses; `build` then prints no intent.
+
+## Paying through `POST /v1/transaction`
+
+The short way: the gateway builds the entry, the SDK reads it back from its bytes, compares every call with your request, and only then signs.
+
+```ts
+// once: your organization pays for the proofs and the gas of this account
+await client.kernelAccounts.register({ chainId: 84532, kernel, keyPage: 'acc://org.acme/book/1', publicKey, sign });
+
+const { intentId, status } = await client.execute.send({
+  execution: 'kernel', identityId, chain: 'base-sepolia', toAddress, amount: '0.001', publicKey, sign,
+});
+await client.execute.wait(intentId);
+```
+
+```bash
+certen kernel register --chain base-sepolia --kernel 0x… --key-page acc://org.acme/book/1 --sign-with dev
+certen tx create --execution kernel --to-chain base-sepolia --to 0x… --amount 0.001 --sign-with dev
+```
+
+- `execute.contractCall` and `transaction.create` take `execution: 'kernel'` as well. With `create`, state the transfers as `legs`: amounts are in whole units, the
+  value of a contract call is in wei. The single-transfer shape is refused, because it means base units there.
+- The legs of one chain run together or not at all. Each chain runs its part on its own. To run one payment after another on the same chain, put the hash of the
+  earlier one in `afterTx` of the leg.
+- `status: 'queued'`: another write to the same account goes first. Yours is sent by itself; do not open it again.
+- The window ends at `expiresAt`, or after 24 hours.
+- The same idempotency key returns the same payment. If it was signed already, nothing is signed again.
+- Nothing is signed (`SIGNING_DATA_MISMATCH`, with the field) when the entry has another recipient, value, call data, number of calls, chain, account, order or
+  window than the request, a gas floor other than 50,000, or an unchecked token return.

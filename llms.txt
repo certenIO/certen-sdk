@@ -203,7 +203,7 @@ not proof**; `destination_note` says so beside it.
 
 ## Methods
 
-88 methods across 17 resources. Signatures and field-level detail: `llms-full.txt`.
+90 methods across 18 resources. Signatures and field-level detail: `llms-full.txt`.
 
 **certen.admin**
   - `certen.admin.scopes()` — Every permission a key can be granted, and what each one covers.
@@ -267,6 +267,10 @@ not proof**; `destination_note` says so beside it.
   - `certen.identity.retire()` — Retire an identity, freeing the slot it occupies against the org quota.
   - `certen.identity.retrieveMnemonic()` — Collect the mnemonic generated for a `signing_mode: "provider"` identity.
 
+**certen.kernel-accounts**
+  - `certen.kernel-accounts.list()` — The 500 newest.
+  - `certen.kernel-accounts.register()` — Register an account: ask for the text, check that it says this and nothing else, sign it, send the signature.
+
 **certen.oauth-clients**
   - `certen.oauth-clients.list()` — Clients this organization owns.
   - `certen.oauth-clients.create()` — Create a client and receive its credentials once.
@@ -327,6 +331,6 @@ not proof**; `destination_note` says so beside it.
   - `certen.webhooks.delivery()` — One delivery, including the response body the endpoint returned.
   - `certen.webhooks.redeliver()` — Send a delivery again.
 
-The gateway exposes 132 operations; the SDK wraps 83 of them. Anything not listed
+The gateway exposes 135 operations; the SDK wraps 86 of them. Anything not listed
 above has **no SDK method** — see the closing section of `llms-full.txt` for what is reachable only
 by raw HTTP. Do not invent a method name.

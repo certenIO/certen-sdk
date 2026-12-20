@@ -10,6 +10,7 @@ import { GovernanceResource } from './resources/governance.js';
 import { PendingResource } from './resources/pending.js';
 import { SignResource } from './resources/sign.js';
 import { PortfolioResource } from './resources/portfolio.js';
+import { KernelAccountsResource } from './resources/kernel-accounts.js';
 import { BillingResource } from './resources/billing.js';
 import { AdminResource } from './resources/admin.js';
 import { ExecuteResource } from './resources/execute.js';
@@ -144,6 +145,8 @@ export class CertenClient {
   public pending: PendingResource;
   public sign: SignResource;
   public portfolio: PortfolioResource;
+  /** The kernel accounts this organization pays for. */
+  public kernelAccounts: KernelAccountsResource;
   public admin: AdminResource;
   /** Balance, commitments, and adding funds. See resources/billing.ts. */
   public billing: BillingResource;
@@ -552,6 +555,7 @@ export class CertenClient {
     this.pending = new PendingResource(this.http);
     this.sign = new SignResource(this.http);
     this.portfolio = new PortfolioResource(this.http);
+    this.kernelAccounts = new KernelAccountsResource(this.http);
     this.admin = new AdminResource(this.http);
     this.billing = new BillingResource(this.http, this);
     this.execute = new ExecuteResource(this.http, generateIdempotencyKey);

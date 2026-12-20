@@ -621,9 +621,10 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           "proof_artifact",
           "execution_observed",
           "chain_receipt",
+          "kernel_outcome",
           null
         ],
-        "description": "What completion rested on. `proof_artifact`: the validators produced an indexed proof (`proof_id`). `execution_observed`: the gateway observed the destination-chain settlement; for a contract call it also read the settlement receipt and found every committed `expectedEvents` entry. A contract call whose committed events are absent never completes: it fails with `reason_code` `expectation_unmet` (or `expectation_unverifiable` when the receipt could not be read in time). Receipts are read on EVM chains only: a contract call whose legs are all on non-EVM chains completes on observed execution with `completion_evidence.expected_events.verified: false` (`reason: non_evm_receipts_not_supported`), and in a mixed intent only the EVM legs are checked. `chain_receipt` appears only on legacy rows. Null until the intent completes."
+        "description": "What completion rested on. `proof_artifact`: the validators produced an indexed proof (`proof_id`). `execution_observed`: the gateway observed the destination-chain settlement; for a contract call it also read the settlement receipt and found every committed `expectedEvents` entry. A contract call whose committed events are absent never completes: it fails with `reason_code` `expectation_unmet` (or `expectation_unverifiable` when the receipt could not be read in time). Receipts are read on EVM chains only: a contract call whose legs are all on non-EVM chains completes on observed execution with `completion_evidence.expected_events.verified: false` (`reason: non_evm_receipts_not_supported`), and in a mixed intent only the EVM legs are checked. `chain_receipt` appears only on legacy rows. `kernel_outcome`: a kernel intent whose outcome is proven and written back to Accumulate (see `legs`). Null until the intent completes."
       },
       "accum_tx_hash": {
         "type": [
@@ -712,7 +713,7 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
       },
       "finality": {
         "type": "array",
-        "description": "How far each proof of `proofs` has been carried toward finality on its own chain, AS THE VALIDATORS RECORDED IT (PROOF_V2 section 7): one entry per entry of `proofs`, in the same order, with the same `proof_id` and `chain_id` (and `legs` when the intent declares several chains). `level` is the highest level the validators hold evidence for: `included` (derived from the proof's own settlement evidence), `l1_posted` (Base and Arbitrum Sepolia: the block's transactions are in a batch committed in finalized L1 state) or `finalized` (final under the chain's own consensus or rollup L1 contracts); `statement` says exactly what each proves and what it does not. The levels are independent and in any order: `levels` states each one (`present` with its kind and seq; or the builder's last stated reason `pending` / `unavailable` / `refused` / `not_applicable`, with `reason` as stored; or `not_judged`), `next_level` is the level above `level` still being worked toward, and `eta` is when the builder expects it, if it said. `statement` is what `level` proves on this chain, verbatim from V2_SPEC_S7 r2 section 1.1, and nothing more. The gateway never says `verified`: the level is the validators' record and can be verified offline, from the proof file, with `proofverify` or `@certen.io/proof-verify`. `state` is `recorded`; `unavailable` (the proof service answered 404 or another error, could not be reached, did not answer within the 3 s lookup deadline shared by all the legs, or answered something that is not a finality summary: `reason`, `status` and a fixed `detail` say which, never the upstream error text, and nothing is guessed); or `chain_unsupported` (the chain is not one of Sepolia, Base Sepolia, Arbitrum Sepolia or Adiri: no finality statement exists for it).",
+        "description": "How far each proof of `proofs` has been carried toward finality on its own chain, AS THE VALIDATORS RECORDED IT (PROOF_V2 section 7): one entry per entry of `proofs`, in the same order, with the same `proof_id` and `chain_id` (and `legs` when the intent declares several chains). `level` is the highest level the validators hold evidence for: `included` (derived from the proof's own settlement evidence), `l1_posted` (Base and Arbitrum Sepolia: the block's transactions are in a batch committed in finalized L1 state) or `finalized` (final under the chain's own consensus or rollup L1 contracts); `statement` says exactly what each proves and what it does not. The levels are independent and in any order: `levels` states each one (`present` with its kind and seq; or the builder's last stated reason `pending` / `unavailable` / `refused` / `not_applicable`, with `reason` as stored; or `not_judged`), `next_level` is the level above `level` still being worked toward, and `eta` is when the builder expects it, if it said. `statement` is what `level` proves on this chain, verbatim from V2_SPEC_S7 r2 section 1.1 (on a Midnight network, from the Midnight executor design, named in `statement_source`; its `finalized` is attested by the validators, not proven offline, and says so), and nothing more. The gateway never says `verified`: the level is the validators' record and can be verified offline, from the proof file, with `proofverify` or `@certen.io/proof-verify`. `state` is `recorded`; `unavailable` (the proof service answered 404 or another error, could not be reached, did not answer within the 3 s lookup deadline shared by all the legs, or answered something that is not a finality summary: `reason`, `status` and a fixed `detail` say which, never the upstream error text, and nothing is guessed); or `chain_unsupported` (the chain is not one of Sepolia, Base Sepolia, Arbitrum Sepolia, Adiri or a Midnight network: no finality statement exists for it).",
         "items": {
           "type": "object",
           "additionalProperties": true,
@@ -968,7 +969,7 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           "string",
           "null"
         ],
-        "description": "Why the intent ended where it did, as a stable value rather than prose. `target_reverted` is the one to branch on: CERTEN validated, proved, anchored and submitted, and the DESTINATION CONTRACT rejected the call. That is a business outcome — it is billed, and retrying the identical call reverts again. `validator_refused`: the validators refused the intent itself (it cannot be settled as written, no entitlement, or its governance fell short); nothing executed. `validator_unprocessed`, `chain_settlement_failed`, `validator_failed_unclassified`, `post_submission_timeout`, `network_failed`, `pre_submission_error`, `relayer_exhausted`, `expectation_unmet`, `expectation_unverifiable`: CERTEN did not complete. `execution_proof_unavailable` (status `completed_unproven`): the action executed, and its proof can never be produced. Null when the intent has not ended, or ended without a recorded reason. `expired` means the `expires_at` deadline passed before every required authority signed; nothing executed and nothing is charged. A deadline-derived `expired` on a submitted transaction is re-checked for INTENT_EXPIRY_RECHECK_HOURS and reopened if Accumulate reports it delivered after all."
+        "description": "Why the intent ended where it did, as a stable value rather than prose. `target_reverted` is the one to branch on: CERTEN validated, proved, anchored and submitted, and the DESTINATION CONTRACT rejected the call. That is a business outcome — it is billed, and retrying the identical call reverts again. `validator_refused`: the validators refused the intent itself (it cannot be settled as written, no entitlement, or its governance fell short); nothing executed. `proof_history_unavailable`: the validators could not capture the intent's required proof v2 because the Accumulate node they read no longer serves the block a governing key page had to be read at (an infrastructure limit of that node, not a verdict on the intent); nothing executed and nothing is charged, and `completion_evidence.validator.proof_history_unavailable` names the `partition` and `height`. `validator_unprocessed`, `validator_expired`: a kernel intent none of whose legs can run any more (its window passed unused, the epoch of the kernel moved, its afterTx never ran, or Accumulate executed it after its window); nothing executed and nothing is charged; the reason from the validators names each leg. `chain_settlement_failed`, `validator_failed_unclassified`, `post_submission_timeout`, `network_failed`, `pre_submission_error`, `relayer_exhausted`, `expectation_unmet`, `expectation_unverifiable`: CERTEN did not complete. `execution_proof_unavailable` (status `completed_unproven`): the action executed, and its proof can never be produced. Null when the intent has not ended, or ended without a recorded reason. `expired` means the `expires_at` deadline passed before every required authority signed; nothing executed and nothing is charged. A deadline-derived `expired` on a submitted transaction is re-checked for INTENT_EXPIRY_RECHECK_HOURS and reopened if Accumulate reports it delivered after all."
       },
       "additional_authorities": {
         "type": [
@@ -2333,9 +2334,10 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           "proof_artifact",
           "execution_observed",
           "chain_receipt",
+          "kernel_outcome",
           null
         ],
-        "description": "What completion rested on. `proof_artifact`: the validators produced an indexed proof (`proof_id`). `execution_observed`: the gateway observed the destination-chain settlement; for a contract call it also read the settlement receipt and found every committed `expectedEvents` entry. A contract call whose committed events are absent never completes: it fails with `reason_code` `expectation_unmet` (or `expectation_unverifiable` when the receipt could not be read in time). Receipts are read on EVM chains only: a contract call whose legs are all on non-EVM chains completes on observed execution with `completion_evidence.expected_events.verified: false` (`reason: non_evm_receipts_not_supported`), and in a mixed intent only the EVM legs are checked. `chain_receipt` appears only on legacy rows. Null until the intent completes."
+        "description": "What completion rested on. `proof_artifact`: the validators produced an indexed proof (`proof_id`). `execution_observed`: the gateway observed the destination-chain settlement; for a contract call it also read the settlement receipt and found every committed `expectedEvents` entry. A contract call whose committed events are absent never completes: it fails with `reason_code` `expectation_unmet` (or `expectation_unverifiable` when the receipt could not be read in time). Receipts are read on EVM chains only: a contract call whose legs are all on non-EVM chains completes on observed execution with `completion_evidence.expected_events.verified: false` (`reason: non_evm_receipts_not_supported`), and in a mixed intent only the EVM legs are checked. `chain_receipt` appears only on legacy rows. `kernel_outcome`: a kernel intent whose outcome is proven and written back to Accumulate (see `legs`). Null until the intent completes."
       },
       "accum_tx_hash": {
         "type": [
@@ -2424,7 +2426,7 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
       },
       "finality": {
         "type": "array",
-        "description": "How far each proof of `proofs` has been carried toward finality on its own chain, AS THE VALIDATORS RECORDED IT (PROOF_V2 section 7): one entry per entry of `proofs`, in the same order, with the same `proof_id` and `chain_id` (and `legs` when the intent declares several chains). `level` is the highest level the validators hold evidence for: `included` (derived from the proof's own settlement evidence), `l1_posted` (Base and Arbitrum Sepolia: the block's transactions are in a batch committed in finalized L1 state) or `finalized` (final under the chain's own consensus or rollup L1 contracts); `statement` says exactly what each proves and what it does not. The levels are independent and in any order: `levels` states each one (`present` with its kind and seq; or the builder's last stated reason `pending` / `unavailable` / `refused` / `not_applicable`, with `reason` as stored; or `not_judged`), `next_level` is the level above `level` still being worked toward, and `eta` is when the builder expects it, if it said. `statement` is what `level` proves on this chain, verbatim from V2_SPEC_S7 r2 section 1.1, and nothing more. The gateway never says `verified`: the level is the validators' record and can be verified offline, from the proof file, with `proofverify` or `@certen.io/proof-verify`. `state` is `recorded`; `unavailable` (the proof service answered 404 or another error, could not be reached, did not answer within the 3 s lookup deadline shared by all the legs, or answered something that is not a finality summary: `reason`, `status` and a fixed `detail` say which, never the upstream error text, and nothing is guessed); or `chain_unsupported` (the chain is not one of Sepolia, Base Sepolia, Arbitrum Sepolia or Adiri: no finality statement exists for it).",
+        "description": "How far each proof of `proofs` has been carried toward finality on its own chain, AS THE VALIDATORS RECORDED IT (PROOF_V2 section 7): one entry per entry of `proofs`, in the same order, with the same `proof_id` and `chain_id` (and `legs` when the intent declares several chains). `level` is the highest level the validators hold evidence for: `included` (derived from the proof's own settlement evidence), `l1_posted` (Base and Arbitrum Sepolia: the block's transactions are in a batch committed in finalized L1 state) or `finalized` (final under the chain's own consensus or rollup L1 contracts); `statement` says exactly what each proves and what it does not. The levels are independent and in any order: `levels` states each one (`present` with its kind and seq; or the builder's last stated reason `pending` / `unavailable` / `refused` / `not_applicable`, with `reason` as stored; or `not_judged`), `next_level` is the level above `level` still being worked toward, and `eta` is when the builder expects it, if it said. `statement` is what `level` proves on this chain, verbatim from V2_SPEC_S7 r2 section 1.1 (on a Midnight network, from the Midnight executor design, named in `statement_source`; its `finalized` is attested by the validators, not proven offline, and says so), and nothing more. The gateway never says `verified`: the level is the validators' record and can be verified offline, from the proof file, with `proofverify` or `@certen.io/proof-verify`. `state` is `recorded`; `unavailable` (the proof service answered 404 or another error, could not be reached, did not answer within the 3 s lookup deadline shared by all the legs, or answered something that is not a finality summary: `reason`, `status` and a fixed `detail` say which, never the upstream error text, and nothing is guessed); or `chain_unsupported` (the chain is not one of Sepolia, Base Sepolia, Arbitrum Sepolia, Adiri or a Midnight network: no finality statement exists for it).",
         "items": {
           "type": "object",
           "additionalProperties": true,
@@ -2680,7 +2682,7 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           "string",
           "null"
         ],
-        "description": "Why the intent ended where it did, as a stable value rather than prose. `target_reverted` is the one to branch on: CERTEN validated, proved, anchored and submitted, and the DESTINATION CONTRACT rejected the call. That is a business outcome — it is billed, and retrying the identical call reverts again. `validator_refused`: the validators refused the intent itself (it cannot be settled as written, no entitlement, or its governance fell short); nothing executed. `validator_unprocessed`, `chain_settlement_failed`, `validator_failed_unclassified`, `post_submission_timeout`, `network_failed`, `pre_submission_error`, `relayer_exhausted`, `expectation_unmet`, `expectation_unverifiable`: CERTEN did not complete. `execution_proof_unavailable` (status `completed_unproven`): the action executed, and its proof can never be produced. Null when the intent has not ended, or ended without a recorded reason. `expired` means the `expires_at` deadline passed before every required authority signed; nothing executed and nothing is charged. A deadline-derived `expired` on a submitted transaction is re-checked for INTENT_EXPIRY_RECHECK_HOURS and reopened if Accumulate reports it delivered after all."
+        "description": "Why the intent ended where it did, as a stable value rather than prose. `target_reverted` is the one to branch on: CERTEN validated, proved, anchored and submitted, and the DESTINATION CONTRACT rejected the call. That is a business outcome — it is billed, and retrying the identical call reverts again. `validator_refused`: the validators refused the intent itself (it cannot be settled as written, no entitlement, or its governance fell short); nothing executed. `proof_history_unavailable`: the validators could not capture the intent's required proof v2 because the Accumulate node they read no longer serves the block a governing key page had to be read at (an infrastructure limit of that node, not a verdict on the intent); nothing executed and nothing is charged, and `completion_evidence.validator.proof_history_unavailable` names the `partition` and `height`. `validator_unprocessed`, `validator_expired`: a kernel intent none of whose legs can run any more (its window passed unused, the epoch of the kernel moved, its afterTx never ran, or Accumulate executed it after its window); nothing executed and nothing is charged; the reason from the validators names each leg. `chain_settlement_failed`, `validator_failed_unclassified`, `post_submission_timeout`, `network_failed`, `pre_submission_error`, `relayer_exhausted`, `expectation_unmet`, `expectation_unverifiable`: CERTEN did not complete. `execution_proof_unavailable` (status `completed_unproven`): the action executed, and its proof can never be produced. Null when the intent has not ended, or ended without a recorded reason. `expired` means the `expires_at` deadline passed before every required authority signed; nothing executed and nothing is charged. A deadline-derived `expired` on a submitted transaction is re-checked for INTENT_EXPIRY_RECHECK_HOURS and reopened if Accumulate reports it delivered after all."
       },
       "additional_authorities": {
         "type": [
@@ -2990,6 +2992,37 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           "null"
         ]
       },
+      "execution": {
+        "type": "string",
+        "description": "`kernel` for a kernel payment."
+      },
+      "account": {
+        "type": "string",
+        "description": "Kernel payment: the data account the payment is written to."
+      },
+      "kernel_legs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "description": "Kernel payment: one entry for each chain."
+      },
+      "warnings": {
+        "type": "array",
+        "description": "Kernel payment: what you should know before you sign. None of it stops the payment.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "tx_hash": {
         "type": [
           "string",
@@ -3076,6 +3109,10 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           "string",
           "null"
         ]
+      },
+      "writes_before": {
+        "type": "integer",
+        "description": "Kernel payment with status `queued`: how many writes to the same account go first."
       }
     }
   },

@@ -868,6 +868,7 @@
           "contract_addresses",
           "proof_class",
           "subject",
+          "execution",
           "idempotency_key",
           "additional_authorities",
           "expires_at",
@@ -881,6 +882,7 @@
           "contract_addresses": "object",
           "proof_class": "string",
           "subject": "object",
+          "execution": "string",
           "idempotency_key": "string",
           "additional_authorities": "array",
           "expires_at": "string",
@@ -895,6 +897,10 @@
             "signing_mode",
             "signing_data",
             "submit_url",
+            "execution",
+            "account",
+            "kernel_legs",
+            "warnings",
             "tx_hash",
             "proof_id",
             "additional_authorities",
@@ -910,6 +916,10 @@
               "hash_to_sign",
               "transaction",
               "signature_metadata"
+            ],
+            "warnings": [
+              "code",
+              "message"
             ]
           }
         }
@@ -934,7 +944,8 @@
           "200": [
             "intent_id",
             "status",
-            "tx_hash"
+            "tx_hash",
+            "writes_before"
           ]
         },
         "responseShapes": {}
@@ -1078,10 +1089,12 @@
         "required": [],
         "properties": [
           "intent",
+          "execution",
           "proof_class"
         ],
         "propertyTypes": {
           "intent": "object",
+          "execution": "string",
           "proof_class": "string"
         },
         "query": [],
@@ -1818,7 +1831,8 @@
             "user",
             "active_org_id",
             "role",
-            "orgs"
+            "orgs",
+            "quota"
           ]
         },
         "responseShapes": {
@@ -1840,6 +1854,11 @@
               "org_id",
               "name",
               "role"
+            ],
+            "quota": [
+              "plan",
+              "daily",
+              "monthly"
             ]
           }
         }
@@ -2928,6 +2947,88 @@
         "query": [],
         "responses": {},
         "responseShapes": {}
+      }
+    },
+    "/v1/kernel-accounts/challenge": {
+      "post": {
+        "required": [
+          "chain_id",
+          "kernel",
+          "key_page"
+        ],
+        "properties": [
+          "chain_id",
+          "kernel",
+          "key_page"
+        ],
+        "propertyTypes": {
+          "chain_id": "integer",
+          "kernel": "string",
+          "key_page": "string"
+        },
+        "query": [],
+        "responses": {
+          "201": [
+            "id",
+            "message",
+            "expires_at"
+          ]
+        },
+        "responseShapes": {}
+      }
+    },
+    "/v1/kernel-accounts": {
+      "post": {
+        "required": [
+          "challenge_id",
+          "public_key",
+          "signature"
+        ],
+        "properties": [
+          "challenge_id",
+          "public_key",
+          "signature"
+        ],
+        "propertyTypes": {
+          "challenge_id": "string",
+          "public_key": "string",
+          "signature": "string"
+        },
+        "query": [],
+        "responses": {
+          "201": [
+            "id",
+            "chain_id",
+            "kernel",
+            "principal",
+            "control",
+            "created_at"
+          ]
+        },
+        "responseShapes": {}
+      },
+      "get": {
+        "required": [],
+        "properties": [],
+        "propertyTypes": {},
+        "query": [],
+        "responses": {
+          "200": [
+            "data"
+          ]
+        },
+        "responseShapes": {
+          "200": {
+            "data": [
+              "id",
+              "chain_id",
+              "kernel",
+              "principal",
+              "control",
+              "created_at"
+            ]
+          }
+        }
       }
     }
   }
