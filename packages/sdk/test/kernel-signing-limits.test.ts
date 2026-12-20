@@ -26,6 +26,11 @@ describe('the end of a kernel payment', () => {
     const later = at(3 * 86_400);
     await expect(check({ legs: [leg], expiresAt: later }, { intent: { legs: [leg] }, expires_at: later })).resolves.toBeTruthy();
   });
+  it('is refused when the caller and the request name two ends (review M3-2 E2)', async () => {
+    const a = await honestKernel({ intent: { legs: [leg] }, expires_at: at(3600) }, { publicKey: PUB });
+    await expect(checkIntentSigning(a.body.signing_data, { adiUrl: ADI, intent: { legs: [leg], expiresAt: at(3600) }, execution: 'kernel', signerPublicKey: PUB, expiresAt: at(7200) }))
+      .rejects.toMatchObject(refused(/expiresAt and intent.expiresAt differ/));
+  });
   it('is refused when the request does not say it as a time', async () => {
     await expect(check({ legs: [leg], expiresAt: 'tomorrow' })).rejects.toMatchObject(refused(/expiresAt/));
   });
@@ -37,6 +42,9 @@ describe('what a kernel payment cannot carry is refused by name', () => {
     ['rollbackPolicy "stop" over two chains', { rollbackPolicy: 'stop', legs: [leg, other] }, /rollbackPolicy "stop"/],
     ['executionMode "sequential" over two chains', { executionMode: 'sequential', legs: [leg, other] }, /executionMode "sequential"/],
     ['a leg that depends on one of another chain', { legs: [{ ...leg, legId: 'a' }, { ...other, dependsOnLegs: ['a'] }] }, /depends on a leg of another chain/],
+    ['depends_on_legs across chains (review M3-2 D3)', { legs: [{ ...leg, legId: 'a' }, { ...other, depends_on_legs: ['a'] }] }, /depends on a leg of another chain/],
+    ['rollback_policy "stop" over two chains (review M3-2 O2)', { rollback_policy: 'stop', legs: [leg, other] }, /rollbackPolicy "stop"/],
+    ['executionMode "atomic" over two chains (review M3-2 O4)', { executionMode: 'atomic', legs: [leg, other] }, /executionMode "atomic"/],
     ['a leg that depends on none before it', { legs: [{ ...leg, dependsOnLegs: ['z'] }] }, /depends on z/],
     ['grantRef', { grantRef: 'g', legs: [leg] }, /grantRef/],
     ['policyHash', { policyHash: 'p', legs: [leg] }, /policyHash/],
