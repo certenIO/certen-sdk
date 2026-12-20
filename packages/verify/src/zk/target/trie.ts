@@ -1,0 +1,125 @@
+/** RLP items and Merkle-Patricia walks (ZKEV1 2.2 and annex A.1). The RLP rules are those of src/s6/rlp.ts. */
+import { RlpError, split } from '../../s6/rlp.js';
+import { big, hex, keccak, unhex, type Hex } from '../bytes.js';
+import { form, Malformed, need } from '../refusal.js';
+
+export type Rlp = Uint8Array | Rlp[];
+/** How deep lists may be. */
+export const MAX_NEST = 64;
+
+function read(b: Uint8Array, deep: number): { item: Rlp; rest: Uint8Array } {
+  const it = split(b);
+  if (it.kind !== 'list') return { item: it.content, rest: it.rest };
+  form(deep < MAX_NEST, 'lists too deep');
+  const item: Rlp[] = [];
+  for (let left = it.content; left.length > 0;) {
+    const x = read(left, deep + 1);
+    item.push(x.item);
+    left = x.rest;
+  }
+  return { item, rest: it.rest };
+}
+/** One item, and nothing after it. */
+export function rlp(b: Uint8Array): Rlp {
+  try {
+    const { item, rest } = read(b, 0);
+    form(rest.length === 0, 'bytes after the item');
+    return item;
+  } catch (e) {
+    if (e instanceof RlpError) throw new Malformed(e.message);
+    throw e;
+  }
+}
+export function rlpList(b: Uint8Array): Rlp[] {
+  const v = rlp(b);
+  form(Array.isArray(v), 'not a list');
+  return v;
+}
+export function str(v: Rlp | undefined, length?: number): Uint8Array {
+  form(v instanceof Uint8Array && (length === undefined || v.length === length), 'not a string of the right length');
+  return v;
+}
+/** An integer in its shortest form, at most `limit`. */
+export function uint(v: Rlp | undefined, bits = 64): bigint {
+  const b = str(v);
+  form(b[0] !== 0 && b.length <= bits / 8, 'not an integer of this width in its shortest form');
+  return big(b);
+}
+
+/** A node that the file does not hold. */
+export class MissingNode extends Error {}
+
+const NO_TRIE = keccak(Uint8Array.of(0x80));
+const nibbles = (b: Uint8Array): number[] => Array.from(b).flatMap((c) => [c >> 4, c & 15]);
+
+/** 2.2: a set of nodes, ascending by hash, none twice. Each has to be used in the end. */
+export class Nodes {
+  private readonly all = new Map<Hex, Uint8Array>();
+  private used = new Set<Hex>();
+  constructor(nodes: readonly Hex[], where: string) {
+    let last = '';
+    for (const x of nodes) {
+      const raw = unhex(x);
+      const h = keccak(raw);
+      need(h > last, 'format', `${where}: the nodes are not in ascending order, or one is there twice`);
+      this.all.set(h, raw);
+      last = h;
+    }
+  }
+  get allUsed(): boolean {
+    return this.used.size === this.all.size;
+  }
+  /** Runs f. When a node is missing, the nodes that f used do not count as used. */
+  tryWalk<T>(f: () => T): T | null {
+    const before = new Set(this.used);
+    try {
+      return f();
+    } catch (e) {
+      if (!(e instanceof MissingNode)) throw e;
+      this.used = before;
+      return null;
+    }
+  }
+  private load(h: Hex): Rlp {
+    const raw = this.all.get(h);
+    if (raw === undefined) throw new MissingNode(h);
+    this.used.add(h);
+    return rlp(raw);
+  }
+  /** The value at a key, or null when the trie proves that there is none. */
+  get(root: Hex, key: Uint8Array): Uint8Array | null {
+    if (root === NO_TRIE) return null;
+    let left = nibbles(key);
+    let node = this.load(root);
+    for (;;) {
+      form(Array.isArray(node) && (node.length === 2 || node.length === 17), 'not a node of a trie');
+      let next: Rlp;
+      if (node.length === 17) {
+        if (left.length === 0) {
+          const v = str(node[16]);
+          return v.length === 0 ? null : v;
+        }
+        next = node[left[0]!]!;
+        left = left.slice(1);
+      } else {
+        const p = nibbles(str(node[0]));
+        form(p.length > 0 && p[0]! <= 3 && (p[0]! % 2 === 1 || p[1] === 0), 'the path of a node');
+        const path = p.slice(p[0]! % 2 === 1 ? 1 : 2);
+        const here = path.every((x, i) => x === left[i]);
+        if (p[0]! >= 2) {
+          if (!here || path.length !== left.length) return null;
+          const v = str(node[1]);
+          form(v.length > 0, 'an empty leaf');
+          return v;
+        }
+        form(path.length > 0, 'an empty extension');
+        if (!here) return null;
+        next = node[1]!;
+        left = left.slice(path.length);
+      }
+      if (Array.isArray(next)) node = next;
+      else if (next.length === 0) return null;
+      else node = this.load(hex(str(next, 32)));
+    }
+  }
+}

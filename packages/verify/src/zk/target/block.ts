@@ -1,0 +1,171 @@
+/** Blocks, transactions, receipts and events of the target chain (ZKEV1 4, annex A.1 and A.5), and what a state root says of an account (A.6). */
+import { ascii, big, hex, join, keccak, plus, unhex, word, words, ZERO, type Hex } from '../bytes.js';
+import type { Call } from '../kernel/abi.js';
+import type { AdditionOf, Inclusion } from '../format.js';
+import { form, Malformed, need, Refusal } from '../refusal.js';
+import type { Row } from '../release.js';
+import type { Session } from '../session.js';
+import type { Head, Records } from '../statement/steps.js';
+import { MissingNode, Nodes, rlp, rlpList, str, uint, type Rlp } from './trie.js';
+
+/** Runs f, and gives bytes of a wrong form this name. */
+function named<T>(reason: string, where: string, f: () => T): T {
+  try {
+    return f();
+  } catch (e) {
+    throw e instanceof Malformed ? new Refusal(reason, `${where}: ${e.message}`) : e;
+  }
+}
+
+export interface Header { hash: Hex; parent: Hex; state: Hex; transactions: Hex; receipts: Hex; number: bigint; timestamp: bigint; /** on Adiri only */ epoch: bigint }
+export const readHeader = (raw: Hex, where: string): Header => named('header_rlp', where, () => {
+  const b = unhex(raw);
+  const f = rlpList(b);
+  form(f.length >= 15 && f.length <= 32, 'the number of fields');
+  f.forEach((x) => str(x));
+  const h = (i: number): Hex => hex(str(f[i], 32));
+  return { hash: keccak(b), parent: h(0), state: h(3), transactions: h(4), receipts: h(5), number: uint(f[8]), timestamp: uint(f[11]), epoch: big(str(f[14], 8).subarray(0, 4)) };
+});
+
+export interface Transaction extends Call { hash: Hex; /** null: the envelope carries none */ chainId: bigint | null }
+/** How many fields a typed transaction has, and where `to` is. The input is two behind. */
+const TYPED: Record<number, readonly [number, number]> = { 1: [11, 4], 2: [12, 5], 4: [13, 5] };
+const typeOf = (raw: Uint8Array): number => {
+  form(raw.length > 0, 'empty');
+  return raw[0]! >= 0xc0 ? 0 : raw[0]!;
+};
+function transaction(raw: Uint8Array): Transaction {
+  const type = typeOf(raw);
+  const hash = keccak(raw);
+  if (type === 0) {
+    const f = rlpList(raw);
+    form(f.length === 9, 'a legacy transaction');
+    const v = uint(f[6], 256);
+    return { type, hash, to: hex(str(f[3])), input: str(f[5]), chainId: v >= 35n ? (v - 35n) / 2n : null };
+  }
+  const known = TYPED[type];
+  if (known === undefined) return { type, hash, to: '0x', input: new Uint8Array(), chainId: null };
+  const f = rlpList(raw.subarray(1));
+  form(f.length === known[0], 'a typed transaction');
+  return { type, hash, to: hex(str(f[known[1]])), input: str(f[known[1] + 2]), chainId: uint(f[0], 256) };
+}
+
+export interface Log { address: Hex; topics: Hex[]; data: Uint8Array }
+function receipt(raw: Uint8Array): { type: number; good: boolean; logs: Log[] } {
+  const type = typeOf(raw);
+  const f = rlpList(type === 0 ? raw : raw.subarray(1));
+  form(f.length >= 4 && Array.isArray(f[3]), 'a receipt');
+  const logs = (f[3] as Rlp[]).map((x): Log => {
+    form(Array.isArray(x) && x.length === 3 && Array.isArray(x[1]), 'a log');
+    return { address: hex(str(x[0], 20)), topics: (x[1] as Rlp[]).map((t) => hex(str(t, 32))), data: str(x[2]) };
+  });
+  return { type, good: f[0] instanceof Uint8Array && hex(f[0]) === '0x01', logs };
+}
+/** The key of a place in a block: the RLP of a number below 2^32. */
+function indexKey(i: number): Uint8Array {
+  if (i === 0) return Uint8Array.of(0x80);
+  const h = i.toString(16);
+  const b = unhex('0x' + (h.length % 2 === 1 ? '0' : '') + h);
+  return i < 128 ? b : Uint8Array.of(0x80 + b.length, ...b);
+}
+
+export interface Found { block: Header; transaction: Transaction; logs: Log[]; log: Log }
+/** A transaction that succeeded, and one of its logs, under the roots of a header. */
+export function included(inc: Inclusion, where: string): Found {
+  const block = readHeader(inc.header, where);
+  const nodes = new Nodes(inc.nodes, where);
+  const found = named('receipt', where, () => {
+    try {
+      const key = indexKey(inc.index);
+      const [t, r] = [nodes.get(block.transactions, key), nodes.get(block.receipts, key)];
+      form(t !== null && r !== null, 'no transaction at this index');
+      return { t: transaction(t), r: receipt(r) };
+    } catch (e) {
+      throw e instanceof MissingNode ? new Malformed(`no node ${e.message}`) : e;
+    }
+  });
+  need(found.r.type === found.t.type, 'receipt', `${where}: type`);
+  need(found.r.good, 'receipt', `${where}: the transaction failed`);
+  need(nodes.allUsed, 'node_unused', where);
+  const log = found.r.logs[inc.logIndex];
+  need(log !== undefined, 'receipt', `${where}: no such log`);
+  return { block, transaction: found.t, logs: found.r.logs, log };
+}
+/** 7.3: an envelope that carries a chain id carries this one. */
+export const ofChain = (t: Transaction, chain: bigint, where: string): void => need(t.chainId === null || t.chainId === chain, 'transaction_chain', where);
+
+const topic = (signature: string): Hex => keccak(ascii(signature));
+export const EVENT = {
+  proven: topic('IntentProven(bytes32,bytes32,bytes32,uint64,uint64,uint32,uint32)'),
+  ledger: topic('IntentLedgerHeaders(bytes32,uint64,bytes32,uint64,bytes32)'),
+  executed: topic('Executed(bytes32,bytes32,address)'),
+  control: topic('ControlApplied(bytes32,bytes32,address,bytes32)'),
+  created: topic('KernelCreated(string,string,bytes32,bytes32)'),
+  added: topic('VerifierAdded(address,bytes32)'),
+  removed: topic('VerifierRemoved(address)'),
+};
+
+/** The first IntentProven of this anchor for this hash, and the IntentLedgerHeaders that follows only the first one. */
+export function firstProof(event: Inclusion, anchor: Hex, txHash: Hex, chain: bigint, reason: string, S: Session): Found & { account: Hex; proven: Hex[]; ledger: Hex[] } {
+  const f = included(event, 'the first proof');
+  const { log } = f;
+  need(log.address === anchor && log.topics.length === 3 && log.topics[0] === EVENT.proven && log.data.length === 160, reason, 'another event');
+  need(log.topics[1] === txHash, reason, 'of another transaction hash');
+  const next = f.logs[event.logIndex + 1];
+  need(next !== undefined && next.address === anchor && next.topics.length === 2 && next.topics[0] === EVENT.ledger && next.topics[1] === txHash && next.data.length === 128, reason, 'not the first proof');
+  ofChain(f.transaction, chain, 'the first proof');
+  S.restsOn('the first proof', f.block);
+  return { ...f, account: log.topics[2]!, proven: words(log.data), ledger: words(next.data) };
+}
+
+/** h is D or a block before it, if its number is true. */
+export const isBy = (h: Header, D: Header): boolean => h.number < D.number || h.hash === D.hash;
+
+/** Accounts and slots under one state root. */
+export class State {
+  constructor(readonly root: Hex, readonly nodes: Nodes) {}
+  /** null: there is no such account */
+  account(address: Hex): { storage: Hex; code: Hex } | null {
+    const v = this.nodes.get(this.root, unhex(keccak(unhex(address))));
+    if (v === null) return null;
+    const f = rlpList(v);
+    form(f.length === 4, 'an account');
+    return { storage: hex(str(f[2], 32)), code: hex(str(f[3], 32)) };
+  }
+  slot(address: Hex, key: Hex): Hex {
+    const a = this.account(address);
+    const v = a === null ? null : this.nodes.get(a.storage, unhex(keccak(unhex(key))));
+    if (v === null) return ZERO;
+    const x = str(rlp(v));
+    form(x.length > 0 && x.length <= 32 && x[0] !== 0, 'the value of a slot');
+    return word(hex(x));
+  }
+}
+
+/** The light client's record of a header: the slot of a map at slot 3, and the two behind it (A.6). */
+function storedHead(st: State, lightClient: Hex, height: bigint): Head | null {
+  const base = keccak(unhex(join(word(height), word(3))));
+  const hash = st.slot(lightClient, base);
+  if (hash === ZERO) return null;
+  const [next, rest] = [st.slot(lightClient, plus(base, 1n)), unhex(st.slot(lightClient, plus(base, 2n)))];
+  return { hash, next, seconds: big(rest.subarray(24)), nanos: big(rest.subarray(20, 24)) };
+}
+
+/** A `records` file (9.4): the storage of a light client at some block, for one or more wrapped steps. */
+export class RecordsFile implements Records {
+  asked = false;
+  private readonly state: State;
+  constructor(add: AdditionOf<'records'>, S: Session) {
+    const block = readHeader(add.block, 'records.block');
+    S.restsOn('the block of a records file', block);
+    this.state = new State(block.state, new Nodes(add.nodes, 'records'));
+  }
+  get used(): boolean {
+    return this.state.nodes.allUsed;
+  }
+  at(row: Row, height: bigint): { code: Hex; head: Head | null } | null {
+    const got = named('state_form', 'records', () => this.state.nodes.tryWalk(() => ({ code: this.state.account(row.lightClient)?.code ?? '0x', head: storedHead(this.state, row.lightClient, height) })));
+    this.asked ||= got !== null;
+    return got;
+  }
+}
