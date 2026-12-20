@@ -6,7 +6,7 @@ The three Attack classes are the ways in which this whole result could be wrong 
   2  parts of different true files can be put together into a false one
   3  a file can be changed in some place that no check looks at
 """
-import copy, gzip, json, os, random, shutil, sys, tempfile, unittest
+import copy, gzip, json, os, random, shutil, subprocess, sys, tempfile, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -168,7 +168,7 @@ class Release(unittest.TestCase):
 
 
 class ReleaseListProposal(unittest.TestCase):
-    """spec/RELEASE-LIST-PROPOSAL.md, which nobody has approved yet"""
+    """spec/RELEASE-LIST-PROPOSAL.md: approved, and used by nothing yet"""
     VECTORS = json.load(open(os.path.join(SPEC, "release-list-proposal-vectors.json")))["vectors"]
 
     def test_the_vectors(self):
@@ -218,6 +218,50 @@ class ReleaseListProposal(unittest.TestCase):
         for e in plist.published(dict(self.VECTORS[0], readAt="9000000"), LIST)["entries"]:
             self.assertLess(len(unhex(e["data"])), 300)
             self.assertGreater(len(unhex(e["release"])), plist.ENTRY_LIMIT)
+
+
+class TargetChainBytes(unittest.TestCase):
+    def test_lists_64_deep_and_no_deeper(self):
+        x = b""
+        for _ in range(MAX_NEST):
+            x = [x]
+        self.assertEqual(rlp_decode(rlp_encode(x)), x)
+        with self.assertRaises(ValueError):
+            rlp_decode(rlp_encode([x]))
+
+    def test_a_long_receipt_is_read_in_a_moment(self):
+        logs = [[b"\x11" * 20, [bytes([i & 255]) * 32], bytes(100)] for i in range(20000)]
+        raw = rlp_encode([b"\x01", b"\x01", bytes(256), logs])
+        self.assertGreater(len(raw), 3000000)
+        at = time.process_time()
+        self.assertEqual(len(decode_receipt(b"\x02" + raw)[2]), 20000)
+        self.assertLess(time.process_time() - at, 20)  # under a second here. Copying the rest at every item took minutes
+
+
+class CommandLine(unittest.TestCase):
+    """an exit code says no more than what is proven"""
+    def run_on(self, name, *more, blocks=True):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "x.json")
+            open(p, "wb").write(canonical(FILES[name]))
+            args = [a for c, h in (asked(FILES[name]) if blocks else ()) for a in ("--trusted-block", "%d:%s" % (c, tohex(h)))]
+            out = subprocess.run([sys.executable, os.path.join(HERE, "zkev_ref.py"), p, *args, *more], capture_output=True, text=True)
+            return out.returncode, json.loads(out.stdout) if out.stdout else None
+
+    def test_exit_codes(self):
+        proven = next(n for n, c in CORES.items() if c["outcome"]["status"] == "executed" and c["outcome"]["authorization"] == "proven_on_chain")
+        foreign = next(n for n, c in CORES.items() if c["outcome"]["status"] == "executed" and c["outcome"]["authorization"] == "verifier_not_in_release")
+        code, r = self.run_on(proven)
+        self.assertEqual((code, r["verdict"], r["intentProven"]), (0, "verified", True))
+        self.assertTrue(r["summary"][0].startswith("Leg "))
+        code, r = self.run_on(foreign)
+        self.assertEqual((code, r["verdict"], r["intentProven"]), (4, "verified", False))
+        self.assertTrue(r["summary"][0].startswith("NOT SHOWN: that anyone signed"))
+        code, r = self.run_on(foreign, "--require", "proven")
+        self.assertEqual((code, r["reason"]), (2, "not_proven"))
+        self.assertEqual(self.run_on(proven, "--require", "proven")[0], 0)
+        self.assertEqual(self.run_on(proven, blocks=False)[0], 2)
+        self.assertEqual(self.run_on(proven, "--require", "prooven"), (3, None))  # a word that is not known is no answer
 
 
 class DirectCalls(unittest.TestCase):
@@ -492,7 +536,7 @@ class Attack3EveryPlace(unittest.TestCase):
         for n, c in CORES.items():
             t, raw = asked(FILES[n]), canonical(FILES[n]).decode()
             first = ref.verify(raw.encode(), LIST, t)
-            c_trust = first["trust"]
+            c_trust = first["notShown"]
             places = []
 
             def strings(v, path):

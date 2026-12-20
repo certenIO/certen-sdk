@@ -5,7 +5,9 @@ usage: python gen_vectors.py <sources folder> <release-list.json> <out folder>
 
 Sources (recorded inputs): cores/*.json.gz from build_sim.py; proofs.json, real proof files of accumulate-zk-lightclient.
 Out: bases/<name>.json            a positive core
-     core-vectors.json            [{name, base, ops | raw | run, expect, ...}]: ops turn the base into the file to judge
+     core-vectors.json            [{name, base, ops | raw | run, expect, ...}]: ops turn the base into the file to judge. With `trustedBlocks`, `require`, the
+                                  name of the release list, and `finality`: null for a verifier without a finality module, or the table of a stand-in
+                                  (stand_in below). `answer`: what the rest of the answer must say
      pair-vectors.json            [{name, source, ..., expect}]: one statement with a proof of each stack
      MANIFEST.json                per vector: name, source, expected verdict and reason, oracle results, sha256 of the judged bytes
 
@@ -202,6 +204,10 @@ class Core:
             for k, v in e.items():
                 if k == "code":
                     acc[3] = v
+                elif isinstance(k, bytes):  # the hashed key itself, in the place of a slot number
+                    acc[2] = _put(m, acc[2], k, rlp_encode(v))
+                elif isinstance(v, tuple):  # the bytes of the leaf as they are
+                    acc[2] = _put(m, acc[2], keccak(word(k)), v[0])
                 else:
                     acc[2] = _put(m, acc[2], keccak(word(k)), rlp_encode(v.lstrip(b"\0")))
             root = _put(m, root, keccak(a), rlp_encode(acc))
@@ -281,13 +287,35 @@ def _put(m, root, key, value):
 LIST = None
 
 
+def stand_in(table):
+    """a finality module that a vector brings along. table: [{evidence, chainId, number, hash, level}]: what each evidence proves. Evidence that is
+    not in it is of a kind that this verifier does not know"""
+    def module(evidence, chain, number, h, level):
+        p = next((p for p in table if unhex(p["evidence"]) == evidence), None)
+        if p is None:
+            return ref.CANNOT
+        return None if (int(p["chainId"]), int(p["number"]), unhex(p["hash"]), p["level"]) == (chain, number, h, level) else "it proves something else"
+    return None if table is None else module
+
+
+def answer(r):
+    """the parts of an answer that a vector fixes: all but the texts for people, and of these the first sentence"""
+    if r["verdict"] == "refused":
+        return {k: r[k] for k in ("evidenceHash", "evidenceSize")}
+    out = {k: r[k] for k in ("actionKey", "block", "effects", "evidenceHash", "evidenceSize", "intentProven", "outcome")}
+    out["blocks"] = [{k: b[k] for k in ("basis", "hash", "level", "number")} for b in r["blocks"]]
+    if r["verdict"] == "verified":
+        out.update(headline=r["summary"][0], kernelCall=next((c["detail"] for c in r["checks"] if c["id"] == "kernel_call"), None), notShown=r["notShown"], trust=r["trust"])
+    return out
+
+
 def judge(core, nodes=None, **kw):
     """block: what the caller vouches for. Without it: every block in the file, as a deceived caller would"""
     lst = kw.pop("lst", LIST)
     raw = core if isinstance(core, bytes) else canonical(core)
     real, ref.Nodes = ref.Nodes, (lambda n, where: nodes if nodes is not None and where == "state" else real(n, where))
     try:
-        return ref.verify(raw, lst, trusted(raw, lst, kw), kw.get("require", ()))
+        return ref.verify(raw, lst, trusted(raw, lst, kw), kw.get("require", ()), finality=stand_in(kw.get("finality")))
     finally:
         ref.Nodes = real
 
@@ -337,11 +365,11 @@ def main(src, lst_path, out):
         names.add(v["name"])
         raw = v["result"] if isinstance(v["result"], bytes) else canonical(v["result"])
         entry = {"name": v["name"], "base": v["base"], "expect": {"verdict": v["expect"][0], "reason": v["expect"][1]},
-                 "trustedBlocks": [], "require": list(v.get("require", ())), "releaseList": v.get("release", "release")}
+                 "trustedBlocks": [], "require": list(v.get("require", ())), "releaseList": v.get("release", "release"), "finality": v.get("finality")}
         kw = {}
         if "block" in v:
             kw["block"] = v["block"]
-        r = judge(raw, lst=lists[entry["releaseList"]], require=entry["require"], **kw)
+        r = judge(raw, lst=lists[entry["releaseList"]], require=entry["require"], finality=entry["finality"], **kw)
         entry["trustedBlocks"] = [{"chainId": str(c), "hash": tohex(x)} for c, x in trusted(raw, lists[entry["releaseList"]], kw)]
         if isinstance(v["result"], bytes):
             if len(raw) > 1 << 20 and raw == raw[:1] * len(raw):
@@ -354,8 +382,7 @@ def main(src, lst_path, out):
         got = (r["verdict"], r["reason"])
         if got != tuple(v["expect"]):
             bad.append("%s: expected %s, the reference says %s (%s)" % (v["name"], v["expect"], got, r["detail"]))
-        if v["expect"][0] == "verified":
-            entry["answer"] = {k: r[k] for k in ("actionKey", "outcome", "effects", "trust", "evidenceHash", "evidenceSize")}
+        entry["answer"] = answer(r)
         core_out.append(entry)
         manifest.append({"name": v["name"], "class": "core", "source": source_of(v["base"], v["name"] == v["base"]), "expect": entry["expect"],
                          "oracles": {"reference": {"verdict": got[0], "reason": got[1]}, "solidity": None}, "sha256": tohex(sha256(raw))})
@@ -464,7 +491,7 @@ GOOD_PROOF = {"proof-of-another-intent", "authorization-of-another-intent", "pro
 
 
 # Step vectors in which a public value is changed: no proof can hold, whatever rule refuses them first
-WRONG_VALUES = ("-from-another-hash", "-from-another-validators", "-from-another-seconds", "-from-another-nanoseconds", "a-backfill-of-two-items", "aggregate/another-program", "a-step-down-in-the-hop")
+WRONG_VALUES = ("-from-another-hash", "-from-another-validators", "-from-another-seconds", "-from-another-nanoseconds", "a-backfill-of-two-items", "a-step-as-late-as-its-start", "aggregate/another-program", "a-step-down-in-the-hop")
 
 
 def disagreement(m):

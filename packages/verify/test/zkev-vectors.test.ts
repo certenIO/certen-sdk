@@ -93,7 +93,7 @@ describe('zkev/1 vectors', () => {
       if (said.length === 0) continue;
       asked++;
       if (v.class === 'steps') { // each proof alone: how steps join is not a question for a contract
-        const changed = v.expect.reason === 'groth16_a' || /-from-another-(hash|validators|seconds|nanoseconds)$|(a-backfill-of-two-items|aggregate\/another-program|a-step-down-in-the-hop)$/.test(v.name);
+        const changed = v.expect.reason === 'groth16_a' || /-from-another-(hash|validators|seconds|nanoseconds)$|(a-backfill-of-two-items|a-step-as-late-as-its-start|aggregate\/another-program|a-step-down-in-the-hop)$/.test(v.name);
         expect(said, v.name).toEqual([changed ? 'revert' : 'accept']);
       } else if (v.expect.verdict === 'verified') expect(said, v.name).not.toContain('revert');
       else if (!stricter.has(v.expect.reason) && !goodProof.test(v.name)) expect(said, v.name).toContain('revert');
@@ -110,6 +110,37 @@ describe('zkev/1 vectors', () => {
       seen.add(`${e.verdict} ${e.reason}`);
     }
     expect([...names].filter((n) => !seen.has(n))).toEqual([]);
+  });
+
+  it('no answer says more than what is proven', () => {
+    let not = 0;
+    for (const { name, expect: e, answer: a } of cores) {
+      if (e.verdict !== 'verified') { expect(a.headline, name).toBeUndefined(); continue; }
+      const proven = a.outcome.authorization === 'proven_on_chain';
+      expect(a.intentProven, name).toBe(proven);
+      expect(a.headline.startsWith('Leg '), name).toBe(proven);
+      expect(a.headline.startsWith('NOT SHOWN: that anyone signed transaction '), name).toBe(!proven);
+      expect(a.notShown.includes('accumulate_not_proven'), name).toBe(!proven);
+      expect(a.trust.includes('proof_systems'), name).toBe(proven);
+      not += proven ? 0 : 1;
+    }
+    expect(not).toBeGreaterThan(10);
+  });
+
+  it('every file that gets past its shape fits the JSON schema', () => {
+    const schema = json(SPEC + 'zkev1.schema.json');
+    const ajv = new Ajv2020({ strict: false });
+    const core = ajv.compile(schema);
+    const whole = ajv.compile({ $schema: schema.$schema, $defs: schema.$defs, $ref: '#/$defs/file' });
+    let n = 0;
+    for (const v of cores) {
+      if (['format', 'too_large', 'addition_unknown', 'version_unknown'].includes(v.expect.reason)) continue;
+      const f = JSON.parse(bytesOf(v).toString());
+      const valid = f.format === 'zkev-file/1' ? whole : core;
+      expect(valid(f) || valid.errors, v.name).toBe(true);
+      n++;
+    }
+    expect(n).toBeGreaterThan(900);
   });
 
   it('every verified core fits the JSON schema', () => {
@@ -153,9 +184,8 @@ describe('zkev/1 vectors', () => {
         expect(sha(raw), v.name).toBe(name);
         expect(canonical(g), v.name).toBe(raw.toString());
         expect(g.steps.length, v.name).toBe(v.size);
-        // the schema asks for 100 steps, which no recorded path has
-        expect(valid({ ...g, steps: Array.from({ length: 100 }, (_, i) => g.steps[i % v.size]) }) || valid.errors, v.name).toBe(true);
-        expect(valid(g), v.name).toBe(false);
+        // how many steps a segment holds is a rule with its own name (step_cut), not a matter of shape
+        expect(valid(g) || valid.errors, v.name).toBe(true);
         n++;
       }
     }

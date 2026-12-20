@@ -74,6 +74,11 @@ def release_lists(lst):
         r["deployments"].insert(0, dict(d, adapter=kt["launchVerifiers"][0], adapterCodeHash=kt["launchCodeHashes"][0]))
     variant("launch-adapter-listed", launch_adapter)
     out["three-releases"] = three(copy.deepcopy(lst))
+    out["read-early"] = dict(copy.deepcopy(lst), readAt="1796774400")
+    # a later reading of the account: a release that is in force at the blocks of the first positives has taken the adapter out
+    newer = out["newer-without-the-adapter"] = copy.deepcopy(lst)
+    newer["releases"][1]["validFrom"] = "1796774401"
+    newer["releases"][1]["deployments"] = [r for r in newer["releases"][1]["deployments"] if r["partition"] != "DevNet.BVN1"]
     return out
 
 
@@ -459,7 +464,7 @@ def core_vectors(bases, add, Core, lst):
         c.c["leg"]["time"] = str(t)
         return {head(H1, 2): word(num_(a[12]) << 64 | t - 1), head(H0, 2): word(num_(b[12]) << 64 | t)}
 
-    def wrapped_not_run(flags=29, time=None, on="release"):
+    def wrapped_not_run(flags=29, time=None, on="release", held=None):
         def f(c):
             at = c.c[A]["event"]["logIndex"]
 
@@ -468,7 +473,7 @@ def core_vectors(bases, add, Core, lst):
                 d[3] = word(flags)
                 r[3][at][2] = b"".join(d)
             c.relog(A, edit_r=e, edit_t=lambda t: t.__setitem__(5, unhex(OTHER)))
-            edits = {anchor: {rec + 3: packed(flags=flags)}}
+            edits = {anchor: {rec + 3: packed(flags=held or flags)}}
             if time:  # the last headers by the contract's word, so that their time can be another
                 edits[lc] = wrapped_path(c, time)
             c.c["release"]["sha256"] = tohex(sha256(canonical(next(r for r in lists[on]["releases"] if r["id"] == c.c["release"]["id"]))))
@@ -476,6 +481,7 @@ def core_vectors(bases, add, Core, lst):
         return f
     mut("recorded-without-own-authority", NW, wrapped_not_run(flags=25), "verified", None)
     mut("recorded-without-kernel-url", NW, wrapped_not_run(flags=21), "verified", None)
+    mut("recorded-with-a-flag-that-the-proof-did-not-have", NW, wrapped_not_run(flags=25, held=29), R, "anchor_record")
     mut("recorded-without-results", NW, wrapped_not_run(flags=28), R, "flags_required")
     mut("recorded-with-a-window-of-more-than-7-days", NW, wrapped_not_run(time=leg["notAfter"] - 7 * 86400 - 1, on="early-checkpoint"), "unverifiable", "step_record_missing",
         release="early-checkpoint")
@@ -1102,7 +1108,8 @@ def core_vectors(bases, add, Core, lst):
     mut("addition-of-another-core", E, file(lambda c: [fin(bases[K])]), R, "addition_core")
     mut("addition-extra-key", E, file(lambda c: [fin(c, note=1)]), R, "format")
     mut("addition-repeated", E, file(lambda c: [fin(c), fin(c)]), R, "format")
-    mut("finality-junk", E, file(lambda c: [fin(c)]), R, "finality_invalid")
+    mut("finality-junk", E, file(lambda c: [fin(c)]), R, "finality_invalid", finality=[{"chainId": "84532", "evidence": "0x00", "hash": "0x" + "11" * 32, "level": 2, "number": "1"}])
+    mut("finality-level-10", E, file(lambda c: [fin(c, level=10)]), R, "format")
     mut("finality-level-1", E, file(lambda c: [fin(c, level=1)]), R, "finality_invalid")
     mut("finality-for-another-block", E, file(lambda c: [fin(c, block="0x" + "11" * 32)]), R, "finality_invalid")
     states = lambda x: [a for a in x["additions"] if a["kind"] == "state"]
@@ -1126,8 +1133,266 @@ def core_vectors(bases, add, Core, lst):
     mut("authority-required", E, lambda c: None, "unverifiable", "authority", require=("authority",))
 
 
-# ------------------------------------------------------------------ helpers on a core
+    first_review(bases, files, mut, js, other, Core, lst, row)
     adiri_vectors(bases, mut, lst, Core(bases[NS]))
+
+
+def first_review(bases, files, mut, js, other, Core, lst, row):
+    """what review 1 of zkev/1 asked for: B1 to S8, the inputs with two readings, and one vector for each reading that passed all others"""
+    R, A, O, Z = "refused", "authorization", "outcome", "state"
+    anchor, kernel = unhex(row["anchor"]), unhex(bases[E]["leg"]["kernel"])
+    ts = lambda t: lambda h: h.__setitem__(11, minimal(t))
+    asked = lambda n: sim.asked(canonical(files[n]), lst)
+    boxed = lambda x: x if x["format"] == "zkev-file/1" else {"additions": [], "core": x, "format": "zkev-file/1", "segments": []}
+
+    # ---- B1: what is not proven is said, and can be asked for
+    for n in (E, WR, NW):
+        mut("proof-required", n, lambda c: None, "verified", None, require=("proven",))
+    for n in (FV, NS, NP, NA):
+        mut("proof-required", n, lambda c: None, "unverifiable", "not_proven", require=("proven",))
+    mut("proof-required-and-blocks-not-known", NS, lambda c: None, "unverifiable", "block_authentication", require=("proven",), block=())
+
+    # ---- B2, S3: finality, with a stand-in for the module
+    def final(n, levels, f=lambda adds, table: None, **kw):
+        """one addition for each block of the answer that has a level here, and what its evidence proves"""
+        blocks = ref.verify(canonical(files[n]), lst)["blocks"]
+        x = boxed(copy.deepcopy(files[n]))
+        core, adds, table = tohex(sha256(canonical(x["core"]))), [], []
+        for b, level in zip(blocks, levels, strict=True):
+            if level:
+                proof = tohex(b"stand-in %d " % level + unhex(b["hash"]))
+                adds.append({"block": b["hash"], "core": core, "evidence": proof, "format": "zkev-add/1", "kind": "finality", "level": level})
+                table.append({"chainId": x["core"]["leg"]["chainId"], "evidence": proof, "hash": b["hash"], "level": level, "number": b["number"]})
+        f(adds, table)
+        x["additions"] = sorted(adds + x["additions"], key=sim.place)
+        return lambda c: canonical(x), table
+    nobody = {"block": ()}
+
+    def case(name, n, levels, want, f=lambda adds, table: None, module=True, **kw):
+        g, table = final(n, levels, f)
+        mut("finality/" + name, n, g, *want, finality=table if module else None, **dict(nobody, **kw))
+    ok, none, unjudged, low, bad = ("verified", None), ("unverifiable", "block_authentication"), ("unverifiable", "finality_not_judged"), ("unverifiable", "finality_level"), (R, "finality_invalid")
+    for n in (E, NSL):
+        m, want = len(asked(n)), asked(n)
+        case("every-block", n, [3] * m, ok, require=("finality:3", "proven") if n == E else ("finality:3",))
+        for i in (0, m - 1):
+            rest = lambda a, b, i=i: [b] * i + [a] + [b] * (m - i - 1)
+            case("one-block-of-level-2-%d" % i, n, rest(2, 3), ok, require=("finality:2",))
+            case("one-block-of-level-2-%d-and-3-required" % i, n, rest(2, 3), low, require=("finality:3",))
+            case("one-block-without-%d" % i, n, rest(0, 3), none)
+            case("one-block-from-the-caller-%d" % i, n, rest(0, 3), ok, block=[want[i]])
+            case("one-block-from-the-caller-%d-and-2-required" % i, n, rest(0, 3), low, block=[want[i]], require=("finality:2",))
+            case("one-block-with-%d" % i, n, rest(3, 0), none)
+            case("one-block-with-%d-and-the-others-from-the-caller" % i, n, rest(3, 0), ok, block=want)
+        # a verifier that cannot judge the evidence says so, and refuses nothing
+        case("no-module", n, [3] * m, unjudged, module=False)
+        case("no-module-and-blocks-from-the-caller", n, [3] * m, ok, module=False, block=want)
+        case("no-module-and-one-block-without", n, [0] + [3] * (m - 1), none, module=False)
+        case("evidence-of-a-kind-not-known", n, [3] * m, unjudged, lambda adds, table: table.pop(0) and None)
+        case("evidence-of-a-kind-not-known-for-the-last", n, [3] * m, unjudged, lambda adds, table: table.pop() and None)
+    m, want = len(asked(E)), asked(E)
+    swap = lambda adds, table: adds[0].update(evidence=adds[1]["evidence"])
+    case("evidence-of-another-block", E, [3] * m, bad, swap)
+    case("evidence-of-another-block-and-blocks-from-the-caller", E, [3] * m, bad, swap, block=want)
+    case("evidence-of-a-block-on-a-fork", E, [3] * m, bad, lambda adds, table: table[0].update(hash="0x" + "11" * 32))
+    case("evidence-of-a-block-of-another-number", E, [3] * m, bad, lambda adds, table: table[0].update(number=str(int(table[0]["number"]) + 1)))
+    case("evidence-of-another-chain", E, [3] * m, bad, lambda adds, table: table[0].update(chainId="8453"))
+    case("evidence-of-a-lower-level", E, [3] * m, bad, lambda adds, table: table[0].update(level=2))
+    case("no-module-and-not-a-block-of-the-answer", E, [3] * m, bad, lambda adds, table: adds[0].update(block="0x" + "11" * 32), module=False)
+    case("no-module-and-level-1", E, [3] * m, bad, lambda adds, table: adds[0].update(level=1), module=False)
+
+    def twice(adds, table, true=True):
+        a = dict(adds[0], level=2, evidence=tohex(b"stand-in 2 " + unhex(adds[0]["block"])))
+        adds.append(a)
+        table.append(dict(table[0], level=2, evidence=a["evidence"], **({} if true else {"hash": "0x" + "11" * 32})))
+    case("two-proofs-for-one-block", E, [3] * m, ok, twice, require=("finality:3",))
+    case("two-proofs-for-one-block-one-false", E, [3] * m, bad, lambda adds, table: twice(adds, table, False))
+    case("the-caller-names-another-chain", E, [3] * m, (R, "block_authentication"), block=[(8453, want[0][1])])
+    case("the-caller-names-another-chain-and-no-module", E, [3] * m, (R, "block_authentication"), block=[(8453, want[0][1])], module=False)
+
+    # ---- S4: the age of the release list
+    mut("list-read-before-the-block", E, lambda c: None, "verified", None, release="read-early")
+    mut("list-read-after-the-adapter-was-taken-out", E, lambda c: None, R, "release_not_in_force", release="newer-without-the-adapter")
+
+    # ---- S5: a container holds nothing that nobody names
+    for n in (FV, NP, NS):
+        mut("segment-for-a-leg-without-steps", n, lambda c: canonical(dict(boxed(c.out()), segments=[tohex(b"any words at all")])), R, "step_not_needed")
+
+    # ---- S6: too large comes before everything that the file says
+    js("nodes-too-many-in-an-event", E, [O, "event", "nodes"], ["0x00"] * 8193, "unverifiable", "too_large")
+    js("nodes-8192", NP, [Z, "nodes"], ["0x00"] * 8192, R, "format")
+    mut("nodes-too-many-under-another-release", NP, lambda c: (c.c[Z].update(nodes=["0x00"] * 8193), c.c["release"].update(id="another")) and None, "unverifiable", "too_large")
+
+    # ---- S7: two blocks of one number, of which the caller knows one
+    first = lambda c: int(c.c[O]["epochs"][0]["blockNumber"])
+    mut("creation-made-up-with-the-number-of-a-true-block", NW, lambda c: renumber(c.c[O]["created"], first(c) - number_of(c.c[O]["created"]["header"])),
+        "unverifiable", "block_authentication", block=asked(NW))
+    mut("proof-made-up-with-the-number-of-a-true-block", NW, lambda c: renumber(c.c[A]["event"], first(c) - number_of(c.c[A]["event"]["header"])),
+        "unverifiable", "block_authentication", block=asked(NW))
+    mut("later-run-in-another-block-of-the-number-of-the-state", NAL, lambda c: renumber(c.c[Z]["afterRun"], number_of(c.c[Z]["block"]) - number_of(c.c[Z]["afterRun"]["header"])), R, "epoch_history")
+
+    # ---- S8: true legs at the edge. The leg ran through a verifier that is not in the release, so nothing but the transaction has to change
+    g = decode_index(decode_transaction(unhex(bases[FV]["intent"]["transaction"]))[2][0])[0]
+    url, at = bases[FV]["kernel"]["principalUrl"], uint(rlp_decode(unhex(bases[FV][O]["block"]))[11])
+
+    def ran(legs=None, i=0, head=b"", write=False, change=lambda raw: raw):
+        """the same run for another transaction"""
+        legs = legs or [g]
+        tx = sim.encode_transaction(url, sha256(b"edge"), "zkev/1 vector, synthetic", [sim.encode_index(legs)] + [b"item %d" % k for k in range(len(legs))], write, head)
+
+        def f(c):
+            h = decode_transaction(tx)[0]
+            c.c["intent"]["transaction"] = tohex(change(tx))
+            c.c["leg"].update(txHash=tohex(h), legIndex=i)
+            c.c[A]["accumulateReceipt"] = {"anchor": tohex(h), "entries": []}
+
+            def e(r):
+                x = r[3][c.c[O]["event"]["logIndex"]]
+                x[1][1], x[2] = h, leaf_of(legs[i], sha256(url[6:].encode()), h)
+            c.relog(O, edit_r=e)
+        return f
+    LV = lambda b: sim.uv(len(b)) + b
+    mut("leg-16-of-16", FV, ran([dict(g, chainId=1000 + k) for k in range(15)] + [g], 15), "verified", None)
+    mut("window-of-exactly-7-days", FV, ran([dict(g, notBefore=at - 1000, notAfter=at - 1000 + WEEK)]), "verified", None)
+    mut("window-of-7-days-and-a-second", FV, ran([dict(g, notBefore=at - 1000, notAfter=at - 999 + WEEK)]), R, "index_invalid")
+    mut("window-of-one-second", FV, ran([dict(g, notBefore=at, notAfter=at)]), "verified", None)
+    mut("header-with-two-authorities", FV, ran(head=b"\x07" + LV(b"acc://one.acme/book") + b"\x07" + LV(b"acc://two.acme/book")), "verified", None)
+    mut("header-with-field-8", FV, ran(head=b"\x08" + LV(b"\x01\x02")), "verified", None)
+    for nm, more in (("field-6-twice", (b"\x06" + LV(b"\x01")) * 2), ("field-9", b"\x09" + LV(b"\x01"))):
+        js("header-with-" + nm, FV, ["intent", "transaction"], lambda t: tohex(sim.encode_transaction(url, sha256(b"edge"), "", decode_transaction(unhex(t))[2], False, more)), R, "intent_encoding")
+    mut("write-to-state", FV, ran(write=True), "verified", None)
+
+    def long(raw):  # the length of the header in one byte more than it needs
+        n, p = uvarint(raw, 1)
+        return raw[:p - 1] + bytes([raw[p - 1] | 128, 0]) + raw[p:]
+    mut("intent-with-a-long-varint", FV, ran(change=long), R, "intent_encoding")
+    b = decode_index(decode_transaction(unhex(bases[E]["intent"]["transaction"]))[2][0])[0]
+    mut("block-at-the-start-of-the-window", E, lambda c: c.block(ts(b["notBefore"])), "verified", None)
+
+    # ---- two readings
+    js("leg-time-of-64-bits", FV, ["leg", "time"], str(U64), "verified", None)
+    js("leg-time-above-64-bits", FV, ["leg", "time"], str(U64 + 1), R, "format")
+    js("step-from-above-64-bits", E, [A, "steps", "updates", "rest", 0, "from"], str(U64 + 1), R, "format")
+    later = bases[NWL][Z]["epochs"][0]["txHash"]
+    for n in (NW, NP):
+        mut("control-receipt-nobody-asks-for-and-no-state", n, lambda c: (c.c["controls"].update({later: copy.deepcopy(bases[NWL]["controls"][later])}), c.c.update(state=None)) and None,
+            "unverifiable", "state")
+    item = b"\x55" * 64
+    both = lambda: sim.encode_transaction(url, sha256(b"both"), "", [sim.encode_index([b]), item])
+    mut("item-of-64-bytes-and-not-in-the-index", E, lambda c: (put(["intent", "transaction"], tohex(both()))(c.c), put(["leg", "txHash"], tohex(decode_transaction(both())[0]))(c.c)) and None, R, "item_64_bytes")
+    second = {"id": lst["releases"][1]["id"], "sha256": tohex(sha256(canonical(lst["releases"][1])))}
+    mut("parent-for-executed-under-another-release", E, lambda c: (c.c[O].update(parent=bases[NP][O]["parent"]), c.c.update(release=second)) and None, R, "outcome_form")
+    mut("epochs-for-executed-under-another-release", E, lambda c: (c.c[O].update(epochs=bases[NP][O]["epochs"]), c.c.update(release=second)) and None, R, "release_not_in_force")
+
+    # ---- target chain encodings
+    nest = b"\xc0"
+    for _ in range(3000):
+        k = len(nest).to_bytes((len(nest).bit_length() + 7) // 8, "big")
+        nest = (bytes([0xc0 + len(nest)]) if len(nest) < 56 else bytes([0xf7 + len(k)]) + k) + nest
+    js("block-of-nested-lists", E, [O, "block"], tohex(nest), R, "header_rlp", block=())
+
+    def envelope(where, t, chain=84532, bare=False):
+        """the same call in an envelope of another type"""
+        def f(c):
+            import gen_vectors as g_
+            inc = c.c[where]["event"]
+            tx, rc = g_.open_tries(inc)
+            assert tx[0] == 2
+            x = rlp_decode(tx[1:])
+            cid, nonce, _, fee, gas, to, value, data, access, y, r, s = x
+            cid = minimal(chain)
+            new = {0: [nonce, fee, gas, to, value, data, minimal((27 if bare else 35 + 2 * chain) + uint(y)), r, s], 1: [cid, nonce, fee, gas, to, value, data, access, y, r, s],
+                   4: [cid, nonce, fee, fee, gas, to, value, data, access, [], y, r, s]}[t]
+            head = bytes([t]) if t else b""
+            was = inc["header"]
+            inc.update(g_.seal(inc, head + rlp_encode(new), head + rc[1:]))
+            if where == O:
+                c.reheader(was, inc["header"])
+        return f
+    for t in (0, 1, 4):
+        for where, nm in ((A, "proof"), (O, "run")):
+            mut("%s-in-an-envelope-of-type-%d" % (nm, t), E, envelope(where, t), "verified", None)
+            mut("%s-in-an-envelope-of-type-%d-for-another-chain" % (nm, t), E, envelope(where, t, 8453), R, "transaction_chain")
+    mut("run-in-an-old-envelope-without-a-chain", E, envelope(O, 0, bare=True), "verified", None)
+    mut("run-through-another-contract", E, lambda c: c.relog(O, edit_t=lambda t: t.__setitem__(5, unhex(OTHER))), "verified", None)
+    mut("receipt-of-status-2", E, lambda c: c.relog(O, edit_r=lambda r: r.__setitem__(0, b"\x02")), R, "receipt")
+    mut("receipt-of-three-fields", E, lambda c: c.relog(O, edit_r=lambda r: r.pop(1)), R, "receipt")
+    mut("log-with-a-short-address", E, lambda c: c.relog(O, edit_r=lambda r: r[3][0].__setitem__(0, r[3][0][0][1:])), R, "receipt")
+
+    def nested(r):
+        x = b""
+        for _ in range(70):
+            x = [x]
+        r.append(x)
+    mut("receipt-with-lists-70-deep", E, lambda c: c.relog(O, edit_r=nested), R, "receipt")
+    js("principal-url-of-256", E, ["kernel", "principalUrl"], "acc://" + "a" * 243 + ".acme/b", R, "kernel_url")
+    js("principal-url-of-255", E, ["kernel", "principalUrl"], "acc://" + "a" * 242 + ".acme/b", R, "kernel_address")
+    js("control-url-with-a-segment-of-dots", E, ["kernel", "controlUrl"], "acc://a.acme/.../b", R, "kernel_url")
+    js("control-url-with-dots-in-a-segment", E, ["kernel", "controlUrl"], "acc://a.acme/..b", R, "kernel_address")
+
+    # ---- the state
+    h = unhex(bases[NW]["leg"]["txHash"])
+    rec = plus(keccak(h + word(0)), 3)
+    st = State(decode_header(unhex(bases[NW][Z]["block"]))["state"], Nodes(bases[NW][Z]["nodes"], ""))
+    raw3 = st.slot(st.account(anchor), int.from_bytes(rec, "big"))
+    mut("slot-with-a-leading-zero", NW, lambda c: c.state({anchor: {int.from_bytes(rec, "big"): (rlp_encode(b"\0" + raw3.lstrip(b"\0")),)}}), R, "state_form")
+    # the leg's replay slot is shown empty by an extension node that leads elsewhere
+    way = keccak(keccak(keccak(word(1) + h) + word(12)))
+    near = way[:4] + bytes([way[4] ^ 0x10]) + bytes(26)
+    mut("slot-empty-because-of-an-extension", NW, lambda c: c.state({kernel: {near + b"\x01": b"\x01", near + b"\x02": b"\x01"}}), "verified", None)
+
+    def with_creation(c):
+        """the first CONTROL in the transaction that made the kernel: the launch verifiers are no changes of that CONTROL"""
+        import gen_vectors as g_
+        made, e = c.c[O]["created"], c.c["controls"][c.c[O]["epochs"][0]["txHash"]]
+        logs = rlp_decode(g_.open_tries(made)[1][1:])[3]
+        at_ = e["logIndex"] + len(logs)
+        c.relog(e, edit_r=lambda r: r[3].__setitem__(slice(0, 0), logs))
+        e["logIndex"] = at_
+        c.c[O]["created"] = dict(copy.deepcopy(e), logIndex=next(i for i, x in enumerate(logs) if x[1][0] == ref.T_CREATED))
+    mut("control-in-the-transaction-of-the-creation", NM, with_creation, "verified", None)
+
+    def never(c):
+        """the leg is for an epoch that the kernel never had. The set at the deciding block counts, not the later one"""
+        k, items = unhex(c.c["leg"]["kernel"]), decode_transaction(unhex(c.c["intent"]["transaction"]))[2]
+        x = dict(decode_index(items[0])[0], epoch=sha256(b"an epoch this kernel does not have"))
+        st = State(decode_header(unhex(c.c[Z]["block"]))["state"], Nodes(c.c[Z]["nodes"], ""))
+        for i in range(5000):
+            tx = sim.encode_transaction(c.c["kernel"]["principalUrl"], sha256(b"never %d" % i), "zkev/1 vector, synthetic", [sim.encode_index([x])] + items[1:])
+            h_ = decode_transaction(tx)[0]
+            try:
+                if ref.read_kernel(st, k, x, h_)["used"] == bytes(32) and not ref.read_record(st, row, h_)["exists"]:
+                    break
+            except Missing:
+                pass
+        else:
+            raise AssertionError("no such intent")
+        c.c["intent"]["transaction"] = tohex(tx)
+        c.c["leg"]["txHash"] = tohex(h_)
+        c.c[A]["accumulateReceipt"] = {"anchor": tohex(h_), "entries": []}
+        c.prune(lst)
+    mut("epoch-never-and-the-set-changed-later", NCB, never, "verified", None)
+
+    def one_transaction(proof_first):
+        """the proof and the run in one transaction of another contract"""
+        def f(c):
+            import gen_vectors as g_
+            a, o = c.c[A]["event"], c.c[O]["event"]
+            (tx, rc), (_, rc2) = g_.open_tries(a), g_.open_tries(o)
+            proof, run = (rlp_decode(x[1:])[3] for x in (rc, rc2))
+            logs = proof + run if proof_first else run + proof
+            new = g_.seal(o, tx, g_.edit_receipt(rc, lambda r: r.__setitem__(3, logs)))
+            i, j = a["logIndex"] + (0 if proof_first else len(run)), o["logIndex"] + (len(proof) if proof_first else 0)
+            was = o["header"]
+            o.update(new, logIndex=j)
+            a.update(copy.deepcopy(new), logIndex=i)
+            c.reheader(was, o["header"])
+        return f
+    mut("proof-and-run-in-one-transaction", WR, one_transaction(True), "verified", None)
+    mut("run-before-its-proof-in-one-transaction", WR, one_transaction(False), R, "intent_proven_log")
+
+
+# ------------------------------------------------------------------ helpers on a core
 
 
 def one_block(proof, run):
@@ -1284,7 +1549,13 @@ def adiri_vectors(bases, mut, lst, L):
             c.relog(e, edit_t=lambda t: t.__setitem__(0, minimal(ref.ADIRI)))
             c.reheader(was, e["header"])
 
-    nonce = lambda e: e.to_bytes(4, "big") + bytes(4)
+    live = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "sources", "live-epochs.json")))
+    real = [rlp_decode(unhex(h))[14][4:] for k in ("before", "inside", "after") for h in live[k]]  # the round of the block, as on the real chain
+    rounds = []  # what the next headers get. Empty: zero
+
+    def nonce(e):
+        rounds.extend(rounds[:1])
+        return e.to_bytes(4, "big") + (rounds.pop(0) if rounds else bytes(4))
 
     def stamp(raw, **k):
         h = rlp_decode(unhex(raw))
@@ -1312,10 +1583,13 @@ def adiri_vectors(bases, mut, lst, L):
             done[n] = c
         return copy.deepcopy(done[n].c)
 
-    def case(name, n, f, *expect, **kw):
+    def case(name, n, f, *expect, beside=lambda c: None, rounds_=(), **kw):
+        """beside: turns the finished file into other bytes. rounds_: the low halves of the nonces"""
         def g(c):
             c.c = base(n)
+            rounds[:] = rounds_
             c.c[Z]["epochEnds"] = f(c)
+            rounds[:] = []
             # the unused nodes go; a file that is refused before the state is read keeps them
             st = c.c[Z]
             used = Nodes(st["nodes"], "")
@@ -1326,6 +1600,7 @@ def adiri_vectors(bases, mut, lst, L):
                 s_.slot(s_.account(unhex(c.c["leg"]["kernel"])), keccak(keccak(word(1) + g_["afterTx"]) + word(12)))
             ref.read_record(s_, next(r for r in lst["releases"][0]["deployments"] if r["chainId"] == str(ref.ADIRI)), unhex(c.c["leg"]["txHash"]))
             st["nodes"] = [x for x in st["nodes"] if keccak(unhex(x)) in used.used]
+            return beside(c)
         mut("adiri-" + name, n, g, *expect, **kw)
 
     def times(n):
@@ -1350,6 +1625,21 @@ def adiri_vectors(bases, mut, lst, L):
     case("window-passed-in-the-last-block-of-an-epoch", NS, window(lambda c: pair(c, d, 0, N + 70, first=c.c[O]["block"])), *ok)
     case("window-passed-in-epoch-0", NS, window(end(N + 70, e=0), e=0), *ok)
     case("window-passed-ends-missing", NS, lambda c: link(c), *miss)
+    case("window-passed-with-real-nonces", NS, window(end(N + 70)), *ok, rounds_=real)
+
+    def two_states(second):
+        """another state from the block after, which does not show the ends: every state shows them"""
+        def f(c):
+            x = c.out()
+            a = next(a for a in x["additions"] if a["kind"] == "state")
+            b = dict(copy.deepcopy(a), block=stamp(a["block"], number=number_of(a["block"]) + 1, time=N + 100))
+            assert b["block"] > a["block"]  # their order in the file
+            (b if second else a)["epochEnds"] = None
+            x["additions"] = sorted([y for y in x["additions"] if y["kind"] != "state"] + [a, b], key=sim.place)
+            return canonical(x)
+        return f
+    for second in (False, True):
+        case("window-passed-two-states-the-%s-without-ends" % ("second" if second else "first"), NS, window(end(N + 70)), *miss, beside=two_states(second))
     case("window-passed-no-pair", NS, window(lambda c: []), R, BAD)
     case("window-passed-one-block", NS, window(lambda c: end(N + 70)(c)[1:]), R, BAD)
     case("window-passed-three-blocks", NS, window(lambda c: end(N + 70)(c) + [c.c[O]["block"]]), R, BAD)
@@ -1395,6 +1685,8 @@ def adiri_vectors(bases, mut, lst, L):
         return f
     past = {"p": N + 10, "t": N + 20}
     case("epoch-moved", NM, lambda c: link(c), *ok)
+    case("epoch-moved-in-a-block-as-old-as-its-parent", NM, lambda c: link(c, p=T + 50, t=T + 50), *ok)
+    case("epoch-moved-in-a-first-block-with-real-nonces", NM, both(none, first, p=T + 100, t=T + 50, pe=E - 1), *ok, rounds_=real)
     case("epoch-moved-with-ends", NM, both(after(N), before), R, BAD)
     case("epoch-moved-with-empty-ends", NM, both(none, none), R, BAD)
     case("epoch-moved-window-passed-before-and-open-again", NM, both(after(N), before, **past), *ok)
@@ -1638,6 +1930,9 @@ def step_vectors(row, real):
     for i, nm in ((4, "hash"), (5, "validators"), (6, "seconds"), (7, "nanoseconds")):
         add("a-segment-starts-from-another-%s" % nm, R("step_statement"), change=first(word_(i, word(7)), 1))
         add("a-backfill-starts-from-another-%s" % nm, R("step_statement"), change=lambda s, f, i=i: word_(i, word(7))(s["backfills"][0]["rest"][0]))
+    later = lambda by: lambda s: s.update(publicValues=tohex(b"".join(w(s)[6] if j == 11 else plus(w(s)[7], by) if j == 12 else x for j, x in enumerate(w(s)))))
+    add("later-by-a-nanosecond", R("groth16_a"), change=first(later(1), 1))
+    add("a-step-as-late-as-its-start", R("step_statement"), change=first(later(0), 1))
     add("a-backfill-of-two-items", R("step_statement"), change=lambda s, f: word_(15, word(2))(s["backfills"][0]["rest"][0]))
     add("an-update-of-two-items", R("groth16_a"), change=first(word_(15, word(2))))
 
@@ -1687,6 +1982,12 @@ def step_vectors(row, real):
     wrapped("a-step-down-in-the-hop", R("step_statement"), last, hop=lambda x: [way(x, [back_to(main[-1])])])
     wrapped("a-wrong-proof-in-the-hop", R("groth16_a"), last, hop=lambda x: [way(x, [dict(main[-1], proofA=flip(131)(main[-1]["proofA"]))])])
     wrapped("not-later-than-before", R("step_statement"), last, step=lambda x: dict(x, seconds="5"))
+    before = joined(main[-2:-1])
+    wrapped("as-late-as-the-one-before", R("step_statement"), last, step=lambda x: dict(x, seconds=before["seconds"], nanos=before["nanos"]))
+    wrapped("later-by-a-nanosecond", R("step_hop"), last, step=lambda x: dict(x, seconds=before["seconds"], nanos=before["nanos"] + 1))
+    wrapped("two-records-of-one-header", ok, last, record=lambda x: [held(x), held(x)])
+    wrapped("two-records-of-one-header-the-first-false", R("step_record"), last, record=lambda x: [held(x, nanos=7), held(x)])
+    wrapped("two-records-of-one-header-the-second-false", R("step_record"), last, record=lambda x: [held(x), held(x, nanos=7)])
     wrapped("to-a-lower-height", R("step_statement"), last, step=lambda x: dict(x, to="5"), named=(19675919,))
     for nm, k, v in (("hash", "headerHash", "0x" + "11" * 32), ("validators", "nextValidatorsHash", "0x" + "11" * 32), ("seconds", "seconds", "1899999999"),
                      ("nanoseconds", "nanos", 7)):

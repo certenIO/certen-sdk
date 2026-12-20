@@ -1,15 +1,15 @@
 # zkev/1: evidence for one leg of a kernel intent
 
-Draft 7, 2026-12-19. It follows section 11 of C07's draft 7. C07 review 6 froze items 1 to 11 and 13 to 23 of that section, and item 12 for every chain but 2017 (Adiri). **This text itself has not been reviewed.** Item 24, the ends of an Adiri epoch (7.4 "Adiri"), is in it but waits for review 7 and may change. The published form of the release list is a proposal (`RELEASE-LIST-PROPOSAL.md`). Programme VR, child C08, phase OV-1.
+Draft 8, 2026-12-19. It follows section 11 of C07's draft 7: reviews 6 and 7 of C07 passed all 24 items. Review 1 of this text failed draft 7 on what the answer says, not on a rule about blocks, proofs or outcomes. This draft is the answer to it and has not been reviewed. Item 24, the ends of an Adiri epoch (7.4 "Adiri"): both reviews found the rule right, and the two vectors that this text's review asked for are there. The form in which the release list is published is approved (`RELEASE-LIST-PROPOSAL.md`); its account does not exist yet. Programme VR, child C08, phase OV-1.
 Law: VR `DESIGN.md` 3, 4, 6, 7; `children/C08`; OV runbook OV-1; lead decisions on C07 C5, C6, C9.
 Sources: LC = accumulate-zk-lightclient `dcce98ac`, KS = certen-contracts `b8a2b693` (`kernel-spec/`), ST = LC `spec/STATEMENTS.md`, SB = LC `spec/SPEC-B-accumulate.md`.
-Companions: `public-inputs.md` (both proof systems), `zkev1.schema.json`, `release.schema.json`, `refusals.json` (the names), `REFUSALS.md` (the same, as a table).
+Companions: `public-inputs.md` (both proof systems), `zkev1.schema.json`, `release.schema.json`, `refusals.json` (the names), `REFUSALS.md` (the same, as a table). With `public-inputs.md` and annex A, this text is enough to write a verifier: no contract and no other specification has to be read.
 
 ## 1. What the file answers
 
 For one leg, named by its **action key** (chain id, kernel, kind, Accumulate transaction hash, leg index):
 
-1. **Authorised.** Accumulate's consensus executed the transaction under the account's own authority.
+1. **Authorised.** Accumulate's consensus executed the transaction under the account's own authority. **Not every `verified` file shows this.** Where it is not proven (6.5, two of the three statuses) the first sentence of the answer says so, `intentProven` is `false`, and a caller who asks for `proven` gets `unverifiable` (section 8).
 2. **Bound.** The transaction names this kernel, on this chain, with this payload.
 3. **Outcome.** Either the kernel executed the leg, or no execution is possible any more. There is no outcome "refused".
 4. **Where.** The deciding block, and how that block is known to be on the real chain.
@@ -32,7 +32,7 @@ The answer rests on these blocks, and lists them (`blocks`, section 8):
 
 A header can be made up, and only its number says on which side of D an event is. So an event counts only when its block is authenticated. D's parent needs nothing, as D names it. A step needs nothing: a direct one is proven by itself, and a wrapped one by its hop (9.5). The block of a CONTROL is the one that the core names.
 
-A needed block that nobody names is `unverifiable{block_authentication}`, with all other checks listed. This name comes before any other missing part. A needed block that the caller names for another chain only is `refused{block_authentication}`. Entries for blocks that are not needed change nothing. This closes C07 risk 3.
+A needed block that nobody names is `unverifiable{block_authentication}`, with all other checks listed. If only a finality addition speaks for it, and this verifier cannot judge that one (9.1), it is `unverifiable{finality_not_judged}`. The first such block in the order of `blocks` gives the name, and it comes before any other missing part. A block that finality shows has the basis `finality`, also when the caller names it as well. A needed block that the caller names for another chain only is `refused{block_authentication}`, also when a finality addition speaks for it: the two contradict each other. Entries for blocks that are not needed change nothing. This closes C07 risk 3.
 
 ## 2. Files
 
@@ -48,16 +48,18 @@ A verifier accepts a bare core or a `zkev-file/1`. The hash is always over the c
 ### 2.1 Canonical bytes
 The encoding of `certen-exec-result/1` (midnight-attestor `pkg/canon`): UTF-8 JSON, keys sorted by code point, no white space, no floats, no duplicate key.
 - Integers that always fit 32 bits (`kind`, `legIndex`, `index`, `logIndex`, `level`) are JSON numbers, without sign, fraction or exponent.
-- Chain ids, heights and other wide integers are decimal strings without leading zeros (`"0"` is zero).
+- Chain ids, heights and other wide integers are decimal strings without leading zeros (`"0"` is zero). A `chainId` is below 2^256. Every other one is below 2^64: `time`, `blockNumber`, `from`, `to`, `seconds`. A wider one is `format`, also where nothing else reads it.
+- `kind` is 1 or 2, `legIndex` 0 to 15, `index` and `logIndex` 0 to 2^31, `nanos` 0 to 999,999,999, `level` 0 to 9. Text has at most 4,096 characters.
 - Bytes are lowercase `0x` hex with an even number of digits; empty is `"0x"`.
 - Strings hold printable ASCII only (0x20 to 0x7e), and none needs an escape except `"` and `\`.
 - **Every key is always present.** `null` is allowed only where the schema says so, and section 4 ties it to a checked fact. Unknown and missing keys are refused.
 
-A reader re-encodes what it read and refuses the file (`format`) if one byte differs. 
-**Size.** This verifier takes files up to 64 MiB and 8,192 nodes in a set. A file above that is `unverifiable{too_large}`, not refused: it may be true, and another verifier may take it. There is no limit on steps and none on one node: whoever relays a leg through a wrapper can make its receipt as long as he likes (C07 11, item 20).
+A reader re-encodes what it read and refuses the file (`format`) if one byte differs.
+**The schema holds the shape and nothing else.** What breaks a count or a rule that has a name of its own gets that name, not `format`: 100 or more steps in `rest` and a segment without 100 (`step_cut`), a wrapped step in a hop (`step_statement`), a list in `epochEnds` without two blocks (`epoch_edges`), a finality level other than 2 or 3 (`finality_invalid`).
+**Size.** This verifier takes files up to 64 MiB and 8,192 nodes in a set. A file above that is `unverifiable{too_large}`, not refused: it may be true, and another verifier may take it. The size of the file is looked at before all else, and the length of each `nodes` as soon as the shape of the core, or of the addition, that holds it is found right. So for the core it comes before everything that the file says. There is no limit on steps and none on one node: whoever relays a leg through a wrapper can make its receipt as long as he likes (C07 11, item 20).
 
 ### 2.2 Proof node sets
-A `nodes` array holds Merkle-Patricia nodes (RLP), **strictly ascending by keccak-256, unique, and each one used** by a walk this document requires. An extra node is `refused{node_unused}`. A missing one is `unverifiable` with the name of the fact it was needed for. Nodes shorter than 32 bytes live inside their parent and are not listed. The root node is always listed.
+A `nodes` array holds Merkle-Patricia nodes (RLP), **strictly ascending by keccak-256, unique, and each one used** by a walk this document requires. Another order, or a node twice, is `format`. An extra node is `refused{node_unused}`. A missing one is `unverifiable` with the name of the fact it was needed for. Nodes shorter than 32 bytes live inside their parent and are not listed. The root node is always listed. Annex A.1 says how a walk goes.
 So for a given block and set of facts there is exactly one array.
 
 ## 3. Shape of the core
@@ -126,12 +128,12 @@ The file holds no derived value: no leaf, slot key, account state or block numbe
 
 ## 5. Release list
 
-`{"format":"certen-release-list/1","releases":[…]}` (schema `release.schema.json`), embedded in the verifier. Nothing a file says about a release is believed. A caller may pass another list only by name (`trustedRelease`); the answer then says so.
+`{"format":"certen-release-list/1","readAt","releases":[…]}` (schema `release.schema.json`), embedded in the verifier. `readAt` is the time, in seconds, at which the list was read. Nothing a file says about a release is believed. A caller may pass another list only by name (`trustedRelease`); the answer then says so.
 
 - `sha256` of a release is over the canonical bytes of that release object.
 - **In force (C07 C9).** The release whose `validFrom` is the latest at or before D's timestamp. If there is none, the **first of the list**, not the one with the lowest `validFrom`: a later entry may name an earlier time, and an answer already given must not change when it appears. Two releases never share a `validFrom`. Another one is `refused{release_not_in_force}`.
-- **Published in time (C07 C9, rules 1 and 2).** The list is an Accumulate data account with its own book. A release counts only if its entry is on the account's main chain, is signed by that book, parses, and its time is at least one hour before its `validFrom`; the first that meets the other conditions is excepted. Of two with one `validFrom` the lower position counts. A void entry stays void. C07's `list.go` holds these rules. The list here holds the releases that count, in the order of the account. The account does not exist yet. `RELEASE-LIST-PROPOSAL.md` proposes the form in which position, time, signing book and voidness of each entry reach a verifier.
-- **Read late enough (rule 3).** A list may judge D only if it was read at an Accumulate block at or after D's timestamp, from two operators. A verifier with an embedded list cannot know this, so it says which list it used (`release.source`). The writer holds the leg (`release_list_old`).
+- **Published in time (C07 C9, rules 1 and 2).** The list is an Accumulate data account with its own book. A release counts only if its entry is on the account's main chain, is signed by that book, parses, and its time is at least one hour before its `validFrom`; the first that meets the other conditions is excepted. Of two with one `validFrom` the lower position counts. A void entry stays void. C07's `list.go` holds these rules. The list here holds the releases that count, in the order of the account. The account does not exist yet. `RELEASE-LIST-PROPOSAL.md` has the approved form in which position, time, signing book and voidness of each entry reach a reader.
+- **Read late enough (rule 3).** A list may judge D only if it was read at an Accumulate block at or after D's timestamp, from two operators. A verifier with an embedded list cannot read again. So its answer names the list by its hash and its date (`releaseList`), the line `release_list` says that a newer list may refuse what this one accepts, and when D is later than `readAt` the answer also has `release_list_older_than_block` under `notShown`. The writer holds the leg (`release_list_old`). Until the account exists, `readAt` is the start of the day on which the records were read from the chains.
 - **No effect asserter** in this format. Naming one needs `certen-release-list/2`.
 - **Records must be permanent (C07 1.4).** A later state speaks for D only if nothing can rewrite or replace the records. The generator reads the code of each row from two providers and refuses a row whose anchor, light client or kernel holds `DELEGATECALL`, `CALLCODE`, `SELFDESTRUCT`, `CREATE` or `CREATE2`, or is an EIP-7702 delegation. That an anchor logs every first record, and that the storage layout is the one of 9.2, is read from the source of the pinned code, not by a tool.
 - **A release is cumulative.** It lists every deployment still accepted, of every generation. Leaving one out withdraws it from `validFrom` on.
@@ -182,7 +184,7 @@ Otherwise it is **wrapped**. The length rule matters: both contracts ignore byte
 The verifier decides this from the transaction. A core has no field for it, so it cannot claim the wrong one.
 
 - *Direct:* the public values and proofs are the arguments. The two events must say the same as the public values (`intent_proven_log`); word 8 is judged by the table in 6.1 (`statement_tx`).
-- *Wrapped:* there are no proof bytes that can be checked. The words are rebuilt: 3, 7, 8, 9, 10, 11, 12 from `IntentProven`; 15 to 18 from `IntentLedgerHeaders`; 0, 1, 2, 5, 6, 13 are fixed by the anchor's code and row. Word 4, and again 15 and 17, are the hashes of the headers that the steps reach. Word 14 is the hash of the source URL, which the leaf fixes; for a leg that did not run the record shows it. All checks of 6.1 and 6.4 run on them. What vouches for the proof is then the anchor's code, so the answer carries the trust line `proof_checked_by_contract`.
+- *Wrapped:* there are no proof bytes that can be checked. The words are rebuilt: 3, 7, 8, 9, 10, 11, 12 from `IntentProven`; 15 to 18 from `IntentLedgerHeaders`; 0, 1, 2, 5, 6, 13 are fixed by the anchor's code and row. Word 4, and again 15 and 17, are the hashes of the headers that the steps reach. Word 14 is the hash of the source URL, which the leaf fixes; for a leg that did not run the record shows it. All checks of 6.1 and 6.4 run on them. What vouches for the proof is then the anchor's code, so the answer carries the trust line `proof_checked_by_contract`. The status is `proven_on_chain` all the same.
 
 A wrapped core can be `verified` only because D is authenticated (1.1). Without that, anyone could invent one.
 
@@ -202,7 +204,7 @@ Two checks exist. `full`, here, is in the core. `anchored` (9.2) is in the `stat
 Checked, along each path:
 - `rest` has fewer than 100 steps, a segment exactly 100 (`step_cut`). A named file that nobody gives is `unverifiable{segment_missing}`, never `verified`. One whose bytes have another hash is `segment_hash`. One that is not canonical, or names another chain or light client, is `segment_format`.
 - Each step starts at the height where the path stands: the checkpoint, or the end of the step before it. A backfill path starts at a header on the update path. Else `step_chain_gap`.
-- *Direct:* 512 bytes, word 0 `sha256("ZKLC/P_step/v3")`, word 1 is 3, word 2 the `chainIdHash`, words 3 to 7 equal the header reached so far (height, hash, **next validators hash**, seconds, nanoseconds), word 8 above word 3 and equal to `to`, time strictly later, all numbers inside their widths (heights and seconds 64 bits, nanoseconds below 10^9), word 15 at least 1, and **exactly 1 in a backfill path**. The programs are the step programs of the row, and both proofs verify. Words 8 to 12 are the new header. Any wrong length, value or program is `step_statement`.
+- *Direct:* 512 bytes, word 0 `sha256("ZKLC/P_step/v3")`, word 1 is 3, word 2 the `chainIdHash`, words 3 to 7 equal the header reached so far (height, hash, **next validators hash**, seconds, nanoseconds), word 8 above word 3 and equal to `to`, time strictly later (seconds, then nanoseconds), all numbers of the public values inside their widths (heights and seconds 64 bits, nanoseconds below 10^9), word 15 at least 1, and **exactly 1 in a backfill path**. The programs are the step programs of the row, and both proofs verify. Words 8 to 12 are the new header. Any wrong length, value or program is `step_statement`.
 - 480 bytes is a `P_agg` statement (ST 15): word 0 `sha256("ZKLC/P_agg/v1")`, word 1 is 1, no word 15, the aggregate program ids. Only on the update path, and only for a row that has these ids: the light client of BVN1 does, those of BVN2 and BVN3 do not.
 - *Wrapped:* the proof bytes are out of reach, so the step states the header. Three checks, in this order:
   1. the height is above the one before, and the time is strictly later (`step_statement`);
@@ -210,7 +212,7 @@ Checked, along each path:
   3. a `hop` file (9.5) leads by valid proofs from the header before to this one. None, or an empty one: `unverifiable{step_hop_missing}`.
 
   The hop is what makes the step true. Without it one wrapped step could stand for any number of updates, and everything before it would be unproven (C07 review 5, B1).
-- Each path ends at its `to`, and a path has at least one step, except `updates` when no update is needed: then both lists are empty and `to` is the checkpoint. The end of `updates` is a named height or the start of a backfill path. A backfill path ends at a named height that is not on the update path. No path is there twice or out of order. A container holds no segment that no path names, no hop that no wrapped step asks for, and no `records` file that shows no such step. Else `step_not_needed`.
+- Each path ends at its `to`, and a path has at least one step, except `updates` when no update is needed: then both lists are empty and `to` is the checkpoint. The end of `updates` is a named height or the start of a backfill path. A backfill path ends at a named height that is not on the update path. No path is there twice or out of order. A container holds no segment that no path names, no hop that no wrapped step asks for, and no `records` file that shows no such step. Else `step_not_needed`. This holds for a leg without steps too: its container has none of the three.
 - A named height that no path reaches: `step_chain_gap`.
 
 A verifier may remember a segment it has checked, by name, program ids and start header.
@@ -236,19 +238,19 @@ A header that differs from words 4, 15 or 17 is `refused{header_hash}`.
 - *First event.* The anchor emits `IntentLedgerHeaders` directly after the first `IntentProven` for a hash and never again. So the next log must be that event for the same hash; otherwise `refused{intent_proven_log}`. The log must come from the same anchor: a contract in the same transaction can write a log of that shape.
 - *Executed:* the proof comes before the run, in an earlier block or earlier in the same one.
 - The anchor's record must equal the statement (9.2).
-- *Verifier not in the release:* no anchor part. `adapter`, `anchor`, `lightClient` and `event` and `steps` are `null`, `accumulateReceipt` is present. The outcome is checked in full. Nothing is said about the proof, and the answer carries the trust line `verifier_not_in_release`. The address of the verifier is in the kernel's log.
+- *Verifier not in the release:* no anchor part. `adapter`, `anchor`, `lightClient` and `event` and `steps` are `null`, `accumulateReceipt` is present. The outcome is checked in full. Nothing is said about the proof, and the answer has `verifier_not_in_release` under `notShown`. The address of the verifier is in the kernel's log.
 - A status that the chain contradicts is `refused{authorization_status}`.
 
-**Open, stated:** for a leg never proven on chain, `accumulateReceipt` ends at a root that no signed header in the file covers. It proves nothing about Accumulate, and the answer says so (`accumulate_not_proven`). The outcome does not need it: the chain shows that the leg did not run and cannot run. An addition that carries a signed header and a receipt to it can close this; its name `accumulate` is reserved.
+**Open, stated:** for a leg never proven on chain, `accumulateReceipt` ends at a root that no signed header in the file covers. It proves nothing about Accumulate: the transaction may have been made up for the file. The answer says so in its first sentence and under `notShown` (`accumulate_not_proven`). The outcome does not need it: the chain shows that the leg did not run and cannot run. An addition that carries a signed header and a receipt to it can close this; its name `accumulate` is reserved.
 
 ## 7. Outcome
 
 ### 7.1 The leg
-`intent.transaction` is the binary Accumulate transaction, read by the strict decoder of SB 1.3 and 3: header (fields 1 to 8, ascending, each at most once but 7, the initiator 32 bytes, the others length-prefixed, none empty; principal required, ASCII; not 64 bytes in all), body `WriteData` with a `DoubleHash` entry, no `Scratch`. Else `intent_encoding`. **The contents of header fields 3 to 8 are hashed and never read**, so any bytes pass: a transaction with an odd memo or an `Expire` is on Accumulate all the same, and its outcome is true. (The proof's own program is stricter: it refuses a memo that is not UTF-8 and every field above 4. Such a leg can never be proven.) `txHash = sha256(sha256(header) || sha256(sha256(body without entry) || entryHash))`.
-Item 0 is the index (LC `DerivationV1.sol`, `legCount` and `find`). The leg at `legIndex` must have the action key's chain, kernel and kind. The number of items is one more than the number of legs. For an executed leg with status `proven_on_chain` the adapter opened every item, so every item must hash (keccak-256) to its leg's payload hash (`leaf_mismatch`) and none may be 64 bytes long (`item_64_bytes`). For every other leg neither is checked: the leaf takes the payload hash from the index, and a wrong item only means that our adapter would refuse the leg. The **leaf** is recomputed as `DerivationV1.derive` does.
+`intent.transaction` is the binary Accumulate transaction, read by the strict decoder of SB 1.3 and 3: header (fields 1 to 8, ascending, each at most once but 7, the initiator 32 bytes, the others length-prefixed, none empty; principal required, ASCII; not 64 bytes in all), body `WriteData` with a `DoubleHash` entry, no `Scratch`. Else `intent_encoding`. Annex A.2 has the bytes. **The contents of header fields 3 to 8 are hashed and never read**, so any bytes pass: a transaction with an odd memo or an `Expire` is on Accumulate all the same, and its outcome is true. (The proof's own program is stricter: it refuses a memo that is not UTF-8 and every field above 4. Such a leg can never be proven.) `txHash = sha256(sha256(header) || sha256(sha256(body without entry) || entryHash))`.
+Item 0 is the index (annex A.3; LC `DerivationV1.sol`, `legCount` and `find`). The leg at `legIndex` must have the action key's chain, kernel and kind. The number of items is one more than the number of legs. For an executed leg with status `proven_on_chain` the adapter opened every item, so none may be 64 bytes long (`item_64_bytes`, for all items first), and every item must hash (keccak-256) to its leg's payload hash (`leaf_mismatch`). For every other leg neither is checked: the leaf takes the payload hash from the index, and a wrong item only means that our adapter would refuse the leg. The **leaf** is recomputed (annex A.3).
 
 ### 7.2 The kernel
-- Address: CREATE2 with the pinned deployer, salt 0 and `keccak256(creationCode || abi.encode(principalUrl, controlUrl, launchVerifiers, launchCodeHashes))`. URLs obey the kernel's grammar (KS 1.1). Else `kernel_address`.
+- Address: CREATE2 with the pinned deployer, salt 0 and `keccak256(creationCode || abi.encode(principalUrl, controlUrl, launchVerifiers, launchCodeHashes))`. The URLs obey the kernel's grammar (annex A.4), else `kernel_url`. Another address is `kernel_address`.
 - **Code.** The kernel's address depends on its creation code, it cannot destroy itself and it delegates to nobody (KS). So a log from that address comes from that code. For a leg that did not run, the state of W shows the code as well (`kernel_code`), and `KernelCreated` shows that the kernel was there by D: a kernel that is not there decides nothing (C07 C2).
 
 ### 7.3 Executed
@@ -262,7 +264,7 @@ If the transaction's envelope carries a chain id, it equals `leg.chainId` (`tran
 ### 7.4 Not executed
 The core says why the leg was dead at D. That it did not run is in the state of W (9.2).
 
-**T, the floor.** `leg.time` is T: the time in seconds of the Accumulate header after the block that executed the transaction. D's timestamp is at or above T, else `refused{before_leg}`. So a leg written today for an epoch that ended last year is decided today, not last year. For `proven_on_chain` T equals the light client's time at word 3 (`leg_time`). Otherwise nothing in the file proves T, and the answer carries `leg_time_unproven`.
+**T, the floor.** `leg.time` is T: the time in seconds of the Accumulate header after the block that executed the transaction. D's timestamp is at or above T, else `refused{before_leg}`. So a leg written today for an epoch that ended last year is decided today, not last year. For `proven_on_chain` T equals the light client's time at word 3 (`leg_time`). Otherwise nothing in the file proves T, and the answer has `leg_time_unproven` under `notShown`. For a leg that ran without a proof it stands there too, and changes nothing.
 
 **Creation.** `created` is the kernel's `KernelCreated` (`created_log`), in D or before it (`kernel_not_created`): the state of a later block does not show that the kernel was there at D. `event` is `null`.
 
@@ -300,7 +302,7 @@ One block earlier is enough: a dead leg stays dead, as long as block times do no
 
 `parent` is never `null`.
 
-**Adiri (chain 2017): the ends of an epoch. NOT FROZEN, waits for C07 review 7.** The chain's epoch of a block is the first 4 of the 8 bytes of its header's `nonce`. Inside an epoch, block time does not run back. The first block of an epoch may be earlier than the block before it. So a leg whose window has passed in one epoch could still run in the next. Therefore, on this chain only, **D is the lowest block that is dead for good**: C2 holds there, and the kernel had left the leg's epoch by the end of it, or the first block of the next epoch of the chain has a time above `notAfter` and at or above T.
+**Adiri (chain 2017): the ends of an epoch.** The chain's epoch of a block is the first 4 of the 8 bytes of its header's `nonce`. The other 4 are the round, which no rule reads and which is seldom zero. Inside an epoch, block time does not run back. The first block of an epoch may be earlier than the block before it. So a leg whose window has passed in one epoch could still run in the next. Therefore, on this chain only, **D is the lowest block that is dead for good**: C2 holds there, and the kernel had left the leg's epoch by the end of it, or the first block of the next epoch of the chain has a time above `notAfter` and at or above T.
 
 What must be shown is in `epochEnds` of the `state` addition (9.2): `{"after":[…],"before":[…]}`, with E the epoch of D:
 - `before`: the last block of E-1 and the first of E;
@@ -330,13 +332,25 @@ No declared slot is part of the answer or of the entry (lead decision, 2026-12-1
 ## 8. Order of checks and the answer
 
 The first failure in this order names the reason, so that all implementations agree:
-1. `too_large`, `format` 2. additions are known (`addition_unknown`) and name this core (`addition_core`) 3. release, chain 4. intent and leg (7.1) 5. kernel address and source 6. D's header, `parent`, release in force 7. outcome: 7.3, or for a leg that did not run in the order of C07 11: W, the two times, the creation, the history by D, for each state checks 1 and 2 of 9.2, the receipts of the CONTROLs (9.3), for each state check 3, the run of `afterTx` (check 4), the floor, the reason, the parent, for each state the ends of the epoch (7.4, Adiri) 8. adapter, anchor, light client; for each state the records (check 5); the status against the set or the log 9. the event of the proof 10. statement words in order, proof A, proof B 11. the update path, each backfill path, each named height, what is not needed, `leg_time`, `time_rule` 12. for each state checks 6 to 8 of 9.2 13. effects 14. `finality` additions 15. blocks (1.1), then what the caller asked for.
+1. `too_large`, `format` 2. additions are known (`addition_unknown`) and name this core (`addition_core`) 3. release, chain 4. intent and leg (7.1) 5. kernel address and source 6. D's header; `parent`, `created` and `event` are there or `null` as the status wants (`outcome_form`); `parent` is the parent; the release in force 7. the other fields of the outcome (`outcome_form`), and the outcome: 7.3, or for a leg that did not run in the order of C07 11: W, the two times, the creation, the history by D, for each state checks 1 and 2 of 9.2, the receipts of the CONTROLs (9.3), for each state check 3, the run of `afterTx` (check 4), the floor, the reason, the parent, for each state the ends of the epoch (7.4, Adiri) 8. adapter, anchor, light client; for each state the records (check 5); the status against the set or the log 9. the event of the proof 10. statement words in order, proof A, proof B 11. the update path, each backfill path, each named height, what is not needed, `leg_time`, `time_rule` 12. for each state checks 6 to 8 of 9.2 13. effects 14. `finality` additions 15. blocks (1.1), then what the caller asked for, in his order.
 
-An `unverifiable` is recorded and checking goes on where it can. The top answer is `refused` if any check refused, else `unverifiable` if any is (`block_authentication` before the others, then the first in order), else `verified`. A crash or an internal error is never an answer: it must not exit as `verified` (exit codes: 0 verified, 1 refused, 2 unverifiable, 3 no answer).
+An `unverifiable` is recorded and checking goes on where it can. The top answer is `refused` if any check refused, else `unverifiable` if any is (a block without a basis before the others, then the first in order), else `verified`. A crash or an internal error is never an answer.
+
+**`verified` is about the outcome. It does not say that the intent was signed.** That is `intentProven`. A program has two ways to keep them apart, and must use one: ask for `proven`, or read `intentProven`. So that a script which looks only at the exit code is not misled, a command line has five:
+
+| Exit | Meaning |
+|---|---|
+| 0 | `verified`, and `intentProven` is `true` |
+| 1 | `refused` |
+| 2 | `unverifiable` |
+| 3 | no answer |
+| 4 | `verified`, but nobody showed that the intent was signed or that Accumulate holds it |
 
 ```
 { "verdict": "verified" | "refused" | "unverifiable", "reason": null | name, "detail": text,
-  "evidenceHash", "evidenceSize", "release": { "id", "sha256", "source": "embedded" | "caller" },
+  "evidenceHash": null | hash, "evidenceSize": null | size, "release": { "id", "sha256", "source": "embedded" | "caller" } | null,
+  "releaseList": { "readAt", "sha256" }, "verifyingKeys": { "risc0", "sp1" },
+  "intentProven": true | false | null,
   "actionKey": { "chainId", "kernel", "kind", "legIndex", "txHash" },
   "outcome": { "status", "reason", "block": { "hash", "number", "timestamp" }, "transaction", "leaf", "authorization" } | null,
   "effects": { "declaration", "verdict", "which", "why" } | null,
@@ -344,13 +358,38 @@ An `unverifiable` is recorded and checking goes on where it can. The top answer 
   "blocks": [ { "role", "number", "hash", "basis", "level" } ],   // every block that the answer rests on
   "approvers": "not_shown" | { … },
   "checks": [ { "id", "verdict", "reason", "detail" } ],
-  "trust": [ name ], "summary": [ plain sentences ] }
+  "trust": [ name ], "notShown": [ name ], "summary": [ plain sentences ] }
 ```
 
-- `actionKey`, `outcome`, `effects` use the key names and encodings of `certen-exec-result/1`, so the writer compares them as bytes. `outcome` is `null` unless checks 1 to 13 all passed; it is then filled also when only `block_authentication` is missing.
+**The first sentence of `summary`** claims no more than what is proven. K is the kernel, C the chain id, H the transaction hash, n the leg index:
+- `proven_on_chain`: "Leg n of Accumulate transaction H ran on account K, chain C."
+- the two other statuses: "NOT SHOWN: that anyone signed transaction H, or that Accumulate holds it. Leg n of the file's transaction with this hash ran on account K, chain C."
+- for a leg that did not run, "did not run on account K, chain C, and can no longer run (reason)." stands in the place of "ran on account K, chain C."
+
+This entry is one string, also where it has two full stops. A page or API that shows only one entry shows this one, whole. In `summary`, a name of `notShown` gives a line that begins with "Not shown:", and only what is relied on begins with "Trusted:".
+
+| `trust` | Present when |
+|---|---|
+| `accumulate_consensus`, `release_list`, `target_chain_consensus` | always |
+| `proof_systems` | `proven_on_chain`. The line says what is taken for true: nobody can forge a proof of SP1 **and** of RISC Zero (the two Groth16 circuits, the setups behind them, the curve BN254); the programs named in the release list do what their specification says; and the two verifying keys, which are built into the verifier and are **not** in the release list, are the right ones |
+| `checked_by_contract` | the leg ran (7.3) |
+| `proof_checked_by_contract` | the proof call is wrapped (6.2) |
+| `block_from_caller` | the caller vouches for one of the blocks |
+| `kernel_other_verifiers` | slots 2 to 9 in the state of W hold a verifier that is not ours: that party can also move this account |
+
+| `notShown` | Present when |
+|---|---|
+| `accumulate_not_proven`, `leg_time_unproven` | the status is not `proven_on_chain` |
+| `verifier_not_in_release` | that status (6.5) |
+| `release_list_older_than_block` | D is later than the list's `readAt` (section 5) |
+| `finality_not_judged` | a finality addition could not be judged (9.1) |
+
+`verifyingKeys` names the two keys by the hashes that their makers use: for SP1 the verifier hash, whose first 4 bytes are the selector of proof A; for RISC Zero the digest of the verifying key (`public-inputs.md` 2 and 3).
+
+- `evidenceHash` and `evidenceSize` are those of the core, and `null` when the file was refused or too large before a core of the right shape was found.
+- `actionKey`, `outcome`, `effects` use the key names and encodings of `certen-exec-result/1`, so the writer compares them as bytes. `outcome` is `null` unless checks 1 to 13 all passed; it is then filled also when only a basis for a block, or something that the caller asked for, is missing. `intentProven` is `null` exactly when `outcome` is, else it says whether `outcome.authorization` is `proven_on_chain`.
 - `block` is the weakest of `blocks`: `none` before `caller` before `finality`, and the lowest level.
-- `trust` always holds `accumulate_consensus`, `release_list`, `target_chain_consensus`, plus the lines named above, plus `block_from_caller` when the caller vouches for any of the blocks, and `kernel_other_verifiers` when slots 2 to 9 in the state of W hold a verifier that is not ours: that party can also move this account.
-- A caller may ask for more: `require: ["finality:2" | "finality:3" | "authority"]`. Missing is `unverifiable{finality_level}` or `unverifiable{authority}`. **Stripping an addition therefore lowers the answer, never silently:** without finality the blocks are not authenticated, without the state a leg that did not run is not `verified`, and without `authority` the answer always says `approvers: not_shown`.
+- A caller may ask for more: `require: ["proven" | "finality:2" | "finality:3" | "authority"]`. Missing is `unverifiable` with the name `not_proven`, `finality_level` or `authority`. Another word is no answer, never passed over. **Whoever pays, ships or books on the strength of an intent asks for `proven`.** **Stripping an addition therefore lowers the answer, never silently:** without finality the blocks are not authenticated, without the state a leg that did not run is not `verified`, and without `authority` the answer always says `approvers: not_shown`.
 
 ## 9. Additions
 
@@ -359,7 +398,11 @@ An `unverifiable` is recorded and checking goes on where it can. The top answer 
 ### 9.1 `finality`
 `{"block":<hash>,"core":<hash>,"evidence":<hex>,"format":"zkev-add/1","kind":"finality","level":2|3}`
 
-One for each block of 1.1 that is shown to be final. `evidence` is a CFE1 container, judged by the existing finality registry against that block's (chain id, number, hash). Its kind, chain, level and block must match, else `refused{finality_invalid}`. A proof for a block on a fork names another hash and is refused there. A level the chain does not have is refused, and so is evidence for a block that the answer does not rest on.
+One for each block of 1.1 that is shown to be final. `evidence` is a CFE1 container, judged by the existing finality registry against that block's (chain id, number, hash). Its kind, chain, level and block must match, else `refused{finality_invalid}`. A proof for a block on a fork names another hash and is refused there. A level other than 2 or 3 is refused, and so is evidence for a block that the answer does not rest on: these two are found without judging the evidence. A level the chain does not have is refused by the module.
+
+**"I cannot judge" is not "it is false".** A verifier may lack the finality module, the pins for this chain, or the rule for this kind of evidence. Then the addition is neither counted nor refused: its block has no basis from it. If the caller names the block, that is the basis. If nobody does, the answer is `unverifiable{finality_not_judged}`, and another verifier may well say `verified`. In both cases `notShown` has `finality_not_judged`.
+A module is asked with the evidence, the chain id, the number, the hash and the level, and has three answers: it holds, it does not, cannot judge.
+One block may have several additions, with different levels. All that can be judged must hold, and the highest level counts.
 
 ### 9.2 `state`
 `{"block":<header RLP>,"core":<hash>,"epochEnds":null|{"after":[header RLP],"before":[header RLP]},"format":"zkev-add/1","kind":"state","later":{"afterRun":Inclusion|null,"epochs":[Epoch],"legRun":Inclusion|null,"proofs":[{"adapter","event":Inclusion}]},"nodes":[]}`
@@ -391,7 +434,7 @@ Checks, in this order. Section 8 says how they stand between the checks of the c
 
 An event "after D and up to W" has a number between the two, or is in W itself. An event "by D" has a lower number, or is in D itself.
 
-Slots (KS 1.2): epoch 1, verifiers 2 to 5, their code hashes 6 to 9, `used` at `keccak256(keccak256(kind, txHash), 12)`. Anchor record of `txHash` at `keccak256(txHash, 0)`, four slots. Light client record of height h at `keccak256(h, 3)`, three slots. Both contract layouts are confirmed with `forge inspect … storageLayout` on `dcce98ac`.
+Slots (KS 1.2; annex A.6 has the bytes): epoch 1, verifiers 2 to 5, their code hashes 6 to 9, `used` at `keccak256(keccak256(kind, txHash), 12)`. Anchor record of `txHash` at `keccak256(txHash, 0)`, four slots. Light client record of height h at `keccak256(h, 3)`, three slots. Both contract layouts are confirmed with `forge inspect … storageLayout` on `dcce98ac`.
 
 Reserved, refused as `addition_unknown` by this draft: `authority` (who approved, C08 WP1; outside the core because signatures can be added later), `accumulate` (6.5), `outcome_proof` (Infrix).
 
@@ -403,7 +446,7 @@ One for each element of `outcome.epochs` and of `later.epochs`, found by kernel 
 - the log at `logIndex` is `ControlApplied` of this kernel with this `txHash`, and its second data word is the epoch that the hash chain gives;
 - the kernel's `VerifierAdded` and `VerifierRemoved` logs between the kernel's `ControlApplied` or `KernelCreated` before it in the same receipt (or the start of the receipt) and this log are exactly `changes`, in order. A change of the kernel's helper contracts is another event and is not in `changes`.
 
-Anything else is `refused{control_receipt}`, so is a second file for one CONTROL, and a file that no element asks for. No file: `unverifiable{control_receipt_missing}`.
+Anything else is `refused{control_receipt}`, so is a second file for one CONTROL, and a file that no element asks for. For a leg that did not run, the last of these needs a `state` addition: without one the file may belong to a later CONTROL, and the answer is `unverifiable{state}`. No file: `unverifiable{control_receipt_missing}`.
 
 ### 9.4 `records`
 `{"block":<header RLP>,"core":<hash>,"format":"zkev-add/1","kind":"records","nodes":[]}`
@@ -468,6 +511,7 @@ Two honest builders on different days must write the same core. Additions may di
 | 11 | Proof for a fork of Accumulate | `full` and `anchored` must agree |
 | 12 | Old executor version, old statement | words 0, 1, 11 |
 | 13 | Executed leg shown as not executed | used slot at W, and D is past every chance to run |
+| 13a | A made-up intent, run through an own verifier on a kernel with the URL of somebody else, handed over as "signed" | nothing stops the file: its outcome is true. The first sentence, `intentProven`, the exit code and `require: proven` say that no signature was shown |
 | 14 | A finality proof for another block | bound to the hash of a block that the answer rests on |
 | 15 | Junk that changes the hash but not the meaning | one encoding, sorted and used nodes, no unknown keys. **Not complete:** see below |
 
@@ -492,10 +536,116 @@ Not stopped, and said in the answer: Accumulate's consensus or the target chain'
 
 | Item | State |
 |---|---|
-| C07 draft 7, section 11 | taken in: items 1 to 24. For item 4, one finality addition stands for one block (lead decision) |
-| **Item 24**, the ends of an Adiri epoch | built as C07 draft 7, 1.2 has it. Review 7 may change it, so no answer for a leg on chain 2017 that did not run may be used yet |
-| The published form of the release list | proposed in `RELEASE-LIST-PROPOSAL.md`, not approved |
+| C07 draft 7, section 11 | taken in: items 1 to 24. For item 4, one finality addition stands for one block (lead decision). Item 24 passed C07 review 7 without a change |
+| The release list on Accumulate | the form is approved; the account, its book and a reader for them come with C10. Until then the list has a date, and no proof of it |
 | A hash used by D for something else | when another verifier used the leg's hash by D, the leg did not run and the replay slot is 1 at D. No core can show an outcome: `refused{replay_slot_set}`. Accepted by the lead: there is no entry, and the writer's state is `foreign_leaf` |
 | V6 adapters (P_gov v2) | not in this format (VR-F36). A statement for them does not exist yet |
 | Review 3, B7 | the effects format does not exist. This version answers `no_effect_declared`, `not_executed` or `unverifiable{effects_format}`, nothing else |
 | Legs never proven on chain | `accumulateReceipt` reaches no signed header (6.5), and T is only stated. One addition with a signed header can close both |
+
+## Annex A. Bytes
+
+Everything here is the layout of other systems, as their pinned contracts and encoders have it. Numbers in words are big-endian. "Word" is 32 bytes; a shorter value in a word is padded with zeros on the left, unless the text says otherwise.
+
+### A.1 Target chain
+**RLP.** Strict: one item and nothing after it; a byte below 0x80 stands for itself and has no other form; a length up to 55 has the short form; a long length has no leading zero byte; no item runs past the end of the list that holds it. Lists are at most 64 deep. An integer has no leading zero byte, and zero is the empty string.
+
+**Block header.** A list of 15 to 32 byte strings, none of them a list. Fields, from 0: 0 parent hash, 3 state root, 4 transactions root, 5 receipts root, each of 32 bytes; 8 number and 11 timestamp, integers below 2^64; 14 nonce, 8 bytes. The others are hashed and not read. The block's hash is the keccak-256 of the whole. Anything else is `header_rlp`.
+
+**Tries.** The key in the transactions and receipts tries is the RLP of `index` as an integer; in the state trie keccak-256 of the address; in a storage trie keccak-256 of the slot as a word. A walk goes over the nibbles of the key, high nibble first. The root is found by its hash. A node is a list of 17 (branch: 16 children, then a value) or of 2 (path, then a value or a child). The first nibble of a path is 0 or 1 in an extension, 2 or 3 in a leaf; it is odd when the number of nibbles that follow is odd, and when it is even the second nibble is zero. A child is the hash of a node (32 bytes), a node itself (a list), or empty. An extension has at least one nibble. The walk proves that the key is **absent** when it comes to an empty child, to a leaf with another rest of the path, to an extension that leads elsewhere, to an empty value in a branch, or when the root is `keccak256(0x80)`. A node that is not in the file is missing, and any other form is wrong: in a state `state_form`, in a block `receipt` (there a missing node is `receipt` too).
+
+**Account.** A list of 4: nonce, balance, storage root, code hash (the last two of 32 bytes). **Slot.** The value is an RLP string of 1 to 32 bytes without a leading zero byte, padded to a word. An absent slot is zero, and so is every slot of an absent account.
+
+**Transaction.** The first byte is at or above 0xc0: legacy, a list of 9: nonce, gas price, gas, `to`, value, `input`, v, r, s. Its chain id is (v - 35) / 2, rounded down, when v is at least 35, else it has none. (v, and a chain id in a list, are below 2^256.) Else the first byte is the type, and a list follows:
+
+| Type | Fields | `chainId` | `to` | `input` |
+|---|---|---|---|---|
+| 1 | 11 | 0 | 4 | 6 |
+| 2 | 12 | 0 | 5 | 7 |
+| 4 | 13 | 0 | 5 | 7 |
+
+Of any other type only the type and the hash are known: it has no chain id to compare, and no call in it is direct. The transaction's hash is the keccak-256 of the whole, with the type byte.
+
+**Receipt.** The type byte, unless legacy, then a list of at least 4: 0 the status, which is `0x01`, 3 the logs. The type is that of the transaction. A log is a list of 3: address (20 bytes), topics (a list of 32-byte strings), data. Anything else is `receipt`.
+
+### A.2 The Accumulate transaction
+`uv` is an unsigned varint: 7 bits a byte, low bits first, the high bit set on all but the last byte, at most 10 bytes, below 2^64, no longer than needed. `LV(x)` is `uv(length) || x`, with a length below 2^24. Field numbers are `uv` too.
+```
+transaction = 01 LV(header) 02 LV(body)                  nothing after it
+header      = fields n || value, n ascending from 1 to 8, each at most once but 7:
+              01 LV(principal URL)       required, ASCII
+              02 <32 bytes>              the initiator: no length before it, not all zero. It may be left out
+              03 to 08: LV(not empty)
+              The header is not 64 bytes long
+body        = 01 05  02 LV(entry)  [ 04 01 ]             WriteData, with or without WriteToState
+entry       = 01 03  ( 02 LV(item) ) one or more times   DoubleHash
+```
+- `entryHash = sha256(M)`, M the Merkle root over the SHA-256 of each item: a binary counter of pending perfect subtrees, `node = sha256(left || right)` without a prefix, folded at the end from the smallest up, the larger subtree on the left. For 1 item M is its hash; for 3 items `sha256(sha256(h1 || h2) || h3)`.
+- `txHash = sha256( sha256(header) || sha256( sha256(rest) || entryHash ) )`, `rest` the bytes `01 05`, and `04 01` after them when they are there.
+- `accumulateReceipt`: h begins as `txHash`; for each entry h becomes `sha256(h || hash)` when `right` is true, else `sha256(hash || h)`. The last h is `anchor`.
+
+### A.3 The index and the leaf
+Item 0 is `96 + 256 n` bytes: the ASCII text `CERTEN-KERNEL-INDEX`, padded with zeros on the **right** to a word; the word 1; the word n, 1 to 16; then 8 words for each leg:
+
+| Word | Content | Rule |
+|---|---|---|
+| 0 | chain id | not zero |
+| 1 | kernel | an address, not zero |
+| 2 | kind | 1 or 2 |
+| 3 | payload hash | |
+| 4 | epoch | |
+| 5 | notBefore | at or below notAfter |
+| 6 | notAfter | below 2^64, at most 604,800 above notBefore |
+| 7 | afterTx | zero for none |
+
+No two legs have the same chain and kernel. A leg of kind 2 is the only one. Else `index_invalid`.
+
+The **leaf** is the keccak-256 of 12 words: `keccak256("certen:kernel:v1")`, 1, chain id, kernel, account id, kind, payload hash, `txHash`, epoch, notBefore, notAfter, afterTx. The **account id** is the SHA-256 of the source URL without `acc://`.
+
+### A.4 The grammar of an account URL
+9 to 255 characters; `acc://`; a host of one or more labels of `a-z 0-9 -`, with one dot between two labels; then one or more times `/` and a segment of `a-z 0-9 - . _ ~ $ & + = : @`. No label and no segment is empty, and no segment is made of dots only.
+
+### A.5 Calls and events
+A selector or topic 0 is the keccak-256 of the signature: its first 4 bytes, or all. The ABI encoding is the canonical one: heads, then tails in order without a gap, offsets from the start of their tuple, lengths in words, and bytes padded with zeros to a word.
+
+| Call | To |
+|---|---|
+| `proveIntent(bytes,bytes,bytes)` | the anchor: public values, proof A, proof B |
+| `update(bytes,bytes,bytes)`, `backfill(bytes,bytes,bytes)` | the light client: the same three |
+| `execute((uint32,bytes32,bytes32,uint64,uint64,bytes32),(address,uint256,bytes,uint256,bool)[],address,bytes)` | the kernel, kind 1 |
+| `control((uint32,bytes32,bytes32,uint64,uint64,bytes32),(uint8,address,bytes32)[],bytes32,address,bytes)` | the kernel, kind 2. The third argument is the salt |
+
+| Event | Topics after the first | Data, in words |
+|---|---|---|
+| `Executed(bytes32,bytes32,address)` | `txHash`, verifier | leaf |
+| `ControlApplied(bytes32,bytes32,address,bytes32)` | `txHash`, verifier | leaf, new epoch |
+| `KernelCreated(string,string,bytes32,bytes32)` | none | not read: the address fixes them |
+| `VerifierAdded(address,bytes32)` | verifier | code hash. Exactly one word |
+| `VerifierRemoved(address)` | verifier | none |
+| `IntentProven(bytes32,bytes32,bytes32,uint64,uint64,uint32,uint32)` | `txHash`, statement word 7 | statement words 9, 3, 10, 12, 11. Exactly five |
+| `IntentLedgerHeaders(bytes32,uint64,bytes32,uint64,bytes32)` | `txHash` | statement words 16, 15, 18, 17: height before hash. Exactly four |
+| `HeadUpdated(uint64,bytes32,bytes32,uint64,uint32,bytes32,bytes32)` | height | for builders only: header hash, next validators hash, seconds, nanoseconds, two more |
+| `HeaderBackfilled(uint64,uint64,bytes32,bytes32,uint64,uint32,bytes32,bytes32)` | height, height it starts from | the same |
+
+An address in a topic is in the low 20 bytes. The constructor of a kernel logs `VerifierAdded` for each launch verifier and then `KernelCreated`: these are no changes of a CONTROL in the same transaction (9.3).
+CREATE2: the address is the low 20 bytes of `keccak256(0xff || deployer || salt || keccak256(creationCode || arguments))`, the arguments being the ABI encoding of `(string,string,address[],bytes32[])`.
+
+### A.6 Storage
+`keccak256(a, b)` below is over two words. A slot key plus i is an addition modulo 2^256.
+
+| Contract | Key | Word |
+|---|---|---|
+| kernel | 1 | epoch |
+| | 2 to 5, 6 to 9 | the four verifiers (low 20 bytes), their code hashes. A free place: both zero |
+| | `keccak256(keccak256(kind, txHash), 12)` | used: 1, else 0 |
+| anchor | r = `keccak256(txHash, 0)` | statement word 7 |
+| | r + 1 | statement word 9 |
+| | r + 2 | statement word 14 |
+| | r + 3 | packed, see below |
+| light client | h = `keccak256(height, 3)` | header hash. Zero: no such header |
+| | h + 1 | next validators hash |
+| | h + 2 | packed, see below |
+
+Packed words, by byte, 0 the highest:
+- anchor, r + 3: byte 7 is 1 when there is a record; 8 to 11 executor version; 12 to 15 flags; 16 to 23 statement word 10; 24 to 31 statement word 3. Bytes 0 to 6 are unused and not compared.
+- light client, h + 2: 20 to 23 nanoseconds; 24 to 31 seconds. Bytes 0 to 19 are unused and not compared.

@@ -1,6 +1,6 @@
-# Proposal: the published form of the release list
+# The published form of the release list
 
-**PROPOSAL of C08, 2026-12-19. Not approved, not part of `zkev/1`, used by nothing.** The lead decides on the keys. The rules are those of C07 C9 and are not proposed here. Nothing has been written to Accumulate.
+**Proposed by C08 and approved by the lead, 2026-12-19: the form, the keys and the names of the formats.** Not part of `zkev/1`, and used by nothing yet. The rules are those of C07 C9. The account and its book do not exist: they come with C10, in the owner's signing session. Nothing has been written to Accumulate.
 
 Code: `tools/zkev/release_list.py`. Vectors: `release-list-proposal-vectors.json`.
 
@@ -14,8 +14,9 @@ Accumulate takes no transaction above 20,480 bytes. The two releases in `release
 
 Canonical bytes (ZKEV1 2.1), the single data field of one `WriteData` to the main chain. `sha256` is over the canonical bytes of the release object, so it is the value that a core already names in `release.sha256`.
 
-The bytes of the release are handed over beside it. Any copy will do.
-**What this costs:** somebody must keep those bytes. If nobody has them, no reader can say whether the entry is `malformed`, and he must stop instead of guessing: `release_bytes_missing`. The alternative is to put the kernel builds into entries of their own, cut into pieces. That keeps everything on Accumulate, for about ten entries a build.
+The bytes of the release are handed over beside it. Any copy will do: the hash decides.
+**What this costs:** somebody must keep those bytes. If nobody has them, no reader can say whether the entry is `malformed`, and he must stop instead of guessing: `release_bytes_missing`.
+So CERTEN also writes the bytes, in pieces, to a second data account, `release-bytes`. No rule reads that account. It is only one more place to fetch a copy from.
 
 ## 2. The list file
 
@@ -44,7 +45,7 @@ Entry = {"position",         // on the main chain, from 0. null for a scratch wr
 | `valid_from_taken` | an earlier valid entry has this `validFrom` |
 
 Positions ascend and times do not go back, else the file is refused (`list_order`). A reader works out `void` himself, and refuses a file that says something else (`list_void`).
-The embedded `release-list.json` is then the valid releases of such a file, in its order.
+The embedded `release-list.json` is then the valid releases of such a file, in its order, with its `readAt`.
 
 ## 3. Which release judges a block
 
@@ -54,8 +55,7 @@ As in ZKEV1 section 5: the latest begun, or else the first of the list. Only a r
 
 `position`, `time`, `book` and `txHash` are statements. A stranger checks them by reading the account on two nodes. A proof of each entry to an Accumulate header could be added later as one more key.
 
-## 5. To decide
+## 5. Open
 
-1. The release by its hash (proposed), or the whole of it on Accumulate in pieces.
-2. The names of the two formats and of the keys.
-3. The account and its book. They do not exist.
+1. The account, its book and `release-bytes` (C10).
+2. The layout of the pieces in `release-bytes`. No rule depends on it.

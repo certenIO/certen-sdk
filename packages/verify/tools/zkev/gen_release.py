@@ -8,11 +8,13 @@ Records (packages/verify/spec/records/, copies of files of other repositories, n
   checkpoints.json     the first stored header and the constants of each light client, read from the chains by snapshot.mjs
   code-hashes.json     runtime code hash of each deployed contract, read from two providers per chain by snapshot.mjs
   kernel-build*.json   creation code and runtime code of CertenKernel, one file per compiler setting, written by kernel_build.py
-plan.json: [{"id", "validFrom", "deployments": [{"record", "partition", "minHeaderHeight"}], "kernels": ["kernel-build.json"]}]
+plan.json: [{"id", "validFrom", "deployments": [{"record", "partition"}], "kernels": ["kernel-build.json"]}]
+readAt is the start of the day (UTC) on which the first of the two files read from the chains was made: never later than the reading
 
 The output is a function of these files only. It needs no network.
 """
 import json, os, sys
+from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from zkev_lib import canonical, keccak, sha256, tohex, unhex  # noqa: E402
@@ -113,7 +115,8 @@ def generate(folder, plan):
                                               "salt")})
         releases.append({"deployments": rows, "effectAsserter": None, "id": p["id"], "kernels": kernels, "validFrom": str(t)})
     check(used <= set(sources), "a record is missing from SOURCES.json: " + ", ".join(sorted(used - set(sources))))
-    return {"format": "certen-release-list/1", "releases": releases}
+    day = min(sources[n]["date"] for n in ("checkpoints.json", "code-hashes.json"))
+    return {"format": "certen-release-list/1", "readAt": str(int(datetime.fromisoformat(day + "T00:00:00+00:00").timestamp())), "releases": releases}
 
 
 if __name__ == "__main__":

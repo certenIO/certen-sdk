@@ -2,7 +2,7 @@
  {
   "name": "format",
   "section": "2.1, 2.2",
-  "rule": "not canonical JSON of the schema, or nodes, additions or segments out of order or twice",
+  "rule": "not canonical JSON of the schema, a number wider than its field, or nodes, additions or segments out of order or twice",
   "verdict": "refused"
  },
  {
@@ -14,7 +14,7 @@
  {
   "name": "control_receipt",
   "section": "9.3",
-  "rule": "the receipt of a CONTROL shows another block, epoch or changes than the core and the state give, is no CONTROL of this kernel, is there twice, or nobody asks for it",
+  "rule": "the receipt of a CONTROL shows another block, epoch or changes than the core and the state give, is no CONTROL of this kernel, is there twice, or nobody asks for it and a state is there",
   "verdict": "refused"
  },
  {
@@ -43,7 +43,7 @@
  },
  {
   "name": "intent_encoding",
-  "section": "7.1",
+  "section": "7.1, A.2",
   "rule": "the Accumulate transaction does not decode strictly",
   "verdict": "refused"
  },
@@ -55,7 +55,7 @@
  },
  {
   "name": "index_invalid",
-  "section": "7.1",
+  "section": "7.1, A.3",
   "rule": "item 0 is not a valid index, or the number of items is wrong",
   "verdict": "refused"
  },
@@ -79,7 +79,7 @@
  },
  {
   "name": "kernel_url",
-  "section": "7.2",
+  "section": "7.2, A.4",
   "rule": "an account URL is outside the kernel's grammar",
   "verdict": "refused"
  },
@@ -109,7 +109,7 @@
  },
  {
   "name": "header_rlp",
-  "section": "3",
+  "section": "3, A.1",
   "rule": "not a block header",
   "verdict": "refused"
  },
@@ -440,7 +440,7 @@
  {
   "name": "step_not_needed",
   "section": "6.4",
-  "rule": "a path, the end of the updates, a segment, a hop or a records file that nothing needs, or a path that ends at another height than its `to`",
+  "rule": "a path, the end of the updates, a segment, a hop or a records file that nothing needs, also for a leg without steps, or a path that ends at another height than its `to`",
   "verdict": "refused"
  },
  {
@@ -524,7 +524,7 @@
  {
   "name": "finality_invalid",
   "section": "9.1",
-  "rule": "the finality evidence does not hold, or is for a block that the answer does not rest on",
+  "rule": "the finality evidence was judged and does not hold, its level is neither 2 nor 3, or it is for a block that the answer does not rest on",
   "verdict": "refused"
  },
  {
@@ -597,6 +597,18 @@
   "name": "authority",
   "section": "8",
   "rule": "the caller asked who approved, and the file does not show it",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "finality_not_judged",
+  "section": "9.1",
+  "rule": "the only thing that speaks for a needed block is a finality proof that this verifier cannot judge",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "not_proven",
+  "section": "8",
+  "rule": "the caller asked for a proven intent, and nothing proves that Accumulate executed it",
   "verdict": "unverifiable"
  }
 ]

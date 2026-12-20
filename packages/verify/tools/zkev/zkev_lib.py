@@ -8,7 +8,7 @@ from Crypto.Hash import keccak as _k
 
 OFF = set()   # rule_kill only: (file, line) of need() calls that are switched off
 HIT = set()   # (file, line) of need() calls that refused
-MAX_FILE, MAX_NODES = 64 << 20, 8192
+MAX_FILE, MAX_NODES, MAX_NEST = 64 << 20, 8192, 64
 U64, U256, WEEK = (1 << 64) - 1, (1 << 256) - 1, 7 * 86400
 
 
@@ -153,41 +153,45 @@ def shape(v, s, at="core"):
 
 # ------------------------------------------------------------------ RLP and Merkle-Patricia
 def rlp_decode(b):
-    v, n = _rlp(b, 0)
+    """one item, all of b. Lists may be 64 deep"""
+    v, n = _rlp(b, 0, len(b), 0)
     if n != len(b):
         raise ValueError("bytes after the RLP item")
     return v
 
 
-def _rlp(b, p):
-    if p >= len(b):
+def _rlp(b, p, last, deep):
+    """the item at p. It ends at or before `last`, the end of the list that holds it"""
+    if p >= last:
         raise ValueError("RLP ends early")
     c = b[p]
     if c < 0x80:
         return b[p:p + 1], p + 1
     if c <= 0xbf:
-        n, p = _rlp_len(b, p, c, 0x80)
+        n, p = _rlp_len(b, p, c, 0x80, last)
         if n == 1 and b[p] < 0x80:
             raise ValueError("RLP byte not in its short form")
         return b[p:p + n], p + n
-    n, p = _rlp_len(b, p, c, 0xc0)
+    n, p = _rlp_len(b, p, c, 0xc0, last)
+    if deep >= MAX_NEST:
+        raise ValueError("RLP lists too deep")
     end, out = p + n, []
     while p < end:
-        v, p = _rlp(b[:end], p)
+        v, p = _rlp(b, p, end, deep + 1)
         out.append(v)
     return out, p
 
 
-def _rlp_len(b, p, c, base):
+def _rlp_len(b, p, c, base, last):
     if c - base <= 55:
         n, p = c - base, p + 1
     else:
         k = c - base - 55
         x = b[p + 1:p + 1 + k]
-        if len(x) != k or x[0] == 0 or int.from_bytes(x, "big") <= 55:
+        if p + 1 + k > last or x[0] == 0 or int.from_bytes(x, "big") <= 55:
             raise ValueError("RLP length not minimal")
         n, p = int.from_bytes(x, "big"), p + 1 + k
-    if p + n > len(b):
+    if p + n > last:
         raise ValueError("RLP ends early")
     return n, p
 
@@ -222,7 +226,6 @@ class Nodes:
     """2.2: ascending by keccak, unique, each used."""
 
     def __init__(self, nodes, where):
-        need(len(nodes) <= MAX_NODES, "too_large", where)
         self.m, last = {}, b""
         for x in nodes:
             raw = unhex(x)

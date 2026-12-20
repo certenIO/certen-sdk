@@ -50,28 +50,30 @@
   "bases/not-executed-window-second-leg-synthetic.json": "0x29ab2005b1add3ada0199b29a82b73b87fd2a2ba51aa5164d2979c6073df5334",
   "bases/not-executed-window-wrapped-cfdc0555.json": "0x5f4d0dbb5b6524f0365516501a0309163ec2bfb950b6d75d7c154b276aa3f8dc",
   "bases/not-executed-window-wrapped-step-cfdc0555.json": "0xe286539215a2e168596cfb827d20b89bb1b2df685cd95e006ceb80582b13d4aa",
-  "core-vectors.json": "0x7e735fae5b23c24ad29985b4c7e024573b49289130a415b578bb919e8057ff65",
+  "core-vectors.json": "0xc0d5a64301747e40df330bd5d69284145671c862f1a57cf5651f26caf2db591e",
   "ends-vectors.json": "0xb62402e111ad4b14239f66a482f486b594b39ac215dff306feb213ce6dca5f63",
   "pair-vectors.json": "0x56ee6999bfe0ebbf5d0beff1b28452f5c217e673879c2c8c2a6333f772cabe15",
-  "release-lists/adapter-other-code.json": "0x5d768066d96b21f3e3b8a2635bc248d29b5ab635f3041d2b1496fd41feef216f",
-  "release-lists/early-checkpoint.json": "0xa9fdbda25ec55813107bac44d98dfcb5925c41a32a31b01f55e175b5163e687d",
-  "release-lists/effect-asserter.json": "0xf9dae7db942b0dfe38e320f90dc8669f48c8a57f877b6c50d8b31b1f2bc632a4",
-  "release-lists/executor-10.json": "0x224513b8a4cd3dee9737b2f1c30ab8ab496e68dcadbba9b319060e9f85cde4d8",
-  "release-lists/executor-8.json": "0x8baa45f1abc0e7aa8794d3431ba7620928f35293a8bc62cc1d011a822c6613d9",
-  "release-lists/launch-adapter-listed.json": "0xb5b8b4b71557872e376118ce00f7bc6bded1d15aa9c6b68a5fdbbef39c875614",
-  "release-lists/min-height.json": "0xa8992d52fa03684ae7c0a653e83e252b9f336fef1794cc0962cc9173f8b016f2",
-  "release-lists/no-aggregate.json": "0x6d9f2ded078890d68cd7ec68b8a5deed8f2a49ce218da476becd6794e8d54483",
-  "release-lists/other-checkpoint.json": "0x22d30a51708807dee1af9b3ad365389f5e084e375408be1da18a7702aee43a7f",
-  "release-lists/other-order-starts-later.json": "0xebc795ee27fb4b6e4d35dedcb5c7edeea3496ccefe0e1c6f11d6e5d0fd966b69",
-  "release-lists/other-order.json": "0x53470ea34ce80572e703582804f24c14434d88ecb3cdb3f6c3a889e98fa53aa6",
-  "release-lists/other-partition.json": "0x9de5a46fe29a379fdc7c9a72d0c3eb3a7d68b513c49373e797eb1ca19390b015",
-  "release-lists/second-adapter.json": "0xa4faf297b09b4f5b88b355a8897a6b3acf806c015646931c72d69913c4ce3e9b",
-  "release-lists/starts-later.json": "0xd66e5f1e185d2246dfb1d6897dbfe0d016088abf63ddcc7f807127f26fdb3f4d",
-  "release-lists/three-releases.json": "0x98271a68b4860b0f5012565c8c5d4590d5c08d79604f49433598466bb97dd805",
-  "step-vectors.json": "0x3a1d943cd67d1d5ede1dd6ddccdb197da3a030d6cd9a033892818c54bc068233"
+  "release-lists/adapter-other-code.json": "0x0277bad62de05921cc008f942c24797c8ff1a99b84c795ed39b5453113a0f90b",
+  "release-lists/early-checkpoint.json": "0xb407b06373804d77500a39e3a75a1bbf5bbae3dc8148383237f6e53c1605baec",
+  "release-lists/effect-asserter.json": "0xf710f8d1411676c89adca998e284ff0f5af82663b3de17ee4356763cc08b0e9a",
+  "release-lists/executor-10.json": "0x4734b2aaa70ad4f5c53e2943be1dfc2393964b942515a617f4ad0dea281f0078",
+  "release-lists/executor-8.json": "0x5b0fba19fde07c36bcec87cb2d1d2eab5d24dcbbb50d0d10c63bbbc47badad14",
+  "release-lists/launch-adapter-listed.json": "0x1cf2ee3cab1f69ae045d7f83e39662e42d4be0599e64268aedcbdd1a31fa8966",
+  "release-lists/min-height.json": "0x2dd92d4a81bc8376f04543202bf3b8c0121d02a34b38f66b6223db074568df82",
+  "release-lists/newer-without-the-adapter.json": "0xda9250968ff2751591aa50b9dc5f34e0ab65a3a08542613ce72de3d9406de523",
+  "release-lists/no-aggregate.json": "0x6cd00d93c858bd4b8e57fbdd8fd912b20ffa9297ad2679ec23f3ac8540985256",
+  "release-lists/other-checkpoint.json": "0x30143887b884d1122fbd76cc7c82453c53201b7dd5bdbac5f43931dcab072bd6",
+  "release-lists/other-order-starts-later.json": "0x72ef379768fe5caa4cdf35e2c9adfcd88bbcb339866cfcf4aed8acdc9fbe6b58",
+  "release-lists/other-order.json": "0x1c9db2797d8e8bdee476aea4f8ce35c28a40f4447482c26cefe6c71e38a3cee3",
+  "release-lists/other-partition.json": "0xeafa15d79d3ffe3cd0f1f499e30497cceea596f0dfdf6585a5ff44af13190565",
+  "release-lists/read-early.json": "0x075fe71f311d754e9df9dec20e0f138265a423ecd9ff51b7873679523f289e4d",
+  "release-lists/second-adapter.json": "0xa397293af74a195951793e975918823bf37135d978d5f1d20c8339d40a902be1",
+  "release-lists/starts-later.json": "0x241bb815305ab4d54ca9ed12bd411f3895054bc8eb91d6ce70eed423e42002e8",
+  "release-lists/three-releases.json": "0x67af2f733f661e3fae7a74c58537d59bf5110fa41e6a6fa204bdeae11dccc300",
+  "step-vectors.json": "0x9c80b2ef6427a189ad3ed1209351d215b49d733078ad5833c1e98e675e38326a"
  },
  "format": "zkev-vectors/1",
- "releaseListSha256": "0x69805dbf8327246acc8bf52a6668f3107b5b1ee590d1c355eed51854ea34a3b5",
+ "releaseListSha256": "0x4f5b693719c8be52e6b7ac8cf19488f32dd1455e0154ce384ee200cae7924ff5",
  "vectors": [
   {
    "class": "core",
@@ -7321,6 +7323,31 @@
     }
    },
    "sha256": "0xe7e48195cf72069566f05773ef4a56f3e103a5c2a4fcf87d20e2b98790966328",
+   "source": "mutation of not-executed-window-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "anchor_record",
+    "verdict": "refused"
+   },
+   "name": "not-executed-window-cfdc0555/recorded-with-a-flag-that-the-proof-did-not-have",
+   "oracles": {
+    "reference": {
+     "reason": "anchor_record",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x1eeb3157cb63cb51c3caac25c5efc6707f4863472699ae29d8236a830a44f176",
    "source": "mutation of not-executed-window-cfdc0555"
   },
   {
@@ -20496,6 +20523,31 @@
   {
    "class": "core",
    "expect": {
+    "reason": "format",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/finality-level-10",
+   "oracles": {
+    "reference": {
+     "reason": "format",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xc02a34ac9aab7aabf63b375ec453648db4722831edd2677cd81b35ad6d95838d",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
     "reason": "finality_invalid",
     "verdict": "refused"
    },
@@ -20874,6 +20926,2981 @@
     "reason": null,
     "verdict": "verified"
    },
+   "name": "executed-cfdc0555/proof-required",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xa8f382bd19b0a7217a2b56af50578039c3707921c106633b9451db759bb51d28",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-wrapped-cfdc0555/proof-required",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x66720b501882b0c62b7be868bd0cb3196723ef1485dca0d1486ac3cbb81c1928",
+   "source": "mutation of executed-wrapped-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "not-executed-window-cfdc0555/proof-required",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x731018e8c4ef61a31ea7f10739357476899578b5f208c42afb03ff4e435d6add",
+   "source": "mutation of not-executed-window-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "not_proven",
+    "verdict": "unverifiable"
+   },
+   "name": "executed-verifier-not-in-release-synthetic/proof-required",
+   "oracles": {
+    "reference": {
+     "reason": "not_proven",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xa9b09eea512d8161e126eb617dd2648c62c93b4ce55f4913821793d1edb66c6b",
+   "source": "mutation of executed-verifier-not-in-release-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "not_proven",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-window-not-proven-synthetic/proof-required",
+   "oracles": {
+    "reference": {
+     "reason": "not_proven",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x1b53c4378bb4be9b53853d1e4bf79b96c54e53708cf5d3b8f4cf523c1f33d326",
+   "source": "mutation of not-executed-window-not-proven-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "not_proven",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-window-not-proven-cfdc0555/proof-required",
+   "oracles": {
+    "reference": {
+     "reason": "not_proven",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x2b23cfbcb4a270d39aa984afd7e79181b6df7eb1f7d5718faf78f97bc02fa974",
+   "source": "mutation of not-executed-window-not-proven-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "not_proven",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-after-tx-synthetic/proof-required",
+   "oracles": {
+    "reference": {
+     "reason": "not_proven",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xa92643b10249971922f1a43bc640e2ba9dae049a3c3807bfc865c578ae47acc7",
+   "source": "mutation of not-executed-after-tx-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "block_authentication",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-window-not-proven-synthetic/proof-required-and-blocks-not-known",
+   "oracles": {
+    "reference": {
+     "reason": "block_authentication",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x1b53c4378bb4be9b53853d1e4bf79b96c54e53708cf5d3b8f4cf523c1f33d326",
+   "source": "mutation of not-executed-window-not-proven-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-cfdc0555/finality/every-block",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xaccfc69bbf4ed4dd2b41f0652f8e09f6d66043aba72e090a642cd67429d7a4d7",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-cfdc0555/finality/one-block-of-level-2-0",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x3716abc7f4ea87b2f773060afe6f03f31942298922919f47f79c0d46af42ca36",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_level",
+    "verdict": "unverifiable"
+   },
+   "name": "executed-cfdc0555/finality/one-block-of-level-2-0-and-3-required",
+   "oracles": {
+    "reference": {
+     "reason": "finality_level",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x3716abc7f4ea87b2f773060afe6f03f31942298922919f47f79c0d46af42ca36",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "block_authentication",
+    "verdict": "unverifiable"
+   },
+   "name": "executed-cfdc0555/finality/one-block-without-0",
+   "oracles": {
+    "reference": {
+     "reason": "block_authentication",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x3669cad9e0ab7c0cc790ec8a3cad854eb31b58c891767fcaf93e01a3ae633616",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-cfdc0555/finality/one-block-from-the-caller-0",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x3669cad9e0ab7c0cc790ec8a3cad854eb31b58c891767fcaf93e01a3ae633616",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_level",
+    "verdict": "unverifiable"
+   },
+   "name": "executed-cfdc0555/finality/one-block-from-the-caller-0-and-2-required",
+   "oracles": {
+    "reference": {
+     "reason": "finality_level",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x3669cad9e0ab7c0cc790ec8a3cad854eb31b58c891767fcaf93e01a3ae633616",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "block_authentication",
+    "verdict": "unverifiable"
+   },
+   "name": "executed-cfdc0555/finality/one-block-with-0",
+   "oracles": {
+    "reference": {
+     "reason": "block_authentication",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x40043357d2b71211c14f7e02d904cc558f87715451fa3605da07a8ef2f3f0beb",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-cfdc0555/finality/one-block-with-0-and-the-others-from-the-caller",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x40043357d2b71211c14f7e02d904cc558f87715451fa3605da07a8ef2f3f0beb",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-cfdc0555/finality/one-block-of-level-2-1",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x2893825299b899c176d00e90f366ba41d9e77523e8f1795793d9e8eb0da089d8",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_level",
+    "verdict": "unverifiable"
+   },
+   "name": "executed-cfdc0555/finality/one-block-of-level-2-1-and-3-required",
+   "oracles": {
+    "reference": {
+     "reason": "finality_level",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x2893825299b899c176d00e90f366ba41d9e77523e8f1795793d9e8eb0da089d8",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "block_authentication",
+    "verdict": "unverifiable"
+   },
+   "name": "executed-cfdc0555/finality/one-block-without-1",
+   "oracles": {
+    "reference": {
+     "reason": "block_authentication",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x40043357d2b71211c14f7e02d904cc558f87715451fa3605da07a8ef2f3f0beb",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-cfdc0555/finality/one-block-from-the-caller-1",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x40043357d2b71211c14f7e02d904cc558f87715451fa3605da07a8ef2f3f0beb",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_level",
+    "verdict": "unverifiable"
+   },
+   "name": "executed-cfdc0555/finality/one-block-from-the-caller-1-and-2-required",
+   "oracles": {
+    "reference": {
+     "reason": "finality_level",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x40043357d2b71211c14f7e02d904cc558f87715451fa3605da07a8ef2f3f0beb",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "block_authentication",
+    "verdict": "unverifiable"
+   },
+   "name": "executed-cfdc0555/finality/one-block-with-1",
+   "oracles": {
+    "reference": {
+     "reason": "block_authentication",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x3669cad9e0ab7c0cc790ec8a3cad854eb31b58c891767fcaf93e01a3ae633616",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-cfdc0555/finality/one-block-with-1-and-the-others-from-the-caller",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x3669cad9e0ab7c0cc790ec8a3cad854eb31b58c891767fcaf93e01a3ae633616",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_not_judged",
+    "verdict": "unverifiable"
+   },
+   "name": "executed-cfdc0555/finality/no-module",
+   "oracles": {
+    "reference": {
+     "reason": "finality_not_judged",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xaccfc69bbf4ed4dd2b41f0652f8e09f6d66043aba72e090a642cd67429d7a4d7",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-cfdc0555/finality/no-module-and-blocks-from-the-caller",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xaccfc69bbf4ed4dd2b41f0652f8e09f6d66043aba72e090a642cd67429d7a4d7",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "block_authentication",
+    "verdict": "unverifiable"
+   },
+   "name": "executed-cfdc0555/finality/no-module-and-one-block-without",
+   "oracles": {
+    "reference": {
+     "reason": "block_authentication",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x3669cad9e0ab7c0cc790ec8a3cad854eb31b58c891767fcaf93e01a3ae633616",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_not_judged",
+    "verdict": "unverifiable"
+   },
+   "name": "executed-cfdc0555/finality/evidence-of-a-kind-not-known",
+   "oracles": {
+    "reference": {
+     "reason": "finality_not_judged",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xaccfc69bbf4ed4dd2b41f0652f8e09f6d66043aba72e090a642cd67429d7a4d7",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_not_judged",
+    "verdict": "unverifiable"
+   },
+   "name": "executed-cfdc0555/finality/evidence-of-a-kind-not-known-for-the-last",
+   "oracles": {
+    "reference": {
+     "reason": "finality_not_judged",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xaccfc69bbf4ed4dd2b41f0652f8e09f6d66043aba72e090a642cd67429d7a4d7",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "not-executed-state-long-after-synthetic/finality/every-block",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xf252ae23b614f6226d73946dd312a8ded9bf4fefa27d581141784edf6d3cfc00",
+   "source": "mutation of not-executed-state-long-after-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "not-executed-state-long-after-synthetic/finality/one-block-of-level-2-0",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xa867309e9e18c92fea2ce636ad0b3fee142aaa32b661374c521e3da8785f3b0f",
+   "source": "mutation of not-executed-state-long-after-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_level",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-state-long-after-synthetic/finality/one-block-of-level-2-0-and-3-required",
+   "oracles": {
+    "reference": {
+     "reason": "finality_level",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xa867309e9e18c92fea2ce636ad0b3fee142aaa32b661374c521e3da8785f3b0f",
+   "source": "mutation of not-executed-state-long-after-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "block_authentication",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-state-long-after-synthetic/finality/one-block-without-0",
+   "oracles": {
+    "reference": {
+     "reason": "block_authentication",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x79a4704fd7497efb5a6c250a8a90e9edbe7293f78d0cbaecec9c8a9205dfa1cb",
+   "source": "mutation of not-executed-state-long-after-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "not-executed-state-long-after-synthetic/finality/one-block-from-the-caller-0",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x79a4704fd7497efb5a6c250a8a90e9edbe7293f78d0cbaecec9c8a9205dfa1cb",
+   "source": "mutation of not-executed-state-long-after-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_level",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-state-long-after-synthetic/finality/one-block-from-the-caller-0-and-2-required",
+   "oracles": {
+    "reference": {
+     "reason": "finality_level",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x79a4704fd7497efb5a6c250a8a90e9edbe7293f78d0cbaecec9c8a9205dfa1cb",
+   "source": "mutation of not-executed-state-long-after-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "block_authentication",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-state-long-after-synthetic/finality/one-block-with-0",
+   "oracles": {
+    "reference": {
+     "reason": "block_authentication",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x04b755eebd94aeffd0d93dfcac8ea7f48b420259396b48b827c83c05e862791f",
+   "source": "mutation of not-executed-state-long-after-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "not-executed-state-long-after-synthetic/finality/one-block-with-0-and-the-others-from-the-caller",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x04b755eebd94aeffd0d93dfcac8ea7f48b420259396b48b827c83c05e862791f",
+   "source": "mutation of not-executed-state-long-after-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "not-executed-state-long-after-synthetic/finality/one-block-of-level-2-5",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xc30c444bb7bbb1e69df385c37bdef9bc14621b9147c2460fc85bc9d22b9d8c80",
+   "source": "mutation of not-executed-state-long-after-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_level",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-state-long-after-synthetic/finality/one-block-of-level-2-5-and-3-required",
+   "oracles": {
+    "reference": {
+     "reason": "finality_level",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xc30c444bb7bbb1e69df385c37bdef9bc14621b9147c2460fc85bc9d22b9d8c80",
+   "source": "mutation of not-executed-state-long-after-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "block_authentication",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-state-long-after-synthetic/finality/one-block-without-5",
+   "oracles": {
+    "reference": {
+     "reason": "block_authentication",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x0f0c2912111e2bbf6bd64624b0a57b50bf05aa6334480c2fe8405ba1d25c1751",
+   "source": "mutation of not-executed-state-long-after-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "not-executed-state-long-after-synthetic/finality/one-block-from-the-caller-5",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x0f0c2912111e2bbf6bd64624b0a57b50bf05aa6334480c2fe8405ba1d25c1751",
+   "source": "mutation of not-executed-state-long-after-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_level",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-state-long-after-synthetic/finality/one-block-from-the-caller-5-and-2-required",
+   "oracles": {
+    "reference": {
+     "reason": "finality_level",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x0f0c2912111e2bbf6bd64624b0a57b50bf05aa6334480c2fe8405ba1d25c1751",
+   "source": "mutation of not-executed-state-long-after-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "block_authentication",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-state-long-after-synthetic/finality/one-block-with-5",
+   "oracles": {
+    "reference": {
+     "reason": "block_authentication",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x37fc1ad9b1810b207ec8a7076f73603ed0dd22ea181aa7b9d21c01afd27dd4ae",
+   "source": "mutation of not-executed-state-long-after-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "not-executed-state-long-after-synthetic/finality/one-block-with-5-and-the-others-from-the-caller",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x37fc1ad9b1810b207ec8a7076f73603ed0dd22ea181aa7b9d21c01afd27dd4ae",
+   "source": "mutation of not-executed-state-long-after-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_not_judged",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-state-long-after-synthetic/finality/no-module",
+   "oracles": {
+    "reference": {
+     "reason": "finality_not_judged",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xf252ae23b614f6226d73946dd312a8ded9bf4fefa27d581141784edf6d3cfc00",
+   "source": "mutation of not-executed-state-long-after-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "not-executed-state-long-after-synthetic/finality/no-module-and-blocks-from-the-caller",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xf252ae23b614f6226d73946dd312a8ded9bf4fefa27d581141784edf6d3cfc00",
+   "source": "mutation of not-executed-state-long-after-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "block_authentication",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-state-long-after-synthetic/finality/no-module-and-one-block-without",
+   "oracles": {
+    "reference": {
+     "reason": "block_authentication",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x79a4704fd7497efb5a6c250a8a90e9edbe7293f78d0cbaecec9c8a9205dfa1cb",
+   "source": "mutation of not-executed-state-long-after-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_not_judged",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-state-long-after-synthetic/finality/evidence-of-a-kind-not-known",
+   "oracles": {
+    "reference": {
+     "reason": "finality_not_judged",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xf252ae23b614f6226d73946dd312a8ded9bf4fefa27d581141784edf6d3cfc00",
+   "source": "mutation of not-executed-state-long-after-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_not_judged",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-state-long-after-synthetic/finality/evidence-of-a-kind-not-known-for-the-last",
+   "oracles": {
+    "reference": {
+     "reason": "finality_not_judged",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xf252ae23b614f6226d73946dd312a8ded9bf4fefa27d581141784edf6d3cfc00",
+   "source": "mutation of not-executed-state-long-after-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_invalid",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/finality/evidence-of-another-block",
+   "oracles": {
+    "reference": {
+     "reason": "finality_invalid",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x8883e343d2b1c7f90bedc0ce70b0daf44e245d5f03383b439c0473ff26a7bbc4",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_invalid",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/finality/evidence-of-another-block-and-blocks-from-the-caller",
+   "oracles": {
+    "reference": {
+     "reason": "finality_invalid",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x8883e343d2b1c7f90bedc0ce70b0daf44e245d5f03383b439c0473ff26a7bbc4",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_invalid",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/finality/evidence-of-a-block-on-a-fork",
+   "oracles": {
+    "reference": {
+     "reason": "finality_invalid",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xaccfc69bbf4ed4dd2b41f0652f8e09f6d66043aba72e090a642cd67429d7a4d7",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_invalid",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/finality/evidence-of-a-block-of-another-number",
+   "oracles": {
+    "reference": {
+     "reason": "finality_invalid",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xaccfc69bbf4ed4dd2b41f0652f8e09f6d66043aba72e090a642cd67429d7a4d7",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_invalid",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/finality/evidence-of-another-chain",
+   "oracles": {
+    "reference": {
+     "reason": "finality_invalid",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xaccfc69bbf4ed4dd2b41f0652f8e09f6d66043aba72e090a642cd67429d7a4d7",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_invalid",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/finality/evidence-of-a-lower-level",
+   "oracles": {
+    "reference": {
+     "reason": "finality_invalid",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xaccfc69bbf4ed4dd2b41f0652f8e09f6d66043aba72e090a642cd67429d7a4d7",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_invalid",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/finality/no-module-and-not-a-block-of-the-answer",
+   "oracles": {
+    "reference": {
+     "reason": "finality_invalid",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xb78d5decddaf142e3b3cb288ec5aeb4a1e2718add0588cdfecf78576e9a320eb",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_invalid",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/finality/no-module-and-level-1",
+   "oracles": {
+    "reference": {
+     "reason": "finality_invalid",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x39d946a3f1df1adf1b5aaa976d8cb0e4b1c48c6934c2bf0d5c4fd2909859dbb4",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-cfdc0555/finality/two-proofs-for-one-block",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x6eaab47970ef5c0e560f4f12b83c93dff8c998a5eca9a91c0683829ca50a328b",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "finality_invalid",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/finality/two-proofs-for-one-block-one-false",
+   "oracles": {
+    "reference": {
+     "reason": "finality_invalid",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x6eaab47970ef5c0e560f4f12b83c93dff8c998a5eca9a91c0683829ca50a328b",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "block_authentication",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/finality/the-caller-names-another-chain",
+   "oracles": {
+    "reference": {
+     "reason": "block_authentication",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xaccfc69bbf4ed4dd2b41f0652f8e09f6d66043aba72e090a642cd67429d7a4d7",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "block_authentication",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/finality/the-caller-names-another-chain-and-no-module",
+   "oracles": {
+    "reference": {
+     "reason": "block_authentication",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xaccfc69bbf4ed4dd2b41f0652f8e09f6d66043aba72e090a642cd67429d7a4d7",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-cfdc0555/list-read-before-the-block",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xa8f382bd19b0a7217a2b56af50578039c3707921c106633b9451db759bb51d28",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "release_not_in_force",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/list-read-after-the-adapter-was-taken-out",
+   "oracles": {
+    "reference": {
+     "reason": "release_not_in_force",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xa8f382bd19b0a7217a2b56af50578039c3707921c106633b9451db759bb51d28",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "step_not_needed",
+    "verdict": "refused"
+   },
+   "name": "executed-verifier-not-in-release-synthetic/segment-for-a-leg-without-steps",
+   "oracles": {
+    "reference": {
+     "reason": "step_not_needed",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x7ebe9cc057c26a1b890d90c2526416a2ea3923a55bab820f23910b520f3c9f8e",
+   "source": "mutation of executed-verifier-not-in-release-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "step_not_needed",
+    "verdict": "refused"
+   },
+   "name": "not-executed-window-not-proven-cfdc0555/segment-for-a-leg-without-steps",
+   "oracles": {
+    "reference": {
+     "reason": "step_not_needed",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x9d4566d9a9fa007fbb0c9a775dceb70755c149ea6aa6e0b67afb3d30905d6158",
+   "source": "mutation of not-executed-window-not-proven-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "step_not_needed",
+    "verdict": "refused"
+   },
+   "name": "not-executed-window-not-proven-synthetic/segment-for-a-leg-without-steps",
+   "oracles": {
+    "reference": {
+     "reason": "step_not_needed",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x0855d5881f7364d7c197963c8c1956e6867039feb39e32a5be3ac0d1112eda65",
+   "source": "mutation of not-executed-window-not-proven-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "too_large",
+    "verdict": "unverifiable"
+   },
+   "name": "executed-cfdc0555/nodes-too-many-in-an-event",
+   "oracles": {
+    "reference": {
+     "reason": "too_large",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x3f0acccd2b526466bd249d5f8063e8dc3d60e63994f86ecd1c91114b811d07ea",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "format",
+    "verdict": "refused"
+   },
+   "name": "not-executed-window-not-proven-cfdc0555/nodes-8192",
+   "oracles": {
+    "reference": {
+     "reason": "format",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x70a6f24bd58b78ef9213385368f4fefaa76bad4e82d03fd563ee75c44d5cc16f",
+   "source": "mutation of not-executed-window-not-proven-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "too_large",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-window-not-proven-cfdc0555/nodes-too-many-under-another-release",
+   "oracles": {
+    "reference": {
+     "reason": "too_large",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x468bea7ef5c5bf14f124190e1ebc87aae4cb1721546f2cd9459296f1cbce9b34",
+   "source": "mutation of not-executed-window-not-proven-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "block_authentication",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-window-cfdc0555/creation-made-up-with-the-number-of-a-true-block",
+   "oracles": {
+    "reference": {
+     "reason": "block_authentication",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xbb87a0d7d3c394b6cbbbec8aed6a3d83afda73256b7ffa09851082d10ecf066e",
+   "source": "mutation of not-executed-window-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "block_authentication",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-window-cfdc0555/proof-made-up-with-the-number-of-a-true-block",
+   "oracles": {
+    "reference": {
+     "reason": "block_authentication",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x2ea514b2fcf485a5243747d085d24349fc86783f5ba2d4760c57879ce15cf5a3",
+   "source": "mutation of not-executed-window-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "epoch_history",
+    "verdict": "refused"
+   },
+   "name": "not-executed-after-tx-ran-later-synthetic/later-run-in-another-block-of-the-number-of-the-state",
+   "oracles": {
+    "reference": {
+     "reason": "epoch_history",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xbea266038e672deedbfba051acab45987556dca5526969ed2d559b4b9eadf9c5",
+   "source": "mutation of not-executed-after-tx-ran-later-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-verifier-not-in-release-synthetic/leg-16-of-16",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x6e86e72c90707509ee7d5c7755c9ce3e3f34e646b828fd415a5e4fe47d64a8ba",
+   "source": "mutation of executed-verifier-not-in-release-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-verifier-not-in-release-synthetic/window-of-exactly-7-days",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x5fcd899ebd4c5a32f993af837923034b3b22a42cbb259d60e861dd4cca7f3588",
+   "source": "mutation of executed-verifier-not-in-release-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "index_invalid",
+    "verdict": "refused"
+   },
+   "name": "executed-verifier-not-in-release-synthetic/window-of-7-days-and-a-second",
+   "oracles": {
+    "reference": {
+     "reason": "index_invalid",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x4ef0e99a133a6d8f5cd84782e09da8ba1d46aa612e3194db521469ed26cbe0b9",
+   "source": "mutation of executed-verifier-not-in-release-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-verifier-not-in-release-synthetic/window-of-one-second",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x128bd9312067900871f6d775e71ec83c89c49a199fef6116df9874ea77b441dd",
+   "source": "mutation of executed-verifier-not-in-release-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-verifier-not-in-release-synthetic/header-with-two-authorities",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "reject"
+    }
+   },
+   "sha256": "0x103007fa622689ce5813efc3f54a49d96564a70ad7b082a4d4a03314478a204c",
+   "source": "mutation of executed-verifier-not-in-release-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-verifier-not-in-release-synthetic/header-with-field-8",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "reject"
+    }
+   },
+   "sha256": "0xf129243859a40289e3f2e8e86f18f48eebc5825b8d20854cec786fb52b05d6e4",
+   "source": "mutation of executed-verifier-not-in-release-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "intent_encoding",
+    "verdict": "refused"
+   },
+   "name": "executed-verifier-not-in-release-synthetic/header-with-field-6-twice",
+   "oracles": {
+    "reference": {
+     "reason": "intent_encoding",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "reject"
+    }
+   },
+   "sha256": "0x5cddbcdd2755d64e4f5ed4ef36dbbc659355c831ad6aee6cda599770be2de70d",
+   "source": "mutation of executed-verifier-not-in-release-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "intent_encoding",
+    "verdict": "refused"
+   },
+   "name": "executed-verifier-not-in-release-synthetic/header-with-field-9",
+   "oracles": {
+    "reference": {
+     "reason": "intent_encoding",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "reject"
+    }
+   },
+   "sha256": "0x6dddeaf7250df272f316bb6af77e3fa46a3891e82c84f8a85ea5e8526ff3db9e",
+   "source": "mutation of executed-verifier-not-in-release-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-verifier-not-in-release-synthetic/write-to-state",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x6798a24bc3a2e27d6dbe8cff5adb6dbd900e446dd7c5b09588f04b2c0ede3fe1",
+   "source": "mutation of executed-verifier-not-in-release-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "intent_encoding",
+    "verdict": "refused"
+   },
+   "name": "executed-verifier-not-in-release-synthetic/intent-with-a-long-varint",
+   "oracles": {
+    "reference": {
+     "reason": "intent_encoding",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "reject"
+    }
+   },
+   "sha256": "0x47f70585f74bc5229732e374dd07c78c1945a480d65e201d1de32ea8aa93a078",
+   "source": "mutation of executed-verifier-not-in-release-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-cfdc0555/block-at-the-start-of-the-window",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xb8b8850b239964aa2983877fabf72314c8ac1a21e8fa5acfa0e049c79e01fd97",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-verifier-not-in-release-synthetic/leg-time-of-64-bits",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x6566edffa4ca11d3e4e04796cc9bf35430f02222b670e90ea258e6be578e839b",
+   "source": "mutation of executed-verifier-not-in-release-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "format",
+    "verdict": "refused"
+   },
+   "name": "executed-verifier-not-in-release-synthetic/leg-time-above-64-bits",
+   "oracles": {
+    "reference": {
+     "reason": "format",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x278b0e75e1087d273b896642c4c79e317144592fbf17e62d7120e64a59a9250f",
+   "source": "mutation of executed-verifier-not-in-release-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "format",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/step-from-above-64-bits",
+   "oracles": {
+    "reference": {
+     "reason": "format",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x510b106edf0429b33ddca63898217ddf4caeca840c40bbafcdbd57a961211de5",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "state",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-window-cfdc0555/control-receipt-nobody-asks-for-and-no-state",
+   "oracles": {
+    "reference": {
+     "reason": "state",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xd025a7169c816babf91bff436f684b0f6d129ca4a87f84d075abee4d32ad1201",
+   "source": "mutation of not-executed-window-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "state",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-window-not-proven-cfdc0555/control-receipt-nobody-asks-for-and-no-state",
+   "oracles": {
+    "reference": {
+     "reason": "state",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x06e3512ce1ff06f2ab68edf2670d1570f613e2232c28effb657e1bff6619e3be",
+   "source": "mutation of not-executed-window-not-proven-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "item_64_bytes",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/item-of-64-bytes-and-not-in-the-index",
+   "oracles": {
+    "reference": {
+     "reason": "item_64_bytes",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "reject"
+    }
+   },
+   "sha256": "0x88930e1aeb0e09f517242deaca4cfe3cc52016834d6c440911cc0d819cd908e7",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "outcome_form",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/parent-for-executed-under-another-release",
+   "oracles": {
+    "reference": {
+     "reason": "outcome_form",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x25ca8dd350a5f69d2f1996a504faf1f42ef4b39753f46a7475ed8eb30805c305",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "release_not_in_force",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/epochs-for-executed-under-another-release",
+   "oracles": {
+    "reference": {
+     "reason": "release_not_in_force",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x1fcff62da6a4efda5cea3f859f16c7ae965f51960cfdfd60133c6a3fccfe4e3a",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "header_rlp",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/block-of-nested-lists",
+   "oracles": {
+    "reference": {
+     "reason": "header_rlp",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xcb83d42019d83f56d8e1cbaac33655b783e8c3546ae91276994414c2358091c0",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-cfdc0555/proof-in-an-envelope-of-type-0",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x755d743da48cca5140cb0d5ffb1ac2103c9162d4daaf27cfd155923cdb5d511f",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "transaction_chain",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/proof-in-an-envelope-of-type-0-for-another-chain",
+   "oracles": {
+    "reference": {
+     "reason": "transaction_chain",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x7635d7ff6100dcf05e19699e369434bc8da9e21969147d0b86940ec759848831",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-cfdc0555/run-in-an-envelope-of-type-0",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xa27532801df78b6f39afd8a812e12e3d8c161e5bd3d8a0dce648168e45a0ca09",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "transaction_chain",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/run-in-an-envelope-of-type-0-for-another-chain",
+   "oracles": {
+    "reference": {
+     "reason": "transaction_chain",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x00935a1f2413a9b89e275ab50783f47997085a248986eed35daafdb637ce85f8",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-cfdc0555/proof-in-an-envelope-of-type-1",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xf5f4e4ce5f3aed597ce7770a7ec464e5fa6c39cea8e625f2283cca87b3cef239",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "transaction_chain",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/proof-in-an-envelope-of-type-1-for-another-chain",
+   "oracles": {
+    "reference": {
+     "reason": "transaction_chain",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xd48ed23b8eef44b395624e7cf8c5b49ededfe3844d54107a807c2a4b382385d5",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-cfdc0555/run-in-an-envelope-of-type-1",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xe6091fad7debc558973d365878517a8da8ebc682aa907e3161c9b82eae70941c",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "transaction_chain",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/run-in-an-envelope-of-type-1-for-another-chain",
+   "oracles": {
+    "reference": {
+     "reason": "transaction_chain",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xa7ef41a353fe656e7c69dce6da92ce205adbbbc816b07fb3cf95468ce65b4767",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-cfdc0555/proof-in-an-envelope-of-type-4",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x905d9192d14c88851a1f9aaf4a6379bb1143693e2c99cf7bd00e463b3ff776ba",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "transaction_chain",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/proof-in-an-envelope-of-type-4-for-another-chain",
+   "oracles": {
+    "reference": {
+     "reason": "transaction_chain",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xacb16ef933f074ba72c39197010fc81bb077be12b1aca107c2e6f1efbb858c2a",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-cfdc0555/run-in-an-envelope-of-type-4",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x5ab53d9de560b358e1c239dfe45640064f936ba48ae9f482f4cb4f4f54a74e9d",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "transaction_chain",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/run-in-an-envelope-of-type-4-for-another-chain",
+   "oracles": {
+    "reference": {
+     "reason": "transaction_chain",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x59907b76d5a6330dfcdc2d40c21bf6576bafcfd794bace5b7ebbe59ad338b02a",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-cfdc0555/run-in-an-old-envelope-without-a-chain",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x09e1399937eaffe1cc254dfa5ad1bd7da9915eab99e4cec0515f46f379f1c763",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-cfdc0555/run-through-another-contract",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x31d36af5bcedc1a6605e160f16826377f274bfa0535c1fe9fef2d6f2983f2e4f",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "receipt",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/receipt-of-status-2",
+   "oracles": {
+    "reference": {
+     "reason": "receipt",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xd458ccbfd3ba89c227097473f2ca2b697f3b150fb06b1238f1e0244d06c77faf",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "receipt",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/receipt-of-three-fields",
+   "oracles": {
+    "reference": {
+     "reason": "receipt",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x5d9363a42615c1bbf99cf0116e031bcb574d42f94dcc3a803db6e3ec516ea5c3",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "receipt",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/log-with-a-short-address",
+   "oracles": {
+    "reference": {
+     "reason": "receipt",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x925f28b6402a713854fb7d39c9c84c731e3522207eec9c8f3c446a0676c87386",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "receipt",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/receipt-with-lists-70-deep",
+   "oracles": {
+    "reference": {
+     "reason": "receipt",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x7dd0812f7c28d5e5d268f6c43b9f80d21a153e3939a1a2b55e8e201f0099e3db",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "kernel_url",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/principal-url-of-256",
+   "oracles": {
+    "reference": {
+     "reason": "kernel_url",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x4666e4c40631f6d6ea4dcaaa0e1b4fcb0c2d0116d8aa78ccf2a1520e5612bad8",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "kernel_address",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/principal-url-of-255",
+   "oracles": {
+    "reference": {
+     "reason": "kernel_address",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xf1ef9f241c9ab801b9fed61117470c89e5eb4e752433e90dd0ca2882b5d8ed5b",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "kernel_url",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/control-url-with-a-segment-of-dots",
+   "oracles": {
+    "reference": {
+     "reason": "kernel_url",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x17b392436447b57a99e2e479541ebf8d3072b103fdc4dfc539d3dccf3940ffb0",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "kernel_address",
+    "verdict": "refused"
+   },
+   "name": "executed-cfdc0555/control-url-with-dots-in-a-segment",
+   "oracles": {
+    "reference": {
+     "reason": "kernel_address",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xdd5e75d34a4b4942a09ffb85dd568593fead3750d04bc4a3eab9ddfaf387dafc",
+   "source": "mutation of executed-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "state_form",
+    "verdict": "refused"
+   },
+   "name": "not-executed-window-cfdc0555/slot-with-a-leading-zero",
+   "oracles": {
+    "reference": {
+     "reason": "state_form",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x3a6ffbbe7829752db373d73380a792f4d2e52c34932e6c7507ddb72123839172",
+   "source": "mutation of not-executed-window-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "not-executed-window-cfdc0555/slot-empty-because-of-an-extension",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xa3154f51513c95b41a45c8ce67bacec9f19e33285112580fff5eb8563fffb9ca",
+   "source": "mutation of not-executed-window-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "not-executed-epoch-moved-synthetic/control-in-the-transaction-of-the-creation",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x59e22de72f26b6b52aa94e61e838e273ef0558ca14809dc6cff3b073ee12684a",
+   "source": "mutation of not-executed-epoch-moved-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "not-executed-state-in-the-block-of-a-control-synthetic/epoch-never-and-the-set-changed-later",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xa4421727c7da89ef1eb17dc3f5e61f425d446efcdf5c778891d0c7f9c3350cdd",
+   "source": "mutation of not-executed-state-in-the-block-of-a-control-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "executed-wrapped-cfdc0555/proof-and-run-in-one-transaction",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x4ddacd174039b42629231b2a413314c0f61cfc498fb1e95286a0721e37a978ec",
+   "source": "mutation of executed-wrapped-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "intent_proven_log",
+    "verdict": "refused"
+   },
+   "name": "executed-wrapped-cfdc0555/run-before-its-proof-in-one-transaction",
+   "oracles": {
+    "reference": {
+     "reason": "intent_proven_log",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xf6f3bef14a6b7055f4565b096b4b82e69b17e397a9439b66d923ddbdb5c1ade5",
+   "source": "mutation of executed-wrapped-cfdc0555"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
    "name": "not-executed-window-not-proven-synthetic/adiri-window-passed",
    "oracles": {
     "reference": {
@@ -21041,6 +24068,81 @@
     }
    },
    "sha256": "0xbf47d551cc7affde2b4f07ac899b04f37919cea32bc5dde759dcfe28f351520a",
+   "source": "mutation of not-executed-window-not-proven-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "not-executed-window-not-proven-synthetic/adiri-window-passed-with-real-nonces",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x53402541db452675e2fb626e16603fc6f7e6b699a43b3d8009bd7f87746ab3d2",
+   "source": "mutation of not-executed-window-not-proven-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "epoch_edges_missing",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-window-not-proven-synthetic/adiri-window-passed-two-states-the-first-without-ends",
+   "oracles": {
+    "reference": {
+     "reason": "epoch_edges_missing",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0xeda6a587848b6962b04147f75fa482c8c5ac6c8ccea7599bde9650dbc86ddf3e",
+   "source": "mutation of not-executed-window-not-proven-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": "epoch_edges_missing",
+    "verdict": "unverifiable"
+   },
+   "name": "not-executed-window-not-proven-synthetic/adiri-window-passed-two-states-the-second-without-ends",
+   "oracles": {
+    "reference": {
+     "reason": "epoch_edges_missing",
+     "verdict": "unverifiable"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x0790a6fec7825d5b1c2c9b374f26eb12d121a2e4c85b1a74ddb075de917a419f",
    "source": "mutation of not-executed-window-not-proven-synthetic"
   },
   {
@@ -21566,6 +24668,56 @@
     }
    },
    "sha256": "0x6a358bf43d7da5ff6097c1c0630316824f068d54884baf17404d85aef8624411",
+   "source": "mutation of not-executed-epoch-moved-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "not-executed-epoch-moved-synthetic/adiri-epoch-moved-in-a-block-as-old-as-its-parent",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x7fd790da34acb4dd84b0a1c13a2783b210fa42e248887404fff405b49b4abb9a",
+   "source": "mutation of not-executed-epoch-moved-synthetic"
+  },
+  {
+   "class": "core",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "not-executed-epoch-moved-synthetic/adiri-epoch-moved-in-a-first-block-with-real-nonces",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "intent": null,
+     "steps": null,
+     "why": "nothing that the vector changes is seen by a contract"
+    },
+    "zklc_ref": {
+     "intent": "accept"
+    }
+   },
+   "sha256": "0x4bb3a0dd485af96dc11ad45d14821689756eef15c2554a1be90c9636431321ce",
    "source": "mutation of not-executed-epoch-moved-synthetic"
   },
   {
@@ -26693,6 +29845,56 @@
   {
    "class": "steps",
    "expect": {
+    "reason": "groth16_a",
+    "verdict": "refused"
+   },
+   "name": "steps/later-by-a-nanosecond",
+   "oracles": {
+    "reference": {
+     "reason": "groth16_a",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [
+      "ProofInvalid",
+      "VerificationFailed"
+     ],
+     "steps": "revert",
+     "why": null
+    },
+    "zklc_ref": null
+   },
+   "sha256": "0x8f9f4a8a60cadcaf84afbd0d556655c11f8444b78f80d0c0dc6f52a85f0bec08",
+   "source": "real steps of BVN1 from one light client, cut into small segments"
+  },
+  {
+   "class": "steps",
+   "expect": {
+    "reason": "step_statement",
+    "verdict": "refused"
+   },
+   "name": "steps/a-step-as-late-as-its-start",
+   "oracles": {
+    "reference": {
+     "reason": "step_statement",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [
+      "ProofInvalid",
+      "VerificationFailed"
+     ],
+     "steps": "revert",
+     "why": null
+    },
+    "zklc_ref": null
+   },
+   "sha256": "0x7951dd8f7838aa63d21987125a4b62b8c289692ea096f82990c0cb521c0c2570",
+   "source": "real steps of BVN1 from one light client, cut into small segments"
+  },
+  {
+   "class": "steps",
+   "expect": {
     "reason": "step_statement",
     "verdict": "refused"
    },
@@ -27271,6 +30473,116 @@
     "zklc_ref": null
    },
    "sha256": "0xe9ab5268c695c11af71d9472bc40d35ddaa4a06e3a898271ac9e2e8d07ca3021",
+   "source": "real steps of BVN1 from one light client, cut into small segments"
+  },
+  {
+   "class": "steps",
+   "expect": {
+    "reason": "step_statement",
+    "verdict": "refused"
+   },
+   "name": "steps/wrapped/as-late-as-the-one-before",
+   "oracles": {
+    "reference": {
+     "reason": "step_statement",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "steps": "accept",
+     "why": null
+    },
+    "zklc_ref": null
+   },
+   "sha256": "0x4ff4e889fea9f45fe20c68c1990f88d59c93c61662e3173131fae59da7f28a13",
+   "source": "real steps of BVN1 from one light client, cut into small segments"
+  },
+  {
+   "class": "steps",
+   "expect": {
+    "reason": "step_hop",
+    "verdict": "refused"
+   },
+   "name": "steps/wrapped/later-by-a-nanosecond",
+   "oracles": {
+    "reference": {
+     "reason": "step_hop",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "steps": "accept",
+     "why": null
+    },
+    "zklc_ref": null
+   },
+   "sha256": "0x5b5234ffc33df9673a66a15c2863bd63d2b517d76e6632e134cbdc415d1043ac",
+   "source": "real steps of BVN1 from one light client, cut into small segments"
+  },
+  {
+   "class": "steps",
+   "expect": {
+    "reason": null,
+    "verdict": "verified"
+   },
+   "name": "steps/wrapped/two-records-of-one-header",
+   "oracles": {
+    "reference": {
+     "reason": null,
+     "verdict": "verified"
+    },
+    "solidity": {
+     "errors": [],
+     "steps": "accept",
+     "why": null
+    },
+    "zklc_ref": null
+   },
+   "sha256": "0x44371b0fb29265c7819c678b5682fa56820922ca16487b7f3e8aafb008ceded3",
+   "source": "real steps of BVN1 from one light client, cut into small segments"
+  },
+  {
+   "class": "steps",
+   "expect": {
+    "reason": "step_record",
+    "verdict": "refused"
+   },
+   "name": "steps/wrapped/two-records-of-one-header-the-first-false",
+   "oracles": {
+    "reference": {
+     "reason": "step_record",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "steps": "accept",
+     "why": null
+    },
+    "zklc_ref": null
+   },
+   "sha256": "0x68274b2d6db072c88a5423917800e8035fc2ad4fb9c0fd4c08517023e5991edf",
+   "source": "real steps of BVN1 from one light client, cut into small segments"
+  },
+  {
+   "class": "steps",
+   "expect": {
+    "reason": "step_record",
+    "verdict": "refused"
+   },
+   "name": "steps/wrapped/two-records-of-one-header-the-second-false",
+   "oracles": {
+    "reference": {
+     "reason": "step_record",
+     "verdict": "refused"
+    },
+    "solidity": {
+     "errors": [],
+     "steps": "accept",
+     "why": null
+    },
+    "zklc_ref": null
+   },
+   "sha256": "0x9fe0c9355798d7af655358a07ff381c33da65dd04610822bf32bb87a53c55b20",
    "source": "real steps of BVN1 from one light client, cut into small segments"
   },
   {

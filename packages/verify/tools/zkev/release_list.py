@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PROPOSAL, not approved: the published form of the release list (spec/RELEASE-LIST-PROPOSAL.md), and the rules that a reader repeats.
+"""The published form of the release list (spec/RELEASE-LIST-PROPOSAL.md, approved, used by nothing yet), and the rules that a reader repeats.
 
 usage: python release_list.py <release-list.json> <vectors.json>     checks the vectors
 

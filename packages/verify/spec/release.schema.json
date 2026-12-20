@@ -6,11 +6,16 @@
  "additionalProperties": false,
  "required": [
   "format",
+  "readAt",
   "releases"
  ],
  "properties": {
   "format": {
    "const": "certen-release-list/1"
+  },
+  "readAt": {
+   "type": "string",
+   "pattern": "^(0|[1-9][0-9]{0,19})$"
   },
   "releases": {
    "type": "array",
@@ -31,7 +36,7 @@
      },
      "validFrom": {
       "type": "string",
-      "pattern": "^(0|[1-9][0-9]{0,77})$"
+      "pattern": "^(0|[1-9][0-9]{0,19})$"
      },
      "deployments": {
       "type": "array",
@@ -156,7 +161,7 @@
         },
         "minHeaderHeight": {
          "type": "string",
-         "pattern": "^(0|[1-9][0-9]{0,77})$"
+         "pattern": "^(0|[1-9][0-9]{0,19})$"
         },
         "requiredFlags": {
          "type": "integer",
@@ -185,7 +190,7 @@
          "properties": {
           "height": {
            "type": "string",
-           "pattern": "^(0|[1-9][0-9]{0,77})$"
+           "pattern": "^(0|[1-9][0-9]{0,19})$"
           },
           "headerHash": {
            "type": "string",
@@ -197,11 +202,11 @@
           },
           "timeSeconds": {
            "type": "string",
-           "pattern": "^(0|[1-9][0-9]{0,77})$"
+           "pattern": "^(0|[1-9][0-9]{0,19})$"
           },
           "timeNanos": {
            "type": "string",
-           "pattern": "^(0|[1-9][0-9]{0,77})$"
+           "pattern": "^(0|[1-9][0-9]{0,19})$"
           }
          }
         }

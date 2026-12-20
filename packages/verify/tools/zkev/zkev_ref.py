@@ -2,7 +2,7 @@
 """Reference verifier of zkev/1, written from spec/ZKEV1.md. It is the oracle of the vectors, not the product verifier.
 
 usage: python zkev_ref.py <evidence.json> [--release-list file] [--trusted-block chainId:hash]... [--require name]...
-exit: 0 verified, 1 refused, 2 unverifiable, 3 no answer
+exit: 0 verified and the intent is proven, 1 refused, 2 unverifiable, 3 no answer, 4 verified, but nobody showed that the intent was signed
 
 Every rule is one call of need() or of Session.unver(). rule_kill.py switches each off in turn and shows that a vector notices.
 """
@@ -68,12 +68,15 @@ ADDITIONS = {  # `control` and `hop` name no core: one file serves every core th
 # the place of an addition among those of its kind
 ADDITION_KEY = {"control": lambda a: tuple(a["event"][k] for k in ("header", "index", "logIndex")), "finality": lambda a: (a["block"], a["level"]),
                 "hop": lambda a: (int(a["from"]), int(a["to"])), "records": lambda a: (a["block"],), "state": lambda a: (a["block"],)}
-ONLY_WEAKER = ("block_authentication", "finality_level", "authority")
+ONLY_WEAKER = ("block_authentication", "finality_not_judged", "finality_level", "authority", "not_proven")
+CANNOT = "cannot judge"  # what a finality module says about evidence of a kind, or of a chain, for which it has no rule or no pins
+KEYS = {"risc0": tohex(bn254.risc0_key_digest()), "sp1": "0x" + bn254.KEYS["sp1"]["verifierHash"]}  # built in, not from the release list
 
 
 class Session:
     def __init__(self):
         self.checks, self.trust, self.unverifiable = [], ["accumulate_consensus", "release_list", "target_chain_consensus"], []
+        self.not_shown = []  # what the reader might take for shown
         self.actionKey = self.outcome = self.effects = self.release = self.D = None
         self.files, self.given, self.read = {}, set(), set()  # segment files; those in the container; those that a path names
         self.records, self.hops, self.hopped = [], {}, set()  # for wrapped steps: records files; {(from, to): steps}; the hops that a step asked for
@@ -199,6 +202,8 @@ def verify_core(core, lst, S, files):
     # ---- 6 the deciding block
     D = S.D = read_header(out["block"], "outcome.block")
     S.rests_on("the deciding block", D)
+    if D["timestamp"] > int(lst["readAt"]):
+        S.not_shown.append("release_list_older_than_block")
     need((out["parent"] is None) == executed, "outcome_form", "parent")
     need((out["created"] is None) == executed, "outcome_form", "created")
     need((out["event"] is None) != executed, "outcome_form", "event")
@@ -257,6 +262,7 @@ def verify_core(core, lst, S, files):
     claimed = (auth["adapter"], auth["anchor"], auth["lightClient"])
     row = None
     if proven:
+        S.trust.append("proof_systems")
         need(None not in claimed and None not in (auth["event"], auth["steps"]) and auth["accumulateReceipt"] is None, "authorization_form")
         need(claimed[0] in by_adapter, "adapter_not_in_release", claimed[0])
         row = by_adapter[claimed[0]]
@@ -277,10 +283,10 @@ def verify_core(core, lst, S, files):
     else:
         need(executed or (auth["status"] == "not_proven_on_chain") == all_ours(chosen, ours), "authorization_status", "the verifier set says otherwise")
         check_receipt(auth["accumulateReceipt"], tx_hash)
-        S.trust += ["accumulate_not_proven", "leg_time_unproven"]
-        need(not files["records"] and not files["hop"], "step_not_needed", "records or hops for a leg without steps")
+        S.not_shown += ["accumulate_not_proven", "leg_time_unproven"]
+        need(not files["records"] and not files["hop"] and not S.given, "step_not_needed", "records, hops or segments for a leg without steps")
         if auth["status"] == "verifier_not_in_release":
-            S.trust.append("verifier_not_in_release")
+            S.not_shown.append("verifier_not_in_release")
             S.ok("authorization", "not judged: the kernel's verifier is not in this release")
         else:
             S.ok("authorization", "not proven on this chain at or before the deciding block")
@@ -899,14 +905,21 @@ def check_step(s, row, start, backfill, S):
     return (w[9], w[10], n[11], n[12])
 
 
+def sized(v):
+    """2.1: a set of nodes above what this verifier takes"""
+    for k, x in v.items() if isinstance(v, dict) else enumerate(v) if isinstance(v, list) else ():
+        need(k != "nodes" or len(x) <= MAX_NODES, "too_large", "nodes")
+        sized(x)
+
+
 def verify(raw, lst, trusted_blocks=(), require=(), release_source="embedded", finality=None, segments=None):
     """raw: bytes of a core or of a zkev-file/1. trusted_blocks: (chainId, hash) that the caller vouches for.
-    finality(evidence, chainId, number, hash, level) -> None, or why it is refused. segments: {name: bytes}, the segment files beside the file."""
+    finality(evidence, chainId, number, hash, level) -> None, CANNOT, or why it is refused. segments: {name: bytes}, the segment files beside the file."""
     S = Session()
-    core_raw, blocks, basis, level = raw, [], "none", 1
+    core_raw, blocks, basis, level, unjudged = None, [], "none", 1, set()
     verdict, reason, detail = "verified", None, None
     try:
-        v = parse(raw)
+        v, own = parse(raw), raw
         adds, S.files = [], dict(segments or {})
         if v.get("format") == "zkev-file/1":
             need(set(v) == {"additions", "core", "format", "segments"} and isinstance(v["additions"], list) and isinstance(v["core"], dict), "format", "container")
@@ -916,14 +929,17 @@ def verify(raw, lst, trusted_blocks=(), require=(), release_source="embedded", f
             S.given = {tohex(n) for n, _ in given}
             S.files.update({tohex(n): x for n, x in given})
             adds, v = v["additions"], v["core"]
-            core_raw = canonical(v)
+            own = canonical(v)
         shape(v, CORE)
+        sized(v)
+        core_raw = own
         S.ok("format", "%d bytes" % len(core_raw))
         last = ("",)
         for a in adds:
             need(isinstance(a, dict) and isinstance(a.get("kind"), str), "format", "addition")
             need(a["kind"] in ADDITIONS, "addition_unknown", a["kind"][:40])
             shape(a, ADDITIONS[a["kind"]], "addition")
+            sized(a)
             need("core" not in a or unhex(a["core"]) == sha256(core_raw), "addition_core")
             need(a["kind"] != "state" or v["outcome"]["status"] == "not_executed", "addition_core", "a state for a leg that ran")
             key = (a["kind"],) + ADDITION_KEY[a["kind"]](a)
@@ -939,18 +955,25 @@ def verify(raw, lst, trusted_blocks=(), require=(), release_source="embedded", f
             h = next((h for _, h in S.blocks if tohex(h["hash"]) == a["block"]), None)
             need(h is not None, "finality_invalid", "for a block that the answer does not rest on")
             need(a["level"] in (2, 3), "finality_invalid", "level")
-            bad = "no finality module here" if finality is None else finality(unhex(a["evidence"]), chain, h["number"], h["hash"], a["level"])
+            bad = CANNOT if finality is None else finality(unhex(a["evidence"]), chain, h["number"], h["hash"], a["level"])
+            if bad == CANNOT:  # that says nothing about the file
+                unjudged.add(h["hash"])
+                continue
             need(bad is None, "finality_invalid", str(bad))
-            final[h["hash"]] = a["level"]
+            final[h["hash"]] = max(a["level"], final.get(h["hash"], 1))
         # ---- 15 the blocks
         here, abroad = {x for c, x in trusted_blocks if c == chain}, {x for c, x in trusted_blocks if c != chain}
         for role, h in S.blocks:
             need(h["hash"] in here or h["hash"] not in abroad, "block_authentication", "the caller says that block %d is of another chain" % h["number"])
             by = "finality" if h["hash"] in final else "caller" if h["hash"] in here else "none"
             blocks.append({"role": role, "number": str(h["number"]), "hash": tohex(h["hash"]), "basis": by, "level": final.get(h["hash"], 1)})
+        S.not_shown += ["finality_not_judged"] if unjudged else []
         for b in blocks[::-1]:
             if b["basis"] == "none":
-                S.unver("block_authentication", "block_authentication", "nothing shows that block %s is on the chain (%s)" % (b["number"], b["role"]))
+                if unhex(b["hash"]) in unjudged:
+                    S.unver("finality", "finality_not_judged", "this verifier cannot judge the finality proof of block %s (%s)" % (b["number"], b["role"]))
+                else:
+                    S.unver("block_authentication", "block_authentication", "nothing shows that block %s is on the chain (%s)" % (b["number"], b["role"]))
                 S.unverifiable.insert(0, S.unverifiable.pop())  # it comes before every other missing part
         bases = {b["basis"] for b in blocks}
         basis, level = "none" if "none" in bases else "caller" if "caller" in bases else "finality", min(b["level"] for b in blocks)
@@ -958,6 +981,9 @@ def verify(raw, lst, trusted_blocks=(), require=(), release_source="embedded", f
         for r in require:
             if r == "authority":
                 S.unver("require", "authority", "the file does not show who approved")
+            elif r == "proven":
+                if S.outcome is None or S.outcome["authorization"] != "proven_on_chain":
+                    S.unver("require", "not_proven", "no proof that Accumulate executed this transaction, so nothing shows that it was signed")
             elif r not in ("finality:2", "finality:3"):
                 raise ValueError("unknown requirement " + r)
             elif level < int(r[-1]):
@@ -971,39 +997,54 @@ def verify(raw, lst, trusted_blocks=(), require=(), release_source="embedded", f
     facts = verdict != "refused" and reason != "too_large" and all(r in ONLY_WEAKER for r, _ in S.unverifiable)
     if not facts:
         S.actionKey = S.outcome = S.effects = None
-    return {"verdict": verdict, "reason": reason, "detail": detail, "evidenceHash": tohex(sha256(core_raw)), "evidenceSize": str(len(core_raw)),
-            "release": None if S.release is None else dict(S.release, source=release_source), "actionKey": S.actionKey, "outcome": S.outcome,
+    return {"verdict": verdict, "reason": reason, "detail": detail, "evidenceHash": core_raw and tohex(sha256(core_raw)), "evidenceSize": core_raw and str(len(core_raw)),
+            "release": None if S.release is None else dict(S.release, source=release_source),
+            "releaseList": {"readAt": lst["readAt"], "sha256": tohex(sha256(canonical(lst)))}, "verifyingKeys": KEYS,
+            "intentProven": None if S.outcome is None else S.outcome["authorization"] == "proven_on_chain", "actionKey": S.actionKey, "outcome": S.outcome,
             "effects": S.effects, "block": {"basis": basis, "level": level} if facts else {"basis": "none", "level": 1},
             "blocks": [] if verdict == "refused" or reason == "too_large" else blocks, "approvers": "not_shown",
-            "checks": S.checks, "trust": sorted(set(S.trust)), "summary": summary(verdict, reason, detail, S)}
+            "checks": S.checks, "trust": sorted(set(S.trust)), "notShown": sorted(set(S.not_shown)),
+            "summary": summary(verdict, reason, detail, S, lst)}
 
 
 TRUST = {
     "accumulate_consensus": "Accumulate's own validators, for what is on Accumulate.",
-    "release_list": "The release list in this verifier: the addresses, programs and checkpoints CERTEN published.",
+    "release_list": "The release list in this verifier, {sha256}, read at {readAt}: the addresses, programs and checkpoints CERTEN published. A newer list may refuse "
+                    "what this one accepts.",
     "target_chain_consensus": "The target chain's consensus.",
+    "proof_systems": "That nobody can forge a proof of both SP1 and RISC Zero: their Groth16 circuits, the setups behind them and the curve BN254. That the two programs "
+                     "in the release list do what their specification says. That the two verifying keys built into this verifier are the right ones: SP1 {sp1}, RISC Zero {risc0}.",
     "block_from_caller": "You gave the hash of one or more blocks. This answer is only as good as your source for them.",
-    "checked_by_contract": "The replay slot, the anchor's record and the stored headers were checked by the contracts when the leg ran, not here. "
+    "checked_by_contract": "What the contracts checked when the leg ran is not checked again here: that the leg ran once only, and that the account's verifier accepted it. "
                            "Which other verifiers the account accepts is not shown.",
     "kernel_other_verifiers": "The account also accepts a verifier that is not in the release list. That party can move it too.",
     "proof_checked_by_contract": "The zero-knowledge proof of the intent is not in a form that can be checked here. The anchor contract checked it.",
-    "accumulate_not_proven": "Nothing in the file proves that Accumulate holds this transaction. The outcome does not depend on it.",
-    "verifier_not_in_release": "The account's verifier for this leg is not in the release list. The outcome is proven. Who authorised it is not.",
-    "leg_time_unproven": "The time at which Accumulate took the leg is stated, not proven. It can only change which block decides.",
+}
+NOT_SHOWN = {
+    "accumulate_not_proven": "That Accumulate holds this transaction, or that anyone signed it. What the account did does not depend on it.",
+    "finality_not_judged": "Whether a finality proof in the file holds: this verifier has no module, no rule or no pins for it. It was not counted.",
+    "leg_time_unproven": "The time at which Accumulate took the leg. It is only stated.",
+    "release_list_older_than_block": "Whether a newer release list refuses this. The one used here was read at {readAt}, before the deciding block.",
+    "verifier_not_in_release": "Who let this leg pass, or could have. A verifier of the account is not in the release list.",
 }
 
 
-def summary(verdict, reason, detail, S):
+def headline(k, o):
+    """the first sentence. It claims no more than what is proven"""
+    ran, where = o["status"] == "executed", "account %s, chain %s" % (k["kernel"], k["chainId"])
+    end = "ran on %s." % where if ran else "did not run on %s, and can no longer run (%s)." % (where, o["reason"])
+    if o["authorization"] == "proven_on_chain":
+        return "Leg %d of Accumulate transaction %s %s" % (k["legIndex"], k["txHash"], end)
+    return "NOT SHOWN: that anyone signed transaction %s, or that Accumulate holds it. Leg %d of the file's transaction with this hash %s" % (k["txHash"], k["legIndex"], end)
+
+
+def summary(verdict, reason, detail, S, lst):
     if verdict == "refused":
         return ["Refused: %s. %s" % (reason, detail)]
-    s, k, o = [], S.actionKey, S.outcome
-    if verdict == "verified":
-        did = "ran" if o["status"] == "executed" else "did not run and can no longer run (%s)" % o["reason"]
-        s = ["Leg %d of Accumulate transaction %s %s on account %s, chain %s." % (k["legIndex"], k["txHash"], did, k["kernel"], k["chainId"]),
-             "Deciding block: %s." % o["block"]["number"]]
-    else:
-        s = ["Not established: %s. %s" % (reason, detail)]
-    return s + ["Who approved is not shown."] + ["Trusted: " + TRUST[t] for t in sorted(set(S.trust))]
+    names = dict(KEYS, readAt=lst["readAt"], sha256=tohex(sha256(canonical(lst))))
+    s = [headline(S.actionKey, S.outcome), "Deciding block: %s." % S.outcome["block"]["number"]] if verdict == "verified" else ["Not established: %s. %s" % (reason, detail)]
+    s += ["Not shown: who approved."] + ["Not shown: " + NOT_SHOWN[t].format(**names) for t in sorted(set(S.not_shown))]
+    return s + ["Trusted: " + TRUST[t].format(**names) for t in sorted(set(S.trust))]
 
 
 def main(argv):
@@ -1021,7 +1062,7 @@ def main(argv):
             path = a
     r = verify(open(path, "rb").read(), json.load(open(lst)), blocks, req)
     print(json.dumps(r, indent=1, sort_keys=True))
-    return {"verified": 0, "refused": 1, "unverifiable": 2}[r["verdict"]]
+    return {"verified": 0 if r["intentProven"] else 4, "refused": 1, "unverifiable": 2}[r["verdict"]]
 
 
 if __name__ == "__main__":

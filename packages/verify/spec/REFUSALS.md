@@ -6,25 +6,25 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 
 | Name | Section | When |
 |---|---|---|
-| `format` | 2.1, 2.2 | not canonical JSON of the schema, or nodes, additions or segments out of order or twice |
+| `format` | 2.1, 2.2 | not canonical JSON of the schema, a number wider than its field, or nodes, additions or segments out of order or twice |
 | `addition_core` | 9 | the addition names another core, or is a state for a leg that ran |
-| `control_receipt` | 9.3 | the receipt of a CONTROL shows another block, epoch or changes than the core and the state give, is no CONTROL of this kernel, is there twice, or nobody asks for it |
+| `control_receipt` | 9.3 | the receipt of a CONTROL shows another block, epoch or changes than the core and the state give, is no CONTROL of this kernel, is there twice, or nobody asks for it and a state is there |
 | `addition_unknown` | 9 | a kind of addition this version does not know |
 | `release_unknown` | 5 | the id is not in the list, or the hash is not that release's |
 | `chain_not_in_release` | 5 | no deployment on this chain |
 | `release_not_in_force` | 5 | another release was in force at the deciding block |
-| `intent_encoding` | 7.1 | the Accumulate transaction does not decode strictly |
+| `intent_encoding` | 7.1, A.2 | the Accumulate transaction does not decode strictly |
 | `intent_mismatch` | 7.1 | the transaction has another hash than the action key |
-| `index_invalid` | 7.1 | item 0 is not a valid index, or the number of items is wrong |
+| `index_invalid` | 7.1, A.3 | item 0 is not a valid index, or the number of items is wrong |
 | `leg_mismatch` | 7.1 | the leg at this place has another chain, kernel or kind, or does not exist |
 | `leaf_mismatch` | 6.1, 7.1 | a payload is not the one the index names, or word 9 is not the entry hash |
 | `item_64_bytes` | 7.1 | an executed leg's intent has an item of 64 bytes |
-| `kernel_url` | 7.2 | an account URL is outside the kernel's grammar |
+| `kernel_url` | 7.2, A.4 | an account URL is outside the kernel's grammar |
 | `kernel_build` | 7.2 | the creation code is not a build of the release |
 | `kernel_address` | 7.2 | the construction gives another address |
 | `kernel_source` | 6.1 | the transaction is not on the account this kind of leg needs |
 | `kernel_code` | 7.2 | other code at the kernel address, or none |
-| `header_rlp` | 3 | not a block header |
+| `header_rlp` | 3, A.1 | not a block header |
 | `outcome_form` | 7.3, 7.4 | fields that do not belong to this status or reason, or that are missing |
 | `parent_link` | 7.4 | `parent` is not the parent of `block` |
 | `state_form` | 2.2 | a trie node or an account value is malformed |
@@ -79,7 +79,7 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `groth16_b` | 6.3 | stack B does not verify |
 | `step_chain_gap` | 6.4 | a step does not start where its path stands, a backfill path starts at no header of the updates, or no path leads to a named height |
 | `step_statement` | 6.4 | a step with a wrong value, length, partition or program, or a step in a hop that is not direct |
-| `step_not_needed` | 6.4 | a path, the end of the updates, a segment, a hop or a records file that nothing needs, or a path that ends at another height than its `to` |
+| `step_not_needed` | 6.4 | a path, the end of the updates, a segment, a hop or a records file that nothing needs, also for a leg without steps, or a path that ends at another height than its `to` |
 | `step_record` | 6.4, 9.4 | the light client holds another header than the wrapped step states, or none |
 | `step_hop` | 6.4, 9.5 | the proofs of a hop end at another header than the wrapped step states |
 | `step_cut` | 6.4 | a segment that does not hold 100 steps, or 100 or more steps outside the segments |
@@ -93,7 +93,7 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `block_time_invalid` | 7.4 | on Adiri also: the leg can still run in the next epoch of the chain. Elsewhere: the deciding block is older than the block before it |
 | `state_events` | 9.2 | an element of `later` is wrong or not needed |
 | `proof_event_missing` | 9.2 | an anchor holds a record, and its first event is not shown |
-| `finality_invalid` | 9.1 | the finality evidence does not hold, or is for a block that the answer does not rest on |
+| `finality_invalid` | 9.1 | the finality evidence was judged and does not hold, its level is neither 2 nor 3, or it is for a block that the answer does not rest on |
 | `block_authentication` | 1.1 | the caller names a needed block for another chain |
 
 ## Unverifiable: something is not shown
@@ -111,3 +111,5 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `block_authentication` | 1.1 | nothing shows that a block that the answer rests on is on the chain |
 | `finality_level` | 8 | below the level the caller asked for |
 | `authority` | 8 | the caller asked who approved, and the file does not show it |
+| `finality_not_judged` | 9.1 | the only thing that speaks for a needed block is a finality proof that this verifier cannot judge |
+| `not_proven` | 8 | the caller asked for a proven intent, and nothing proves that Accumulate executed it |
