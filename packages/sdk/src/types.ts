@@ -1629,6 +1629,8 @@ export interface ChainEntry {
   nativeDecimals?: number;
   /** Typical seconds per block, when the gateway publishes it. */
   blockSeconds?: number;
+  /** Kernel accounts on this chain: for identities on which partitions, and whether a new payment must come from one. */
+  kernel?: { partitions: string[]; required?: boolean };
   [key: string]: unknown;
 }
 

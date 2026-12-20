@@ -223,7 +223,7 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
         type: 'object',
         properties: {
           identity_id: str, adi_url: strOrNull, key_page_url: strOrNull, chain: str,
-          abstract_account: strOrNull, accumulate_rpc: strOrNull, key_hash: strOrNull,
+          abstract_account: strOrNull, kernel_account: strOrNull, accumulate_rpc: strOrNull, key_hash: strOrNull,
         },
         required: ['identity_id', 'adi_url', 'key_page_url', 'chain', 'abstract_account', 'accumulate_rpc', 'key_hash'],
         additionalProperties: false,

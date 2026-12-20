@@ -33,28 +33,31 @@ import { fileURLToPath } from 'node:url';
  * from Accumulate. The chain registry it needs, it already read. That is what makes `published` 37 and `context` 36 (they were 35 and 34).
  * Every other line is exactly as it was measured, which is the evidence that nothing else changed.
  *
+ * **Kernel accounts moved one line, on purpose: `init` costs 5 round trips, not 4.** It reads the chain registry first, because where a gateway takes
+ * payments from kernel accounts only, linking a chain is refused and `init` must not ask for it. `setup` read the registry already.
+ *
  * Round trips are what reached the fake gateway for each `certen` command, in journey order. When a phase
  * changes one, edit it here and quote before and after in the PR body. Anything that gets worse than a
  * line below needs a reason in the PR.
  */
 const BASELINE = {
   guide: {
-    round_trips: 11,
+    round_trips: 12,
     per_step: [
       ['certen auth login --api-key - --no-keyring', 1],
-      ['certen init --name journey-probe --chains base-sepolia --key dev', 4],
+      ['certen init --name journey-probe --chains base-sepolia --key dev', 5],
       ['certen call --identity {identity_id} --chain base-sepolia --to {contract} --fn confirm(bytes32) --arg {arg32} --sign-with dev --wait', 4],
       ['certen proof get {intent_id}', 2],
     ],
   },
   published: {
-    round_trips: 37,
+    round_trips: 38,
     per_step: [
       ['certen --version', 0],
       ['certen chains --refresh', 1],
       ['certen auth login --api-key - --no-keyring', 1],
       ['certen whoami', 2],
-      ['certen init --name journey-probe --chains base-sepolia --key dev', 4],
+      ['certen init --name journey-probe --chains base-sepolia --key dev', 5],
       ['certen identity list', 1],
       ['certen identity get {identity_id}', 1],
       ['certen portfolio', 1],
@@ -75,13 +78,13 @@ const BASELINE = {
    * become 4); the abstract account is still copied once, to fund it, which is Phase 3's.
    */
   context: {
-    round_trips: 36,
+    round_trips: 37,
     per_step: [
       ['certen --version', 0],
       ['certen chains --refresh', 1],
       ['certen auth login --api-key - --no-keyring', 1],
       ['certen whoami', 2],
-      ['certen init --name journey-probe --chains base-sepolia --key dev', 4],
+      ['certen init --name journey-probe --chains base-sepolia --key dev', 5],
       ['certen identity list', 1],
       ['certen identity get', 1],
       ['certen portfolio', 1],
@@ -101,13 +104,13 @@ const BASELINE = {
    * the way (the new account has no gas, so it exits 1 on purpose, for that reason and no other), and once to see everything green.
    */
   readiness: {
-    round_trips: 32,
+    round_trips: 33,
     per_step: [
       ['certen --version', 0],
       ['certen chains --refresh', 1],
       ['certen auth login --api-key - --no-keyring', 1],
       ['certen whoami', 2],
-      ['certen init --name journey-probe --chains base-sepolia --key dev', 4],
+      ['certen init --name journey-probe --chains base-sepolia --key dev', 5],
       ['certen status --amount 0.0001', 4],
       ['certen status --amount 0.0001', 4],
       ['certen tx create --to {recipient} --amount 0.0001 --sign-with dev --wait --timeout 6m', 4],

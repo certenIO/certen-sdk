@@ -1,4 +1,4 @@
-import { Command } from 'commander';
+import { Command, Option } from 'commander';
 import { CertenClient, wholeUnitAmountProblem, type Readiness } from '@certen.io/sdk';
 import { getApiKey, getApiUrl, getPortalUrl, recordedIdentities } from '../config.js';
 import { printOutput, hint, isJsonMode } from '../output.js';
@@ -62,10 +62,11 @@ export function registerStatusCommands(program: Command): void {
     .option('--token <symbol>', 'Token being moved. If it is not the chain\'s native token the amount is not counted against its gas')
     .option('--accumulate-rpc <url>', 'Accumulate API to read the key page from (default: the one the gateway advertises)')
     .option('--gas-reserve <amount>', 'Gas to hold back, in whole native units, or "none". The default is an estimate, not a quote')
+    .addOption(new Option('--execution <how>', 'kernel: judge the identity\'s kernel account (default: where it is the only one that can pay)').choices(['kernel']))
     .option('--all', 'Check every identity recorded on this machine, on each chain it is linked to')
     .action(async (opts: {
       identity?: string; chain?: string; signWith?: string; amount?: string; token?: string;
-      accumulateRpc?: string; gasReserve?: string; all?: boolean;
+      accumulateRpc?: string; gasReserve?: string; all?: boolean; execution?: 'kernel';
     }) => {
       // Everything checkable without the network is checked first, so a typo costs a message rather than a round trip.
       if (opts.amount !== undefined) {
@@ -100,7 +101,7 @@ export function registerStatusCommands(program: Command): void {
       const readiness = finishReadiness(
         await client.readiness({
           identityId: who.id!, chain, keyHash: key.keyHash, amount: opts.amount, tokenSymbol: opts.token,
-          gasReserve, accumulateRpc, configuredChains,
+          gasReserve, accumulateRpc, configuredChains, execution: opts.execution ?? 'auto',
         }),
         { missingCredential: missing, localChecks: [key.check], env: { chain, identityId: who.id!, portalUrl, keyName: ctx.key?.value } },
       );
@@ -154,6 +155,7 @@ async function runAll(a: AllArgs): Promise<void> {
     // The signing key is a fact about this machine and is reported once, with the first pair (and with whichever pair it is compared on).
     const readiness = finishReadiness(
       await a.client.readiness({
+        execution: 'auto',
         identityId: r.id, chain, keyHash: own ? key.keyHash : undefined, amount: a.opts.amount, tokenSymbol: a.opts.token,
         gasReserve: a.gasReserve, accumulateRpc: a.accumulateRpc, configuredChains: a.configuredChains,
         scope: index === 0 ? 'full' : 'context',

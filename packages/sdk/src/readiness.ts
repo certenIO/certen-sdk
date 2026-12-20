@@ -1,12 +1,12 @@
 import type { CertenClient } from './client.js';
 import { CertenError } from './errors.js';
 import {
-  chainAvailability, chainSlug, enablableChains, faucetForChain, readNativeBalance, describeUnverifiable, nativeSymbolFor,
+  chainAvailability, chainInfo, chainSlug, enablableChains, formatUnits, parseUnits, faucetForChain, readNativeBalance, describeUnverifiable, nativeSymbolFor,
   type ChainAvailability, type NativeBalanceReading,
 } from './chains.js';
 import { assessGas, nativeAmountOf, type GasAssessment } from './funding.js';
 import { verifyKeyPageHolds, type KeyPageHold } from './key-page.js';
-import type { BalanceResponse, ChainsListResponse, IdentityResponse } from './types.js';
+import type { BalanceResponse, ChainsListResponse, IdentityKernel, IdentityResponse } from './types.js';
 
 /**
  * Is this identity, on this chain, able to act right now - and if not, what is the first thing in the way?
@@ -65,6 +65,8 @@ export interface ReadinessContext {
   chain: string;
   /** The identity's abstract account on `chain`, once known. */
   abstract_account: string | null;
+  /** The identity's kernel account on `chain`, when this was judged for a kernel payment and the account is deployed. */
+  kernel_account?: string | null;
   /** The Accumulate node the independent key page read used, or null when none was made. */
   accumulate_rpc: string | null;
   key_hash: string | null;
@@ -95,6 +97,11 @@ export interface ReadinessParams {
    * says so (`warn`) instead of claiming the page holds one.
    */
   keyHash?: string;
+  /**
+   * `kernel`: judge for a payment from the identity's kernel account. `auto`: the same where the gateway admits nothing else, or where the identity
+   * has a kernel account on the chain and no abstract account. Omitted: the abstract account, as always.
+   */
+  execution?: 'kernel' | 'auto';
   /** The native amount about to be moved, in whole units. Judged together with the gas reserve. */
   amount?: string;
   /** The token being moved. When it is not the chain's native token, the amount is not counted against the gas balance. */
@@ -292,7 +299,18 @@ export async function runReadiness(client: CertenClient, params: ReadinessParams
   // ── chain ──────────────────────────────────────────────────────────────────────────────────────────────
   const account = (ident.chain_accounts ?? []).find((a) => chainSlug(a.chain_id) === chain);
   context.abstract_account = account?.address ?? null;
-  checks.push(chainCheck(chain, registry, params.configuredChains, account));
+  const kernels = (ident.kernels ?? []).filter((k) => chainSlug(k.chain) === chain);
+  const required = registry?.chains.find((c) => chainSlug(c.id) === chain)?.kernel?.required === true;
+  const byKernel = params.execution === 'kernel' || (params.execution === 'auto' && (required || (!account && kernels.length > 0)));
+  // With several, the one named as `certen kernel create` names it: the gateway asks which where it cannot tell.
+  const kernel = kernels.find((k) => k.state === 'deployed' && /\/kernel$/.test(k.account)) ?? kernels.find((k) => k.state === 'deployed') ?? kernels[0];
+  if (byKernel) {
+    context.kernel_account = kernel?.state === 'deployed' ? kernel.address ?? null : null;
+    const served = chainCheck(chain, registry, params.configuredChains, { address: '', status: 'deployed' });
+    checks.push(served.status === 'ok' ? await kernelCheck(client, chain, kernel) : served);
+  } else {
+    checks.push(chainCheck(chain, registry, params.configuredChains, account));
+  }
 
   // ── key page (the gateway's word, and Accumulate's) ────────────────────────────────────────────────────
   const rpc = params.accumulateRpc ?? registry?.accumulate?.api;
@@ -318,7 +336,7 @@ export async function runReadiness(client: CertenClient, params: ReadinessParams
   if (full) checks.push(balanceCheck(balanceR as PromiseSettledResult<BalanceResponse | null>));
 
   // ── gas ────────────────────────────────────────────────────────────────────────────────────────────────
-  checks.push(await gasCheckOf(client, ident, chain, account?.address, params));
+  checks.push(byKernel ? await kernelMoneyCheck(client, chain, context.kernel_account ?? undefined, params) : await gasCheckOf(client, ident, chain, account?.address, params));
 
   return finish(checks, context);
 }
@@ -444,6 +462,68 @@ function chainCheck(
     });
   }
   return check(NAMES.chain, 'ok', `${chain} is served and linked (abstract account ${account.address})`, { data: { chain, abstract_account: account.address, account_status: account.status } });
+}
+
+/** Is there a kernel account on the chain, and does this organization pay for its payments? */
+async function kernelCheck(client: CertenClient, chain: string, kernel: IdentityKernel | undefined): Promise<ReadinessCheck> {
+  const open: ReadinessFix = { text: 'Create the kernel account: its data accounts, its contract on the chain, and who pays. The same command goes on after a stop.' };
+  const data = { chain, kernel_account: kernel?.address ?? null, account: kernel?.account ?? null, state: kernel?.state ?? null };
+  if (!kernel) return check(NAMES.chain, 'fail', `${chain} is served, but this identity has no kernel account there.`, { code: 'KERNEL_ACCOUNT_MISSING', fix: open, data });
+  if (kernel.state !== 'deployed' || !kernel.address) {
+    return check(NAMES.chain, 'fail', `This identity's kernel account on ${chain} is ${kernel.state}${kernel.reason ? ` (${kernel.reason})` : ''}.`, {
+      code: kernel.state === 'failed' ? 'KERNEL_ACCOUNT_FAILED' : 'KERNEL_ACCOUNT_PENDING', fix: open, data,
+    });
+  }
+  const at = `${chain} is served and has the kernel account ${kernel.address}`;
+  let paid: boolean;
+  try {
+    paid = (await client.kernelAccounts.list()).data.some((x) => x.chain_id === kernel.chain_id && x.kernel.toLowerCase() === kernel.address!.toLowerCase());
+  } catch (err) {
+    // Whether somebody pays is not known. That is not a reason to call the account unusable, and not a yes either.
+    return check(NAMES.chain, 'warn', `${at}; whether this organization pays for it could not be read: ${messageOf(err)}`, {
+      code: 'KERNEL_PAYER_UNCONFIRMED', fix: { text: 'Use a key with the billing:read scope, or retry.' }, data,
+    });
+  }
+  if (!paid) {
+    return check(NAMES.chain, 'fail', `${at}, but this organization is not registered to pay for it, so its payments would wait until they expire.`, {
+      code: 'KERNEL_NOT_REGISTERED', fix: open, data,
+    });
+  }
+  return check(NAMES.chain, 'ok', `${at}; this organization pays for its payments`, { data });
+}
+
+/** What is needed on the chain: only what the payment moves. CERTEN pays the gas of a kernel payment. */
+async function kernelMoneyCheck(
+  client: CertenClient, chain: string, address: string | undefined, p: Pick<ReadinessParams, 'amount' | 'tokenSymbol'>,
+): Promise<ReadinessCheck> {
+  if (!address) return check(NAMES.gas, 'skipped', 'needs a deployed kernel account');
+  const symbol = nativeSymbolFor(chain);
+  const amount = nativeAmountOf(chain, { amount: p.amount, tokenSymbol: p.tokenSymbol });
+  const data: Record<string, unknown> = { chain, kernel_account: address, symbol: symbol ?? null, amount: amount ?? null, gas_paid_by: 'certen' };
+  if (amount === undefined || !/[1-9]/.test(amount)) {
+    return check(NAMES.gas, 'ok', `None needed: CERTEN pays the gas of a kernel payment. ${address} needs only what it is to send.`, { data });
+  }
+  let balance: string;
+  try {
+    balance = (await client.chains.balance(chain, address)).balance;
+  } catch (err) {
+    return check(NAMES.gas, 'unknown', `Could not read what ${address} holds on ${chain}: ${messageOf(err)}`, {
+      code: 'GAS_UNREADABLE', fix: { text: 'Retry. If it persists, check the gateway status.' }, data: { ...data, status: statusOf(err) ?? null },
+    });
+  }
+  Object.assign(data, { balance, needed: amount });
+  const decimals = chainInfo(chain)?.nativeDecimals ?? 18;
+  const has = parseUnits(balance, decimals);
+  const needs = parseUnits(amount, decimals);
+  if (has === undefined || needs === undefined) {
+    return check(NAMES.gas, 'unknown', `Cannot compare what ${address} holds (${balance}) with ${amount}.`, { code: 'GAS_UNREADABLE', fix: { text: 'Retry. If it persists, check the gateway status.' }, data });
+  }
+  const missing = formatUnits(needs > has ? needs - has : 0n, decimals);
+  if (has >= needs) return check(NAMES.gas, 'ok', `${address} on ${chain} holds ${balance}${symbol ? ` ${symbol}` : ''}, enough for ${amount}; CERTEN pays the gas`, { data });
+  return check(NAMES.gas, 'fail', `${address} on ${chain} holds ${balance}${symbol ? ` ${symbol}` : ''}, less than the ${amount} to be moved. Its kernel would refuse the payment.`, {
+    code: 'KERNEL_ACCOUNT_UNDERFUNDED', data: { ...data, shortfall: missing },
+    fix: { text: `Send at least ${missing}${symbol ? ` ${symbol}` : ''} to ${address} on ${chain}.`, ...(faucetForChain(chain) ? { url: faucetForChain(chain)! } : {}) },
+  });
 }
 
 function keyPageCheck(

@@ -156,6 +156,7 @@ export async function runReadinessTool(client: CertenClient, args: Record<string
 
   const chain = await assertChainUsable(client, rawChain, env);
   return client.readiness({
+    execution: 'auto',
     identityId,
     chain,
     keyHash,

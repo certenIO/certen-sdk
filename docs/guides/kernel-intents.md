@@ -155,6 +155,11 @@ The address is shown when the contract is there and CERTEN's own reading of the 
 verifier. Until then the state is `ordered` or `confirming` and there is no address, because money sent to an address without its contract
 cannot be moved. A contract that could not be deployed is `failed`, costs nothing, and can be ordered again.
 
+`certen setup --execution kernel` does it as part of setting a machine up, and where the gateway takes new payments only from kernel accounts
+(`kernel.required` of the chain in `GET /v1/chains`) `certen setup` does it without being asked. `certen status` and `certen send` use the
+kernel account where it is the only one that can pay, or with `--execution kernel`. They compare the amount with what the account holds and
+ask for no gas: CERTEN pays it. In the SDK this is `client.readiness({ identityId, chain, execution: 'auto' })`.
+
 ## Paying through `POST /v1/transaction`
 
 The short way: the gateway builds the entry, the SDK reads it back from its bytes, compares every call with your request, and only then signs.

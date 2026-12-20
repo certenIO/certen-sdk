@@ -1,5 +1,5 @@
 import {
-  CertenClient, CertenError, gasFundingPlan, redeemRegistrationToken, selfSignup,
+  CertenClient, CertenError, gasFundingPlan, openKernelAccounts, redeemRegistrationToken, selfSignup,
   type ChainsListResponse, type GasFundingPlan, type Identity, type Readiness, type ReadinessCheck,
 } from '@certen.io/sdk';
 import {
@@ -9,7 +9,7 @@ import {
 import { CliError, UsageError, EXIT } from './errors.js';
 import { uuidArg } from './next-step.js';
 import { assertChains, enabledChains, writeChainCache } from './chains.js';
-import { generateKey, getKeyInfo, isEncrypted, keyExists, signHash } from './keystore.js';
+import { generateKey, getKeyInfo, isEncrypted, keyExists, signHash, unlockKey } from './keystore.js';
 import { passphraseFromEnv, resolveNewPassphrase, resolvePassphrase } from './passphrase.js';
 import { deviceFlowOrPaste, registerPayer } from './credential-flow.js';
 import { assertContextKeyExists, resolveCommandIdentity } from './command-context.js';
@@ -70,6 +70,8 @@ export interface SetupOptions {
   keyring: boolean;
   browser: boolean;
   payer?: string;
+  /** Set up a kernel account. Undefined: where the gateway admits nothing else. */
+  execution?: 'kernel';
   /** Explicit wish; undefined takes the default (wait when a person is at a terminal). */
   waitForFunds?: boolean;
   amount?: string;
@@ -199,8 +201,11 @@ export async function runSetup(opts: SetupOptions, io: SetupIo): Promise<SetupOu
   created.account = account.created;
   const client = new CertenClient({ apiKey: account.apiKey, baseUrl: apiUrl });
 
+  // On a chain that takes new payments only from kernel accounts there is nothing to link: a gateway that has closed the other way refuses it.
+  const byKernel = (c: string): boolean => opts.execution === 'kernel' || registry.chains.find((x) => x.id === c)?.kernel?.required === true;
+
   // ── 4. identity ─────────────────────────────────────────────────────────────────────────────────────
-  const identity = await identityStep(opts, io, steps, client, key.name, chains);
+  const identity = await identityStep(opts, io, steps, client, key.name, chains, chains.filter((c) => !byKernel(c)));
   created.identity = identity.created;
 
   if (opts.payer) {
@@ -224,13 +229,39 @@ export async function runSetup(opts: SetupOptions, io: SetupIo): Promise<SetupOu
     detail: `identity ${identity.adiUrl}, key ${key.name}, chain ${chain}${before.identity && before.identity !== identity.id ? ' (replaced the identity this profile used before)' : ''}`,
   });
 
+  // ── 5b. kernel account ──
+  // After the context is saved: the contract takes minutes, and a run that is stopped here goes on from here.
+  const execution = byKernel(chain) ? 'kernel' as const : undefined;
+  if (execution) {
+    const there = (await client.identity.get(identity.id, { include: [] })).kernels?.find((k) => k.chain === chain && k.state === 'deployed');
+    const paid = there && (await client.kernelAccounts.list()).data.some((x) => x.chain_id === there.chain_id && x.kernel.toLowerCase() === there.address?.toLowerCase());
+    if (there && paid) {
+      io.say(`  5. Account      reusing the kernel account ${there.address} on ${chain}`);
+      steps.push({ step: 'kernel account', status: 'skipped', detail: `${there.address} on ${chain}` });
+    } else {
+      io.say(`  5. Account      opening a kernel account on ${chain} (several minutes)...`);
+      // A key made in this run was just given its passphrase: not asked for twice.
+      const passphrase = key.passphrase !== undefined ? key.passphrase : await resolvePassphrase(isEncrypted(key.name), key.name);
+      const signer = { ...getKeyInfo(key.name), ...unlockKey(key.name, passphrase) };
+      const [k] = await openKernelAccounts(client, {
+        identityId: identity.id, chains: [chain], signer, accumulateRpc: opts.accumulateRpc ?? registry.accumulate?.api, timeoutMs: Math.max(opts.provisioning.timeoutMs, 30 * 60_000), pollMs: opts.provisioning.intervalMs,
+        onStep: (t) => io.say(`                  ${t}`),
+      });
+      if (k?.state !== 'deployed') {
+        throw new CliError(`The kernel account on ${chain} is not there yet (${k?.reason ?? k?.state ?? 'no answer'}). Your setup is saved; run \`certen setup\` again to go on.`,
+          'KERNELS_INCOMPLETE', EXIT.FAILED, false, { identity_id: identity.id }, 'certen setup');
+      }
+      steps.push({ step: 'kernel account', status: 'created', detail: `${k.address} on ${chain}` });
+    }
+  }
+
   // ── 6. readiness ────────────────────────────────────────────────────────────────────────────────────
   const keyCheck = signingKeyCheck({ name: key.name, candidates: [key.name] });
   const portalUrl = getPortalUrl();
   const evaluate = async (): Promise<Readiness> => finishReadiness(
     await client.readiness({
       identityId: identity.id, chain, keyHash: keyCheck.keyHash, amount: opts.amount, gasReserve: opts.gasReserve,
-      accumulateRpc: opts.accumulateRpc, configuredChains: enabledChains(),
+      accumulateRpc: opts.accumulateRpc, configuredChains: enabledChains(), execution: execution ?? 'auto',
     }),
     { localChecks: [keyCheck.check], env: { chain, identityId: identity.id, portalUrl, keyName: key.name } },
   );
@@ -511,7 +542,7 @@ const slugsOf = (identity: Pick<Identity, 'chain_accounts'>): string[] =>
   (identity.chain_accounts ?? []).filter((a) => a.address).map((a) => a.chain_id);
 
 async function identityStep(
-  opts: SetupOptions, io: SetupIo, steps: StepResult[], client: CertenClient, keyName: string, chains: string[],
+  opts: SetupOptions, io: SetupIo, steps: StepResult[], client: CertenClient, keyName: string, chains: string[], link: string[],
 ): Promise<IdentityOutcome> {
   const settle = (id: string, adiUrl: string, how: StepResult['status'], note: string, waited: boolean, linked: string[]): IdentityOutcome => {
     steps.push({ step: 'identity', status: how, detail: `${adiUrl} (${id})${note}` });
@@ -599,8 +630,8 @@ async function identityStep(
   // After a retire the same name may still be taken on Accumulate (an ADI is permanent), so a name nobody typed is a fresh one.
   const name = opts.name ?? (io.interactive && !opts.yes ? await io.prompter.ask('  4. Identity     name', suggestedName()) : suggestedName());
   const info = getKeyInfo(keyName); // the public half: reading it asks for no passphrase
-  io.say(`  4. Identity     creating "${name}" on ${chains.join(', ')}${retiredFailed ? ' (after retiring the failed one)' : ''}...`);
-  const made = await client.identity.create({ name, publicKey: info.publicKey, publicKeyHash: info.publicKeyHash, chains });
+  io.say(`  4. Identity     creating "${name}" on ${link.length > 0 ? link.join(', ') : 'Accumulate'}${retiredFailed ? ' (after retiring the failed one)' : ''}...`);
+  const made = await client.identity.create({ name, publicKey: info.publicKey, publicKeyHash: info.publicKeyHash, chains: link });
   if (!made.id) throw new CliError('The gateway accepted the identity but returned no id.', 'NO_IDENTITY_ID', EXIT.FAILED);
   // Written down NOW, before the wait. This is the only moment the UUID is knowable, and an interrupted wait that had not recorded it would
   // leave a rerun to create a second identity, which an organisation made with a key (one identity until approved) refuses.

@@ -43,7 +43,7 @@ import {
  * cannot be had (no route on an older gateway, a timeout, a refusal) prints "unavailable" and the send goes on exactly as it would have.
  */
 
-const GAS_CODES = new Set(['ABSTRACT_ACCOUNT_UNFUNDED', 'ABSTRACT_ACCOUNT_UNDERFUNDED']);
+const GAS_CODES = new Set(['ABSTRACT_ACCOUNT_UNFUNDED', 'ABSTRACT_ACCOUNT_UNDERFUNDED', 'KERNEL_ACCOUNT_UNDERFUNDED']);
 
 export function registerSendCommands(program: Command): void {
   program
@@ -64,12 +64,13 @@ export function registerSendCommands(program: Command): void {
     .option('--gas-reserve <amount>', 'Gas to hold back, in whole native units, or "none". The default is an estimate, not a quote')
     .option('--accumulate-rpc <url>', 'Accumulate API to read the key page from (default: the one the gateway advertises)')
     .addOption(new Option('--proof-class <class>', 'When the proof runs: on_demand starts now (the cycle takes minutes); on_cadence batches it (cheaper)').choices(['on_demand', 'on_cadence']))
+    .addOption(new Option('--execution <how>', 'kernel: pay from the identity\'s kernel account (default: where it is the only one that can pay)').choices(['kernel']))
     .option('--idempotency-key <key>', 'Idempotency key (one is generated if omitted)')
     .option('--expires-in <duration>', EXPIRES_IN_HELP)
     .action(async (amount: string, asset: string, opts: {
       to: string; chain?: string; identity?: string; signWith?: string; yes?: boolean; dryRun?: boolean; timeout?: string; pollInterval?: string;
       rpc?: string; force?: boolean; gasReserve?: string; accumulateRpc?: string; proofClass?: 'on_demand' | 'on_cadence'; idempotencyKey?: string;
-      expiresIn?: string;
+      expiresIn?: string; execution?: 'kernel';
     }) => {
       // ── 1. the invocation, without the network ────────────────────────────────────────────────────────
       assertTransferInputs(amount, opts.to);
@@ -117,6 +118,7 @@ export function registerSendCommands(program: Command): void {
       const [raw, fee] = await Promise.all([
         client.readiness({
           identityId: who.id!, chain, keyHash: keyCheck.keyHash, amount, gasReserve, accumulateRpc, configuredChains: enabledChains(),
+          execution: opts.execution ?? 'auto',
         }),
         estimateFee(client, chain),
       ]);
@@ -148,10 +150,12 @@ export function registerSendCommands(program: Command): void {
       for (const c of readiness.checks.filter((x) => x.status === 'unknown')) hint(`  not confirmed: ${c.name}: ${c.detail}`);
 
       const adiUrl = readiness.context.adi_url;
-      const fromAddress = readiness.context.abstract_account;
+      const execution = readiness.context.kernel_account !== undefined ? 'kernel' as const : undefined;
+      const fromAddress = execution ? readiness.context.kernel_account : readiness.context.abstract_account;
+      const account = execution ? 'kernel account' : 'abstract account';
       if (!adiUrl || !fromAddress) {
         throw new CliError(
-          `Cannot tell where this would be sent from: ${!adiUrl ? 'the identity\'s ADI' : `its abstract account on ${chain}`} is not known. Run: certen status`,
+          `Cannot tell where this would be sent from: ${!adiUrl ? 'the identity\'s ADI' : `its ${account} on ${chain}`} is not known. Run: certen status`,
           'NOT_READY', EXIT.FAILED, false, { readiness },
         );
       }
@@ -166,14 +170,15 @@ export function registerSendCommands(program: Command): void {
       // The gateway's estimate of THIS request. It cannot throw and it decides nothing: see estimate.ts.
       const estimate = await fetchEstimate(
         estimateClient(apiKey, getApiUrl()),
-        transferIntent({ adiUrl, chain, fromAddress, toAddress: opts.to, amount }),
+        transferIntent({ adiUrl, chain, fromAddress, toAddress: opts.to, amount, execution }),
         opts.proofClass,
+        execution,
       );
 
       if (opts.dryRun) {
         human('');
         human(`  Would send ${amount} ${symbol} on ${chain}`);
-        human(`    from  ${adiUrl}  ->  ${fromAddress} (abstract account)`);
+        human(`    from  ${adiUrl}  ->  ${fromAddress} (${account})`);
         human(`    to    ${opts.to}`);
         human(`    fee   ${feeLine(fee)}`);
         estimateLines(estimate).forEach((line, i) => human(`    ${(i === 0 ? 'estimate' : '').padEnd(8)} ${line}`));
@@ -211,6 +216,7 @@ export function registerSendCommands(program: Command): void {
       let sent;
       try {
         sent = await client.execute.send({
+          execution,
           identityId: who.id!,
           chain,
           toAddress: opts.to,
@@ -231,7 +237,7 @@ export function registerSendCommands(program: Command): void {
             return confirmSigning({
               headline: `Send ${amount} ${symbol} on ${chain}`,
               rows: [
-                ['from', `${adiUrl}  ->  ${fromAddress} (abstract account on ${chain})`],
+                ['from', `${adiUrl}  ->  ${fromAddress} (${account} on ${chain})`],
                 ['to', opts.to],
               ],
               chain, fee, estimate: estimateLines(estimate), fromContext, summary, keyName: keyFrom!.value,

@@ -3,6 +3,7 @@ import {
 } from '@certen.io/sdk';
 import { human } from './output.js';
 import { getKeyInfo, isEncrypted, keyExists } from './keystore.js';
+import { keyArg } from './next-step.js';
 
 /**
  * Putting a `Readiness` in front of a person, and the two things the SDK cannot know.
@@ -59,6 +60,11 @@ function commandFor(code: string, env: LocalizeEnv): string | undefined {
     case 'GATEWAY_BALANCE_EMPTY':
     case 'GATEWAY_ACCOUNT_INACTIVE':
       return `certen fund <amount> --chain ${env.chain}`;
+    case 'KERNEL_ACCOUNT_MISSING':
+    case 'KERNEL_ACCOUNT_PENDING':
+    case 'KERNEL_ACCOUNT_FAILED':
+    case 'KERNEL_NOT_REGISTERED':
+      return `certen kernel create ${env.identityId ?? '<identity>'} --chain ${env.chain} --sign-with ${keyArg(env.keyName ?? '<key>')}`;
     // The abstract account's gas is NOT the gateway balance above: `gas` shows the address, the amount, the faucet and a wallet link, and
     // `--wait` returns the moment it arrives.
     case 'ABSTRACT_ACCOUNT_UNFUNDED':
