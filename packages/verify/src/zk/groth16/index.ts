@@ -10,7 +10,7 @@ export * from './pins.js';
 export type { Held } from './bytes.js';
 export { decodeG1, decodeG2, type G1, type G2 } from './bn254.js';
 export { groth16, type Key } from './groth16.js';
-export { claimDigest, RISC0_SELECTOR, verifyRisc0, type Risc0Refusal } from './risc0.js';
+export { claimDigest, RISC0_KEY_DIGEST, RISC0_SELECTOR, verifyRisc0, type Risc0Refusal } from './risc0.js';
 export { sp1Inputs, verifySp1, type Sp1Refusal } from './sp1.js';
 
 export interface StackProof {

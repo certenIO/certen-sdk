@@ -17,6 +17,9 @@
     },
     "./package.json": "./package.json"
   },
+  "bin": {
+    "certen-verify": "dist/bin/certen-verify.js"
+  },
   "files": [
     "dist/",
     "README.md",

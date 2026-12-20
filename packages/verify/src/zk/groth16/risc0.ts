@@ -26,8 +26,11 @@ function keyDigest(): Uint8Array {
   return struct('risc0_groth16.VerifyingKey', 5, g1(RISC0_KEY.alpha), g2(RISC0_KEY.beta), g2(RISC0_KEY.gamma), g2(RISC0_KEY.delta), list);
 }
 
+/** It names the key for people. */
+export const RISC0_KEY_DIGEST = keyDigest();
+
 /** The first four bytes of the digest of the verifier's parameters. */
-export const RISC0_SELECTOR = struct('risc0.Groth16ReceiptVerifierParameters', 3, ROOT, reversed(ID), keyDigest()).subarray(0, 4);
+export const RISC0_SELECTOR = struct('risc0.Groth16ReceiptVerifierParameters', 3, ROOT, reversed(ID), RISC0_KEY_DIGEST).subarray(0, 4);
 
 /** The claim "this image halted with code 0, and its journal has this digest, with no assumptions". */
 export function claimDigest(image: Uint8Array, publicValues: Uint8Array): Uint8Array {
