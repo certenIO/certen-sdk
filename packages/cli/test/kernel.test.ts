@@ -85,7 +85,7 @@ describe('certen kernel build', () => {
     const server = http.createServer(async (req, res) => {
       let raw = '';
       for await (const c of req) raw += c;
-      res.end(JSON.stringify({ data: raw.includes('contract(') ? { contract: { state: s.state } } : { block: { height: s.height, hash: s.blockHash } } }));
+      res.end(JSON.stringify({ data: raw.includes('contract(') ? { contract: { state: s.state } } : { block: { height: s.height, hash: s.blockHash, timestamp: Date.now() } } }));
     });
     await new Promise<void>((r) => { server.listen(0, '127.0.0.1', r); });
     close = () => server.close();

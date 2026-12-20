@@ -202,6 +202,8 @@ export interface KernelMidnightReader {
 }
 
 const MAX_REPLY_CHARS = 8_000_000;
+/** A newest block older than this is no present: an indexer that stands still answers for any old block. Midnight makes one about every 6 seconds. */
+export const KERNEL_MIDNIGHT_MAX_AGE_S = 300;
 
 /**
  * A reader over the caller's own indexers, one per Midnight network, and where one is given the caller's own node, whose block at the height
@@ -231,8 +233,12 @@ export function kernelMidnightReader(
         if (text.length <= MAX_REPLY_CHARS) try { a = JSON.parse(text); } catch { /* said below */ }
         return a?.data && !a.errors?.length ? a.data : unread(`the indexer at ${host} gives no usable answer`);
       };
-      const { block } = await ask('query { block { height hash } }', {});
+      const { block } = await ask('query { block { height hash timestamp } }', {});
       if (!Number.isSafeInteger(block?.height) || typeof block?.hash !== 'string') return unread('the indexer names no newest block');
+      if (!Number.isSafeInteger(block.timestamp)) return unread('the indexer gives no time for its newest block');
+      const age = Math.floor((Date.now() - block.timestamp) / 1000);
+      if (age > KERNEL_MIDNIGHT_MAX_AGE_S) return unread(`its newest block is ${age} s old, more than ${KERNEL_MIDNIGHT_MAX_AGE_S}`);
+      if (age < -60) return unread('its newest block is from the future');
       if (s.node) {
         const at = String(await evmRpcCall({ rpc: s.node, ...(opts.fetch ? { fetch: opts.fetch } : {}), ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}) }, 'chain_getBlockHash', [block.height])).toLowerCase();
         if (at.replace(/^0x/, '') !== block.hash.toLowerCase().replace(/^0x/, '')) return unread(`the indexer and the node have different blocks ${block.height}`);

@@ -139,7 +139,7 @@ async function serve(answer: (body: any) => unknown): Promise<string> {
   return `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
 }
 const indexer = (over: (q: string) => unknown = () => undefined) => serve(({ query, variables }) => over(query)
-  ?? (query.includes('contract(') ? { data: { contract: variables.a === S.preview.kernel.slice(2) && variables.h === 900 ? { state: S.preview.state } : null } } : { data: { block: { height: 900, hash: 'ab'.repeat(32) } } }));
+  ?? (query.includes('contract(') ? { data: { contract: variables.a === S.preview.kernel.slice(2) && variables.h === 900 ? { state: S.preview.state } : null } } : { data: { block: { height: 900, hash: 'ab'.repeat(32), timestamp: Date.now() } } }));
 
 describe('kernelMidnightReader', () => {
   it('reads a kernel as of the newest block, and says when there is none', async () => {
@@ -153,6 +153,13 @@ describe('kernelMidnightReader', () => {
     const at = async (hash: string) => kernelMidnightReader({ [String(NET)]: { indexer: await indexer(), node: await node(hash) } }).kernel(NET, S.preview.kernel);
     expect((await at(`0x${'ab'.repeat(32)}`))!.chainId).toBe(NET);
     await expect(at(`0x${'ac'.repeat(32)}`)).rejects.toMatchObject({ code: 'KERNEL_EPOCH_UNREADABLE', message: expect.stringContaining('different blocks') });
+  });
+  it('refuses a newest block older than five minutes: an indexer that stands still answers for the past (review M3-1 N-4)', async () => {
+    const at = (timestamp: unknown) => async () => kernelMidnightReader({ [String(NET)]: { indexer: await indexer((q) => (q.includes('contract(') ? undefined : { data: { block: { height: 900, hash: 'ab'.repeat(32), timestamp } } })) } }).kernel(NET, S.preview.kernel);
+    expect((await (await at(Date.now() - 290_000))())!.chainId).toBe(NET);
+    await expect((await at(Date.now() - 310_000))()).rejects.toMatchObject({ code: 'KERNEL_EPOCH_UNREADABLE', message: expect.stringMatching(/newest block is 3\d\d s old, more than 300/) });
+    await expect((await at(Date.now() + 120_000))()).rejects.toMatchObject({ code: 'KERNEL_EPOCH_UNREADABLE', message: expect.stringMatching(/from the future/) });
+    await expect((await at(undefined))()).rejects.toMatchObject({ code: 'KERNEL_EPOCH_UNREADABLE', message: expect.stringMatching(/no time/) });
   });
   for (const [name, over] of [
     ['an error', () => ({ errors: [{ message: 'x' }], data: { block: { height: 1, hash: 'a' } } })], ['HTTP 500', () => 500], ['no block', () => ({ data: { block: null } })],
