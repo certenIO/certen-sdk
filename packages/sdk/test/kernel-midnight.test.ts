@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   CertenClient, KERNEL_MIDNIGHT_ATTESTATION, MIDNIGHT_KERNEL_OPS, bech32mEncode, buildKernelIntent, checkIntentSigning, decodeKernelIntent, decodeKernelMidnightPayload, decodeMidnightKernel,
   encodeKernelIndex, encodeKernelMidnightPayload, isKernelMidnightChain, kernelAccountId, kernelChainsFromIntent, kernelIntentFromJson, kernelIntentToJson, kernelKeccak, kernelMidnightReader,
-  kernelReviewRefuses, midnightKernelLeaf, midnightKernelWord, midnightPayloadBody, midnightRecordId, midnightUsedKey, parseKernelIndex, reviewKernelIntent,
+  kernelReviewRefuses, matchKernelPayment, midnightKernelLeaf, midnightKernelWord, midnightPayloadBody, midnightRecordId, midnightUsedKey, parseKernelIndex, reviewKernelIntent,
   type BuildKernelIntentParams, type KernelMidnightPayload, type KernelMidnightReader, type KernelMidnightRecord,
 } from '../src/index.js';
 import { honestGovernance } from './helpers/honest-gateway.js';
@@ -278,6 +278,12 @@ describe('a payment through the gateway is signed only as asked', () => {
     await expect(check(ask(), { change: {} }, { midnight: all })).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH' });
     const leg = { chainId: NET, kernel: V.address, ...paid };
     await expect(check(ask(), paid, { midnight: all, legs: [leg, { ...leg, kernel: `0x${'a1'.repeat(32)}` }] })).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH', message: expect.stringMatching(/number of chains/) });
+  });
+  it('refuses a payment where the request states none', async () => {
+    const k = await build(paid, {});
+    const sd = { transaction: { header: { principal: k.account } }, kernel: { items: k.items } };
+    const chains = [{ chainId: NET, calls: [] }];
+    expect(() => matchKernelPayment(sd, { adiUrl: ADI, chains, now: NOW })).toThrow(/the payment's kind/);
   });
   it('states nothing it cannot check', async () => {
     const no = (legs: Record<string, unknown>[], why: RegExp) => expect(kernelChainsFromIntent({ legs })).rejects.toThrow(why);
