@@ -2,7 +2,6 @@
 import { asText, concat, equal, sha256, unhex, type Hex } from '../bytes.js';
 import { form } from '../refusal.js';
 
-const U64 = (1n << 64n) - 1n;
 const LONGEST = 1 << 24;
 
 class Reader {
@@ -19,7 +18,7 @@ class Reader {
       const c = this.b[this.at++]!;
       n |= BigInt(c & 127) << BigInt(7 * i);
       if (c < 128) {
-        form(!(i > 0 && c === 0) && n <= U64, 'a number is not in its shortest form, or too large');
+        form(i === 0 || c !== 0, 'a number is not in its shortest form'); // each one is a field or a length, so a large one is refused there
         return Number(n);
       }
     }

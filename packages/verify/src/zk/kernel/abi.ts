@@ -13,8 +13,6 @@ export function abiTuple(parts: readonly Uint8Array[]): Uint8Array {
 }
 const selector = (signature: string): Hex => keccak(ascii(signature)).slice(0, 10);
 export const PROVE = selector('proveIntent(bytes,bytes,bytes)');
-export const UPDATE = selector('update(bytes,bytes,bytes)');
-export const BACKFILL = selector('backfill(bytes,bytes,bytes)');
 const EXECUTE = selector('execute((uint32,bytes32,bytes32,uint64,uint64,bytes32),(address,uint256,bytes,uint256,bool)[],address,bytes)');
 const CONTROL = selector('control((uint32,bytes32,bytes32,uint64,uint64,bytes32),(uint8,address,bytes32)[],bytes32,address,bytes)');
 
@@ -35,47 +33,37 @@ export function directProof(tx: Call, to: Hex, selectors: readonly Hex[], length
   return equal(concat(tx.input.subarray(0, 4), abiTuple([publicValues, proofA, proofB].map(abiBytes))), tx.input) ? { publicValues, proofA, proofB } : null;
 }
 
-/** 7.3: whether the transaction calls the kernel itself, with exactly the canonical encoding of its own arguments. */
+/**
+ * 7.3: whether the transaction calls the kernel itself, with exactly the canonical encoding of its own arguments: they are read, written anew, and
+ * compared. What lies past the end reads as zero or as too short, and then the two differ.
+ */
 export function isKernelCall(tx: Call, kernel: Hex, kind: number): boolean {
   if (!calls(tx, kernel, [kind === 1 ? EXECUTE : CONTROL])) return false;
   const b = tx.input.subarray(4);
-  /** the word at p, or null: past the end, or wider than it may be */
-  const at = (p: bigint, bits = 256n): bigint | null => {
-    if (p + 32n > BigInt(b.length)) return null;
-    const n = big(b.subarray(Number(p), Number(p) + 32));
-    return n >> bits === 0n ? n : null;
+  let fits = true;
+  /** the word at p, of a type with this many bits */
+  const at = (p: bigint, bits = 256n): Uint8Array => {
+    const w = b.subarray(Number(p), Number(p) + 32);
+    if (big(w) >> bits !== 0n) fits = false;
+    return w;
   };
-  const data = (p: bigint): Uint8Array | null => {
-    const n = at(p);
-    return n === null || p + 32n + n > BigInt(b.length) ? null : abiBytes(b.subarray(Number(p) + 32, Number(p + 32n + n)));
-  };
-  const [epochKind, from, until, list] = [at(0n, 32n), at(96n, 64n), at(128n, 64n), at(192n)];
-  if (epochKind === null || from === null || until === null || list === null) return false;
-  const n = at(list);
-  if (n === null || n > BigInt(b.length)) return false;
-  // what is written anew has to be as long as the input, so it never gets longer: many calls may all point to the same long data
+  const data = (p: bigint): Uint8Array => abiBytes(b.subarray(Number(p) + 32, Number(p + 32n + big(at(p)))));
+  const list = big(at(192n));
+  const n = big(at(list));
+  // What is written anew may not get longer than the input: a count may be huge, and many calls may all point to the same long data
   const parts: Uint8Array[] = [];
   let room = b.length;
-  const more = (p: Uint8Array): boolean => (parts.push(p), (room -= p.length) >= 0);
   for (let i = 0n; i < n; i++) {
-    if (kind === 1) {
-      const off = at(list + 32n + 32n * i);
-      if (off === null) return false;
-      const p = list + 32n + off;
-      const [target, value, where, gas, check] = [at(p, 160n), at(p + 32n), at(p + 64n), at(p + 96n), at(p + 128n, 1n)];
-      const call = where === null ? null : data(p + where);
-      if (target === null || value === null || gas === null || check === null || call === null || !more(concat(...[target, value, 160n, gas, check].map(w32), call))) return false;
-    } else {
-      const p = list + 32n + 96n * i;
-      const [op, who, hash] = [at(p, 8n), at(p + 32n, 160n), at(p + 64n)];
-      if (op === null || who === null || hash === null || !more(concat(...[op, who, hash].map(w32)))) return false;
-    }
+    const p = list + 32n + (kind === 1 ? big(at(list + 32n + 32n * i)) : 96n * i);
+    const part = kind === 1 ? concat(at(p, 160n), at(p + 32n), w32(160), at(p + 96n), at(p + 128n, 1n), data(p + big(at(p + 64n)))) : concat(at(p, 8n), at(p + 32n, 160n), at(p + 64n));
+    parts.push(part);
+    room -= part.length;
+    if (room < 0 || part.length < 96) return false;
   }
   const body = concat(w32(n), kind === 1 ? abiTuple(parts) : concat(...parts));
   const salt = kind === 1 ? 0 : 32; // `control` has the salt after the list
-  const [verifier, proof] = [at(BigInt(224 + salt), 160n), at(BigInt(256 + salt))];
-  const auth = verifier === null || proof === null ? null : data(proof);
-  if (auth === null) return false;
+  const [verifier, auth] = [at(BigInt(224 + salt), 160n), data(big(at(BigInt(256 + salt))))];
+  for (const [p, bits] of [[0n, 32n], [96n, 64n], [128n, 64n]] as const) at(p, bits);
   const size = 32 * 9 + salt;
-  return equal(b, concat(b.subarray(0, 192), w32(size), b.subarray(224, 224 + salt), w32(verifier!), w32(size + body.length), body, auth));
+  return fits && equal(b, concat(b.subarray(0, 192), w32(size), b.subarray(224, 224 + salt), verifier, w32(size + body.length), body, auth));
 }

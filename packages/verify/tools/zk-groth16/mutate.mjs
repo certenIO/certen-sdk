@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Mutation testing of src/zk (OV standard V11): of groth16 with test/helpers/groth16-cases.ts, or with --part zkev of all the rest with zkev-cases.ts. Every operator, condition, number, text, call and list element of the code is changed, one at a
 // time (of && and || each side is also taken out), and the cases have to notice. pins.ts is left out: tools/check-pins.mjs compares it with its sources byte for byte.
-//   node tools/zk-groth16/mutate.mjs [--part zkev] [--jobs 1] [--only <text>] [--out result.json]
+//   node tools/zk-groth16/mutate.mjs [--part zkev] [--jobs 1] [--only <text>] [--out result.json] [--since result.json]   since: not again what was killed there
 // A mutant that nothing notices has to stand in equivalents.json with the reason why it changes no answer. Exit 1 for any other, and for a stale entry.
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { deepStrictEqual } from 'node:assert';
@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import ts from 'typescript';
-import { build, casesOf, read, root, sources, zkevCasesOf } from './build.mjs';
+import { build, casesOf, compiled, read, root, sources, zkevCasesOf } from './build.mjs';
 
 const K = ts.SyntaxKind;
 const SWAP = { [K.EqualsEqualsEqualsToken]: ['!=='], [K.ExclamationEqualsEqualsToken]: ['==='], [K.LessThanToken]: ['<=', '>='], [K.LessThanEqualsToken]: ['<', '>'],
@@ -18,8 +18,8 @@ const SWAP = { [K.EqualsEqualsEqualsToken]: ['!=='], [K.ExclamationEqualsEqualsT
   [K.AmpersandAmpersandToken]: ['||'], [K.BarBarToken]: ['&&'], [K.LessThanLessThanToken]: ['>>'], [K.BarToken]: ['&'], [K.QuestionQuestionToken]: ['&&'],
   [K.PlusEqualsToken]: ['-='], [K.MinusEqualsToken]: ['+='] };
 const CALLS = { every: 'some', some: 'every', subarray: null, reverse: null, negate: null };
-/** Calls whose last arguments are only words for people: from which one on. */
-const WORDS = { need: 2, form: 1, 'S.ok': 1, 'S.unverifiable': 2 };
+/** Which argument of a call is only words for people. */
+const WORDS = { need: 2, form: 1, 'S.ok': 1, 'S.unverifiable': 2, included: 1, readHeader: 1, named: 1, ofChain: 2, Nodes: 1, bothProofs: 6, CORE: 1, ADDITION: 1, SEGMENT: 1, ACCOUNT: 1, LIST: 1, shape: 1 };
 
 function mutants(file) {
   const text = read(file);
@@ -48,9 +48,9 @@ function mutants(file) {
     if (ts.isArrayLiteralExpression(n)) for (const e of n.elements) put(e, '', 'element');
     if (ts.isCallExpression(n) && /^(concat|struct)$/.test(n.expression.getText())) for (const e of n.arguments.slice(1)) put(e, '...[]', 'argument');
     if (ts.isThrowStatement(n)) return; // the words of a fault are no answer
-    const words = ts.isCallExpression(n) ? WORDS[n.expression.getText()] : undefined;
+    const words = ts.isCallExpression(n) || ts.isNewExpression(n) ? WORDS[n.expression.getText()] : undefined;
     ts.forEachChild(n, (c) => {
-      if (words === undefined || n.arguments.indexOf(c) < words || ts.isConditionalExpression(c)) walk(c);
+      if (words === undefined || n.arguments.indexOf(c) !== words || ts.isConditionalExpression(c) || ts.isArrowFunction(c)) walk(c);
     });
   };
   walk(src);
@@ -72,12 +72,17 @@ async function proving(out, known) {
   return (a, b, programs) => (known[digest(a, b, programs)] ??= verifyBothStacks(a, b, programs));
 }
 
+const toFront = (front, name) => {
+  if (front.includes(name)) front.splice(front.indexOf(name), 1);
+  front.unshift(name);
+  front.length = Math.min(front.length, 60);
+};
 // One worker judges many mutants, each in a folder of its own, since a module is loaded once for each path. It stops at the first case that notices, and
 // asks the cases first that noticed the mutants before.
 if (!isMainThread) {
-  const { run, id, memo } = workerData;
+  const { run, id, memo, front } = workerData;
+  Object.assign(compiled, workerData.compiled);
   const kept = new Map();
-  const front = [];
   let n = 0;
   parentPort.on('message', async ({ file, text }) => {
     const name = `mutant-${run}-${id}-${n++}-${Date.now()}`;
@@ -95,10 +100,7 @@ if (!isMainThread) {
       }
       said = 'SURVIVED';
     } catch {
-      const by = said.slice('KILLED '.length);
-      if (front.includes(by)) front.splice(front.indexOf(by), 1);
-      front.unshift(by);
-      front.length = Math.min(front.length, 60);
+      toFront(front, said.slice('KILLED '.length));
     }
     rmSync(join(root, 'node_modules', '.zk-groth16', name), { recursive: true, force: true });
     parentPort.postMessage(said);
@@ -108,14 +110,19 @@ if (!isMainThread) {
 async function main() {
 const equivalents = JSON.parse(readFileSync(new URL('equivalents.json', import.meta.url), 'utf8'));
 const only = opt('--only', '');
-const todo = sources.filter((f) => f.startsWith('src/zk/groth16/') !== zkev && !f.endsWith('/pins.ts')).flatMap(mutants).filter((m) => `${m.file}:${m.line} ${m.what}`.includes(only));
-if (args.includes('--count')) {
-  console.log(todo.length);
+const nameOf = (m) => `${m.file} ${m.what} | ${m.near}`;
+const earlier = opt('--since', '') ? JSON.parse(readFileSync(opt('--since', ''), 'utf8')) : [];
+const open = new Set(earlier.filter((r) => r.status !== 'killed').map(nameOf)); // two mutants can have one name
+const before = earlier.filter((r) => r.status === 'killed' && !open.has(nameOf(r)));
+const done = new Set(before.map(nameOf));
+const todo = sources.filter((f) => f.startsWith('src/zk/groth16/') !== zkev && !f.endsWith('/pins.ts')).flatMap(mutants).filter((m) => `${m.file}:${m.line} ${m.what}`.includes(only) && !done.has(nameOf(m)));
+if (args.includes('--list')) {
+  console.log(JSON.stringify(todo.map(({ text: _, ...m }) => m)));
   process.exit(0);
 }
 const run = `${process.pid}`; // a folder for this run only: two runs at once must not write over each other
 const memo = { proofs: {}, later: [] };
-{ // the code as it stands has to pass, or every mutant would count as killed. The files must not change while this runs
+{ // the code as it stands has to pass, or every mutant would count as killed. The sources may change while this runs
   const out = build('unchanged-' + run);
   const all = zkev ? await zkevCasesOf(out, await proving(out, memo.proofs)) : await casesOf(out);
   for (const c of all) {
@@ -125,29 +132,33 @@ const memo = { proofs: {}, later: [] };
   }
   rmSync(out, { recursive: true, force: true });
 }
-const results = [];
+const still = new Set(sources.flatMap(mutants).map(nameOf));
+const results = before.filter((r) => still.has(nameOf(r)));
+const front = [];
 let next = 0;
 async function worker(id) {
   let w = null;
   let used = 0;
+  let answer = () => {};
   while (next < todo.length) {
     const m = todo[next++];
     if (w === null || used++ === 150) { // the modules of old mutants stay in memory
       await w?.terminate();
-      w = new Worker(fileURLToPath(import.meta.url), { argv: args, workerData: { run, id, memo } });
+      w = new Worker(fileURLToPath(import.meta.url), { argv: args, workerData: { run, id, memo, front, compiled } });
       used = 1;
+      w.on('message', (x) => answer(x)); // one set of listeners for the life of the worker
+      for (const e of ['error', 'exit']) w.on(e, () => answer('KILLED the worker stopped'));
     }
     const said = await new Promise((done) => {
-      const timer = setTimeout(() => done('KILLED no answer in four minutes'), 240_000);
-      const end = (x) => { clearTimeout(timer); w.removeAllListeners(); done(x); };
-      w.once('message', end);
-      w.once('error', () => end('KILLED the worker stopped'));
+      const timer = setTimeout(() => answer('KILLED no answer in four minutes'), 240_000);
+      answer = (x) => { clearTimeout(timer); done(x); };
       w.postMessage(m);
     });
     if (said.endsWith('in four minutes') || said.endsWith('worker stopped')) {
       await w.terminate();
       w = null;
     }
+    if (said.startsWith('KILLED ')) toFront(front, said.slice('KILLED '.length));
     const short = zkev ? m.file.slice('src/zk/'.length) : m.file.split('/').pop();
     const key = `${short} ${m.what} | ${m.near}`;
     const why = equivalents[key];

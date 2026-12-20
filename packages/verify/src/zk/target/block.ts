@@ -6,7 +6,7 @@ import { form, Malformed, need, Refusal } from '../refusal.js';
 import type { Row } from '../release.js';
 import type { Session } from '../session.js';
 import type { Head, Records } from '../statement/steps.js';
-import { MissingNode, Nodes, rlp, rlpList, str, uint, type Rlp } from './trie.js';
+import { items, MissingNode, Nodes, rlp, rlpList, str, uint, type Rlp } from './trie.js';
 
 /** Runs f, and gives bytes of a wrong form this name. */
 function named<T>(reason: string, where: string, f: () => T): T {
@@ -21,7 +21,7 @@ export interface Header { hash: Hex; parent: Hex; state: Hex; transactions: Hex;
 export const readHeader = (raw: Hex, where: string): Header => named('header_rlp', where, () => {
   const b = unhex(raw);
   const f = rlpList(b);
-  form(f.length >= 15 && f.length <= 32, 'the number of fields');
+  form(f.length <= 32, 'too many fields'); // 15 are read below
   f.forEach((x) => str(x));
   const h = (i: number): Hex => hex(str(f[i], 32));
   return { hash: keccak(b), parent: h(0), state: h(3), transactions: h(4), receipts: h(5), number: uint(f[8]), timestamp: uint(f[11]), epoch: big(str(f[14], 8).subarray(0, 4)) };
@@ -30,34 +30,32 @@ export const readHeader = (raw: Hex, where: string): Header => named('header_rlp
 export interface Transaction extends Call { hash: Hex; /** null: the envelope carries none */ chainId: bigint | null }
 /** How many fields a typed transaction has, and where `to` is. The input is two behind. */
 const TYPED: Record<number, readonly [number, number]> = { 1: [11, 4], 2: [12, 5], 4: [13, 5] };
-const typeOf = (raw: Uint8Array): number => {
-  form(raw.length > 0, 'empty');
-  return raw[0]! >= 0xc0 ? 0 : raw[0]!;
-};
+/** The first byte, or 0 for a list. A trie holds no empty value. */
+const typeOf = (raw: Uint8Array): number => (raw[0]! >= 0xc0 ? 0 : raw[0]!);
 function transaction(raw: Uint8Array): Transaction {
   const type = typeOf(raw);
   const hash = keccak(raw);
   if (type === 0) {
     const f = rlpList(raw);
     form(f.length === 9, 'a legacy transaction');
-    const v = uint(f[6], 256);
+    const v = uint(f[6], 32);
     return { type, hash, to: hex(str(f[3])), input: str(f[5]), chainId: v >= 35n ? (v - 35n) / 2n : null };
   }
   const known = TYPED[type];
   if (known === undefined) return { type, hash, to: '0x', input: new Uint8Array(), chainId: null };
   const f = rlpList(raw.subarray(1));
   form(f.length === known[0], 'a typed transaction');
-  return { type, hash, to: hex(str(f[known[1]])), input: str(f[known[1] + 2]), chainId: uint(f[0], 256) };
+  return { type, hash, to: hex(str(f[known[1]])), input: str(f[known[1] + 2]), chainId: uint(f[0], 32) };
 }
 
 export interface Log { address: Hex; topics: Hex[]; data: Uint8Array }
 function receipt(raw: Uint8Array): { type: number; good: boolean; logs: Log[] } {
   const type = typeOf(raw);
   const f = rlpList(type === 0 ? raw : raw.subarray(1));
-  form(f.length >= 4 && Array.isArray(f[3]), 'a receipt');
-  const logs = (f[3] as Rlp[]).map((x): Log => {
-    form(Array.isArray(x) && x.length === 3 && Array.isArray(x[1]), 'a log');
-    return { address: hex(str(x[0], 20)), topics: (x[1] as Rlp[]).map((t) => hex(str(t, 32))), data: str(x[2]) };
+  const logs = items(f[3]).map((x): Log => {
+    const log = items(x);
+    form(log.length === 3, 'a log');
+    return { address: hex(str(log[0], 20)), topics: items(log[1]).map((t) => hex(str(t, 32))), data: str(log[2]) };
   });
   return { type, good: f[0] instanceof Uint8Array && hex(f[0]) === '0x01', logs };
 }
@@ -100,9 +98,6 @@ export const EVENT = {
   ledger: topic('IntentLedgerHeaders(bytes32,uint64,bytes32,uint64,bytes32)'),
   executed: topic('Executed(bytes32,bytes32,address)'),
   control: topic('ControlApplied(bytes32,bytes32,address,bytes32)'),
-  created: topic('KernelCreated(string,string,bytes32,bytes32)'),
-  added: topic('VerifierAdded(address,bytes32)'),
-  removed: topic('VerifierRemoved(address)'),
 };
 
 /** The first IntentProven of this anchor for this hash, and the IntentLedgerHeaders that follows only the first one. */

@@ -75,10 +75,10 @@ class Walker {
   }
 
   /** Along one path. start null: a backfill, which begins at a header of the update path. -> the header it begins at and the last one. */
-  walk(path: Path, start: [bigint, Head] | null): { from: bigint; end: [bigint, Head] } {
+  walk(path: Path, start: [bigint, Head] | null): { from: bigint | undefined; end: [bigint, Head] } {
     const backfill = start === null;
     let at = start;
-    let from: bigint | null = null;
+    let from: bigint | undefined;
     for (const s of this.steps(path)) {
       const [a, b] = [BigInt(s.from), BigInt(s.to)];
       if (at === null) {
@@ -93,13 +93,13 @@ class Walker {
       if (!backfill) this.up.set(...at);
     }
     need(at !== null && BigInt(path.to) === at[0], 'step_not_needed', 'the path does not end at its `to`');
-    return { from: from ?? at[0], end: at };
+    return { from, end: at };
   }
 
   direct(s: Extract<Step, { kind: 'direct' }>, start: Head, backfill: boolean): Head {
     const { row } = this;
     const raw = unhex(s.publicValues);
-    const aggregate = raw.length === 480 && row.aggProgramA !== null && !backfill;
+    const aggregate = raw.length === 480 && !backfill; // where the row names no aggregate programs, the programs differ below
     need(aggregate || raw.length === 512, 'step_statement', 'the length of the public values');
     const w = words(raw);
     const n = (i: number): bigint => BigInt(w[i]!);
@@ -155,17 +155,16 @@ export function followSteps(steps: Steps, row: Row, named: readonly (readonly [b
   const start: [bigint, Head] = [BigInt(c.height), { hash: c.headerHash, next: c.nextValsHash, seconds: BigInt(c.timeSeconds), nanos: BigInt(c.timeNanos) }];
   const w = new Walker(row, files, prove, S, size);
   w.up.set(...start);
-  const needed = new Set(named.map(([x]) => x));
+  const needed = new Set<bigint | undefined>(named.map(([x]) => x));
   const ends = new Map<bigint, Head>();
-  let last = 0n;
+  let last: bigint | null = null;
   let end: bigint;
   try {
     end = w.walk(steps.updates, start).end[0];
     for (const p of steps.backfills) {
-      need(p.segments.length > 0 || p.rest.length > 0, 'step_not_needed', 'an empty path');
       const { from, end: [height, head] } = w.walk(p, null);
       need(!w.up.has(height) && named.some(([x]) => x === height), 'step_not_needed', `a path to height ${height}`);
-      need(height > last, 'step_not_needed', 'the paths do not ascend, or one is there twice');
+      need(last === null || height > last, 'step_not_needed', 'the paths do not ascend, or one is there twice');
       needed.add(from);
       ends.set(height, head);
       last = height;
@@ -182,7 +181,7 @@ export function followSteps(steps: Steps, row: Row, named: readonly (readonly [b
     need(hash === null || head.hash === hash, 'header_hash', `height ${height}`);
     known.set(height, head);
   }
-  need(needed.has(end) || end === start[0], 'step_not_needed', 'updates after the last one needed');
+  need(needed.has(end), 'step_not_needed', 'updates after the last one needed'); // without an update that is the checkpoint, where every path begins
   need([...files.given].every((x) => w.read.has(x)), 'step_not_needed', 'a segment that no path names');
   need(files.hops.every((h) => w.hopped.has(`${h.from} ${h.to}`)), 'step_not_needed', 'a hop that no wrapped step asks for');
   for (const r of files.records) {

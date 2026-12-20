@@ -1,7 +1,7 @@
 // What zkev/1 has to say, as cases: the vectors of the specification, the recorded answers of the contract, and the rules that no vector can show.
 // No test library here: the mutation tool runs the same cases (tools/zk-groth16/mutate.mjs). Cases about bytes are in zkev-byte-cases.ts.
 import { createHash } from 'node:crypto';
-import { unhex, type Hex } from '../../src/zk/bytes.js';
+import { unhex, word, type Hex } from '../../src/zk/bytes.js';
 import { HOP_STEPS, STEPS } from '../../src/zk/format.js';
 import { canonical } from '../../src/zk/json.js';
 import { kernelAddress, kernelUrlOk } from '../../src/zk/kernel/address.js';
@@ -14,6 +14,7 @@ import { followSteps, type HeaderFiles, type Prove } from '../../src/zk/statemen
 import { merkleRoot } from '../../src/zk/statement/transaction.js';
 import { derivationCases, sharedCases, SHARED, type Case as Index } from './derivation-cases.js';
 import { byteCases, transactionCases } from './zkev-byte-cases.js';
+import { runCases } from './zkev-run-cases.js';
 import { answerOf, fileVectors, standIn } from './zkev-files.js';
 
 export interface Case { name: string; want: unknown; got: () => unknown }
@@ -23,7 +24,7 @@ const sha = (b: Uint8Array | string): Hex => `0x${createHash('sha256').update(b)
 const hexOf = (b: Uint8Array): Hex => '0x' + Buffer.from(b).toString('hex');
 
 /** Made when it is first asked for. */
-function late<T>(f: () => T): () => T {
+export function late<T>(f: () => T): () => T {
   let v: { is: T } | null = null;
   return () => (v ??= { is: f() }).is;
 }
@@ -107,30 +108,61 @@ function addresses(load: Load): Case[] {
 
 function steps(load: Load, prove: Prove): Case[] {
   const row = checkReleaseList(load('spec/release-list.json')).releases[0]!.deployments.find((r) => r.chainId === '84532')!;
-  return load('test/fixtures/zk/step-vectors.json').map((v: any): Case => ({
-    name: v.name, want: v.expect,
-    got: () => {
-      const S = new Session();
-      const records = v.records.map((x: any) => ({
-        asked: false, used: true,
-        at(r: any, height: bigint) {
-          if (x.height !== String(height)) return null;
-          this.asked = true;
-          return { code: r.lightClientCodeHash, head: { hash: x.headerHash, next: x.nextValidatorsHash, seconds: BigInt(x.seconds), nanos: BigInt(x.nanos) } };
-        },
-      }));
-      const segments = new Map<Hex, Uint8Array>(Object.entries<string>(v.segments).map(([k, b]) => [k, unhex(b)]));
-      const beside: HeaderFiles = { segments, given: new Set(), records, hops: v.hops };
-      const r = said(() => {
-        STEPS(v.steps, 'steps');
-        v.hops.forEach((h: any) => HOP_STEPS(h.steps, 'hop'));
-        followSteps(v.steps, { ...row, checkpoint: v.checkpoint ?? row.checkpoint }, Object.entries<Hex | null>(v.named).map(([h, x]) => [BigInt(h), x] as const), beside, S, prove, v.size);
-        return 'held';
-      });
-      if (r !== 'held') return { verdict: 'refused', reason: String(r).slice('refused '.length) };
-      return S.missing.length > 0 ? { verdict: 'unverifiable', reason: S.missing[0]!.reason } : { verdict: 'verified', reason: null };
-    },
-  }));
+  const judge = (v: any, { by = prove, given = [] as Hex[], S = new Session() } = {}): string => {
+    const records = v.records.map((x: any) => ({
+      asked: false, used: true,
+      at(r: any, height: bigint) {
+        if (x.height !== String(height)) return null;
+        this.asked = true;
+        return { code: r.lightClientCodeHash, head: { hash: x.headerHash, next: x.nextValidatorsHash, seconds: BigInt(x.seconds), nanos: BigInt(x.nanos) } };
+      },
+    }));
+    const segments = new Map<Hex, Uint8Array>(Object.entries<string>(v.segments).map(([k, b]) => [k, unhex(b)]));
+    const beside: HeaderFiles = { segments, given: new Set(given), records, hops: v.hops };
+    const r = said(() => {
+      STEPS(v.steps, 'steps');
+      v.hops.forEach((h: any) => HOP_STEPS(h.steps, 'hop'));
+      followSteps(v.steps, { ...row, checkpoint: v.checkpoint ?? row.checkpoint }, Object.entries<Hex | null>(v.named).map(([h, x]) => [BigInt(h), x] as const), beside, S, by, v.size);
+      return 'held';
+    });
+    if (r !== 'held') return String(r);
+    return S.missing.length > 0 ? 'unverifiable ' + S.missing[0]!.reason : 'verified null';
+  };
+  const vectors: any[] = load('test/fixtures/zk/step-vectors.json');
+  const out = vectors.map((v): Case => ({ name: v.name, want: `${v.expect.verdict} ${v.expect.reason}`, got: () => judge(v) }));
+  /** a vector with a change */
+  const add = (name: string, want: unknown, of: string, change: (v: any) => void, o: any = {}): void => void out.push({ name: 'steps: ' + name, want, got: () => {
+    const v = structuredClone(vectors.find((x) => x.name === 'steps/' + of));
+    change(v);
+    return judge(v, typeof o === 'function' ? o(v) : o);
+  } });
+  const same = (): void => undefined;
+  const segments = (v: any): Hex[] => Object.keys(v.segments).filter((k) => JSON.stringify(v.steps).includes(k));
+  add('every segment comes in the container', 'verified null', 'every-step', same, (v: any) => ({ given: segments(v) }));
+  add('a segment in the container that no path names', 'refused step_not_needed', 'every-step', same, (v: any) => ({ given: [...segments(v), word(1)] }));
+  add('a backfill without a step', 'refused step_not_needed', 'every-step', (v) => v.steps.backfills.unshift({ rest: [], segments: [], to: '5' }));
+  const wrapped = 'wrapped/the-last-step';
+  const hop = (v: any): any => v.hops[0];
+  for (const [name, o] of [['begins at', { to: '1' }], ['ends at', { from: '1' }]] as const) {
+    add(`a false hop first that ${name} the same height`, 'refused step_not_needed', wrapped, (v) => v.hops.unshift({ ...hop(v), steps: [{ ...hop(v).steps[0], from: '2' }], ...o }));
+  }
+  const put = (s: any, i: number, x: Hex): void => void (s.publicValues = s.publicValues.slice(0, 2 + 64 * i) + x.slice(2) + s.publicValues.slice(2 + 64 * (i + 1)));
+  add('a wrapped step to its own height', 'refused step_statement', wrapped, (v) => { const s = v.steps.updates.rest.at(-1); s.to = s.from; });
+  add('a step in a hop to its own height', 'refused step_statement', wrapped, (v) => { const s = hop(v).steps[0]; s.to = s.from; put(s, 8, word(BigInt(s.from))); });
+  add('a hop that proves the right header at another height', 'refused step_hop', wrapped, (v) => { const s = hop(v).steps[0]; s.to = '19700999'; put(s, 8, word(19700999)); }, { by: () => ({ holds: true }) });
+  const first = (v: any): any => v.steps.updates.rest[0];
+  add('the highest time', 'refused groth16_a', 'every-step', (v) => put(first(v), 11, word(2n ** 64n - 1n)));
+  add('a time above', 'refused step_statement', 'every-step', (v) => put(first(v), 11, word(2n ** 64n)));
+  add('the most nanoseconds', 'refused groth16_a', 'every-step', (v) => put(first(v), 12, word(999_999_999)));
+  add('a whole second of nanoseconds', 'refused step_statement', 'every-step', (v) => put(first(v), 12, word(10n ** 9n)));
+  out.push({ name: 'steps: the checks when files are missing', want: ['headers step_record_missing', 'headers step_hop_missing', 'headers segment_missing'], got: () => {
+    const S = new Session();
+    const missing = vectors.find((v) => v.expect.reason === 'segment_missing')!;
+    judge({ ...vectors.find((v) => v.name === 'steps/' + wrapped), hops: [], records: [] }, { S });
+    judge(missing, { S });
+    return S.checks.map((c) => `${c.id} ${c.reason}`);
+  } });
+  return out;
 }
 
 // ---- the release account
@@ -191,5 +223,5 @@ function account(load: Load): Case[] {
 /** The small cases come first: the mutation tool stops at the first one that notices. kept: what was read and made, for a caller that asks many times. */
 export function cases(read: Read, prove: Prove, kept = new Map<string, any>()): Case[] {
   const load: Load = (p) => kept.get(p) ?? kept.set(p, JSON.parse(read(p))).get(p);
-  return [...addresses(load), ...byteCases(load), ...transactionCases(load), ...derivation(read, load), ...account(load), ...steps(load, prove), ...files(load, prove, kept)];
+  return [...addresses(load), ...byteCases(load), ...transactionCases(load), ...derivation(read, load), ...steps(load, prove), ...runCases(load, prove), ...files(load, prove, kept), ...account(load)];
 }

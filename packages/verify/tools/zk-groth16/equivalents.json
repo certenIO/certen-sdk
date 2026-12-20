@@ -1,13 +1,17 @@
 {
  "bn254.ts condition: x >= P || y >= P -> false | if (x >= P || y >= P) return null;": "noble refuses a coordinate of Fp at or above P itself. Ours stays, so that the rule does not hang on a library",
+ "bn254.ts one side: x >= P || y >= P -> (x >= P) | if (x >= P || y >= P) return null;": "noble refuses a coordinate of Fp at or above P itself. Ours stays, so that the rule does not hang on a library",
+ "bn254.ts one side: x >= P || y >= P -> (y >= P) | if (x >= P || y >= P) return null;": "noble refuses a coordinate of Fp at or above P itself. Ours stays, so that the rule does not hang on a library",
+ "bn254.ts operator in v >= P: >= -> > | if ([x0, x1, y0, y1].some((v) => v >= P)) return null; // no": "Not proven to change nothing: it cannot be reached in practice, and gives no false proof if it were. Only the value P itself tells the two apart, and it stands for 0. It would need a point of the group of order R with a coordinate part of exactly 0; nobody knows a way to look for one. Found, it would give a true point a second encoding, so a true proof other bytes",
  "bn254.ts operator in x >= P || y >= P: || -> && | if (x >= P || y >= P) return null;": "noble refuses a coordinate of Fp at or above P itself. Ours stays, so that the rule does not hang on a library",
  "bn254.ts operator in x >= P: >= -> > | if (x >= P || y >= P) return null;": "noble refuses a coordinate of Fp at or above P itself. Ours stays, so that the rule does not hang on a library",
  "bn254.ts operator in y >= P: >= -> > | if (x >= P || y >= P) return null;": "the same as for x",
- "bn254.ts operator in v >= P: >= -> > | if ([x0, x1, y0, y1].some((v) => v >= P)) return null; // no": "Not proven to change nothing: it cannot be reached in practice, and gives no false proof if it were. Only the value P itself tells the two apart, and it stands for 0. It would need a point of the group of order R with a coordinate part of exactly 0; nobody knows a way to look for one. Found, it would give a true point a second encoding, so a true proof other bytes",
+ "bytes.ts number: 0 -> (-1) | for (let i = 0; i < b.length; i++) b[i] = s.charCodeAt(i);": "a write outside of a typed array does nothing, and the loop ends all the same",
+ "bytes.ts operator in i < b.length: < -> <= | for (let i = 0; i < b.length; i++) b[i] = s.charCodeAt(i);": "a write outside of a typed array does nothing, and the loop ends all the same",
  "groth16.ts condition: have -> false | if (have) return have;": "the points of a key are kept for speed. Without that the answer is the same, only slower",
  "groth16.ts statement: ready.set(k, p); -> ; | ready.set(k, p);": "the same as for \"have\"",
  "risc0.ts number: 0 -> (-1) | for (let i = RISC0_KEY.ic.length - 2; i >= 0; i -= 2) list =": "the loop goes down in steps of two from an even number, so it never sees -1",
- "risc0.ts operator in seal.length > LENGTH: > -> >= | if (seal.length !== LENGTH) return seal.length > LENGTH ? 't": "the length is not LENGTH at this place, so the two say the same",
- "sp1.ts operator in proof.length > LENGTH: > -> >= | if (proof.length !== LENGTH) return proof.length > LENGTH ? ": "the length is not LENGTH at this place, so the two say the same",
- "sp1.ts number: 36 -> (35) | if (toBigInt(proof.subarray(36, 68)) !== SP1_VK_ROOT) return": "the byte before is the last one of the exit code, which is zero at this place"
+ "risc0.ts operator in seal.length > LENGTH: > -> >= | if (seal.length !== LENGTH) return refused(seal.length > LEN": "the length is not LENGTH at this place, so the two say the same",
+ "sp1.ts number: 36 -> (35) | if (toBigInt(proof.subarray(36, 68)) !== SP1_VK_ROOT) return": "the byte before is the last one of the exit code, which is zero at this place",
+ "sp1.ts operator in proof.length > LENGTH: > -> >= | if (proof.length !== LENGTH) return refused(proof.length > L": "the length is not LENGTH at this place, so the two say the same"
 }

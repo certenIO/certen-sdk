@@ -1,12 +1,15 @@
 // Cases about bytes: the text of a file, RLP, tries, headers, envelopes, receipts, slots, the call of a proof, and Accumulate transactions.
 import { createHash } from 'node:crypto';
-import { keccak, unhex, word, type Hex } from '../../src/zk/bytes.js';
+import { keccak, unhex, word, words, type Hex } from '../../src/zk/bytes.js';
 import { canonical, parse } from '../../src/zk/json.js';
-import { directProof, PROVE } from '../../src/zk/kernel/abi.js';
+import { directProof, isKernelCall, PROVE } from '../../src/zk/kernel/abi.js';
+import { accountId } from '../../src/zk/kernel/address.js';
+import { checkStatement, eventsAgree, INTENT_BYTES, type Expected } from '../../src/zk/statement/statement.js';
+import { Session } from '../../src/zk/session.js';
 import { decodeTransaction, merkleRoot } from '../../src/zk/statement/transaction.js';
-import { included, readHeader, State } from '../../src/zk/target/block.js';
+import { included, readHeader, RecordsFile, State } from '../../src/zk/target/block.js';
 import { MissingNode, Nodes, rlp } from '../../src/zk/target/trie.js';
-import { said, type Case } from './zkev-cases.js';
+import { late, said, type Case } from './zkev-cases.js';
 
 type Load = (path: string) => any;
 const BACKSLASH = String.fromCharCode(92);
@@ -52,19 +55,27 @@ function rlps(add: Add): void {
   for (const [name, b] of [['a byte after the item', '0x8000'], ['a long form for a short string', '0xb80161'], ['one byte in the string form', '0x8161'], ['cut', '0x8261'], ['nothing', '0x']] as const) add('RLP: ' + name, 'Malformed', () => rlp(unhex(b)));
 }
 
-/** A block with one transaction in it: each of its tries is one leaf. */
+/** A block with one transaction in it, as evidence for its first log: each of its tries is one leaf. change: the fields of the header. */
+export function blockOf(tx: Uint8Array, receipt: Uint8Array, change = (f: Item[]): Item[] => f, index = 0, receiptIndex = index): any {
+  const leaf = (v: Uint8Array, i: number): Uint8Array => rlpOf([flat(Uint8Array.of(0x20), rlpOf(num(i))), v]);
+  const [t, r] = [leaf(tx, index), leaf(receipt, receiptIndex)];
+  const root = (b: Uint8Array): Uint8Array => unhex(keccak(b));
+  const f: Item[] = [zeros(32).fill(1), zeros(32), to, zeros(32).fill(2), root(t), root(r), zeros(256), zeros(0), num(9), num(1), num(1), num(5), zeros(0), zeros(32), zeros(8)];
+  return { header: hexOf(rlpOf(change(f))), index, logIndex: 0, nodes: byHash([t, r].map(hexOf)) };
+}
+export interface TestLog { address: Hex; topics: Hex[]; data: Hex }
+export const receiptOf = (type: number, logs: TestLog[]): Uint8Array =>
+  flat(Uint8Array.of(type), rlpOf([num(1), num(1), zeros(256), logs.map((l) => [unhex(l.address), l.topics.map(unhex), unhex(l.data)])]));
+/** A type 2 transaction. */
+export const callOf = (dest: Hex, input: Hex, chain: number): Uint8Array => flat(Uint8Array.of(2), rlpOf([num(chain), num(1), num(1), num(1), num(1), unhex(dest), num(0), unhex(input), [], num(1), num(1), num(1)]));
+/** This block with another number and time. */
+export const at = (number: bigint, time: bigint) => (f: Item[]): Item[] => f.with(8, num(Number(number))).with(11, num(Number(time)));
+
 function blocks(add: Add): void {
-  const leaf = (v: Uint8Array): Uint8Array => rlpOf([unhex('0x2080'), v]); // index 0 has the key 0x80
   const logs: Item = [[to, [zeros(32)], num(1)]];
   const receipt: Item[] = [num(1), num(1), zeros(256), logs];
-  const same = (f: Item[]): Item[] => f;
-  const block = (tx: Uint8Array, rc: Uint8Array, change = same): any => {
-    const root = (b: Uint8Array): Uint8Array => unhex(keccak(leaf(b)));
-    const f: Item[] = [zeros(32), zeros(32), to, zeros(32), root(tx), root(rc), zeros(256), zeros(0), num(9), num(1), num(1), num(5), zeros(0), zeros(32), zeros(8)];
-    return { header: hexOf(rlpOf(change(f))), index: 0, logIndex: 0, nodes: byHash([leaf(tx), leaf(rc)].map(hexOf)) };
-  };
   const legacy = (o: Record<number, Item> = {}, n = 9): Uint8Array => rlpOf(many(n, (i) => o[i] ?? (i === 3 ? to : i === 5 ? num(9) : i === 6 ? num(2 * 84532 + 35) : num(1))));
-  const typed = (type: number, n: number, at: number, o: Record<number, Item> = {}): Uint8Array => flat(Uint8Array.of(type), rlpOf(many(n, (i) => o[i] ?? (i === at ? to : i === at + 2 ? num(9) : i === 0 ? num(5) : num(1)))));
+  const typed = (type: number, n: number, dest: number, o: Record<number, Item> = {}): Uint8Array => flat(Uint8Array.of(type), rlpOf(many(n, (i) => o[i] ?? (i === dest ? to : i === dest + 2 ? num(9) : i === 0 ? num(5) : num(1)))));
   const seen = (b: any) => (): unknown => {
     const { transaction: t, log, block: h } = included(b, 'x');
     return [t.type, t.to, hexOf(t.input), t.chainId === null ? null : String(t.chainId), log.address, [h.number, h.timestamp, h.epoch].join()];
@@ -73,37 +84,59 @@ function blocks(add: Add): void {
   const rcOf = (type: number): Uint8Array => flat(Uint8Array.of(type), rc);
   const end = [TO, '9,5,0'];
   const bad = 'refused receipt';
-  add('a legacy transaction', [0, TO, '0x09', '84532', ...end], seen(block(legacy(), rc)));
-  for (const [v, chain] of [[27, null], [28, null], [34, null], [35, '0'], [36, '0'], [37, '1']] as const) add(`a legacy transaction with v ${v}`, [0, TO, '0x09', chain, ...end], seen(block(legacy({ 6: num(v) }), rc)));
+  const good = [0, TO, '0x09', '84532', ...end];
+  add('a legacy transaction', good, seen(blockOf(legacy(), rc)));
+  for (const i of [1, 15, 16, 127, 128, 255, 256, 4095, 4096, 70000]) add(`transaction ${i} of a block`, good, seen(blockOf(legacy(), rc, undefined, i)));
+  for (const [v, chain] of [[27, null], [28, null], [34, null], [35, '0'], [36, '0'], [37, '1']] as const) add(`a legacy transaction with v ${v}`, [0, TO, '0x09', chain, ...end], seen(blockOf(legacy({ 6: num(v) }), rc)));
+  const wide = zeros(32).fill(255);
+  add('a v of 32 bytes', [0, TO, '0x09', String((2n ** 256n - 36n) / 2n), ...end], seen(blockOf(legacy({ 6: wide }), rc)));
+  add('a v of 33 bytes', bad, seen(blockOf(legacy({ 6: zeros(33).fill(1) }), rc)));
+  add('a chain of 32 bytes', [2, TO, '0x09', String(2n ** 256n - 1n), ...end], seen(blockOf(typed(2, 12, 5, { 0: wide }), rcOf(2))));
+  add('a chain of 33 bytes', bad, seen(blockOf(typed(2, 12, 5, { 0: zeros(33).fill(1) }), rcOf(2))));
   for (const [type, n, i] of [[1, 11, 4], [2, 12, 5], [4, 13, 5]] as const) {
-    add(`type ${type}`, [type, TO, '0x09', '5', ...end], seen(block(typed(type, n, i), rcOf(type))));
-    for (const m of [n - 1, n + 1]) add(`type ${type} with ${m} fields`, bad, seen(block(typed(type, m, i), rcOf(type))));
-    for (const [what, o] of [['to', { [i]: [to] }], ['the input', { [i + 2]: [] }], ['the chain', { 0: [] }]] as [string, Record<number, Item>][]) add(`type ${type}, a list in the place of ${what}`, bad, seen(block(typed(type, n, i, o), rcOf(type))));
+    add(`type ${type}`, [type, TO, '0x09', '5', ...end], seen(blockOf(typed(type, n, i), rcOf(type))));
+    for (const m of [n - 1, n + 1]) add(`type ${type} with ${m} fields`, bad, seen(blockOf(typed(type, m, i), rcOf(type))));
+    for (const [what, o] of [['to', { [i]: [to] }], ['the input', { [i + 2]: [] }], ['the chain', { 0: [] }]] as [string, Record<number, Item>][]) add(`type ${type}, a list in the place of ${what}`, bad, seen(blockOf(typed(type, n, i, o), rcOf(type))));
   }
-  add('type 3', [3, '0x', '0x', null, ...end], seen(block(typed(3, 14, 5), rcOf(3))));
-  add('type 126', [126, '0x', '0x', null, ...end], seen(block(flat(Uint8Array.of(126), num(1)), rcOf(126))));
-  add('the receipt of another type', bad, seen(block(typed(2, 12, 5), rcOf(1))));
+  add('type 3', [3, '0x', '0x', null, ...end], seen(blockOf(typed(3, 14, 5), rcOf(3))));
+  for (const type of [126, 191]) add(`type ${type}`, [type, '0x', '0x', null, ...end], seen(blockOf(flat(Uint8Array.of(type), num(1)), rcOf(type))));
+  add('an empty list, which is no type 192', bad, seen(blockOf(Uint8Array.of(0xc0), rcOf(0xc0))));
+  add('the receipt of another type', bad, seen(blockOf(typed(2, 12, 5), rcOf(1))));
   for (const [name, r] of [['of a failed transaction', [zeros(0), ...receipt.slice(1)]], ['with a list as status', [[num(1)], ...receipt.slice(1)]], ['of three fields', [num(1), num(1), logs]], ['with a string for its logs', [...receipt.slice(0, 3), num(1)]]] as [string, Item][]) {
-    add('a receipt ' + name, bad, seen(block(legacy(), rlpOf(r))));
+    add('a receipt ' + name, bad, seen(blockOf(legacy(), rlpOf(r))));
   }
-  for (const [name, x] of [['two fields', [[to, []]]], ['topics as a string', [[to, to, num(1)]]], ['a short address', [[num(1), [], num(1)]]], ['a short topic', [[to, [num(1)], num(1)]]], ['data as a list', [[to, [], []]]], ['a string', [to]], ['none', []]] as [string, Item][]) {
-    add('a log: ' + name, bad, seen(block(legacy(), rlpOf([...receipt.slice(0, 3), x]))));
+  for (const [name, x] of [['two fields', [[to, []]]], ['four fields', [[to, [], num(1), num(1)]]], ['topics as a string', [[to, to, num(1)]]], ['topics as an empty string', [[to, zeros(0), num(1)]]], ['a short address', [[num(1), [], num(1)]]],
+    ['a short topic', [[to, [num(1)], num(1)]]], ['data as a list', [[to, [], []]]], ['a string', [to]], ['none', []]] as [string, Item][]) {
+    add('a log: ' + name, bad, seen(blockOf(legacy(), rlpOf([...receipt.slice(0, 3), x]))));
   }
-  add('a legacy transaction of 8 fields', bad, seen(block(legacy({}, 8), rc)));
-  add('a header with an epoch and 32 fields', [0, TO, '0x09', '84532', TO, '9,5,258'], seen(block(legacy(), rc, (f) => [...f.slice(0, 14), unhex('0x0000010200000009'), ...many(17, () => num(1))])));
+  add('a legacy transaction of 8 fields', bad, seen(blockOf(legacy({}, 8), rc)));
+  add('a header with an epoch and 32 fields', [0, TO, '0x09', '84532', TO, '9,5,16777474'], seen(blockOf(legacy(), rc, (f) => [...f.slice(0, 14), unhex('0x0100010200000009'), ...many(17, () => num(1))])));
   for (const [name, f] of [['14 fields', (f) => f.slice(0, 14)], ['33 fields', (f) => [...f, ...many(18, () => num(1))]], ['a list among the fields', (f) => [...f, []]], ['a short nonce', (f) => [...f.slice(0, 14), num(1)]],
-    ['a number with a zero in front', (f) => f.with(8, unhex('0x0009'))], ['a number of 9 bytes', (f) => f.with(8, zeros(9).fill(1))], ['a short root', (f) => f.with(3, num(1))]] as [string, (f: Item[]) => Item[]][]) {
-    add('a header: ' + name, 'refused header_rlp', seen(block(legacy(), rc, f)));
+    ['a number with a zero in front', (f) => f.with(8, unhex('0x0009'))], ['a time in 9 bytes', (f) => f.with(11, zeros(9).fill(1))], ['a number of 9 bytes', (f) => f.with(8, zeros(9).fill(1))], ['a short root', (f) => f.with(3, num(1))]] as [string, (f: Item[]) => Item[]][]) {
+    add('a header: ' + name, 'refused header_rlp', seen(blockOf(legacy(), rc, f)));
   }
-  const b = block(legacy(), rc);
+  const b = blockOf(legacy(), rc);
   add('nodes in the other order', 'refused format', seen({ ...b, nodes: [...b.nodes].reverse() }));
   add('a node twice', 'refused format', seen({ ...b, nodes: [b.nodes[0], ...b.nodes] }));
   for (const i of [0, 1]) add(`without node ${i}`, bad, seen({ ...b, nodes: [b.nodes[i]] }));
+  add('a transaction without a receipt', bad, seen(blockOf(legacy(), rc, undefined, 0, 1)));
   add('no such transaction', bad, seen({ ...b, index: 1 }));
   add('no such log', bad, seen({ ...b, logIndex: 1 }));
   add('a node that nothing used', 'refused node_unused', seen({ ...b, nodes: byHash([...b.nodes, '0xc0']) }));
-  add('a header is named by its hash', keccak(unhex(b.header)), () => readHeader(b.header, 'x').hash);
+  add('a number of 8 bytes', String(2n ** 64n - 1n), () => String(readHeader(blockOf(legacy(), rc, (f) => f.with(8, zeros(8).fill(255))).header, 'x').number));
+  add('the parts of a header', [keccak(unhex(b.header)), hexOf(zeros(32).fill(1)), hexOf(zeros(32).fill(2))], () => { const h = readHeader(b.header, 'x'); return [h.hash, h.parent, h.state]; });
 }
+
+/** A trie of a few values under keys of one length that differ in their first nibble: a branch of leaves. The branch comes first. */
+function trieOf(list: [Uint8Array, Uint8Array][]): Uint8Array[] {
+  const nibble = (k: Uint8Array): number => k[0]! >> 4;
+  if (new Set(list.map(([k]) => nibble(k))).size !== list.length) throw new Error('two keys begin with the same nibble');
+  const leaves = list.map(([k, v]) => rlpOf([flat(Uint8Array.of(0x30 + (k[0]! & 15)), k.subarray(1)), v]));
+  const branch = many(17, () => zeros(0));
+  list.forEach(([k], i) => (branch[nibble(k)] = unhex(keccak(leaves[i]!))));
+  return [rlpOf(branch), ...leaves];
+}
+const legacyTransaction = (): Uint8Array => rlpOf(many(9, () => num(1)));
 
 /** One trie: an extension, branches with leaves inside and behind hashes, and a value in a branch. */
 function tries(add: Add): void {
@@ -137,7 +170,7 @@ function tries(add: Add): void {
     ['a walk that fails uses nothing', [null, false, '0x07', false], () => { const t = set(top, ext); const r = t.tryWalk(() => t.get(keccak(top), unhex('0x0ab0'))); return [r, t.allUsed, hexOf(t.get(keccak(top), unhex('0x1c'))!), t.allUsed]; }],
     ['another fault in a walk is not a missing node', 'Malformed', () => set(rlpOf(num(1))).tryWalk(() => set(rlpOf(num(1))).get(keccak(rlpOf(num(1))), unhex('0x00')))],
   ] as [string, unknown, () => unknown][]) add('trie: ' + name, want, f);
-  for (const [name, n] of [['a node of three items', [num(1), num(1), num(1)]], ['a path of type 4', [unhex('0x41'), long]], ['an even path with a second nibble', [unhex('0x21ab'), long]], ['an even extension with a second nibble', [unhex('0x01ab'), long.subarray(0, 32)]],
+  for (const [name, n] of [['a node of three items', [unhex('0x20ab'), long, num(1)]], ['a path of type 4', [unhex('0x40ab'), long]], ['an even path with a second nibble', [unhex('0x21ab'), long]], ['an even extension with a second nibble', [unhex('0x01ab'), long.subarray(0, 32)]],
     ['no path', [none, long]], ['a path that is a list', [[], long]], ['an empty leaf', [unhex('0x20ab'), none]], ['a leaf of a list', [unhex('0x20ab'), []]], ['an empty extension', [unhex('0x00'), long.subarray(0, 32)]],
     ['a name of 31 bytes', [unhex('0x00ab'), long.subarray(0, 31)]], ['a string', num(1)]] as [string, Item][]) add('trie: ' + name, 'Malformed', get(rlpOf(n), '0xab', rlpOf(n)));
   const listAsValue = rlpOf([...many(16, () => none), []]);
@@ -154,8 +187,34 @@ function tries(add: Add): void {
   };
   const rest = [word(0), hexOf(zeros(32).fill(8)), null, word(0)];
   add('a slot', [word(258), ...rest], state(rlpOf(unhex('0x0102'))));
+  add('a slot of one byte', [word(5), ...rest], state(rlpOf(num(5))));
   add('a slot of 32 bytes', [hexOf(zeros(32).fill(1)), ...rest], state(rlpOf(zeros(32).fill(1))));
   for (const [name, v] of [['33 bytes', zeros(33).fill(1)], ['a zero in front', unhex('0x0001')], ['nothing', none], ['a list', [num(1)]]] as [string, Item][]) add('a slot: ' + name, 'Malformed', state(rlpOf(v)));
+  const light = late(() => { // what a light client holds of header 7
+    const base = keccak(unhex(word(7) + word(3).slice(2)));
+    const slotOf = (i: bigint, v: Uint8Array): [Uint8Array, Uint8Array] => [unhex(keccak(unhex(word(BigInt(base) + i)))), rlpOf(v)];
+    const packed = flat(Uint8Array.of(0xee), num(0x01020304), unhex('0x0506070809101112')); // a byte of another field, nanoseconds, seconds
+    const root = trieOf([slotOf(0n, zeros(32).fill(0xaa)), slotOf(1n, zeros(32).fill(0xbb)), slotOf(2n, packed)]);
+    const account = rlpOf([key(TO), rlpOf([num(1), num(1), ref(root[0]!), zeros(32).fill(8)])]);
+    return [keccak(account), [...root, account]] as const;
+  });
+  const recorded = (address: Hex, ...heights: bigint[]) => (): unknown => {
+    const [root, nodes] = light();
+    const header = blockOf(legacyTransaction(), receiptOf(2, []), (f) => f.with(3, unhex(root))).header;
+    const S = new Session();
+    const r = new RecordsFile({ kind: 'records', format: 'zkev-add/1', core: word(1), block: header, nodes: byHash(nodes.map(hexOf)) }, S);
+    return [...heights.map((h) => r.at({ lightClient: address } as any, h)), r.asked, r.used, S.blocks.map((b) => b.role)];
+  };
+  const role = ['the block of a records file'];
+  const held = { code: hexOf(zeros(32).fill(8)), head: { hash: '0x' + 'aa'.repeat(32), next: '0x' + 'bb'.repeat(32), seconds: 0x0506070809101112n, nanos: 0x01020304n } };
+  add('a record of a light client', [held, true, true, role], recorded(TO, 7n));
+  add('no record at this height', [{ ...held, head: null }, true, false, role], recorded(TO, 8n));
+  add('no light client at this address', [{ code: '0x', head: null }, true, false, role], recorded(hexOf(zeros(20)), 7n));
+  add('a records file without nodes shows nothing', [null, false, false, role], () => {
+    const S = new Session();
+    const r = new RecordsFile({ kind: 'records', format: 'zkev-add/1', core: word(1), block: blockOf(legacyTransaction(), receiptOf(2, [])).header, nodes: ['0x80'] }, S);
+    return [r.at({ lightClient: TO } as any, 7n), r.asked, r.used, S.blocks.map((b) => b.role)];
+  });
   add('an account of five fields', 'Malformed', state(rlpOf(num(1)), (f) => [...f, num(1)]));
 }
 
@@ -174,6 +233,81 @@ function proofCalls(add: Add, load: Load): void {
   }));
 }
 
+/** Calls of the kernel with every word and length changed, as the reference answers them (tools/zkev/kernel_calls.py, the same changes in the same order). */
+function kernelCalls(add: Add, load: Load): void {
+  const { calls, kernel } = load('tools/zkev/sources/kernel-calls.json');
+  const places = [[31, 1], [31, 2], [30, 1], [27, 1], [23, 1], [11, 1], [0, 128]] as const;
+  calls.forEach((c: any, k: number) => {
+    const input = unhex(c.input);
+    const ask = (b: Uint8Array, type = 2, dest = kernel, kind = c.kind): boolean => isKernelCall({ type, to: dest, input: b }, kernel, kind);
+    add(`kernel call ${k}`, [c.direct, c.direct, c.direct, c.direct, false, false, false], () => [ask(input), ask(input, 0), ask(input, 1), ask(input, 4), ask(input, 3), ask(input, 2, TO), ask(input, 2, kernel, 3 - c.kind)]);
+    add(`kernel call ${k}, changed`, c.answers, () => {
+      if (c.answers === '') return '';
+      const out: boolean[] = [];
+      for (let w = 4; w < input.length - 31; w += 32) {
+        for (const [i, bit] of places) {
+          const b = Uint8Array.from(input);
+          b[w + i]! ^= bit;
+          out.push(ask(b));
+        }
+      }
+      for (const n of [1, 2, 20, 32, 33, 64, input.length >> 1, input.length - 4, input.length]) out.push(ask(input.subarray(0, input.length - n)));
+      for (const n of [1, 32, 64]) out.push(ask(flat(input, zeros(n))));
+      return out.map(Number).join('');
+    });
+  });
+}
+
+/** The 19 words of a real statement, and each rule about them. */
+function statements(add: Add, load: Load): void {
+  const core = load('test/fixtures/zk/bases/executed-7c69d584.json');
+  const row = load('spec/release-list.json').releases[0].deployments.find((r: any) => r.adapter === core.authorization.adapter && r.chainId === core.leg.chainId);
+  const t = decodeTransaction(unhex(core.intent.transaction));
+  const proof = included(core.authorization.event, 'x');
+  const call = directProof(proof.transaction, row.anchor, [PROVE], INTENT_BYTES)!;
+  const pv = words(call.publicValues);
+  const x: Expected = { row, principal: t.principal, accountId: accountId(t.principal), txHash: t.hash, entryHash: t.entryHash, ran: true };
+  const tag = (v: number): Hex => '0x' + createHash('sha256').update(`ZKLC/P_intent/v${v}`).digest('hex');
+  const is = (name: string, i: number, v: Hex | bigint | null, ran: string, not = ran, change = {}): void => {
+    for (const [r, want] of [[true, ran], [false, not]] as const) {
+      add(`statement: ${name}${r ? '' : ', of a leg that did not run'}`, want === 'ok' ? want : 'refused ' + want, () => {
+        checkStatement(pv.with(i, v === null ? null as any : typeof v === 'bigint' ? word(v) : v), { ...x, ran: r, row: { ...row, ...change } });
+        return 'ok';
+      });
+    }
+  };
+  is('the real one', 0, pv[0]!, 'ok');
+  for (const v of [1, 2, 3]) is(`version ${v}`, 0, tag(v), 'statement_version');
+  for (const v of [0, 5]) is(`the tag of version ${v}`, 0, tag(v), 'statement_id');
+  for (const v of [3n, 5n]) is(`guest version ${v}`, 1, v, 'guest_version');
+  is('another partition', 2, word(1), 'chain_id_hash');
+  const lowest = { minHeaderHeight: '5' };
+  for (const [v, ran, not] of [[0n, 'header_height', 'header_height'], [1n, 'header_height', 'ok'], [4n, 'header_height', 'ok'], [5n, 'ok', 'ok'], [2n ** 64n - 1n, 'ok', 'ok'], [2n ** 64n, 'header_height', 'header_height']] as const) is(`header ${v} where 5 is the lowest`, 3, v, ran, not, lowest);
+  is('another chain', 5, 1n, 'statement_chain');
+  is('another anchor', 6, word(1), 'statement_anchor');
+  is('another account', 7, word(1), 'statement_account');
+  is('another transaction', 8, word(1), 'statement_tx');
+  is('another entry', 9, word(1), 'leaf_mismatch');
+  is('word 10 at its highest', 10, 2n ** 64n - 1n, 'ok');
+  is('word 10 above', 10, 2n ** 64n, 'statement_range');
+  const executors = { allowedExecutorVersions: [9, 10] };
+  for (const [v, want] of [[8n, 'executor_version'], [9n, 'ok'], [10n, 'ok'], [11n, 'executor_version']] as const) is(`executor ${v} where 9 and 10 may be`, 11, v, want, want, executors);
+  for (const bit of [1n, 5n, 6n, 255n]) is(`flag ${bit}, which nobody knows`, 12, (1n << bit) | 29n, 'flags_unknown');
+  for (const [v, need, ran, not] of [[12n, 0, 'ok', 'ok'], [13n, 0, 'ok', 'ok'], [8n, 0, 'flags_required', 'ok'], [4n, 0, 'flags_required', 'ok'], [0n, 0, 'flags_required', 'ok'], [12n, 17, 'flags_required', 'flags_required'], [28n, 17, 'flags_required', 'flags_required'],
+    [13n, 17, 'flags_required', 'flags_required'], [17n, 17, 'flags_required', 'ok'], [29n, 17, 'ok', 'ok']] as const) is(`flags ${v} where ${need} are required`, 12, v, ran, not, { requiredFlags: need });
+  is('word 13', 13, 1n, 'statement_range');
+  is('no word 14', 14, null, 'ok');
+  is('another word 14', 14, word(1), 'statement_account');
+  for (const i of [16, 18]) {
+    is(`word ${i} at its highest`, i, 2n ** 64n - 1n, 'ok');
+    is(`word ${i} above`, i, 2n ** 64n, 'header_height');
+  }
+  const { logs, log } = proof;
+  const [a, b] = [words(log.data), words(logs[core.authorization.event.logIndex + 1]!.data)];
+  const agree = (v: readonly Hex[]): boolean => eventsAgree(v, log.topics[2]!, a, b);
+  add('the two events and the statement, with each word changed', [3, 7, 9, 10, 11, 12, 15, 16, 17, 18], () => (agree(pv) ? pv.map((_, i) => i).filter((i) => !agree(pv.with(i, word(99)))) : 'no'));
+}
+
 export function byteCases(load: Load): Case[] {
   const out: Case[] = [];
   const add: Add = (name, want, f) => void out.push({ name, want, got: () => said(f) });
@@ -182,7 +316,16 @@ export function byteCases(load: Load): Case[] {
   blocks(add);
   tries(add);
   proofCalls(add, load);
+  kernelCalls(add, load);
+  statements(add, load);
   return out;
+}
+
+/** An Accumulate transaction with these items. */
+export function makeTransaction(principal: string, list: Uint8Array[]): Uint8Array {
+  const long = (n: number): number[] => (n < 128 ? [n] : [(n % 128) + 128, ...long(Math.floor(n / 128))]);
+  const field = (n: number, v: Uint8Array): Uint8Array => flat(Uint8Array.of(n, ...long(v.length)), v);
+  return flat(field(1, flat(field(1, bytesOf(principal)), Uint8Array.of(2), zeros(32).fill(1))), field(2, flat(Uint8Array.of(1, 5), field(2, flat(Uint8Array.of(1, 3), ...list.map((x) => field(2, x)))))));
 }
 
 /** Transactions of Accumulate: the fields and their order. */
@@ -205,6 +348,8 @@ export function transactionCases(load: Load): Case[] {
   add('a small one', ['acc://a/k', 1], good);
   add('write to state', ['acc://a/k', 1], make(head, item(3), Uint8Array.of(4, 1)));
   add('every field of the header', ['acc://a/k', 2], make(flat(head, ...[3, 4, 5, 6, 7, 7, 8].map((n) => field(n, bytesOf('m')))), flat(item(3), item(64))));
+  add('an item just below 2^24 bytes', ['acc://a/k', 1], makeTransaction('acc://a/k', [zeros((1 << 24) - 100)]));
+  out.push({ name: 'transaction: an item of 2^24 bytes', want: 'Malformed', got: () => said(() => decodeTransaction(makeTransaction('acc://a/k', [zeros(1 << 24)]))) });
   add('an initiator with one bit', ['acc://a/k', 1], make(flat(principal, Uint8Array.of(2), zeros(32).fill(1, 31)), item(3)));
   const bodyAt = head.length + 2;
   for (const [name, b] of [

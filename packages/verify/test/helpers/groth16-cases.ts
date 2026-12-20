@@ -96,6 +96,9 @@ export function cases(code: typeof Api, load: Load): Case[] {
     is(`stack B with the first ${n} bytes of the values`, () => both(V, V.subarray(0, n)), 'public_values_mismatch_between_stacks');
   }
   refuses('a program id of 31 bytes that the list holds too', () => both(V, V, A.subarray(1)));
+  for (const [name, a, b] of [['program A', { program: null }, {}], ['proof A', { proof: null }, {}], ['program B', {}, { program: null }], ['proof B', {}, { proof: null }]] as const) {
+    is(`${name} missing alone`, () => api.verifyBothStacks({ program: A, publicValues: V, proof: PA, ...a }, { program: B, publicValues: V, proof: PB, ...b }, [[A, B]]), 'stack_missing');
+  }
   for (const [name, at] of [['A', 0], ['B', 64], ['C', 192]] as const) {
     const none = new Uint8Array(name === 'B' ? 128 : 64);
     is(`${name} at infinity alone`, () => [api.verifySp1(A, V, put(PA, 100 + at, none)), api.verifyRisc0(B, V, put(PB, 4 + at, none))], ['groth16_a', 'groth16_b']);

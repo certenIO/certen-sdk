@@ -30,19 +30,19 @@ export function rlp(b: Uint8Array): Rlp {
     throw e;
   }
 }
-export function rlpList(b: Uint8Array): Rlp[] {
-  const v = rlp(b);
+export function items(v: Rlp | undefined): Rlp[] {
   form(Array.isArray(v), 'not a list');
   return v;
 }
+export const rlpList = (b: Uint8Array): Rlp[] => items(rlp(b));
 export function str(v: Rlp | undefined, length?: number): Uint8Array {
   form(v instanceof Uint8Array && (length === undefined || v.length === length), 'not a string of the right length');
   return v;
 }
-/** An integer in its shortest form, at most `limit`. */
-export function uint(v: Rlp | undefined, bits = 64): bigint {
+/** An integer in its shortest form, of at most `size` bytes. */
+export function uint(v: Rlp | undefined, size = 8): bigint {
   const b = str(v);
-  form(b[0] !== 0 && b.length <= bits / 8, 'not an integer of this width in its shortest form');
+  form(b[0] !== 0 && b.length <= size, 'not an integer of this width in its shortest form');
   return big(b);
 }
 
@@ -80,11 +80,11 @@ export class Nodes {
       return null;
     }
   }
-  private load(h: Hex): Rlp {
+  private load(h: Hex): Rlp[] {
     const raw = this.all.get(h);
     if (raw === undefined) throw new MissingNode(h);
     this.used.add(h);
-    return rlp(raw);
+    return rlpList(raw);
   }
   /** The value at a key, or null when the trie proves that there is none. */
   get(root: Hex, key: Uint8Array): Uint8Array | null {
@@ -92,7 +92,7 @@ export class Nodes {
     let left = nibbles(key);
     let node = this.load(root);
     for (;;) {
-      form(Array.isArray(node) && (node.length === 2 || node.length === 17), 'not a node of a trie');
+      form(node.length === 2 || node.length === 17, 'not a node of a trie');
       let next: Rlp;
       if (node.length === 17) {
         if (left.length === 0) {
@@ -103,7 +103,7 @@ export class Nodes {
         left = left.slice(1);
       } else {
         const p = nibbles(str(node[0]));
-        form(p.length > 0 && p[0]! <= 3 && (p[0]! % 2 === 1 || p[1] === 0), 'the path of a node');
+        form(p[0]! <= 3 && (p[0]! % 2 === 1 || p[1] === 0), 'the path of a node');
         const path = p.slice(p[0]! % 2 === 1 ? 1 : 2);
         const here = path.every((x, i) => x === left[i]);
         if (p[0]! >= 2) {

@@ -8,11 +8,12 @@ import ts from 'typescript';
 export const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CASES = 'test/helpers/groth16-cases.ts';
 const ZKEV = 'test/helpers/zkev-cases.ts';
-const BESIDE = ['src/s6/rlp.ts', CASES, ZKEV, 'test/helpers/zkev-byte-cases.ts', 'test/helpers/zkev-files.ts', 'test/helpers/derivation-cases.ts'];
+const BESIDE = ['src/s6/rlp.ts', CASES, ZKEV, 'test/helpers/zkev-byte-cases.ts', 'test/helpers/zkev-run-cases.ts', 'test/helpers/zkev-files.ts', 'test/helpers/derivation-cases.ts'];
 export const sources = readdirSync(join(root, 'src/zk'), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts')).map((f) => 'src/zk/' + f.replaceAll('\\', '/'));
 export const read = (f) => readFileSync(join(root, f), 'utf8');
 
-const compiled = {};
+/** The text of each compiled file. A run hands it to its workers, so that nobody has to keep his hands off the sources meanwhile. */
+export const compiled = {};
 const compile = (f, text) => ts.transpileModule(text, { fileName: join(root, f), compilerOptions: { target: 'ES2022', module: 'ESNext', inlineSourceMap: true, inlineSources: true } }).outputText;
 /** texts: other text for some files. Returns the folder. */
 export function build(name, texts = {}) {
