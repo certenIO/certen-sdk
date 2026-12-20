@@ -63,24 +63,23 @@ function files(load: Load, prove: Prove, kept: Map<string, any>): Case[] {
 // ---- the block that ends a leg for good, on a chain with epochs of its own
 
 /** The rule alone, with blocks that are given by their numbers, times and epochs (as C07 has them). */
-function ends(load: Load): Case[] {
+export function judgeEnds(v: any): string {
   const block = ([number, hash, parent, timestamp, epoch]: [number, string, string, number, number]) => ({ number: BigInt(number), hash, parent, timestamp: BigInt(timestamp), epoch: BigInt(epoch) });
-  return load('test/fixtures/zk/ends-vectors.json').map((v: any): Case => ({ name: v.name, want: `${v.expect.verdict} ${v.expect.reason}`, got: () => {
-    const [D, S] = [block(v.block), new Session()];
-    const created = { number: BigInt(v.created), hash: v.created === v.block[0] ? D.hash : 'created' };
-    const life: Life = v.leftAt ? { epochs: [ZERO, word(1)], sets: [[], []], blocks: [created, { number: BigInt(v.leftAt), hash: 'left' }], before: Number(v.leftAt < v.block[0]) }
-      : { epochs: [ZERO], sets: [[]], blocks: [created], before: 0 };
-    const dead: Dead = { chain: 2017n, leg: { epoch: v.leftAt ? ZERO : word(9), notAfter: BigInt(v.notAfter), afterTx: ZERO }, time: BigInt(v.time), D, parentTime: BigInt(v.parentTime), reason: v.reason, afterRan: false };
-    const r = said(() => {
-      checkTimes(dead);
-      need(D.timestamp >= dead.time, 'before_leg');
-      checkReason(dead, life);
-      checkEnds(v.ends && { before: v.ends.before.map(block), after: v.ends.after.map(block) }, dead, life, S);
-      return 'held';
-    });
-    return r !== 'held' ? `${r}` : S.missing.length > 0 ? 'unverifiable ' + S.missing[0]!.reason : 'verified null';
-  } }));
+  const [D, S] = [block(v.block), new Session()];
+  const created = { number: BigInt(v.created), hash: v.created === v.block[0] ? D.hash : 'created' };
+  const life: Life = v.leftAt ? { epochs: [ZERO, word(1)], sets: [[], []], blocks: [created, { number: BigInt(v.leftAt), hash: 'left' }], before: Number(v.leftAt < v.block[0]) }
+    : { epochs: [ZERO], sets: [[]], blocks: [created], before: 0 };
+  const dead: Dead = { chain: 2017n, leg: { epoch: v.leftAt ? ZERO : word(9), notAfter: BigInt(v.notAfter), afterTx: ZERO }, time: BigInt(v.time), D, parentTime: BigInt(v.parentTime), reason: v.reason, afterRan: false };
+  const r = said(() => {
+    checkTimes(dead);
+    need(D.timestamp >= dead.time, 'before_leg');
+    checkReason(dead, life);
+    checkEnds(v.ends && { before: v.ends.before.map(block), after: v.ends.after.map(block) }, dead, life, S);
+    return 'held';
+  });
+  return r !== 'held' ? `${r}` : S.missing.length > 0 ? 'unverifiable ' + S.missing[0]!.reason : 'verified null';
 }
+const ends = (load: Load): Case[] => load('test/fixtures/zk/ends-vectors.json').map((v: any): Case => ({ name: v.name, want: `${v.expect.verdict} ${v.expect.reason}`, got: () => judgeEnds(v) }));
 
 // ---- DerivationV1
 

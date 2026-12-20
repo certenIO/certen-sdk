@@ -17,8 +17,5 @@ const once = (a, b, programs) => {
 };
 const files = await zkevCasesOf(out, once);
 test('every case of zkev/1', () => {
-  for (const c of files) {
-    const got = c.got();
-    if (got !== 'NotThisOutcome') deepEqual(got, c.want, c.name);
-  }
+  for (const c of files) deepEqual(c.got(), c.want, c.name);
 });

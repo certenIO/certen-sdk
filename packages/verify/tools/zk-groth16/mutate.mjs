@@ -19,7 +19,7 @@ const SWAP = { [K.EqualsEqualsEqualsToken]: ['!=='], [K.ExclamationEqualsEqualsT
   [K.PlusEqualsToken]: ['-='], [K.MinusEqualsToken]: ['+='] };
 const CALLS = { every: 'some', some: 'every', subarray: null, reverse: null, negate: null };
 /** Which argument of a call is only words for people. */
-const WORDS = { need: 2, form: 1, 'S.ok': 1, 'S.unverifiable': 2, included: 1, readHeader: 1, named: 1, ofChain: 2, Nodes: 1, bothProofs: 6, CORE: 1, ADDITION: 1, SEGMENT: 1, ACCOUNT: 1, LIST: 1, shape: 1 };
+const WORDS = { need: 2, form: 1, 'S.ok': 1, 'S.unverifiable': 2, included: 1, readHeader: 1, named: 1, kernelLog: 1,  ofChain: 2, Nodes: 1, bothProofs: 6, CORE: 1, ADDITION: 1, SEGMENT: 1, ACCOUNT: 1, LIST: 1, shape: 1 };
 
 function mutants(file) {
   const text = read(file);
@@ -90,7 +90,6 @@ if (!isMainThread) {
     try {
       const out = build(name, { [file]: text });
       const all = zkev ? await zkevCasesOf(out, await proving(out, memo.proofs), kept) : await casesOf(out);
-      for (const c of all) if (memo.later.includes(c.name)) c.want = 'NotThisOutcome';
       const last = /^bit in byte|as the contract$/; // the many that look alike
       const byName = new Map(all.map((c) => [c.name, c]));
       const order = new Set([...front.map((x) => byName.get(x)).filter(Boolean), ...all.filter((x) => !last.test(x.name)), ...all]);
@@ -121,15 +120,11 @@ if (args.includes('--list')) {
   process.exit(0);
 }
 const run = `${process.pid}`; // a folder for this run only: two runs at once must not write over each other
-const memo = { proofs: {}, later: [] };
+const memo = { proofs: {} };
 { // the code as it stands has to pass, or every mutant would count as killed. The sources may change while this runs
   const out = build('unchanged-' + run);
   const all = zkev ? await zkevCasesOf(out, await proving(out, memo.proofs)) : await casesOf(out);
-  for (const c of all) {
-    const got = c.got();
-    if (zkev && got === 'NotThisOutcome') memo.later.push(c.name);
-    else deepStrictEqual(got, c.want, c.name);
-  }
+  for (const c of all) deepStrictEqual(c.got(), c.want, c.name);
   rmSync(out, { recursive: true, force: true });
 }
 const still = new Set(sources.flatMap(mutants).map(nameOf));
