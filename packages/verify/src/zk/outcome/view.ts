@@ -111,10 +111,9 @@ function changesBefore(logs: readonly Log[], kernel: Hex): ({ add: Hex; codeHash
 }
 /** 9.3: one receipt for each CONTROL that the file names. all: nothing is missing that could name another one. -> the leaf of each, by its hash */
 export function checkControls(files: readonly AdditionOf<'control'>[], wanted: readonly Step[], f: LegFacts, all: boolean, S: Session): Map<Hex, Hex> {
-  const where = 'the receipt of a CONTROL';
   const have = new Map<Hex, Found & { changes: object[] }>();
   for (const { event } of files) {
-    const x = kernelLog(event, where, 'control_receipt', EVENT.control, 3, f);
+    const x = kernelLog(event, 'the receipt of a CONTROL', 'control_receipt', EVENT.control, 3, f);
     need(!have.has(x.log.topics[1]!), 'control_receipt', 'two files for one CONTROL');
     have.set(x.log.topics[1]!, { ...x, changes: changesBefore(x.logs.slice(0, event.logIndex), f.leg.kernel) });
   }
@@ -192,9 +191,9 @@ export function checkAnchored(v: View, p: ProofFacts, row: Row, f: LegFacts, S: 
   const base = recordBase(f.intent.hash);
   const rec = recordHead(v, row, f.intent.hash, S);
   const code = look(v, S, 'anchor_state', (st) => codeOf(st, row.anchor));
-  const [account, commitment, id] = rec?.exists === false ? [null, null, null] : [0n, 1n, 2n].map((i) => look(v, S, 'anchor_state', (st) => st.slot(row.anchor, plus(base, i)))) as [Hex | null, Hex | null, Hex | null];
   need(fits(code, row.anchorCodeHash), 'anchor_code');
   need(rec?.exists !== false, 'anchor_record', 'none');
+  const [account, commitment, id] = [0n, 1n, 2n].map((i) => look(v, S, 'anchor_state', (st) => st.slot(row.anchor, plus(base, i)))) as [Hex | null, Hex | null, Hex | null];
   const { pv } = p;
   need(fits(account, pv[7]!) && fits(commitment, pv[9]!) && fits(id, f.accountId), 'anchor_record', 'account or commitment');
   if (rec !== null) {
@@ -206,7 +205,7 @@ export function checkAnchored(v: View, p: ProofFacts, row: Row, f: LegFacts, S: 
   const lc = row.lightClient;
   const client = look(v, S, 'header_state', (st) => codeOf(st, lc));
   const heights = p.heights.map(([h]) => h);
-  const held = new Map([...heights].sort((a, b) => (a < b ? -1 : 1)).map((h) => {
+  const held = new Map(heights.map((h) => {
     const at = keccak(unhex(join(word(h), word(3))));
     const slot = (i: bigint): Hex | null => look(v, S, 'header_state', (st) => st.slot(lc, plus(at, i)));
     const hash = slot(0n);

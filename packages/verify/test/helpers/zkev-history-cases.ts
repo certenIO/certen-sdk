@@ -2,12 +2,14 @@
 import { sha256, word, ZERO, type Hex } from '../../src/zk/bytes.js';
 import { canonical } from '../../src/zk/json.js';
 import { allOurs, born, checkEnds, checkReason, checkTimes, isIn, NOBODY, replay, type Dead, type Life, type Member } from '../../src/zk/outcome/history.js';
-import { checkHistory } from '../../src/zk/outcome/view.js';
+import { checkAfter, checkAnchored, checkControls, checkHistory, checkUnused } from '../../src/zk/outcome/view.js';
 import { checkReleaseList } from '../../src/zk/release.js';
 import { verifyZkev } from '../../src/zk/run.js';
 import { Session } from '../../src/zk/session.js';
 import type { Prove } from '../../src/zk/statement/steps.js';
-import { readHeader } from '../../src/zk/target/block.js';
+import { EVENT, readHeader } from '../../src/zk/target/block.js';
+import { MissingNode } from '../../src/zk/target/trie.js';
+import { at, blockOf, callOf, receiptOf, type TestLog } from './zkev-byte-cases.js';
 import { said, type Case } from './zkev-cases.js';
 import { fileVectors } from './zkev-files.js';
 
@@ -72,6 +74,72 @@ export function historyCases(load: (path: string) => any, prove: Prove, kept: Ma
     }
     return 'it went on';
   });
+
+  // ---- receipts of CONTROLs
+  const kernel = who(1);
+  const facts: any = { chain: 84532n, leg: { kernel, kind: 1, afterTx: word(70) }, leaf: word(71), intent: { hash: word(72) }, accountId: word(73) };
+  const [epoch, salt] = [word(80), word(81)];
+  const applied = (txHash: Hex): TestLog => ({ address: kernel, topics: [EVENT.control, txHash, word(9)], data: word(82) + epoch.slice(2) });
+  const change = (event: Hex, m: Member, data = '0x'): TestLog => ({ address: kernel, topics: [event, word(m[0])], data });
+  /** a file for the last of these logs, and the CONTROL as a core names it */
+  const receipt = (logs: TestLog[], changes: any[], txHash = word(60), number = 5): [file: any, wanted: any] => {
+    const event = { ...blockOf(callOf(kernel, `0x${String(number).padStart(2, '0')}`, 84532), receiptOf(2, logs), at(BigInt(number), 500n)), logIndex: logs.length - 1 };
+    const { hash } = readHeader(event.header, 'x');
+    return [{ event }, { control: { blockHash: hash, blockNumber: String(number), changes, salt, txHash }, epoch }];
+  };
+  const controls = (...list: [any, any][]): unknown => checkControls(list.map(([f]) => f).filter(Boolean), list.map(([, w]) => w).filter(Boolean), facts, true, new Session()).size;
+  const invalid = 'refused control_receipt';
+  add('the changes of a CONTROL', 1, () => controls(receipt([change(EVENT.added, A, A[1]), change(EVENT.removed, B), applied(word(60))], [plus(A), minus(B)])));
+  for (const [name, event] of [['the creation', EVENT.created], ['another CONTROL', EVENT.control]] as const) {
+    const logs = [change(EVENT.added, A, A[1]), { address: kernel, topics: [event], data: '0x' as Hex }, change(EVENT.added, B, B[1]), applied(word(60))];
+    add(`changes before ${name} in the same transaction are not those of the CONTROL`, [1, invalid], () => [[plus(B)], [plus(A), plus(B)]].map((c) => said(() => controls(receipt(logs, c)))));
+  }
+  add('a removal with data', invalid, () => controls(receipt([change(EVENT.removed, B, '0x01'), applied(word(60))], [minus(B)])));
+  add('two files for one CONTROL', invalid, () => controls(receipt([applied(word(60))], []), [receipt([applied(word(60))], [])[0], null]));
+  add('a file for each of two CONTROLs', 2, () => controls(receipt([applied(word(60))], []), receipt([applied(word(61))], [], word(61), 6)));
+  add('the name of the check when a file is missing', ['control_receipt control_receipt_missing'], () => {
+    const S = new Session();
+    checkControls([], [receipt([applied(word(60))], [])[1]], facts, true, S);
+    return S.checks.map((c) => `${c.id} ${c.reason}`);
+  });
+
+  // ---- the state, with a stand-in for its trie: slots by account and key
+  const viewOf = (later: any, slot: (account: Hex, key: Hex) => Hex, account: (a: Hex) => any = () => null): any =>
+    ({ W: block(9), ends: null, later: { epochs: [], afterRun: null, legRun: null, proofs: [], ...later }, whole: true, state: { slot, account } });
+  const gone = (): never => { throw new MissingNode('x'); };
+  add('a CONTROL with the same hash says nothing about a leg that is none', undefined, () => checkUnused(viewOf({}, gone), { used: ZERO } as any, facts, new Map([[facts.intent.hash, facts.leaf]]), new Session()));
+  add('what a later run of the same hash is to the answer', ['a later run of the same hash'], () => {
+    const S = new Session();
+    const ran: TestLog = { address: kernel, topics: [EVENT.executed, facts.intent.hash, word(9)], data: word(74) };
+    const legRun = { ...blockOf(callOf(kernel, '0x01', 84532), receiptOf(2, [ran]), at(8n, 500n)), logIndex: 0 };
+    checkUnused(viewOf({ legRun }, gone), { used: word(1) } as any, facts, new Map(), S);
+    return S.blocks.map((b) => b.role);
+  });
+  add('the name of the check when the slot of afterTx is missing', ['after_tx state'], () => {
+    const S = new Session();
+    checkAfter({ reason: 'window_passed', afterRun: null } as any, [viewOf({}, gone)], facts, block(9) as any, S);
+    return S.checks.map((c) => `${c.id} ${c.reason}`);
+  });
+  /** A record with every byte in use, and the header that the proof leads to. change: slots by the number of the read */
+  const anchored = (o: { flags?: bigint; exists?: number; slot?: (n: number) => Hex | null; account?: (a: Hex) => any } = {}) => (): unknown => {
+    const [height, index, executor] = [0x8182838485868788n, 0x9192939495969798n, 0xa1a2a3a4n];
+    const pv: any[] = Array(13).fill(ZERO);
+    Object.assign(pv, { 3: word(height), 7: word(7), 9: word(8), 10: word(index), 11: word(executor), 12: word(0xb0000002n) });
+    const head = word((BigInt(o.exists ?? 1) << 192n) | (executor << 160n) | ((o.flags ?? 0xb0000002n) << 128n) | (index << 64n) | height);
+    const slots = [head, word(7), word(8), facts.accountId, word(1), word(2), word((6n << 64n) | 5n)]; // in the order in which they are read
+    const row: any = { anchor: who(5), anchorCodeHash: word(5), lightClient: who(6), lightClientCodeHash: word(6) };
+    let n = 0;
+    const v = viewOf({}, () => { const i = n++; return (o.slot ?? (() => null))(i) ?? slots[i]!; }, o.account ?? ((a) => ({ code: word(a === who(5) ? 5 : 6) })));
+    const S = new Session();
+    checkAnchored(v, { pv, heights: [[height, null]], heads: new Map([[height, { hash: word(1), next: word(2), seconds: 5n, nanos: 6n }]]) } as any, row, facts, S);
+    return S.checks.map((c) => `${c.id} ${c.reason}`);
+  };
+  add('a record with every byte in use', ['anchored null'], anchored());
+  add('the two flags that a later call may set', [['anchored null'], ['anchored null'], 'refused anchor_record', 'refused anchor_record'], () => [0xb0000003n, 0xb0000012n, 0xb0000006n, 0xb0000000n].map((flags) => said(anchored({ flags }))));
+  add('no record: nobody asks for the rest of it', 'refused anchor_record', anchored({ exists: 0, slot: (n) => (n === 0 ? null : gone()) }));
+  add('the names of the checks when nothing is there', ['anchor_state state', 'header_state state'], () => [...new Set(anchored({ slot: gone, account: gone })() as string[])]);
+  add('when only the code of the anchor is missing', ['anchor_state state'], anchored({ account: (a) => (a === who(5) ? gone() : { code: word(6) }) }));
+  add('when only its record is missing', ['anchor_state state'], anchored({ slot: (n) => (n === 0 ? gone() : null) }));
 
   // ---- what the answer says of itself
   const { bytesOf, listOf, vectors } = fileVectors(load, kept);

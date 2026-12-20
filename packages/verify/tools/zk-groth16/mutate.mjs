@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Mutation testing of src/zk (OV standard V11): of groth16 with test/helpers/groth16-cases.ts, or with --part zkev of all the rest with zkev-cases.ts. Every operator, condition, number, text, call and list element of the code is changed, one at a
+// Mutation testing of src/zk (OV standard V11): of groth16 with test/helpers/groth16-cases.ts, with --part zkev of the rest with zkev-cases.ts, or with --part door of finality.ts and index.ts with zkev-door-cases.ts. Every operator, condition, number, text, call and list element of the code is changed, one at a
 // time (of && and || each side is also taken out), and the cases have to notice. pins.ts is left out: tools/check-pins.mjs compares it with its sources byte for byte.
-//   node tools/zk-groth16/mutate.mjs [--part zkev] [--jobs 1] [--only <text>] [--out result.json] [--since result.json]   since: not again what was killed there
+//   node tools/zk-groth16/mutate.mjs [--part zkev|door] [--jobs 1] [--only <text>] [--out result.json] [--since result.json]   since: not again what was killed there
 // A mutant that nothing notices has to stand in equivalents.json with the reason why it changes no answer. Exit 1 for any other, and for a stale entry.
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { deepStrictEqual } from 'node:assert';
@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import ts from 'typescript';
-import { build, casesOf, compiled, read, root, sources, zkevCasesOf } from './build.mjs';
+import { build, casesOf, compiled, doorCasesOf, read, root, sources, zkevCasesOf } from './build.mjs';
 
 const K = ts.SyntaxKind;
 const SWAP = { [K.EqualsEqualsEqualsToken]: ['!=='], [K.ExclamationEqualsEqualsToken]: ['==='], [K.LessThanToken]: ['<=', '>='], [K.LessThanEqualsToken]: ['<', '>'],
@@ -19,7 +19,7 @@ const SWAP = { [K.EqualsEqualsEqualsToken]: ['!=='], [K.ExclamationEqualsEqualsT
   [K.PlusEqualsToken]: ['-='], [K.MinusEqualsToken]: ['+='] };
 const CALLS = { every: 'some', some: 'every', subarray: null, reverse: null, negate: null };
 /** Which argument of a call is only words for people. */
-const WORDS = { need: 2, form: 1, 'S.ok': 1, 'S.unverifiable': 2, included: 1, readHeader: 1, named: 1, kernelLog: 1,  ofChain: 2, Nodes: 1, bothProofs: 6, CORE: 1, ADDITION: 1, SEGMENT: 1, ACCOUNT: 1, LIST: 1, shape: 1 };
+const WORDS = { need: 2, form: 1, 'S.ok': 1, 'S.unverifiable': 2, included: 1, readHeader: 1, named: 1, kernelLog: 1,  ofChain: 2, Nodes: 1, bothProofs: 6,  CORE: 1, ADDITION: 1, SEGMENT: 1, ACCOUNT: 1, LIST: 1, shape: 1 };
 
 function mutants(file) {
   const text = read(file);
@@ -60,7 +60,12 @@ function mutants(file) {
 const args = process.argv.slice(2);
 const opt = (n, d) => (args.includes(n) ? args[args.indexOf(n) + 1] : d);
 
-const zkev = opt('--part', 'groth16') === 'zkev';
+const part = opt('--part', 'groth16');
+const zkev = part !== 'groth16';
+const AT_THE_DOOR = ['src/zk/finality.ts', 'src/zk/index.ts'];
+/** The spoken list is compared with its source by a test, byte for byte. */
+const partOf = (f) => (f.startsWith('src/zk/groth16/') ? 'groth16' : AT_THE_DOOR.includes(f) ? 'door' : f.endsWith('/release-list.ts') ? '' : 'zkev');
+const ours = part === 'door' ? doorCasesOf : zkevCasesOf;
 const digest = (a, b, programs) => {
   const h = createHash('sha256');
   for (const x of [a.program, a.publicValues, a.proof, b.program, b.publicValues, b.proof, ...programs.flat()]) h.update(x === null ? '-' : `${x.length} `).update(x ?? '');
@@ -88,8 +93,8 @@ if (!isMainThread) {
     const name = `mutant-${run}-${id}-${n++}-${Date.now()}`;
     let said = 'KILLED the module does not load';
     try {
-      const out = build(name, { [file]: text });
-      const all = zkev ? await zkevCasesOf(out, await proving(out, memo.proofs), kept) : await casesOf(out);
+      const out = build(name, { [file]: text }, part === 'door');
+      const all = zkev ? await ours(out, await proving(out, memo.proofs), kept) : await casesOf(out);
       const last = /^bit in byte|as the contract$/; // the many that look alike
       const byName = new Map(all.map((c) => [c.name, c]));
       const order = new Set([...front.map((x) => byName.get(x)).filter(Boolean), ...all.filter((x) => !last.test(x.name)), ...all]);
@@ -114,7 +119,7 @@ const earlier = opt('--since', '') ? JSON.parse(readFileSync(opt('--since', ''),
 const open = new Set(earlier.filter((r) => r.status !== 'killed').map(nameOf)); // two mutants can have one name
 const before = earlier.filter((r) => r.status === 'killed' && !open.has(nameOf(r)));
 const done = new Set(before.map(nameOf));
-const todo = sources.filter((f) => f.startsWith('src/zk/groth16/') !== zkev && !f.endsWith('/pins.ts')).flatMap(mutants).filter((m) => `${m.file}:${m.line} ${m.what}`.includes(only) && !done.has(nameOf(m)));
+const todo = sources.filter((f) => partOf(f) === part && !f.endsWith('/pins.ts')).flatMap(mutants).filter((m) => `${m.file}:${m.line} ${m.what}`.includes(only) && !done.has(nameOf(m)));
 if (args.includes('--list')) {
   console.log(JSON.stringify(todo.map(({ text: _, ...m }) => m)));
   process.exit(0);
@@ -122,8 +127,8 @@ if (args.includes('--list')) {
 const run = `${process.pid}`; // a folder for this run only: two runs at once must not write over each other
 const memo = { proofs: {} };
 { // the code as it stands has to pass, or every mutant would count as killed. The sources may change while this runs
-  const out = build('unchanged-' + run);
-  const all = zkev ? await zkevCasesOf(out, await proving(out, memo.proofs)) : await casesOf(out);
+  const out = build('unchanged-' + run, {}, part === 'door');
+  const all = zkev ? await ours(out, await proving(out, memo.proofs)) : await casesOf(out);
   for (const c of all) deepStrictEqual(c.got(), c.want, c.name);
   rmSync(out, { recursive: true, force: true });
 }
