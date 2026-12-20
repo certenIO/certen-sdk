@@ -126,6 +126,7 @@ export function checkControls(files: readonly AdditionOf<'control'>[], wanted: r
       continue;
     }
     need(got.block.hash === x.blockHash && got.block.number === BigInt(x.blockNumber), 'control_receipt', 'from another block than the core names');
+    S.restsOn('a CONTROL', got.block);
     need(hex(got.log.data.subarray(32)) === epoch, 'control_receipt', 'the CONTROL leads to another epoch');
     need(canonicalText(got.changes) === canonicalText(x.changes), 'control_receipt', 'other changes of the verifiers, or in another order');
     leaves.set(x.txHash, hex(got.log.data.subarray(0, 32)));

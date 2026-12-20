@@ -36,10 +36,10 @@ export function fileVectors(load: Load, kept = new Map<string, any>()): { vector
 }
 
 /** The stand-in for a finality module that a vector names: it takes exactly the proofs of its table. */
-export const standIn = (table: any[] | null) => (table === null ? null : (evidence: Uint8Array, chainId: bigint, number: bigint, hash: string, level: number) => {
+export const standIn = (table: any[] | null) => (table === null ? null : (evidence: Uint8Array, chainId: bigint, { number, hash }: { number: bigint; hash: string }, level: number) => {
   const p = table.find((x) => x.evidence === '0x' + Buffer.from(evidence).toString('hex'));
-  if (p === undefined) return { holds: null } as const;
-  return p.chainId === String(chainId) && p.number === String(number) && p.hash === hash && p.level === level ? { holds: true } as const : { holds: false, why: 'it proves something else' } as const;
+  if (p === undefined) return { holds: null, why: 'not in the table' } as const;
+  return p.chainId === String(chainId) && p.number === String(number) && p.hash === hash && p.level === level ? { holds: true, restsOn: 'the table' } as const : { holds: false, why: 'it proves something else' } as const;
 });
 
 /** The parts of a verdict that a vector fixes. The first sentence for people is not built yet, so it is left out on both sides. */

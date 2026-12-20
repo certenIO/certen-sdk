@@ -14,12 +14,12 @@ import { allOurs, born, checkEnds, checkReason, checkTimes, replay, type Dead, t
 import { checkAfter, checkAnchored, checkControls, checkCreated, checkHistory, checkRecords, checkUnused, kernelCode, openView, shownMembers, type View } from './outcome/view.js';
 import { EVENT, included, ofChain, readHeader, RecordsFile, type Header } from './target/block.js';
 
-/** What a finality module says: the proof holds, it does not, or this verifier has no rule or no pins for such a proof. */
-export type Finality = (evidence: Uint8Array, chainId: bigint, number: bigint, hash: Hex, level: 2 | 3) => { holds: true } | { holds: false; why: string } | { holds: null };
+/** What a finality module says: the proof holds, it does not, or this verifier has no rule or no pins for such a proof. header: null when the file does not show it. */
+export type Finality = (evidence: Uint8Array, chainId: bigint, block: { number: bigint; hash: Hex; header: Uint8Array | null }, level: 2 | 3) => { holds: true; restsOn: string } | { holds: false; why: string } | { holds: null; why: string };
 export interface Options {
   /** Blocks that the caller vouches for. */
-  trustedBlocks?: readonly { chainId: string; hash: Hex }[];
-  require?: readonly ('proven' | 'authority' | 'finality:2' | 'finality:3')[];
+  trustedBlocks?: readonly { chainId: string; hash: Hex }[] | undefined;
+  require?: readonly ('proven' | 'authority' | 'finality:2' | 'finality:3')[] | undefined;
   finality?: Finality | null;
   /** Segment files beside the evidence, by name. */
   segments?: ReadonlyMap<Hex, Uint8Array>;
@@ -33,6 +33,7 @@ export interface Verdict {
   detail: string | null;
   evidenceHash: Hex | null;
   evidenceSize: string | null;
+  release: { id: string; sha256: Hex } | null;
   /** null: nobody can say, as long as one block of the answer may be made up */
   intentProven: boolean | null;
   actionKey: { chainId: string; kernel: Hex; kind: number; legIndex: number; txHash: Hex } | null;
@@ -40,6 +41,8 @@ export interface Verdict {
   effects: { declaration: null; verdict: string; which: never[]; why: null } | null;
   block: { basis: Basis; level: number };
   blocks: { role: string; number: string; hash: Hex; basis: Basis; level: number }[];
+  /** the finality proofs that hold, and what each rests on */
+  finality: { block: Hex; level: 2 | 3; restsOn: string }[];
   checks: Check[];
   trust: string[];
   notShown: string[];
@@ -148,16 +151,19 @@ function checkNotRun(core: Core, files: Files, f: LegFacts, D: Header, parent: H
 }
 
 /** 9.1 and 1.1: what speaks for each block that the answer rests on. */
-function checkBlocks(additions: readonly AdditionOf<'finality'>[], chain: string, o: Options, S: Session): Verdict['blocks'] {
+function checkBlocks(additions: readonly AdditionOf<'finality'>[], chain: string, o: Options, S: Session): Pick<Verdict, 'blocks' | 'finality'> {
+  const finality: Verdict['finality'] = [];
   const final = new Map<Hex, number>();
-  const unjudged = new Set<Hex>();
+  const unjudged = new Map<Hex, string>();
   for (const a of additions) {
     const h = S.blocks.find((x) => x.block.hash === a.block)?.block;
     need(h !== undefined, 'finality_invalid', 'for a block that the answer does not rest on');
     need(a.level === 2 || a.level === 3, 'finality_invalid', 'level');
-    const said = o.finality?.(unhex(a.evidence), BigInt(chain), h.number, h.hash, a.level) ?? { holds: null };
-    if (said.holds === true) final.set(h.hash, Math.max(a.level, final.get(h.hash) ?? a.level));
-    else if (said.holds === null) unjudged.add(h.hash); // that says nothing about the file
+    const said = o.finality?.(unhex(a.evidence), BigInt(chain), { number: h.number, hash: h.hash, header: h.raw === undefined ? null : unhex(h.raw) }, a.level) ?? { holds: null, why: 'no finality module' };
+    if (said.holds === true) {
+      finality.push({ block: h.hash, level: a.level, restsOn: said.restsOn });
+      final.set(h.hash, Math.max(a.level, final.get(h.hash) ?? a.level));
+    } else if (said.holds === null) unjudged.set(h.hash, said.why); // that says nothing about the file
     else throw new Refusal('finality_invalid', said.why);
   }
   const trusted = o.trustedBlocks ?? [];
@@ -170,10 +176,10 @@ function checkBlocks(additions: readonly AdditionOf<'finality'>[], chain: string
   if (unjudged.size > 0) S.notShown.add('finality_not_judged');
   for (const b of [...blocks].reverse()) {
     if (b.basis !== 'none') continue;
-    if (unjudged.has(b.hash)) S.unverifiable('finality', 'finality_not_judged', `this verifier cannot judge the finality proof of block ${b.number} (${b.role})`, true);
+    if (unjudged.has(b.hash)) S.unverifiable('finality', 'finality_not_judged', `this verifier cannot judge the finality proof of block ${b.number} (${b.role}): ${unjudged.get(b.hash)}`, true);
     else S.unverifiable('block_authentication', 'block_authentication', `nothing shows that block ${b.number} is on the chain (${b.role})`, true);
   }
-  return blocks;
+  return { blocks, finality };
 }
 
 /** Names of missing parts that only make the answer weaker: what the file shows is told all the same. */
@@ -185,7 +191,7 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
   const prove = o.prove ?? verifyBothStacks;
   let evidence: Uint8Array | null = null;
   /** what the file shows, once nothing in it is wrong */
-  let facts: Pick<Verdict, 'actionKey' | 'blocks' | 'effects'> & { outcome: NonNullable<Verdict['outcome']> } | null = null;
+  let facts: Pick<Verdict, 'actionKey' | 'blocks' | 'effects' | 'finality'> & { outcome: NonNullable<Verdict['outcome']> } | null = null;
   let [verdict, reason, detail]: [Verdict['verdict'], string | null, string | null] = ['verified', null, null];
   try {
     const { core, files, segments } = open(raw, S, (b) => (evidence = b));
@@ -235,7 +241,7 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
     }
     // then nothing is told, so the answer below never says "no effect" for such a release
     if (ran && f.release.effectAsserter !== null) S.unverifiable('effects', 'effects_format', 'this version cannot read effect declarations');
-    const blocks = checkBlocks(files.finality, ref.chainId, o, S);
+    const { blocks, finality } = checkBlocks(files.finality, ref.chainId, o, S);
     if (blocks.some((b) => b.basis === 'caller')) S.trust.add('block_from_caller');
     const level = Math.min(...blocks.map((b) => b.level));
     for (const r of o.require ?? []) {
@@ -248,7 +254,7 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
     const first = S.missing[0];
     if (first !== undefined) [verdict, reason, detail] = ['unverifiable', first.reason, first.detail];
     facts = {
-      actionKey: { chainId: ref.chainId, kernel: ref.kernel, kind: ref.kind, legIndex: ref.legIndex, txHash: ref.txHash }, blocks,
+      actionKey: { chainId: ref.chainId, kernel: ref.kernel, kind: ref.kind, legIndex: ref.legIndex, txHash: ref.txHash }, blocks, finality,
       effects: { declaration: null, verdict: ran ? 'no_effect_declared' : 'not_executed', which: [], why: null },
       outcome: { authorization: auth.status, block: { hash: D.hash, number: String(D.number), timestamp: String(D.timestamp) }, leaf: f.leaf, reason: out.reason, status: out.status, transaction: run && run.transaction },
     };
@@ -262,10 +268,10 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
   const basis: Basis = told === null ? 'none' : (['none', 'caller', 'finality'] as const).find((b) => told.blocks.some((x) => x.basis === b))!;
   const bytes = evidence as Uint8Array | null;
   return {
-    verdict, reason, detail, evidenceHash: bytes && sha256(bytes), evidenceSize: bytes && String(bytes.length),
+    verdict, reason, detail, evidenceHash: bytes && sha256(bytes), evidenceSize: bytes && String(bytes.length), release: S.release,
     intentProven: basis === 'none' ? null : told!.outcome.authorization === 'proven_on_chain',
     actionKey: told && told.actionKey, outcome: told && told.outcome, effects: told && told.effects,
-    block: { basis, level: told === null ? 1 : Math.min(...told.blocks.map((b) => b.level)) }, blocks: facts === null ? [] : facts.blocks,
+    block: { basis, level: told === null ? 1 : Math.min(...told.blocks.map((b) => b.level)) }, blocks: facts === null ? [] : facts.blocks, finality: facts === null ? [] : facts.finality,
     checks: S.checks, trust: [...S.trust].sort(), notShown: [...S.notShown].sort(),
   };
 }

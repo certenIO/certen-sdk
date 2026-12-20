@@ -17,14 +17,14 @@ function named<T>(reason: string, where: string, f: () => T): T {
   }
 }
 
-export interface Header { hash: Hex; parent: Hex; state: Hex; transactions: Hex; receipts: Hex; number: bigint; timestamp: bigint; /** on Adiri only */ epoch: bigint }
+export interface Header { hash: Hex; /** its bytes */ raw: Hex; parent: Hex; state: Hex; transactions: Hex; receipts: Hex; number: bigint; timestamp: bigint; /** on Adiri only */ epoch: bigint }
 export const readHeader = (raw: Hex, where: string): Header => named('header_rlp', where, () => {
   const b = unhex(raw);
   const f = rlpList(b);
   form(f.length <= 32, 'too many fields'); // 15 are read below
   f.forEach((x) => str(x));
   const h = (i: number): Hex => hex(str(f[i], 32));
-  return { hash: keccak(b), parent: h(0), state: h(3), transactions: h(4), receipts: h(5), number: uint(f[8]), timestamp: uint(f[11]), epoch: big(str(f[14], 8).subarray(0, 4)) };
+  return { hash: keccak(b), raw, parent: h(0), state: h(3), transactions: h(4), receipts: h(5), number: uint(f[8]), timestamp: uint(f[11]), epoch: big(str(f[14], 8).subarray(0, 4)) };
 });
 
 export interface Transaction extends Call { hash: Hex; /** null: the envelope carries none */ chainId: bigint | null }

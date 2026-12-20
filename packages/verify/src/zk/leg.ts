@@ -38,6 +38,7 @@ export interface LegFacts {
 /** The release that the core names, the transaction, the leg and the kernel. */
 export function checkLeg(core: Core, list: ReleaseList, S: Session): LegFacts {
   const { leg: ref, kernel: k } = core;
+  S.release = core.release;
   const release = list.releases.find((r) => r.id === core.release.id);
   need(release !== undefined, 'release_unknown', core.release.id);
   need(releaseHash(release) === core.release.sha256, 'release_unknown', `the hash is not that of ${release.id}`);
