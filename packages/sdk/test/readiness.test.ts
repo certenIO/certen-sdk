@@ -525,6 +525,17 @@ describe('kernel accounts', () => {
     expect((await seen({ ...who([K]), kernelBalance: [502, { code: 'BALANCE_UNREADABLE' }] }, { amount: '0.001' })).gas).toMatchObject({ status: 'unknown', code: 'GAS_UNREADABLE' });
     expect((await seen({ ...who([K]), kernelBalance: [200, { balance: 'n/a' }] }, { amount: '0.001' })).gas.status).toBe('unknown');
   });
+  it('on Midnight the account is known by its whole address, and is filled by its own circuit', async () => {
+    const address = `0x${'a1'.repeat(32)}`;
+    const w = {
+      ...who([{ ...K, chain: 'midnight-preview', chain_id: 6436001, address }]), payers: [200, { data: [{ chain_id: 6436001, kernel: `0x${'a1'.repeat(20)}`, address }] }],
+      registry: (url: string) => ({ ...only(url), chains: [chainEntry('midnight-preview', 6436001, { family: 'midnight', kernel: { partitions: ['bvn1'], required: true } })] }),
+    } as World;
+    const s = await seen(w, { chain: 'midnight-preview', amount: '1.5', configuredChains: ['midnight-preview'] });
+    expect([s.account, s.chain.status]).toEqual([address, 'ok']);
+    expect(s.gas).toMatchObject({ status: 'unknown', code: 'GAS_UNREADABLE', fix: { text: expect.stringMatching(/calling the circuit "deposit" of the contract 0xa1.*plain transfer to it is refused.*CERTEN does not deposit/) } });
+    expect((await seen({ ...w, payers: [200, { data: [{ chain_id: 6436001, kernel: `0x${'a1'.repeat(20)}`, address: `0x${'a2'.repeat(32)}` }] }] }, { chain: 'midnight-preview', configuredChains: ['midnight-preview'] })).chain.code).toBe('KERNEL_NOT_REGISTERED');
+  });
   it('auto keeps to the abstract account where there is one, unless the gateway takes nothing else', async () => {
     const both = who([K], { chain_accounts: goodIdentity().chain_accounts, balances: goodIdentity().balances });
     expect((await seen(both)).account).toBeUndefined();

@@ -339,7 +339,7 @@ export class ExecuteResource {
       if (p.fromChain !== 'accumulate' && chainInfo(p.fromChain)?.slug !== chainInfo(p.toChain)?.slug) throw new Error('transfer: a kernel account pays on its own chain, so fromChain is toChain or "accumulate"');
       return this.openKernel(p, {
         legId: 'leg-1', chain: p.toChain, fromAddress: p.fromAddress, toAddress: p.toAddress, amount: p.amount,
-        tokenSymbol: p.tokenSymbol, tokenAddress: p.tokenAddress, tokenDecimals: p.tokenDecimals,
+        tokenSymbol: p.tokenSymbol, tokenAddress: p.tokenAddress, tokenDecimals: p.tokenDecimals, targetKind: p.targetKind,
       }, header);
     }
     if (!p.fromAddress) throw new Error('transfer: fromAddress is required (the identity\'s abstract account on the chain)');

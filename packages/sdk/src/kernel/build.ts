@@ -12,6 +12,9 @@
  * - a window that is already over, longer than 7 days, or inverted; and every other index rule;
  * - batches the kernel itself would always revert (empty batch, more than four ops, an op kind it does not know, a self-call it refuses).
  *
+ * A leg on a Midnight network names its kernel by the full 32-byte address and carries one `payment`, or a `change` of its attestors. Its
+ * kernel is read from the caller's indexer: it must be the released one, and its data account for this kind must be the account written to.
+ *
  * Epoch: for each leg the kernel's `epoch()` is read (eth_call, `latest`) through the caller's reader, AFTER every payload is built and
  * immediately before the index is encoded, so the window between the read and the signature is as short as the caller makes it.
  */
@@ -24,6 +27,13 @@ import {
 } from './wire.js';
 import { keccak256 } from '../execution-proof.js';
 import { bytesToHex, utf8 } from '../bytes.js';
+import { chainInfo } from '../chains.js';
+import { normalizeMidnightAddress } from '../midnight-address.js';
+import {
+  KERNEL_MIDNIGHT_MAX_SHIELDED, decodeKernelMidnightPayload, encodeKernelMidnightPayload, isKernelMidnightChain, midnightKernelWord, midnightRecordId,
+  type KernelMidnightPayload, type KernelMidnightRecord,
+} from './midnight.js';
+import type { KernelMidnightReader } from './midnight-state.js';
 
 /** Default `minGas` when the caller sets none (INTENT_WIRE section 5). */
 export const KERNEL_DEFAULT_MIN_GAS = 50_000n;
@@ -62,8 +72,20 @@ export interface KernelOpInput {
   codeHash?: Hex;
 }
 
+export interface KernelMidnightPaymentInput {
+  /** The recipient's address as its wallet shows it, or 64 hex digits for an unshielded one. */
+  to: string;
+  /** `shielded`: `to` is a shielded address, and `token` a shielded token. A contract cannot be paid. */
+  toKind?: 'user' | 'shielded';
+  /** In the token's base units. */
+  amount: bigint | number | string;
+  /** The token type, 64 hex digits; NIGHT without one. */
+  token?: string;
+}
+
 export interface KernelLegInput {
   chainId: bigint | number | string;
+  /** The kernel's address: 20 bytes on an EVM chain, 32 on a Midnight network. */
   kernel: string;
   /** A payment batch (kind 1 EXECUTE). Exactly one of calls / ops. */
   calls?: KernelCallInput[];
@@ -71,6 +93,10 @@ export interface KernelLegInput {
   ops?: KernelOpInput[];
   /** CONTROL only: the salt (random when absent). */
   salt?: Hex;
+  /** A payment from a Midnight kernel, the only one of the leg. */
+  payment?: KernelMidnightPaymentInput;
+  /** A change of the attestors of a Midnight kernel: at most one record added, up to four changes. Must be the only leg. */
+  change?: { add?: KernelMidnightRecord; remove?: Hex[] };
   /** Zero, or the txHash of an earlier payment on the same kernel that must have run first (K-1.4). */
   afterTx?: Hex;
   notBefore?: bigint | number;
@@ -81,7 +107,10 @@ export interface BuildKernelIntentParams {
   /** The kernel's principal data account (payments) or control data account (verifier changes): the WriteData's principal. */
   principalOrControlUrl: string;
   legs: KernelLegInput[];
-  evm: KernelEvmReader;
+  /** Needed for a leg on an EVM chain. */
+  evm?: KernelEvmReader;
+  /** Needed for a leg on a Midnight network. */
+  midnight?: KernelMidnightReader;
   /** Default false (half the fee). Either is allowed. */
   writeToState?: boolean;
   /** Header metadata (free, not read by validators). */
@@ -109,6 +138,8 @@ export interface KernelIntentLeg extends KernelIndexLeg {
   calls?: KernelIntentCall[];
   ops?: KernelOp[];
   salt?: Hex;
+  /** On a Midnight network: the payload, the kernel's full address in it. `kernel` is then the last 20 bytes of that address. */
+  midnight?: KernelMidnightPayload;
 }
 
 /** A kernel intent ready for review and signing. bigints are bigints; `kernelIntentToJson` makes a JSON-safe copy. */
@@ -194,6 +225,35 @@ function buildOps(ops: KernelOpInput[], where: string): KernelOp[] {
   });
 }
 
+const ZERO20 = '0x' + '00'.repeat(20);
+
+/** The payload of a leg on a Midnight network. */
+function buildMidnight(leg: KernelLegInput, chainId: bigint, where: string): KernelMidnightPayload {
+  if (leg.calls !== undefined || leg.ops !== undefined) fail(KERNEL_ERROR_CODES.build, `${where}: a leg on a Midnight network has a payment or a change, not calls or ops`);
+  if ((leg.payment === undefined) === (leg.change === undefined)) fail(KERNEL_ERROR_CODES.build, `${where}: give exactly one of payment or change`);
+  const address = hash32(leg.kernel, `${where}.kernel`);
+  if (leg.change) {
+    const remove = (leg.change.remove ?? []).map((id, i) => ({ op: 'remove' as const, id: hash32(id, `${where}.change.remove[${i}]`) }));
+    const add = leg.change.add;
+    const salt = leg.salt === undefined ? hex0x(randomBytes(32)) : hash32(leg.salt, `${where}.salt`);
+    return { address, kind: KERNEL_KIND_CONTROL, salt, ops: [...(add ? [{ op: 'add' as const, id: midnightRecordId(chainId, add) }] : []), ...remove], ...(add ? { added: add } : {}) };
+  }
+  const p = leg.payment!;
+  const shielded = p.toKind === 'shielded';
+  if (p.toKind !== undefined && p.toKind !== 'user' && !shielded) fail(KERNEL_ERROR_CODES.build, `${where}.payment.toKind must be user or shielded; a contract cannot be paid by a kernel`);
+  const to = normalizeMidnightAddress(p.to, chainInfo(Number(chainId))!.networkId!, shielded ? 'shielded' : 'user');
+  if (!to.ok) return fail(KERNEL_ERROR_CODES.build, `${where}.payment.to: ${to.problem}`);
+  const token = p.token === undefined ? KERNEL_ZERO_HASH : hash32(p.token, `${where}.payment.token`);
+  const amount = uint(p.amount, `${where}.payment.amount`);
+  if (shielded && token === KERNEL_ZERO_HASH) fail(KERNEL_ERROR_CODES.build, `${where}.payment.token: a shielded payment names its token; there is no shielded NIGHT`);
+  if (shielded && amount > KERNEL_MIDNIGHT_MAX_SHIELDED) fail(KERNEL_ERROR_CODES.build, `${where}.payment.amount is more than one shielded coin can hold (2^64 - 1)`);
+  return {
+    address, kind: KERNEL_KIND_EXECUTE,
+    payment: shielded ? { kind: 'shielded', token, amount, recipient: KERNEL_ZERO_HASH, coinKey: `0x${to.address}`, encKey: `0x${to.encryptionKey!}` }
+      : { kind: 'unshielded', token, amount, recipient: `0x${to.address}`, coinKey: KERNEL_ZERO_HASH, encKey: KERNEL_ZERO_HASH },
+  };
+}
+
 function windowOf(leg: KernelLegInput, p: BuildKernelIntentParams, now: number, where: string): { notBefore: bigint; notAfter: bigint } {
   const notBefore = uint(leg.notBefore ?? p.notBefore ?? Math.max(0, now - KERNEL_DEFAULT_NOT_BEFORE_OFFSET_S), `${where}.notBefore`, KERNEL_ERROR_CODES.window);
   const notAfter = uint(leg.notAfter ?? p.notAfter ?? now + KERNEL_DEFAULT_WINDOW_AHEAD_S, `${where}.notAfter`, KERNEL_ERROR_CODES.window);
@@ -207,8 +267,10 @@ function windowOf(leg: KernelLegInput, p: BuildKernelIntentParams, now: number, 
 export async function buildKernelIntent(p: BuildKernelIntentParams): Promise<KernelIntent> {
   const account = checkKernelUrl(p.principalOrControlUrl);
   checkKernelHeaderFields(p.header, account);
-  if (!p.evm || typeof p.evm.call !== 'function' || typeof p.evm.getCode !== 'function') fail(KERNEL_ERROR_CODES.build, 'evm must provide call and getCode');
   if (!Array.isArray(p.legs) || p.legs.length === 0) fail(KERNEL_ERROR_CODES.build, 'at least one leg');
+  const onMidnight = p.legs.map((leg, i) => isKernelMidnightChain(uint(leg.chainId, `legs[${i}].chainId`)));
+  if (onMidnight.includes(false) && (!p.evm || typeof p.evm.call !== 'function' || typeof p.evm.getCode !== 'function')) fail(KERNEL_ERROR_CODES.build, 'evm must provide call and getCode');
+  if (onMidnight.includes(true) && typeof p.midnight?.kernel !== 'function') fail(KERNEL_ERROR_CODES.build, 'midnight must provide kernel, to read the kernel of a leg on a Midnight network');
   const now = p.now ?? Math.floor(Date.now() / 1000);
   const writeToState = p.writeToState === true;
   const metadata = p.metadata ?? (p.header?.metadata as Hex | undefined);
@@ -218,8 +280,16 @@ export async function buildKernelIntent(p: BuildKernelIntentParams): Promise<Ker
     const where = `legs[${i}]`;
     const chainId = uint(leg.chainId, `${where}.chainId`);
     if (chainId === 0n) fail(KERNEL_ERROR_CODES.build, `${where}.chainId must not be zero`);
-    const kernel = address20(leg.kernel, `${where}.kernel`);
-    if (kernel === '0x' + '00'.repeat(20)) fail(KERNEL_ERROR_CODES.build, `${where}.kernel must not be the zero address`);
+    const midnight = onMidnight[i] ? buildMidnight(leg, chainId, where) : undefined;
+    if (!midnight && (leg.payment !== undefined || leg.change !== undefined)) fail(KERNEL_ERROR_CODES.build, `${where}: payment and change are for a Midnight network; an EVM chain has calls or ops`);
+    const kernel = midnight ? midnightKernelWord(midnight.address) : address20(leg.kernel, `${where}.kernel`);
+    if (kernel === ZERO20) fail(KERNEL_ERROR_CODES.build, `${where}.kernel must not be the zero address`);
+    if (midnight) {
+      const win = windowOf(leg, p, now, where);
+      const afterTx = leg.afterTx === undefined ? KERNEL_ZERO_HASH : hash32(leg.afterTx, `${where}.afterTx`);
+      if (midnight.kind === KERNEL_KIND_CONTROL && afterTx !== KERNEL_ZERO_HASH) fail(KERNEL_ERROR_CODES.build, `${where}: afterTx links payments; a control leg carries none`);
+      return { chainId, kernel, kind: midnight.kind as KernelKind, payload: encodeKernelMidnightPayload(midnight, chainId), midnight, afterTx, ...win };
+    }
     if ((leg.calls === undefined) === (leg.ops === undefined)) fail(KERNEL_ERROR_CODES.build, `${where}: give exactly one of calls (a payment) or ops (a verifier change)`);
     const win = windowOf(leg, p, now, where);
     const afterTx = leg.afterTx === undefined ? KERNEL_ZERO_HASH : hash32(leg.afterTx, `${where}.afterTx`);
@@ -240,15 +310,23 @@ export async function buildKernelIntent(p: BuildKernelIntentParams): Promise<Ker
   // 2. the chains: code, then epoch, immediately before the index.
   const epochs: Hex[] = [];
   for (const [i, d] of drafts.entries()) {
+    if ('midnight' in d && d.midnight) {
+      const k = await p.midnight!.kernel(d.chainId, d.midnight.address);
+      if (!k) return fail(KERNEL_ERROR_CODES.notDeployed, `legs[${i}]: no kernel is deployed at ${d.midnight.address} on chain ${d.chainId}`, { rule: 'kernel_no_code', chainId: String(d.chainId), kernel: d.midnight.address });
+      if ((d.kind === KERNEL_KIND_CONTROL ? k.controlHash : k.principalHash) !== kernelAccountId(account)) fail(KERNEL_ERROR_CODES.build, `legs[${i}]: the kernel ${d.midnight.address} does not obey ${account} for this kind of entry`, { rule: 'kernel_account' });
+      epochs.push(hash32(k.epoch, 'epoch', KERNEL_ERROR_CODES.epoch));
+      continue;
+    }
+    const evm = p.evm!;
     let code: string;
-    try { code = String(await p.evm.getCode(d.chainId, d.kernel)); } catch (e) {
+    try { code = String(await evm.getCode(d.chainId, d.kernel)); } catch (e) {
       return fail(KERNEL_ERROR_CODES.epoch, `legs[${i}]: could not read the code at ${d.kernel} on chain ${d.chainId}: ${e instanceof Error ? e.message : String(e)}`);
     }
     if (!/^0x([0-9a-fA-F]{2})+$/.test(code)) {
       fail(KERNEL_ERROR_CODES.notDeployed, `legs[${i}]: no kernel is deployed at ${d.kernel} on chain ${d.chainId}; it has no epoch, and an undeployed kernel address is never published or funded`, { rule: 'kernel_no_code', chainId: String(d.chainId), kernel: d.kernel });
     }
     let raw: string;
-    try { raw = String(await p.evm.call(d.chainId, d.kernel, KERNEL_EPOCH_SELECTOR)); } catch (e) {
+    try { raw = String(await evm.call(d.chainId, d.kernel, KERNEL_EPOCH_SELECTOR)); } catch (e) {
       return fail(KERNEL_ERROR_CODES.epoch, `legs[${i}]: epoch() could not be read on chain ${d.chainId}: ${e instanceof Error ? e.message : String(e)}`);
     }
     if (!/^0x[0-9a-fA-F]{64}$/.test(raw)) fail(KERNEL_ERROR_CODES.epoch, `legs[${i}]: epoch() did not return one 32-byte word`);
@@ -260,6 +338,7 @@ export async function buildKernelIntent(p: BuildKernelIntentParams): Promise<Ker
       chainId: d.chainId, kernel: d.kernel, kind: d.kind, payloadHash, epoch: epochs[i]!, notBefore: d.notBefore, notAfter: d.notAfter,
       afterTx: d.afterTx, payload: hex0x(d.payload),
     };
+    if ('midnight' in d && d.midnight) leg.midnight = d.midnight;
     if ('calls' in d && d.calls) leg.calls = d.calls;
     if ('ops' in d && d.ops) { leg.ops = d.ops; leg.salt = d.salt; }
     return leg;
@@ -296,6 +375,7 @@ export function decodeKernelIntent(a: { account: string; items: (Hex | Uint8Arra
   const legs: KernelIntentLeg[] = r.legs.map((g, i) => {
     const payload = items[i + 1]!;
     if (kernelKeccak(toBytes(payload, 'payload')) !== g.payloadHash) fail(KERNEL_ERROR_CODES.index, `item ${i + 1} does not hash to leg ${i}'s payloadHash (D-11)`, { rule: 'D-11' });
+    if (isKernelMidnightChain(g.chainId)) return { ...g, payload, midnight: decodeKernelMidnightPayload(payload, g) };
     if (g.kind === KERNEL_KIND_EXECUTE) return { ...g, payload, calls: decodeKernelCalls(payload) };
     const c = decodeKernelControl(payload);
     return { ...g, payload, ops: c.ops, salt: c.salt };

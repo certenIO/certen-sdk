@@ -1,13 +1,17 @@
 import type { AxiosInstance } from 'axios';
 import { utf8, bytesToHex } from '../bytes.js';
 import { CertenError } from '../errors.js';
+import { isKernelMidnightChain } from '../kernel/midnight.js';
 import type { SignFn } from './execute.js';
 
 /** A kernel account this organization pays for. */
 export interface KernelAccount {
   id: string;
   chain_id: number;
+  /** 20 bytes. On a Midnight network the last 20 of `address`. */
   kernel: string;
+  /** On a Midnight network: the account's address, 32 bytes. */
+  address?: string;
   /** The Accumulate account whose entries the kernel executes. */
   principal: string;
   /** The Accumulate account whose entries change the kernel's verifiers. */
@@ -17,11 +21,14 @@ export interface KernelAccount {
 
 export interface RegisterKernelAccountParams {
   chainId: number;
+  /** The account's address: 20 bytes on an EVM chain, 32 on a Midnight network. */
   kernel: string;
   /** The page your key is on; its book may write the kernel's data account. */
   keyPage: string;
   /** The data account it must belong to, when you know it: another one is refused before anything is signed. */
   principal?: string;
+  /** The data account that changes its attestors. On a Midnight network it and `principal` are needed: a kernel there holds only their hashes. */
+  control?: string;
   publicKey: string;
   /** Receives the hex of the bytes of the text, as every other signer here receives the hex of what it signs. */
   sign: SignFn;
@@ -49,11 +56,13 @@ export class KernelAccountsResource {
    * signature over bytes nobody read. An answer that was lost is not repeated: `list()` says whether it went through.
    */
   async register(p: RegisterKernelAccountParams): Promise<KernelAccount> {
-    const { data: c } = await this.http.post('/v1/kernel-accounts/challenge', { chain_id: p.chainId, kernel: p.kernel, key_page: p.keyPage });
+    const midnight = isKernelMidnightChain(p.chainId);
+    if (midnight && !(p.principal && p.control)) throw new CertenError('certen: a kernel account on a Midnight network is registered with its two data accounts, principal and control', 0, 'INVALID_ARGUMENT');
+    const { data: c } = await this.http.post('/v1/kernel-accounts/challenge', { chain_id: p.chainId, kernel: p.kernel, key_page: p.keyPage, ...(midnight ? { principal: p.principal, control: p.control } : {}) });
     const lines = String(c?.message ?? '').split('\n');
     const known: [string, RegExp | string][] = [
       ['CERTEN: pay for this kernel account', ''], ['organisation: ', /^[0-9a-f-]{36}$/], ['chain: ', String(p.chainId)], ['kernel: ', p.kernel.toLowerCase()],
-      ['principal: ', p.principal?.toLowerCase() ?? /^acc:\/\/[a-z0-9._/-]{1,255}$/], ['key page: ', p.keyPage], ['challenge: ', String(c?.id)], ['valid until: ', /^\d{4}-\d\d-\d\dT[\d:.]{8,12}Z$/],
+      ['principal: ', p.principal?.toLowerCase() ?? /^acc:\/\/[a-z0-9._/-]{1,255}$/], ...(midnight ? [['control: ', p.control!.toLowerCase()] as [string, string]] : []), ['key page: ', p.keyPage], ['challenge: ', String(c?.id)], ['valid until: ', /^\d{4}-\d\d-\d\dT[\d:.]{8,12}Z$/],
     ];
     const bad = known.findIndex(([head, rest], i) => {
       const line = lines[i] ?? '';

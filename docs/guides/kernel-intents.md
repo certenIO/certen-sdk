@@ -51,6 +51,29 @@ The encoders are exported on their own (`encodeKernelIndex`, `parseKernelIndex`,
 `kernelEntryHash`, `encodeKernelHeader`, `kernelTxHash`, `kernelLeaf`, `deriveKernelLeaf`, `kernelAccountId`) and pass the 45
 shared derivation vectors byte for byte.
 
+### Midnight
+
+A kernel on a Midnight network is another contract with the same index and another payload: 32-byte words, not an ABI. `kernel` is its full
+32-byte address (the index carries the last 20 bytes), and a leg has one `payment`, or a `change` of its attestors:
+
+```ts
+const intent = await buildKernelIntent({
+  principalOrControlUrl: 'acc://harbor.acme/kernel',
+  legs: [{ chainId: 6436001, kernel: '0x<64 hex>', payment: { to: 'mn_addr_preview1…', amount: 1_500_000n } }], // base units: 1.5 NIGHT
+  midnight: kernelMidnightReader({ '6436001': { indexer: process.env.MIDNIGHT_INDEXER!, node: process.env.MIDNIGHT_NODE } }),
+});
+```
+
+- The kernel is read from your own indexer, and with `node` the indexer's block must be your node's. It must be the released contract, bound
+  to this network, and obey the account you write to.
+- A shielded payment has `toKind: 'shielded'`, a shielded address, and a `token`: there is no shielded NIGHT. It moves at most 2^64 - 1.
+- A contract cannot be paid. One entry makes one payment from a kernel; send a second one in an intent of its own.
+- The outcome is attested by 3 of CERTEN's 4 Midnight attestors, one operator. That is weaker than on the EVM chains, where a contract checks proofs.
+- The account is filled by calling its circuit `deposit` (`depositShielded` for shielded tokens) from your own wallet. A plain transfer to a
+  contract is refused by Midnight, and CERTEN does not deposit for you.
+
+The encoder writes the bytes of the validators' Go code and refuses what that code refuses (`test/fixtures/kernel/midnight-payloads.json`).
+
 ## The review rules
 
 `reviewKernelIntent(intent, context)` returns `{ rule, level, message }` findings. A tool must not sign past a `refuse`.
@@ -66,6 +89,7 @@ shared derivation vectors byte for byte.
 | `moment_sensitive` | an ERC-20/721 approval, or a swap with no minimum output (`KERNEL_MOMENT_SENSITIVE` lists the selectors) | warn |
 | `control_authorities_equal` | the control account's authorities equal the principal's | warn |
 | `kernel_no_code` | the kernel is known to hold no code | warn |
+| `shielded_amount` | a shielded payment on Midnight of more than 2^64 - 1 | refuse |
 | `window` | less than 1 h of the window left / at or after `notAfter` | warn / refuse |
 | `header_forbidden` | header fields D-2 forbids | refuse |
 | `index_rules` | the index, the item shape (`[index, payload…]`) or a payload breaks a rule | refuse |
@@ -139,6 +163,8 @@ certen kernel build --spec spec.json --rpc 11155111=https://your-node --release 
 certen kernel review intent.json --release release.json
 ```
 
+For a leg on Midnight name your indexer and node: `--midnight-indexer 6436001=https://… --midnight-node 6436001=https://…`.
+
 Neither signs nor sends. Both exit 1 when any finding refuses; `build` then prints no intent.
 
 ## Kernel accounts for an identity
@@ -183,6 +209,8 @@ certen tx create --execution kernel --to-chain base-sepolia --to 0x… --amount 
   value of a contract call is in wei. The single-transfer shape is refused, because it means base units there.
 - The legs of one chain run together or not at all. Each chain runs its part on its own. To run one payment after another on the same chain, put the hash of the
   earlier one in `afterTx` of the leg.
+- On a Midnight network the amount is in whole units of NIGHT (or of the token, with `tokenAddress` and `tokenDecimals`), `fromAddress` is the 32-byte
+  address, and `targetKind: 'shielded'` pays a shielded address. `kernel register` there needs `--principal` and `--control` too.
 - `status: 'queued'`: another write to the same account goes first. Yours is sent by itself; do not open it again.
 - The window ends at `expiresAt`, or after 24 hours.
 - The same idempotency key returns the same payment. If it was signed already, nothing is signed again.

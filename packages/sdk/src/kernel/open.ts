@@ -68,7 +68,7 @@ export async function openKernelAccounts(client: CertenClient, p: OpenKernelAcco
 
   const payer = async () => (p.register === false ? [] : (await client.kernelAccounts.list()).data);
   const paid = await payer();
-  const registered = (k: IdentityKernel, list: typeof paid) => list.some((x) => x.chain_id === k.chain_id && x.kernel.toLowerCase() === k.address?.toLowerCase());
+  const registered = (k: IdentityKernel, list: typeof paid) => list.some((x) => x.chain_id === k.chain_id && (x.address ?? x.kernel).toLowerCase() === k.address?.toLowerCase());
   // An account needs an entry in a block before that of its first payment. Once an account is registered that is behind it.
   if (!paid.some((x) => x.principal.toLowerCase() === account)) {
     for (const url of [account, control]) {
@@ -89,7 +89,7 @@ export async function openKernelAccounts(client: CertenClient, p: OpenKernelAcco
     let done = registered(k, paid);
     if (!done && p.register !== false && k.state === 'deployed' && k.address) {
       await client.kernelAccounts.register({
-        chainId: k.chain_id, kernel: k.address, keyPage: page, principal: account, publicKey: p.signer.publicKey, sign: (h) => p.signer.sign(h),
+        chainId: k.chain_id, kernel: k.address, keyPage: page, principal: account, control, publicKey: p.signer.publicKey, sign: (h) => p.signer.sign(h),
       });
       done = true;
     }

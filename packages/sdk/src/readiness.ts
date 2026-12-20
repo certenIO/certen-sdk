@@ -477,7 +477,7 @@ async function kernelCheck(client: CertenClient, chain: string, kernel: Identity
   const at = `${chain} is served and has the kernel account ${kernel.address}`;
   let paid: boolean;
   try {
-    paid = (await client.kernelAccounts.list()).data.some((x) => x.chain_id === kernel.chain_id && x.kernel.toLowerCase() === kernel.address!.toLowerCase());
+    paid = (await client.kernelAccounts.list()).data.some((x) => x.chain_id === kernel.chain_id && (x.address ?? x.kernel).toLowerCase() === kernel.address!.toLowerCase());
   } catch (err) {
     // Whether somebody pays is not known. That is not a reason to call the account unusable, and not a yes either.
     return check(NAMES.chain, 'warn', `${at}; whether this organization pays for it could not be read: ${messageOf(err)}`, {
@@ -502,6 +502,13 @@ async function kernelMoneyCheck(
   const data: Record<string, unknown> = { chain, kernel_account: address, symbol: symbol ?? null, amount: amount ?? null, gas_paid_by: 'certen' };
   if (amount === undefined || !/[1-9]/.test(amount)) {
     return check(NAMES.gas, 'ok', `None needed: CERTEN pays the gas of a kernel payment. ${address} needs only what it is to send.`, { data });
+  }
+  // The gateway reads balances of EVM chains. A contract on Midnight receives nothing from a plain transfer: the sender's wallet calls the kernel's own circuit.
+  if (chainInfo(chain)?.family === 'midnight') {
+    return check(NAMES.gas, 'unknown', `What ${address} holds on ${chain} is not read here, so it is not known whether it covers ${amount}${symbol ? ` ${symbol}` : ''}. Its kernel refuses a payment it cannot cover.`, {
+      code: 'GAS_UNREADABLE', data,
+      fix: { text: `Fill the account by calling the circuit "deposit" of the contract ${address} on ${chain} from your own Midnight wallet. A plain transfer to it is refused by Midnight, and CERTEN does not deposit for you.` },
+    });
   }
   let balance: string;
   try {

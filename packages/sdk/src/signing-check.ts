@@ -14,9 +14,11 @@ import { CertenError } from './errors.js';
 import { chainInfo, type ChainCatalogueEntry } from './chains.js';
 import { recipientAddress } from './address.js';
 import { MIDNIGHT_CONTRACT_RECIPIENT_REASON } from './midnight-address.js';
-import { kernelKeccak } from './kernel/wire.js';
+import { KERNEL_KIND_EXECUTE, kernelKeccak } from './kernel/wire.js';
 import { hexToBytes as hexBytes } from './bytes.js';
 import { checkKernelSigningData, matchKernelPayment, type KernelPaymentChain } from './kernel/signing.js';
+import type { KernelIntentLeg } from './kernel/build.js';
+import { KERNEL_MIDNIGHT_ATTESTATION, type KernelMidnightPayment } from './kernel/midnight.js';
 import type { Expectation, ExpectedLeg, ExpectedOperation, SigningSummary } from '@certen.io/proof-verify';
 
 export type { Expectation, ExpectedLeg, ExpectedOperation, SigningSummary };
@@ -237,6 +239,24 @@ export interface IntentSigningContext {
   execution?: 'kernel';
 }
 
+/** The payment that a leg on a Midnight network must carry. A kernel there makes one payment for one entry, and calls no contract. */
+function kernelMidnightChain(info: ChainCatalogueEntry, src: Record<string, unknown>, where: string, before: KernelPaymentChain[]): KernelPaymentChain {
+  if (src.contractCall ?? src.contract_call) return unavailable(`${where}: a kernel on ${info.slug} makes payments and calls no contract`);
+  if (before.some((c) => c.chainId === info.chainId)) return unavailable(`${where}: a kernel on ${info.slug} makes one payment for each entry; send the second in an intent of its own`);
+  const leg = midnightExpectedLeg(info, { ...src, toAddress: src.toAddress ?? src.to }, where);
+  const from = (src.fromAddress ?? src.from) as string | undefined;
+  if (from !== undefined && !/^0x[0-9a-fA-F]{64}$/.test(from)) return unavailable(`${where}: fromAddress is the address of the kernel, 0x and 64 hex digits`);
+  const zero = `0x${ZERO32}`;
+  const shielded = leg.encryptionKey !== undefined;
+  return {
+    chainId: info.chainId, ...(from ? { from } : {}), ...(src.afterTx ? { afterTx: src.afterTx as string } : {}), calls: [],
+    payment: {
+      kind: shielded ? 'shielded' : 'unshielded', token: `0x${leg.token!}`, amount: BigInt(leg.value!), recipient: shielded ? zero : `0x${leg.target!}`,
+      coinKey: shielded ? `0x${leg.target!}` : zero, encKey: shielded ? `0x${leg.encryptionKey!}` : zero,
+    },
+  };
+}
+
 /**
  * The chains and calls a kernel payment must carry: the legs of one chain are one batch, in their order. Amounts are in WHOLE units, a call's
  * value in wei. A leg whose meaning cannot be stated here is refused.
@@ -253,8 +273,12 @@ export async function kernelChainsFromIntent(intent: Record<string, unknown>): P
     const leg = (l ?? {}) as Record<string, unknown>;
     const where = `leg ${i + 1}`;
     const info = chainInfo((leg.chainId ?? leg.chain) as string | number | undefined);
-    if (!info || info.family !== 'evm') return unavailable(`${where} names no EVM chain of the catalogue, and kernel accounts are on EVM chains`);
+    if (!info) return unavailable(`${where} names no chain of the catalogue`);
     if (leg.chain !== undefined && chainInfo(leg.chain as string)?.chainId !== info.chainId) return unavailable(`${where}: chain and chainId name different chains`);
+    if (info.family === 'midnight') {
+      chains.push(kernelMidnightChain(info, leg, where, chains));
+      continue;
+    }
     const asset = (leg.asset && typeof leg.asset === 'object' ? leg.asset : {}) as Record<string, unknown>;
     const token = leg.tokenAddress ?? asset.address;
     const decimals = leg.tokenDecimals ?? asset.decimals;
@@ -310,12 +334,27 @@ async function checkKernelPayment(signingData: unknown, c: IntentSigningContext)
   }
 }
 
+function describeMidnightPayment(leg: KernelIntentLeg, account: string, p: KernelMidnightPayment, chain: string, text: string[]): SigningSummary['legs'][number] {
+  const shielded = p.kind === 'shielded';
+  const to = shielded ? p.coinKey : p.recipient;
+  text.push(`  on ${chain} (chain ${leg.chainId}), from kernel account ${account}, not after ${new Date(Number(leg.notAfter) * 1000).toISOString()}:`);
+  if (!/^0x0+$/.test(leg.afterTx)) text.push(`                    only after payment ${leg.afterTx}`);
+  text.push(`    ${p.kind} payment of ${p.amount} base units of ${/^0x0+$/.test(p.token) ? 'NIGHT' : `token ${p.token}`} to ${to}${shielded ? ` (encrypted to ${p.encKey})` : ''}`);
+  text.push(`    its outcome is attested by ${KERNEL_MIDNIGHT_ATTESTATION}`);
+  return {
+    legId: `${chain}-1`, role: 'payment', chain, chainId: Number(leg.chainId), from: account, target: to.slice(2), valueWei: p.amount.toString(),
+    callData: '0x', callDataBytes: 0, dataHash: kernelKeccak(new Uint8Array(0)), expectedEvents: [], expectedStateSlots: 0,
+    midnight: { account: account.slice(2), targetKind: shielded ? 'shielded' : 'user', ...(shielded ? { encryptionKey: p.encKey.slice(2) } : {}), token: p.token.slice(2), deadline: Number(leg.notAfter), executionCommitment: leg.payloadHash },
+  };
+}
+
 function describeKernelPayment(s: SigningSummary, intent: ReturnType<typeof matchKernelPayment>, c: IntentSigningContext): SigningSummary {
   const when = (t: bigint): string => new Date(Number(t) * 1000).toISOString();
   const end = when(intent.legs.reduce((m, l) => (l.notAfter > m ? l.notAfter : m), 0n));
   const text = [`You are about to sign: a kernel payment${c.intentId ? ` (intent ${c.intentId})` : ''}`, ...s.text.filter((l) => /^  (written to|signed as) /.test(l))];
   const legs = intent.legs.flatMap((leg) => {
     const chain = chainInfo(Number(leg.chainId))?.slug ?? String(leg.chainId);
+    if (leg.midnight?.kind === KERNEL_KIND_EXECUTE) return [describeMidnightPayment(leg, leg.midnight.address, leg.midnight.payment, chain, text)];
     text.push(`  on ${chain} (chain ${leg.chainId}), all together or not at all, from kernel account ${leg.kernel}, not after ${when(leg.notAfter)}:`);
     if (!/^0x0+$/.test(leg.afterTx)) text.push(`                    only after payment ${leg.afterTx}`);
     return (leg.calls ?? []).map((call, k) => {

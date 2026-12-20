@@ -80,6 +80,28 @@ describe('certen kernel build', () => {
     expect(e.error).toMatchObject({ code: 'KERNEL_REVIEW_REFUSED' });
     expect(e.error!.details.findings.map((f: { rule: string; level: string }) => `${f.rule}:${f.level}`)).toEqual(['release_list_missing:refuse', 'control_change:warn']);
   });
+  it('reads a Midnight kernel from the indexer that is named, and refuses one that obeys another account', async () => {
+    const s = JSON.parse(readFileSync(new URL('../../sdk/test/fixtures/kernel/midnight-states.json', import.meta.url), 'utf8')).preview;
+    const server = http.createServer(async (req, res) => {
+      let raw = '';
+      for await (const c of req) raw += c;
+      res.end(JSON.stringify({ data: raw.includes('contract(') ? { contract: { state: s.state } } : { block: { height: s.height, hash: s.blockHash } } }));
+    });
+    await new Promise<void>((r) => { server.listen(0, '127.0.0.1', r); });
+    close = () => server.close();
+    const home = newHome();
+    files(home, { principalOrControlUrl: 'acc://harbor.acme/kernel', legs: [{ chainId: s.network, kernel: s.kernel, payment: { to: '77'.repeat(32), amount: '1' } }] });
+    const build = ['--json', 'kernel', 'build', '--spec', 'spec.json'];
+    const r = await certen([...build, '--midnight-indexer', `${s.network}=http://127.0.0.1:${(server.address() as AddressInfo).port}`], { home });
+    expect(r.code).toBe(1);
+    expect(envelope(r).error).toMatchObject({ code: 'KERNEL_BUILD_INVALID', message: expect.stringContaining('does not obey acc://harbor.acme/kernel') });
+    expect(envelope(await certen(build, { home })).error).toMatchObject({ code: 'KERNEL_EPOCH_UNREADABLE' });
+    expect((await certen([...build, '--midnight-indexer', 'x'], { home })).code).toBe(2);
+    const env = { CERTEN_ALLOW_ANY_CHAIN: '1' };
+    const register = ['--json', 'kernel', 'register', '--chain', 'midnight-preview', '--key-page', 'acc://harbor.acme/book/1', '--sign-with', 'me', '--kernel'];
+    expect(envelope(await certen([...register, K1], { home, env })).error).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringContaining('64 hex') });
+    expect(envelope(await certen([...register, s.kernel], { home, env })).error).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringContaining('--control') });
+  });
   it('refuses a node on another chain', async () => {
     const n = await node({ chainId: 1 }); close = n.close;
     const home = newHome();

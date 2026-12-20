@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { Command } from 'commander';
 import {
-  CertenClient, CertenError, chainInfo, openKernelAccounts, buildKernelIntent, kernelEvmReaderFromRpc, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
+  CertenClient, CertenError, chainInfo, openKernelAccounts, buildKernelIntent, kernelEvmReaderFromRpc, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
   type BuildKernelIntentParams, type KernelReleaseList, type KernelReviewContext, type KernelReviewFinding,
 } from '@certen.io/sdk';
 import { printOutput, human, isJsonMode } from '../output.js';
@@ -104,17 +104,21 @@ export function registerKernelCommands(program: Command): void {
     .description('Start paying for a kernel account: proofs and gas of its payments are then charged to your organization')
     .requiredOption('--chain <chain>', 'The chain the account is on, e.g. base-sepolia')
     .requiredOption('--kernel <address>', 'The kernel account')
+    .option('--principal <url>', 'Its data account for payments; needed on a Midnight network')
+    .option('--control <url>', 'Its data account for changes of attestors; needed on a Midnight network')
     .requiredOption('--key-page <url>', 'The page your key is on, e.g. acc://org.acme/book/1')
     .requiredOption('--sign-with <key>', 'Local key that may write the account\'s data account')
     .option('--yes', 'Say yes to the question in advance (asked at a terminal). The check of the text is never skipped')
-    .action(async (opts: { chain: string; kernel: string; keyPage: string; signWith: string; yes?: boolean }) => {
-      const chainId = chainInfo(assertChain(opts.chain, '--chain'))!.chainId;
-      if (!/^0x[0-9a-fA-F]{40}$/.test(opts.kernel)) throw new UsageError('--kernel takes an address: 0x and 40 hex digits', 'INVALID_ARGUMENT');
+    .action(async (opts: { chain: string; kernel: string; keyPage: string; signWith: string; principal?: string; control?: string; yes?: boolean }) => {
+      const { chainId, family } = chainInfo(assertChain(opts.chain, '--chain'))!;
+      const digits = family === 'midnight' ? 64 : 40;
+      if (!new RegExp(`^0x[0-9a-fA-F]{${digits}}$`).test(opts.kernel)) throw new UsageError(`--kernel takes an address: 0x and ${digits} hex digits`, 'INVALID_ARGUMENT');
+      if (family === 'midnight' && !(opts.principal && opts.control)) throw new UsageError('On a Midnight network --principal and --control are needed: a kernel there holds only the hashes of its data accounts', 'INVALID_ARGUMENT');
       const client = await getClient();
       const signer = await resolveSigner(opts.signWith);
       const prompter = commandPrompter();
       const done = await client.kernelAccounts.register({
-        chainId, kernel: opts.kernel, keyPage: opts.keyPage, publicKey: signer.publicKey, sign: (h) => signer.sign(h),
+        chainId, kernel: opts.kernel, keyPage: opts.keyPage, ...(opts.principal ? { principal: opts.principal } : {}), ...(opts.control ? { control: opts.control } : {}), publicKey: signer.publicKey, sign: (h) => signer.sign(h),
         beforeSign: async (text) => {
           human(text.split('\n').map((l) => `  ${l}`).join('\n'));
           return opts.yes || isJsonMode() || !prompter.interactive ? true : prompter.confirm('Sign this?', false);
@@ -126,22 +130,26 @@ export function registerKernelCommands(program: Command): void {
   kernel
     .command('build')
     .description('Build a kernel intent from a spec file, review it, and print the findings and the intent')
-    .requiredOption('--spec <file>', 'JSON: { principalOrControlUrl, legs: [{ chainId, kernel, calls | ops, ... }], writeToState?, notBefore?, notAfter? }')
+    .requiredOption('--spec <file>', 'JSON: { principalOrControlUrl, legs: [{ chainId, kernel, calls | ops | payment | change, ... }], writeToState?, notBefore?, notAfter? }')
     .option('--rpc <chainId=url>', 'A node you trust for one chain, read for each kernel\'s code and epoch(); repeat per chain', collect, [])
+    .option('--midnight-indexer <chainId=url>', 'A Midnight indexer you trust for one network, read for each kernel\'s state; repeat per network', collect, [])
+    .option('--midnight-node <chainId=url>', 'A Midnight node you trust: the indexer must have the node\'s blocks', collect, [])
     .option('--release <file>', 'The release list (per chain: verifiers {address, codeHash, name}; kernelCreationHash)')
     .option('--context <file>', 'Review context JSON (currentVerifiers, pendingControlIntents, authorities, kernelHasCode)')
     .option('--out <file>', 'Also write the intent JSON to this file')
-    .action(async (opts: { spec: string; rpc: string[]; release?: string; context?: string; out?: string }) => {
-      const spec = readJson(opts.spec, 'spec') as Omit<BuildKernelIntentParams, 'evm'>;
-      const rpcs: Record<string, string> = {};
-      for (const r of opts.rpc) {
+    .action(async (opts: { spec: string; rpc: string[]; midnightIndexer: string[]; midnightNode: string[]; release?: string; context?: string; out?: string }) => {
+      const spec = readJson(opts.spec, 'spec') as Omit<BuildKernelIntentParams, 'evm' | 'midnight'>;
+      const urls = (given: string[], flag: string): Record<string, string> => Object.fromEntries(given.map((r) => {
         const m = /^(\d+)=(.+)$/.exec(r);
-        if (!m) throw new UsageError('--rpc takes <chainId>=<url>', 'INVALID_ARGUMENT');
-        rpcs[String(BigInt(m[1]!))] = m[2]!;
-      }
+        if (!m) throw new UsageError(`${flag} takes <chainId>=<url>`, 'INVALID_ARGUMENT');
+        return [String(BigInt(m[1]!)), m[2]!];
+      }));
+      const rpcs = urls(opts.rpc, '--rpc');
+      const nodes = urls(opts.midnightNode, '--midnight-node');
+      const midnight = Object.fromEntries(Object.entries(urls(opts.midnightIndexer, '--midnight-indexer')).map(([id, indexer]) => [id, { indexer, ...(nodes[id] ? { node: nodes[id] } : {}) }]));
       let intent;
       try {
-        intent = await buildKernelIntent({ ...spec, evm: kernelEvmReaderFromRpc(rpcs) });
+        intent = await buildKernelIntent({ ...spec, evm: kernelEvmReaderFromRpc(rpcs), midnight: kernelMidnightReader(midnight) });
       } catch (e) {
         if (e instanceof CertenError) throw new CliError(e.message, e.code, EXIT.FAILED, false, e.details as Record<string, unknown> | undefined);
         throw e;

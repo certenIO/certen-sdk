@@ -20,6 +20,9 @@
  * | `index_rules` | the index, the item shape or a payload breaks a rule (an item of exactly 64 bytes included) | refuse |
  * | `own_authority` | the data account's own authority list, when supplied, is empty (inherited) or has no enabled entry | refuse |
  *
+ * A change of attestors of a Midnight kernel is judged the same way, by the ids of the records. A payment of more than one shielded coin
+ * can hold (`shielded_amount`) is refused: Midnight never runs it.
+ *
  * The release list is data the owner publishes (kernel-spec `release/LAUNCH_SETS.md`). None is published yet: this SDK ships no
  * addresses and takes the list as an argument.
  */
@@ -27,6 +30,7 @@ import {
   KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_MEMO, KERNEL_OP_ADD, KERNEL_OP_REMOVE, KERNEL_OP_SET_HELPER,
   address20, hash32, type Hex, type KernelCall, type KernelOp,
 } from './wire.js';
+import { KERNEL_MIDNIGHT_MAX_SHIELDED, type KernelMidnightPayload } from './midnight.js';
 import { decodeKernelIntent, type KernelIntent, type KernelIntentCall } from './build.js';
 import { kernelOwnAuthorityProblem } from './lightclient.js';
 import { keccak256 } from '../execution-proof.js';
@@ -35,7 +39,7 @@ import { CertenError } from '../errors.js';
 
 export type KernelReviewRule =
   | 'control_change' | 'verifier_not_released' | 'release_list_missing' | 'call_defaults' | 'control_pending' | 'moment_sensitive'
-  | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules' | 'account_busy' | 'own_authority';
+  | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules' | 'account_busy' | 'own_authority' | 'shielded_amount';
 
 export interface KernelReviewFinding {
   rule: KernelReviewRule;
@@ -48,6 +52,7 @@ export interface KernelReviewFinding {
 }
 
 export interface KernelReleaseVerifier {
+  /** On a Midnight network the id of the attestor record, 32 bytes; it fixes the record, and `codeHash` is not looked at. */
   address: string;
   codeHash: string;
   /** e.g. `V1`, `A`. A name starting with V is read as a validator-quorum verifier, A as a light-client verifier (table 3.4). */
@@ -150,6 +155,22 @@ function describeOps(ops: KernelOp[]): string {
     : o.kind === KERNEL_OP_SET_HELPER ? (o.addr === '0x' + '00'.repeat(20) ? 'clear the helper' : `set helper ${o.addr} (code ${o.codeHash})`) : `unknown op ${o.kind}`).join('; ') || 'no operations (the epoch changes)';
 }
 
+/** What a change of attestors of a Midnight kernel does, and whether each added record is released. */
+function reviewMidnightChange(p: Extract<KernelMidnightPayload, { kind: 2 }>, at: { i: number; key: string; chainId: bigint }, context: KernelReviewContext, out: KernelReviewFinding[]): void {
+  const name = (id: string): string => nameOf(context.release, at.chainId, id);
+  const said = p.ops.map((o) => `${o.op} attestor record ${name(o.id)}`
+    + (o.op === 'add' ? ` (${p.added!.powers.filter((x) => x > 0).length} attestors, ${p.added!.threshold} of ${p.added!.powers.reduce((a, b) => a + b, 0)} must sign)` : '')).join('; ') || 'no operations (the epoch changes)';
+  const current = context.currentVerifiers?.[at.key]?.map((a) => a.toLowerCase());
+  const set = current && [...new Set([...current, ...p.ops.filter((o) => o.op === 'add').map((o) => o.id)])].filter((id) => !p.ops.some((o) => o.op === 'remove' && o.id === id));
+  const resulting = set ? ` Resulting set: {${set.map(name).join(', ')}}.` : ' The current set was not supplied, so the resulting set is not named.';
+  out.push({ rule: 'control_change', level: 'warn', leg: at.i, message: `change of attestors on kernel ${p.address}, chain ${at.chainId}: ${said}.${resulting} Whoever holds enough of their keys can move what the account holds, and without them it stands still` });
+  for (const o of p.ops) {
+    if (o.op === 'add' && context.release && !context.release.chains?.[at.chainId.toString()]?.verifiers?.some((v) => String(v.address).toLowerCase() === o.id)) {
+      out.push({ rule: 'verifier_not_released', level: 'refuse', leg: at.i, message: `attestor record ${o.id} is not on the release list for chain ${at.chainId}` });
+    }
+  }
+}
+
 /** Review a kernel intent. Re-derives everything from the intent's items first: a tool reviews the bytes it will sign. */
 export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewContext = {}): KernelReviewFinding[] {
   const out: KernelReviewFinding[] = [];
@@ -213,6 +234,9 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
     if (left <= 0n) out.push({ rule: 'window', level: 'refuse', leg: i, message: `leg ${i}'s window ended at ${leg.notAfter}; no signature may be added after notAfter` });
     else if (left < 3600n) out.push({ rule: 'window', level: 'warn', leg: i, message: `leg ${i} has ${left} s of its window left (less than 1 h)` });
 
+    if (leg.midnight?.kind === KERNEL_KIND_EXECUTE && leg.midnight.payment.kind === 'shielded' && leg.midnight.payment.amount > KERNEL_MIDNIGHT_MAX_SHIELDED) {
+      out.push({ rule: 'shielded_amount', level: 'refuse', leg: i, message: `leg ${i} pays ${leg.midnight.payment.amount}, more than one shielded coin can hold (2^64 - 1); Midnight never runs it` });
+    }
     if (leg.kind === KERNEL_KIND_CONTROL) {
       const ops = leg.ops ?? [];
       let resulting = '';
@@ -228,8 +252,9 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
       } else {
         resulting = ' The current set was not supplied, so the resulting set is not named.';
       }
+      if (leg.midnight?.kind === KERNEL_KIND_CONTROL) reviewMidnightChange(leg.midnight, { i, key, chainId: leg.chainId }, context, out);
       const table = KERNEL_SET_TABLE.map((r) => `${r.set}: controls ${r.controls}${r.freezes ? `; freezes: ${r.freezes}` : ''}`).join(' | ');
-      out.push({ rule: 'control_change', level: 'warn', leg: i, message: `verifier change on kernel ${leg.kernel}, chain ${leg.chainId}: ${describeOps(ops)}.${resulting} Table 3.4: ${table}` });
+      if (!leg.midnight) out.push({ rule: 'control_change', level: 'warn', leg: i, message: `verifier change on kernel ${leg.kernel}, chain ${leg.chainId}: ${describeOps(ops)}.${resulting} Table 3.4: ${table}` });
       for (const o of ops) {
         if (o.kind !== KERNEL_OP_ADD || !release) continue;
         if (!released(release, leg.chainId, o)) {

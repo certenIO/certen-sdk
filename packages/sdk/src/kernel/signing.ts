@@ -7,6 +7,8 @@
 import { KERNEL_ERROR_CODES, KERNEL_KIND_EXECUTE, encodeKernelHeader, isZero32, kernelFail, kernelTxHash, type Hex } from './wire.js';
 import { KERNEL_DEFAULT_CHECK_RETURN, KERNEL_DEFAULT_MIN_GAS, decodeKernelIntent, type KernelIntent } from './build.js';
 
+import type { KernelMidnightPayment } from './midnight.js';
+
 type Rec = Record<string, unknown>;
 const HEADER_FIELDS = new Set(['principal', 'initiator', 'memo', 'metadata']);
 const isRec = (v: unknown): v is Rec => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -49,6 +51,8 @@ export interface KernelPaymentChain {
   from?: string;
   afterTx?: string;
   calls: { target: string; value: string; data: string }[];
+  /** On a Midnight network, where `calls` is empty: the one payment, as the entry must carry it. `from` is then the kernel's 32-byte address. */
+  payment?: KernelMidnightPayment;
 }
 
 export interface KernelPaymentRequest {
@@ -95,11 +99,19 @@ export function matchKernelPayment(signingData: unknown, r: KernelPaymentRequest
     const at = `chain ${want.chainId}: `;
     if (leg.kind !== KERNEL_KIND_EXECUTE) differs(`${at}the kind`, 'a payment', 'a change of verifiers');
     if (leg.chainId !== BigInt(want.chainId)) differs(`leg ${i + 1}: the chain`, want.chainId, leg.chainId);
-    if (want.from !== undefined && leg.kernel !== lc(want.from)) differs(`${at}the paying account`, want.from, leg.kernel);
+    const paysFrom = leg.midnight?.address ?? leg.kernel;
+    if (want.from !== undefined && paysFrom !== lc(want.from)) differs(`${at}the paying account`, want.from, paysFrom);
     const after = want.afterTx ? `0x${lc(want.afterTx).replace(/^0x/, '')}` : null;
     if (after ? leg.afterTx !== after : !isZero32(leg.afterTx)) differs(`${at}afterTx`, after ?? 'none', leg.afterTx);
     if (end !== null ? leg.notAfter !== BigInt(end) : leg.notAfter > BigInt(now + DAY_S + CLOCK_S)) differs(`${at}the end of the window`, end ?? 'within 24 hours', leg.notAfter);
     if (leg.notBefore > BigInt(now + CLOCK_S)) differs(`${at}the start of the window`, 'now', leg.notBefore);
+    if (want.payment || leg.midnight) {
+      const got = leg.midnight?.kind === KERNEL_KIND_EXECUTE ? leg.midnight.payment : undefined;
+      for (const f of ['kind', 'token', 'amount', 'recipient', 'coinKey', 'encKey'] as const) {
+        if (want.payment?.[f] !== got?.[f]) differs(`${at}the payment's ${f}`, want.payment?.[f], got?.[f]);
+      }
+      continue;
+    }
     const calls = leg.calls ?? [];
     if (calls.length !== want.calls.length) differs(`${at}the number of calls`, want.calls.length, calls.length);
     for (const [k, call] of calls.entries()) {
