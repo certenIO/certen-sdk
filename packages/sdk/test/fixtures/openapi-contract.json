@@ -177,7 +177,9 @@
               "control",
               "address",
               "reason",
-              "tx_hash"
+              "tx_hash",
+              "attested_by",
+              "deposit"
             ]
           }
         }
@@ -228,7 +230,9 @@
               "control",
               "address",
               "reason",
-              "tx_hash"
+              "tx_hash",
+              "attested_by",
+              "deposit"
             ]
           }
         }
@@ -274,10 +278,22 @@
             "control",
             "address",
             "reason",
-            "tx_hash"
+            "tx_hash",
+            "attested_by",
+            "deposit"
           ]
         },
-        "responseShapes": {}
+        "responseShapes": {
+          "202": {
+            "deposit": [
+              "network",
+              "address",
+              "circuit",
+              "shielded_circuit",
+              "how"
+            ]
+          }
+        }
       }
     },
     "/v1/identity/{id}/mnemonic/{token}": {
@@ -1267,6 +1283,26 @@
       }
     },
     "/v1/proof/tx/{txHash}": {
+      "get": {
+        "required": [],
+        "properties": [],
+        "propertyTypes": {},
+        "query": [],
+        "responses": {},
+        "responseShapes": {}
+      }
+    },
+    "/v1/transaction/{id}/evidence": {
+      "get": {
+        "required": [],
+        "properties": [],
+        "propertyTypes": {},
+        "query": [],
+        "responses": {},
+        "responseShapes": {}
+      }
+    },
+    "/v1/transaction/{id}/evidence/{sha256}": {
       "get": {
         "required": [],
         "properties": [],
@@ -3018,11 +3054,15 @@
         "properties": [
           "chain_id",
           "kernel",
+          "principal",
+          "control",
           "key_page"
         ],
         "propertyTypes": {
           "chain_id": "integer",
           "kernel": "string",
+          "principal": "string",
+          "control": "string",
           "key_page": "string"
         },
         "query": [],
@@ -3059,12 +3099,24 @@
             "id",
             "chain_id",
             "kernel",
+            "address",
+            "deposit",
             "principal",
             "control",
             "created_at"
           ]
         },
-        "responseShapes": {}
+        "responseShapes": {
+          "201": {
+            "deposit": [
+              "network",
+              "address",
+              "circuit",
+              "shielded_circuit",
+              "how"
+            ]
+          }
+        }
       },
       "get": {
         "required": [],
@@ -3082,12 +3134,24 @@
               "id",
               "chain_id",
               "kernel",
+              "address",
+              "deposit",
               "principal",
               "control",
               "created_at"
             ]
           }
         }
+      }
+    },
+    "/v1/kernel-intents/{tx_hash}": {
+      "get": {
+        "required": [],
+        "properties": [],
+        "propertyTypes": {},
+        "query": [],
+        "responses": {},
+        "responseShapes": {}
       }
     }
   }

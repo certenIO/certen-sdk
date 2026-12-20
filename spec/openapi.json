@@ -1198,7 +1198,6 @@
                       "type": "array",
                       "items": {
                         "type": "object",
-                        "additionalProperties": false,
                         "required": [
                           "chain",
                           "chain_id",
@@ -1240,6 +1239,33 @@
                           },
                           "tx_hash": {
                             "type": "string"
+                          },
+                          "attested_by": {
+                            "type": "string",
+                            "description": "On a Midnight network: who says what became of a payment. No contract checks a proof of it there."
+                          },
+                          "deposit": {
+                            "type": "object",
+                            "description": "On a Midnight network, once the contract is there: how the account is filled. CERTEN does not do it.",
+                            "properties": {
+                              "network": {
+                                "type": "string",
+                                "description": "The Midnight network: preview, preprod or mainnet."
+                              },
+                              "address": {
+                                "type": "string"
+                              },
+                              "circuit": {
+                                "type": "string",
+                                "description": "For unshielded tokens, NIGHT included."
+                              },
+                              "shielded_circuit": {
+                                "type": "string"
+                              },
+                              "how": {
+                                "type": "string"
+                              }
+                            }
                           }
                         }
                       },
@@ -1544,7 +1570,6 @@
                       "type": "array",
                       "items": {
                         "type": "object",
-                        "additionalProperties": false,
                         "required": [
                           "chain",
                           "chain_id",
@@ -1586,6 +1611,33 @@
                           },
                           "tx_hash": {
                             "type": "string"
+                          },
+                          "attested_by": {
+                            "type": "string",
+                            "description": "On a Midnight network: who says what became of a payment. No contract checks a proof of it there."
+                          },
+                          "deposit": {
+                            "type": "object",
+                            "description": "On a Midnight network, once the contract is there: how the account is filled. CERTEN does not do it.",
+                            "properties": {
+                              "network": {
+                                "type": "string",
+                                "description": "The Midnight network: preview, preprod or mainnet."
+                              },
+                              "address": {
+                                "type": "string"
+                              },
+                              "circuit": {
+                                "type": "string",
+                                "description": "For unshielded tokens, NIGHT included."
+                              },
+                              "shielded_circuit": {
+                                "type": "string"
+                              },
+                              "how": {
+                                "type": "string"
+                              }
+                            }
                           }
                         }
                       },
@@ -2095,7 +2147,7 @@
         "tags": [
           "Identity"
         ],
-        "description": "Orders the contract that executes what this identity writes into a data account. The identity must be active, and both data accounts must exist with their own authority (`acc://<identity>/kernel` and `acc://<identity>/control` unless named). The answer has no address: GET /v1/identity/{id} shows it under `kernels` when the contract is there and has been checked. Money sent to a contract that is not there cannot be moved. The same request again changes nothing and costs nothing. Requires identity:write.",
+        "description": "Orders the contract that executes what this identity writes into a data account. The identity must be active, and both data accounts must exist with their own authority (`acc://<identity>/kernel` and `acc://<identity>/control` unless named). The answer has no address: GET /v1/identity/{id} shows it under `kernels` when the contract is there and has been checked. Money sent to a contract that is not there cannot be moved. On a Midnight network nobody can know the address before, `deposit` then says how to fill the account (CERTEN does not do it), and the outcome of each payment is attested by 3 of CERTEN's 4 Midnight attestors, one operator. The same request again changes nothing and costs nothing. Requires identity:write.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2176,7 +2228,6 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": false,
                   "required": [
                     "chain",
                     "chain_id",
@@ -2218,6 +2269,33 @@
                     },
                     "tx_hash": {
                       "type": "string"
+                    },
+                    "attested_by": {
+                      "type": "string",
+                      "description": "On a Midnight network: who says what became of a payment. No contract checks a proof of it there."
+                    },
+                    "deposit": {
+                      "type": "object",
+                      "description": "On a Midnight network, once the contract is there: how the account is filled. CERTEN does not do it.",
+                      "properties": {
+                        "network": {
+                          "type": "string",
+                          "description": "The Midnight network: preview, preprod or mainnet."
+                        },
+                        "address": {
+                          "type": "string"
+                        },
+                        "circuit": {
+                          "type": "string",
+                          "description": "For unshielded tokens, NIGHT included."
+                        },
+                        "shielded_circuit": {
+                          "type": "string"
+                        },
+                        "how": {
+                          "type": "string"
+                        }
+                      }
                     }
                   },
                   "description": "Ordered, or already there."
@@ -8916,7 +8994,7 @@
                     "enum": [
                       "kernel"
                     ],
-                    "description": "`kernel`: the payment is made from your kernel account and needs no CERTEN validator. The legs of one chain become one payment that runs whole or not at all; each chain runs on its own, so an order between chains is refused (422 `ORDER_NEEDS_LINKED_INTENTS`). A contract call must name an event it will emit (422 `EFFECT_REQUIRED`). `expires_at` is at most seven days away, 24 hours when absent. `intent.account` names the data account when more than one could pay. Rebuild `signing_data.kernel.items` with the SDK (`decodeKernelIntent`, `checkKernelSigningData`) before you sign. It is charged when it is admitted, so it takes no `quote_id`. Absent: CERTEN validators settle it."
+                    "description": "`kernel`: the payment is made from your kernel account and needs no CERTEN validator. The legs of one chain become one payment that runs whole or not at all; each chain runs on its own, so an order between chains is refused (422 `ORDER_NEEDS_LINKED_INTENTS`). A contract call must name an event it will emit (422 `EFFECT_REQUIRED`). `expires_at` is at most seven days away, 24 hours when absent. `intent.account` names the data account when more than one could pay. On a Midnight network a leg is one payment (`targetKind` `user`, or `shielded` with the type and the decimals of its token), and one intent makes one payment there; its outcome is attested by 3 of CERTEN's 4 Midnight attestors, one operator. Rebuild `signing_data.kernel.items` with the SDK (`decodeKernelIntent`, `checkKernelSigningData`) before you sign. It is charged when it is admitted, so it takes no `quote_id`. Absent: CERTEN validators settle it."
                   },
                   "idempotency_key": {
                     "type": "string",
@@ -12449,6 +12527,308 @@
         }
       }
     },
+    "/v1/transaction/{id}/evidence": {
+      "get": {
+        "summary": "List the evidence files of a kernel payment on Midnight",
+        "tags": [
+          "transaction"
+        ],
+        "description": "For each leg on a Midnight network whose outcome is proven: the entry that 3 of CERTEN's 4 Midnight attestors, one operator, signed, the header bundles it names and the release it is checked against, each by its SHA-256. With these files the outcome is checked offline. Requires the transaction:read or transaction:write scope.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "x-required-scopes": [
+          "transaction:read",
+          "transaction:write"
+        ],
+        "x-scope-mode": "any",
+        "responses": {
+          "200": {
+            "description": "The files.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The files.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "KERNEL_EVIDENCE_NOT_FOUND: not a kernel payment of this organisation with evidence, or not a file of it.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "KERNEL_EVIDENCE_NOT_FOUND: not a kernel payment of this organisation with evidence, or not a file of it.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded. Every response — not only this one — carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, so this is avoidable by watching `x-ratelimit-remaining` reach 0. **`x-ratelimit-reset` is SECONDS REMAINING, not a Unix timestamp** — reading it as an epoch yields an instant in 1970 and silently disables any throttle built on it. On this response, wait `retry-after` seconds and prefer that over any local backoff curve.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "retry-after": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Rate limit exceeded. Every response — not only this one — carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, so this is avoidable by watching `x-ratelimit-remaining` reach 0. **`x-ratelimit-reset` is SECONDS REMAINING, not a Unix timestamp** — reading it as an epoch yields an instant in 1970 and silently disables any throttle built on it. On this response, wait `retry-after` seconds and prefer that over any local backoff curve.",
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "KERNEL_EVIDENCE_UNAVAILABLE: the evidence cannot be read now.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "KERNEL_EVIDENCE_UNAVAILABLE: the evidence cannot be read now.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/transaction/{id}/evidence/{sha256}": {
+      "get": {
+        "summary": "Download one evidence file of a kernel payment on Midnight",
+        "tags": [
+          "transaction"
+        ],
+        "description": "The bytes whose SHA-256 is the last part of the address, for a file that GET /v1/transaction/{id}/evidence lists. Requires the transaction:read or transaction:write scope.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "in": "path",
+            "name": "sha256",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "x-required-scopes": [
+          "transaction:read",
+          "transaction:write"
+        ],
+        "x-scope-mode": "any",
+        "responses": {
+          "404": {
+            "description": "KERNEL_EVIDENCE_NOT_FOUND: not a kernel payment of this organisation with evidence, or not a file of it.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "KERNEL_EVIDENCE_NOT_FOUND: not a kernel payment of this organisation with evidence, or not a file of it.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded. Every response — not only this one — carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, so this is avoidable by watching `x-ratelimit-remaining` reach 0. **`x-ratelimit-reset` is SECONDS REMAINING, not a Unix timestamp** — reading it as an epoch yields an instant in 1970 and silently disables any throttle built on it. On this response, wait `retry-after` seconds and prefer that over any local backoff curve.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "retry-after": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Rate limit exceeded. Every response — not only this one — carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, so this is avoidable by watching `x-ratelimit-remaining` reach 0. **`x-ratelimit-reset` is SECONDS REMAINING, not a Unix timestamp** — reading it as an epoch yields an instant in 1970 and silently disables any throttle built on it. On this response, wait `retry-after` seconds and prefer that over any local backoff curve.",
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "KERNEL_EVIDENCE_UNAVAILABLE: the evidence cannot be read now.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "KERNEL_EVIDENCE_UNAVAILABLE: the evidence cannot be read now.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/proof/{id}/share": {
       "post": {
         "summary": "Create a shareable link for a proof",
@@ -13286,7 +13666,7 @@
     "/v1/chains": {
       "get": {
         "summary": "List the chains CERTEN is deployed on, with contract addresses",
-        "description": "The contract registry: anchor, account factory, and BLS/ZK verifier addresses per network, with explorer links and on-chain verification status. PUBLIC — no API key required. `verified: true` means the address was confirmed to carry contract bytecode via eth_getCode; non-EVM entries are transcribed from validator configuration and are not independently verified. Only the networks enabled on this gateway are listed; a chain that is not enabled is not quotable or linkable.",
+        "description": "The contract registry: anchor, account factory, and BLS/ZK verifier addresses per network, with explorer links and on-chain verification status. PUBLIC — no API key required. `verified: true` means the address was confirmed to carry contract bytecode via eth_getCode; non-EVM entries are transcribed from validator configuration and are not independently verified. `kernel.partitions`, where present, names the Accumulate partitions whose identities can have a kernel account on that chain, and `kernel.required` is true when nothing else is admitted any more: a new payment there must come from a kernel account. Only the networks enabled on this gateway are listed; a chain that is not enabled is not quotable or linkable.",
         "parameters": [
           {
             "schema": {
@@ -26973,7 +27353,7 @@
     "/v1/kernel-accounts/challenge": {
       "post": {
         "summary": "Start paying for a kernel account: get the text to sign",
-        "description": "An organization pays for the proofs and the gas of a kernel account it registers. Registration needs a signature by a key that may write the account's principal on Accumulate: naming an address proves nothing. This returns the text to sign (UTF-8 bytes, ed25519, no hash before). It is valid once and for 30 minutes. Requires billing:write.",
+        "description": "An organization pays for the proofs and the gas of a kernel account it registers. Registration needs a signature by a key that may write the account's principal on Accumulate: naming an address proves nothing. This returns the text to sign (UTF-8 bytes, ed25519, no hash before). It is valid once and for 30 minutes. A kernel account on a Midnight network is named by its whole address and by its two data accounts, which are compared with the contract. Requires billing:write.",
         "requestBody": {
           "required": true,
           "content": {
@@ -26994,7 +27374,20 @@
                   },
                   "kernel": {
                     "type": "string",
-                    "pattern": "^0x[0-9a-fA-F]{40}$"
+                    "pattern": "^0x([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$",
+                    "description": "Its address: 20 bytes, on a Midnight network 32."
+                  },
+                  "principal": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "pattern": "^acc://[a-z0-9./_-]+$",
+                    "description": "Only on a Midnight network: the data account whose entries the kernel executes."
+                  },
+                  "control": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "pattern": "^acc://[a-z0-9./_-]+$",
+                    "description": "Only on a Midnight network: the data account whose entries change its attestors."
                   },
                   "key_page": {
                     "type": "string",
@@ -27060,6 +27453,35 @@
                       "type": "string"
                     }
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "KERNEL_ACCOUNTS_INVALID: address, principal or control do not fit the chain. KERNEL_ACCOUNT_MISMATCH: the contract obeys other accounts.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "KERNEL_ACCOUNTS_INVALID: address, principal or control do not fit the chain. KERNEL_ACCOUNT_MISMATCH: the contract obeys other accounts.",
+                  "type": "object",
+                  "additionalProperties": true
                 }
               }
             }
@@ -27151,6 +27573,64 @@
               }
             }
           },
+          "409": {
+            "description": "KERNEL_NAME_TAKEN: another kernel account there ends in the same 20 bytes.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "KERNEL_NAME_TAKEN: another kernel account there ends in the same 20 bytes.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "KERNEL_NOT_GENUINE or KERNEL_PARTITION_UNSUPPORTED: what the contract on Midnight is instead.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "KERNEL_NOT_GENUINE or KERNEL_PARTITION_UNSUPPORTED: what the contract on Midnight is instead.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded. Every response — not only this one — carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, so this is avoidable by watching `x-ratelimit-remaining` reach 0. **`x-ratelimit-reset` is SECONDS REMAINING, not a Unix timestamp** — reading it as an epoch yields an instant in 1970 and silently disables any throttle built on it. On this response, wait `retry-after` seconds and prefer that over any local backoff curve.",
             "headers": {
@@ -27194,7 +27674,7 @@
             }
           },
           "503": {
-            "description": "KERNEL_LIST_UNAVAILABLE: the list cannot be read now.",
+            "description": "KERNEL_LIST_UNAVAILABLE or KERNEL_CHAIN_UNREADABLE: the list or the chain cannot be read now.",
             "headers": {
               "x-ratelimit-limit": {
                 "schema": {
@@ -27215,7 +27695,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "KERNEL_LIST_UNAVAILABLE: the list cannot be read now.",
+                  "description": "KERNEL_LIST_UNAVAILABLE or KERNEL_CHAIN_UNREADABLE: the list or the chain cannot be read now.",
                   "type": "object",
                   "additionalProperties": true
                 }
@@ -27312,7 +27792,35 @@
                       "type": "integer"
                     },
                     "kernel": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Its name in payments and their legs. On a Midnight network: the last 20 bytes of its address."
+                    },
+                    "address": {
+                      "type": "string",
+                      "description": "On a Midnight network: its whole address, 32 bytes."
+                    },
+                    "deposit": {
+                      "type": "object",
+                      "description": "On a Midnight network, once the contract is there: how the account is filled. CERTEN does not do it.",
+                      "properties": {
+                        "network": {
+                          "type": "string",
+                          "description": "The Midnight network: preview, preprod or mainnet."
+                        },
+                        "address": {
+                          "type": "string"
+                        },
+                        "circuit": {
+                          "type": "string",
+                          "description": "For unshielded tokens, NIGHT included."
+                        },
+                        "shielded_circuit": {
+                          "type": "string"
+                        },
+                        "how": {
+                          "type": "string"
+                        }
+                      }
                     },
                     "principal": {
                       "type": "string",
@@ -27523,7 +28031,35 @@
                             "type": "integer"
                           },
                           "kernel": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Its name in payments and their legs. On a Midnight network: the last 20 bytes of its address."
+                          },
+                          "address": {
+                            "type": "string",
+                            "description": "On a Midnight network: its whole address, 32 bytes."
+                          },
+                          "deposit": {
+                            "type": "object",
+                            "description": "On a Midnight network, once the contract is there: how the account is filled. CERTEN does not do it.",
+                            "properties": {
+                              "network": {
+                                "type": "string",
+                                "description": "The Midnight network: preview, preprod or mainnet."
+                              },
+                              "address": {
+                                "type": "string"
+                              },
+                              "circuit": {
+                                "type": "string",
+                                "description": "For unshielded tokens, NIGHT included."
+                              },
+                              "shielded_circuit": {
+                                "type": "string"
+                              },
+                              "how": {
+                                "type": "string"
+                              }
+                            }
                           },
                           "principal": {
                             "type": "string",
@@ -27567,6 +28103,192 @@
               "application/json": {
                 "schema": {
                   "description": "Missing or invalid authentication credentials.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded. Every response — not only this one — carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, so this is avoidable by watching `x-ratelimit-remaining` reach 0. **`x-ratelimit-reset` is SECONDS REMAINING, not a Unix timestamp** — reading it as an epoch yields an instant in 1970 and silently disables any throttle built on it. On this response, wait `retry-after` seconds and prefer that over any local backoff curve.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "retry-after": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Rate limit exceeded. Every response — not only this one — carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, so this is avoidable by watching `x-ratelimit-remaining` reach 0. **`x-ratelimit-reset` is SECONDS REMAINING, not a Unix timestamp** — reading it as an epoch yields an instant in 1970 and silently disables any throttle built on it. On this response, wait `retry-after` seconds and prefer that over any local backoff curve.",
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/kernel-intents/{tx_hash}": {
+      "get": {
+        "summary": "Get a kernel payment by its Accumulate transaction",
+        "description": "The same answer as GET /v1/transaction/{id}, for a payment this organization wrote or pays for, also when it was written to Accumulate without this API. Requires transaction:read.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(0x)?[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "tx_hash",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "x-required-scopes": [
+          "transaction:read"
+        ],
+        "x-scope-mode": "any",
+        "responses": {
+          "200": {
+            "description": "The payment and what became of each leg.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The payment and what became of each leg.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Missing or invalid authentication credentials.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated principal lacks the transaction:read scope.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Authenticated principal lacks the transaction:read scope.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This organization has no kernel payment with that transaction.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "This organization has no kernel payment with that transaction.",
                   "type": "object",
                   "additionalProperties": true
                 }

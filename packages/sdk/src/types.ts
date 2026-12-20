@@ -1966,4 +1966,8 @@ export interface IdentityKernel {
   address?: string;
   reason?: string;
   tx_hash?: string;
+  /** On a Midnight network: who says what became of a payment ("3 of CERTEN's 4 Midnight attestors, one operator"). No contract checks a proof there. */
+  attested_by?: string;
+  /** On a Midnight network, once `deployed`: how the owner fills the account from their own wallet. CERTEN does not deposit for anybody. */
+  deposit?: { network: string; address: string; circuit: string; shielded_circuit: string; how: string };
 }

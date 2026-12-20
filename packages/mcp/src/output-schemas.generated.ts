@@ -1336,7 +1336,6 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
         "type": "array",
         "items": {
           "type": "object",
-          "additionalProperties": false,
           "required": [
             "chain",
             "chain_id",
@@ -1378,6 +1377,33 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
             },
             "tx_hash": {
               "type": "string"
+            },
+            "attested_by": {
+              "type": "string",
+              "description": "On a Midnight network: who says what became of a payment. No contract checks a proof of it there."
+            },
+            "deposit": {
+              "type": "object",
+              "description": "On a Midnight network, once the contract is there: how the account is filled. CERTEN does not do it.",
+              "properties": {
+                "network": {
+                  "type": "string",
+                  "description": "The Midnight network: preview, preprod or mainnet."
+                },
+                "address": {
+                  "type": "string"
+                },
+                "circuit": {
+                  "type": "string",
+                  "description": "For unshielded tokens, NIGHT included."
+                },
+                "shielded_circuit": {
+                  "type": "string"
+                },
+                "how": {
+                  "type": "string"
+                }
+              }
             }
           }
         },
@@ -1677,7 +1703,6 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
         "type": "array",
         "items": {
           "type": "object",
-          "additionalProperties": false,
           "required": [
             "chain",
             "chain_id",
@@ -1719,6 +1744,33 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
             },
             "tx_hash": {
               "type": "string"
+            },
+            "attested_by": {
+              "type": "string",
+              "description": "On a Midnight network: who says what became of a payment. No contract checks a proof of it there."
+            },
+            "deposit": {
+              "type": "object",
+              "description": "On a Midnight network, once the contract is there: how the account is filled. CERTEN does not do it.",
+              "properties": {
+                "network": {
+                  "type": "string",
+                  "description": "The Midnight network: preview, preprod or mainnet."
+                },
+                "address": {
+                  "type": "string"
+                },
+                "circuit": {
+                  "type": "string",
+                  "description": "For unshielded tokens, NIGHT included."
+                },
+                "shielded_circuit": {
+                  "type": "string"
+                },
+                "how": {
+                  "type": "string"
+                }
+              }
             }
           }
         },

@@ -444,7 +444,7 @@ Every network in the registry, with contract addresses and explorer links.
 
 GET /v1/chains — List the chains CERTEN is deployed on, with contract addresses
 
-The contract registry: anchor, account factory, and BLS/ZK verifier addresses per network, with explorer links and on-chain verification status. PUBLIC — no API key required. `verified: true` means the address was confirmed to carry contract bytecode via eth_getCode; non-EVM entries are transcribed from validator configuration and are not independently verified. Only the networks enabled on this gateway are listed; a chain that is not enabled is not quotable or linkable.
+The contract registry: anchor, account factory, and BLS/ZK verifier addresses per network, with explorer links and on-chain verification status. PUBLIC — no API key required. `verified: true` means the address was confirmed to carry contract bytecode via eth_getCode; non-EVM entries are transcribed from validator configuration and are not independently verified. `kernel.partitions`, where present, names the Accumulate partitions whose identities can have a kernel account on that chain, and `kernel.required` is true when nothing else is admitted any more: a new payment there must come from a kernel account. Only the networks enabled on this gateway are listed; a chain that is not enabled is not quotable or linkable.
 
 Query parameters:
   - `family`: string — Filter by family: evm, midnight, solana, move, near, ton, tron.
@@ -555,7 +555,7 @@ Request body:
       - `grantor`: { adi, key_book } — The Grant's grantor, whose `certen-subjects` registry holds the registration (a Grant's subject resolves only through its grantor's registry), when it is not the submitting identity: `{adi, key_book}`, the key book being the one that must own the grantor's accounts. Default: the submitting identity and its key book. The Grant itself is named by `intent.grantRef`, which a subject REQUIRES (422 SUBJECT_GRANT_REF_REQUIRED without it).
       - `key_book`: string — Optional hint, never the identity. A book can live under an ADI without governing it, and an ADI can be governed by several — so a book is one authority among N. It stops speaking for an identity when `UpdateAccountAuth` removes or disables it, not when its keys rotate; read the ADI authority set at verification time.
       - `id`: string — Your own opaque reference for this person.
-  - `execution`: "kernel" — `kernel`: the payment is made from your kernel account and needs no CERTEN validator. The legs of one chain become one payment that runs whole or not at all; each chain runs on its own, so an order between chains is refused (422 `ORDER_NEEDS_LINKED_INTENTS`). A contract call must name an event it will emit (422 `EFFECT_REQUIRED`). `expires_at` is at most seven days away, 24 hours when absent. `intent.account` names the data account when more than one could pay. Rebuild `signing_data.kernel.items` with the SDK (`decodeKernelIntent`, `checkKernelSigningData`) before you sign. It is charged when it is admitted, so it takes no `quote_id`. Absent: CERTEN validators settle it.
+  - `execution`: "kernel" — `kernel`: the payment is made from your kernel account and needs no CERTEN validator. The legs of one chain become one payment that runs whole or not at all; each chain runs on its own, so an order between chains is refused (422 `ORDER_NEEDS_LINKED_INTENTS`). A contract call must name an event it will emit (422 `EFFECT_REQUIRED`). `expires_at` is at most seven days away, 24 hours when absent. `intent.account` names the data account when more than one could pay. On a Midnight network a leg is one payment (`targetKind` `user`, or `shielded` with the type and the decimals of its token), and one intent makes one payment there; its outcome is attested by 3 of CERTEN's 4 Midnight attestors, one operator. Rebuild `signing_data.kernel.items` with the SDK (`decodeKernelIntent`, `checkKernelSigningData`) before you sign. It is charged when it is admitted, so it takes no `quote_id`. Absent: CERTEN validators settle it.
   - `idempotency_key`: string
   - `additional_authorities`: string[] — Key books that must ALSO sign this one transaction, written into the Accumulate transaction header (`authorities`). At most 8; each an `acc://` key book URL; lowercased and deduplicated; never the principal ADI's own book (`<adi>/book`). Accumulate holds the transaction until every one signs. CERTEN validators count each named book's signature and prove its pages in proof v2 (role `header-authority`), so the intent executes once every book has signed. Refused with 422 `HEADER_AUTHORITY_NOT_EXECUTABLE` on a deployment that has opted out (`INTENT_HEADER_AUTHORITIES=reject`); there, use an account-level authority on `<adi>/data` (POST /v1/governance add_authority).
   - `expires_at`: string — RFC 3339 date-time with a timezone (e.g. `2026-09-14T12:00:00Z`), written into the transaction header as `expire.atTime` in whole seconds. Must be between INTENT_EXPIRY_MIN_S (default 60 s) and INTENT_EXPIRY_MAX_S (default 7 days) from now. If every required authority has not signed by then, the transaction can no longer complete and the intent ends `failed` with `reason_code: expired` (no fee, no gas). Omit, or send null, for no expiry.
@@ -625,7 +625,7 @@ Request body:
       - `grantor`: { adi, key_book } — The Grant's grantor, whose `certen-subjects` registry holds the registration (a Grant's subject resolves only through its grantor's registry), when it is not the submitting identity: `{adi, key_book}`, the key book being the one that must own the grantor's accounts. Default: the submitting identity and its key book. The Grant itself is named by `intent.grantRef`, which a subject REQUIRES (422 SUBJECT_GRANT_REF_REQUIRED without it).
       - `key_book`: string — Optional hint, never the identity. A book can live under an ADI without governing it, and an ADI can be governed by several — so a book is one authority among N. It stops speaking for an identity when `UpdateAccountAuth` removes or disables it, not when its keys rotate; read the ADI authority set at verification time.
       - `id`: string — Your own opaque reference for this person.
-  - `execution`: "kernel" — `kernel`: the payment is made from your kernel account and needs no CERTEN validator. The legs of one chain become one payment that runs whole or not at all; each chain runs on its own, so an order between chains is refused (422 `ORDER_NEEDS_LINKED_INTENTS`). A contract call must name an event it will emit (422 `EFFECT_REQUIRED`). `expires_at` is at most seven days away, 24 hours when absent. `intent.account` names the data account when more than one could pay. Rebuild `signing_data.kernel.items` with the SDK (`decodeKernelIntent`, `checkKernelSigningData`) before you sign. It is charged when it is admitted, so it takes no `quote_id`. Absent: CERTEN validators settle it.
+  - `execution`: "kernel" — `kernel`: the payment is made from your kernel account and needs no CERTEN validator. The legs of one chain become one payment that runs whole or not at all; each chain runs on its own, so an order between chains is refused (422 `ORDER_NEEDS_LINKED_INTENTS`). A contract call must name an event it will emit (422 `EFFECT_REQUIRED`). `expires_at` is at most seven days away, 24 hours when absent. `intent.account` names the data account when more than one could pay. On a Midnight network a leg is one payment (`targetKind` `user`, or `shielded` with the type and the decimals of its token), and one intent makes one payment there; its outcome is attested by 3 of CERTEN's 4 Midnight attestors, one operator. Rebuild `signing_data.kernel.items` with the SDK (`decodeKernelIntent`, `checkKernelSigningData`) before you sign. It is charged when it is admitted, so it takes no `quote_id`. Absent: CERTEN validators settle it.
   - `idempotency_key`: string
   - `additional_authorities`: string[] — Key books that must ALSO sign this one transaction, written into the Accumulate transaction header (`authorities`). At most 8; each an `acc://` key book URL; lowercased and deduplicated; never the principal ADI's own book (`<adi>/book`). Accumulate holds the transaction until every one signs. CERTEN validators count each named book's signature and prove its pages in proof v2 (role `header-authority`), so the intent executes once every book has signed. Refused with 422 `HEADER_AUTHORITY_NOT_EXECUTABLE` on a deployment that has opted out (`INTENT_HEADER_AUTHORITIES=reject`); there, use an account-level authority on `<adi>/data` (POST /v1/governance add_authority).
   - `expires_at`: string — RFC 3339 date-time with a timezone (e.g. `2026-09-14T12:00:00Z`), written into the transaction header as `expire.atTime` in whole seconds. Must be between INTENT_EXPIRY_MIN_S (default 60 s) and INTENT_EXPIRY_MAX_S (default 7 days) from now. If every required authority has not signed by then, the transaction can no longer complete and the intent ends `failed` with `reason_code: expired` (no fee, no gas). Omit, or send null, for no expiry.
@@ -832,7 +832,7 @@ Request body:
       - `grantor`: { adi, key_book } — The Grant's grantor, whose `certen-subjects` registry holds the registration (a Grant's subject resolves only through its grantor's registry), when it is not the submitting identity: `{adi, key_book}`, the key book being the one that must own the grantor's accounts. Default: the submitting identity and its key book. The Grant itself is named by `intent.grantRef`, which a subject REQUIRES (422 SUBJECT_GRANT_REF_REQUIRED without it).
       - `key_book`: string — Optional hint, never the identity. A book can live under an ADI without governing it, and an ADI can be governed by several — so a book is one authority among N. It stops speaking for an identity when `UpdateAccountAuth` removes or disables it, not when its keys rotate; read the ADI authority set at verification time.
       - `id`: string — Your own opaque reference for this person.
-  - `execution`: "kernel" — `kernel`: the payment is made from your kernel account and needs no CERTEN validator. The legs of one chain become one payment that runs whole or not at all; each chain runs on its own, so an order between chains is refused (422 `ORDER_NEEDS_LINKED_INTENTS`). A contract call must name an event it will emit (422 `EFFECT_REQUIRED`). `expires_at` is at most seven days away, 24 hours when absent. `intent.account` names the data account when more than one could pay. Rebuild `signing_data.kernel.items` with the SDK (`decodeKernelIntent`, `checkKernelSigningData`) before you sign. It is charged when it is admitted, so it takes no `quote_id`. Absent: CERTEN validators settle it.
+  - `execution`: "kernel" — `kernel`: the payment is made from your kernel account and needs no CERTEN validator. The legs of one chain become one payment that runs whole or not at all; each chain runs on its own, so an order between chains is refused (422 `ORDER_NEEDS_LINKED_INTENTS`). A contract call must name an event it will emit (422 `EFFECT_REQUIRED`). `expires_at` is at most seven days away, 24 hours when absent. `intent.account` names the data account when more than one could pay. On a Midnight network a leg is one payment (`targetKind` `user`, or `shielded` with the type and the decimals of its token), and one intent makes one payment there; its outcome is attested by 3 of CERTEN's 4 Midnight attestors, one operator. Rebuild `signing_data.kernel.items` with the SDK (`decodeKernelIntent`, `checkKernelSigningData`) before you sign. It is charged when it is admitted, so it takes no `quote_id`. Absent: CERTEN validators settle it.
   - `idempotency_key`: string
   - `additional_authorities`: string[] — Key books that must ALSO sign this one transaction, written into the Accumulate transaction header (`authorities`). At most 8; each an `acc://` key book URL; lowercased and deduplicated; never the principal ADI's own book (`<adi>/book`). Accumulate holds the transaction until every one signs. CERTEN validators count each named book's signature and prove its pages in proof v2 (role `header-authority`), so the intent executes once every book has signed. Refused with 422 `HEADER_AUTHORITY_NOT_EXECUTABLE` on a deployment that has opted out (`INTENT_HEADER_AUTHORITIES=reject`); there, use an account-level authority on `<adi>/data` (POST /v1/governance add_authority).
   - `expires_at`: string — RFC 3339 date-time with a timezone (e.g. `2026-09-14T12:00:00Z`), written into the transaction header as `expire.atTime` in whole seconds. Must be between INTENT_EXPIRY_MIN_S (default 60 s) and INTENT_EXPIRY_MAX_S (default 7 days) from now. If every required authority has not signed by then, the transaction can no longer complete and the intent ends `failed` with `reason_code: expired` (no fee, no gas). Omit, or send null, for no expiry.
@@ -1011,7 +1011,7 @@ Response 200 — The identity plus any requested enrichments (governance, balanc
   - `credit_balance`: number — Accumulate credits on the identity's key page (its creditBalance / 100: Accumulate keeps credits to two decimals). Read live from the key page when `credit_balance_source` is `key_page`; when that read failed it is the balance read when provisioning finished (`recorded`). RB4-F44.
   - `credit_balance_source`: "key_page" | "recorded"
   - `chain_accounts`: object[]
-  - `kernels`: { chain, chain_id, state, account, control, address, reason, tx_hash }[] — Kernel accounts ordered with POST /v1/identity/{id}/kernels.
+  - `kernels`: { chain, chain_id, state, account, control, address, reason, tx_hash, attested_by, deposit }[] — Kernel accounts ordered with POST /v1/identity/{id}/kernels.
   - `created_at`: any
   - `signing_mode`: string
   - `signing_provider`: object
@@ -1110,7 +1110,7 @@ Order a kernel account on one chain.
 
 POST /v1/identity/{id}/kernels — Create a kernel account on a chain
 
-Orders the contract that executes what this identity writes into a data account. The identity must be active, and both data accounts must exist with their own authority (`acc://<identity>/kernel` and `acc://<identity>/control` unless named). The answer has no address: GET /v1/identity/{id} shows it under `kernels` when the contract is there and has been checked. Money sent to a contract that is not there cannot be moved. The same request again changes nothing and costs nothing. Requires identity:write.
+Orders the contract that executes what this identity writes into a data account. The identity must be active, and both data accounts must exist with their own authority (`acc://<identity>/kernel` and `acc://<identity>/control` unless named). The answer has no address: GET /v1/identity/{id} shows it under `kernels` when the contract is there and has been checked. Money sent to a contract that is not there cannot be moved. On a Midnight network nobody can know the address before, `deposit` then says how to fill the account (CERTEN does not do it), and the outcome of each payment is attested by 3 of CERTEN's 4 Midnight attestors, one operator. The same request again changes nothing and costs nothing. Requires identity:write.
 
 Path parameters:
   - `id`: string
@@ -1129,6 +1129,8 @@ Response 202 — Ordered, or already there:
   - `address`: string — Only when `deployed`: the contract is there and its code, accounts and verifier were checked on the chain.
   - `reason`: string — Why it failed. The same request orders it again.
   - `tx_hash`: string
+  - `attested_by`: string — On a Midnight network: who says what became of a payment. No contract checks a proof of it there.
+  - `deposit`: { network, address, circuit, shielded_circuit, how } — On a Midnight network, once the contract is there: how the account is filled. CERTEN does not do it.
 
 #### certen.identity.update()
 
@@ -1158,7 +1160,7 @@ Response 200 — The updated identity, re-fetched with default enrichments (same
   - `credit_balance`: number — Accumulate credits on the identity's key page (its creditBalance / 100: Accumulate keeps credits to two decimals). Read live from the key page when `credit_balance_source` is `key_page`; when that read failed it is the balance read when provisioning finished (`recorded`). RB4-F44.
   - `credit_balance_source`: "key_page" | "recorded"
   - `chain_accounts`: object[]
-  - `kernels`: { chain, chain_id, state, account, control, address, reason, tx_hash }[] — Kernel accounts ordered with POST /v1/identity/{id}/kernels.
+  - `kernels`: { chain, chain_id, state, account, control, address, reason, tx_hash, attested_by, deposit }[] — Kernel accounts ordered with POST /v1/identity/{id}/kernels.
   - `created_at`: any
   - `signing_mode`: string
   - `signing_provider`: object
@@ -1210,7 +1212,7 @@ GET /v1/kernel-accounts — List the kernel accounts this organization pays for
 The 500 newest. Requires billing:read.
 
 Response 200 — The accounts:
-  - `data`: { id, chain_id, kernel, principal, control, created_at }[]
+  - `data`: { id, chain_id, kernel, address, deposit, principal, control, created_at }[]
 
 #### certen.kernel-accounts.register()
 
@@ -1220,11 +1222,13 @@ Calls 2 endpoints in sequence:
 
 POST /v1/kernel-accounts/challenge — Start paying for a kernel account: get the text to sign
 
-An organization pays for the proofs and the gas of a kernel account it registers. Registration needs a signature by a key that may write the account's principal on Accumulate: naming an address proves nothing. This returns the text to sign (UTF-8 bytes, ed25519, no hash before). It is valid once and for 30 minutes. Requires billing:write.
+An organization pays for the proofs and the gas of a kernel account it registers. Registration needs a signature by a key that may write the account's principal on Accumulate: naming an address proves nothing. This returns the text to sign (UTF-8 bytes, ed25519, no hash before). It is valid once and for 30 minutes. A kernel account on a Midnight network is named by its whole address and by its two data accounts, which are compared with the contract. Requires billing:write.
 
 Request body:
   - `chain_id`: integer **required**
-  - `kernel`: string **required**
+  - `kernel`: string **required** — Its address: 20 bytes, on a Midnight network 32.
+  - `principal`: string — Only on a Midnight network: the data account whose entries the kernel executes.
+  - `control`: string — Only on a Midnight network: the data account whose entries change its attestors.
   - `key_page`: string **required** — The page the signing key is on.
 
 Response 201 — The challenge:
@@ -1244,7 +1248,9 @@ Request body:
 Response 201 — Registered:
   - `id`: string
   - `chain_id`: integer
-  - `kernel`: string
+  - `kernel`: string — Its name in payments and their legs. On a Midnight network: the last 20 bytes of its address.
+  - `address`: string — On a Midnight network: its whole address, 32 bytes.
+  - `deposit`: { network, address, circuit, shielded_circuit, how } — On a Midnight network, once the contract is there: how the account is filled. CERTEN does not do it.
   - `principal`: string — The Accumulate account whose entries the kernel executes.
   - `control`: string — The Accumulate account whose entries change the kernel's verifiers.
   - `created_at`: string
@@ -1612,7 +1618,7 @@ Request body:
       - `grantor`: { adi, key_book } — The Grant's grantor, whose `certen-subjects` registry holds the registration (a Grant's subject resolves only through its grantor's registry), when it is not the submitting identity: `{adi, key_book}`, the key book being the one that must own the grantor's accounts. Default: the submitting identity and its key book. The Grant itself is named by `intent.grantRef`, which a subject REQUIRES (422 SUBJECT_GRANT_REF_REQUIRED without it).
       - `key_book`: string — Optional hint, never the identity. A book can live under an ADI without governing it, and an ADI can be governed by several — so a book is one authority among N. It stops speaking for an identity when `UpdateAccountAuth` removes or disables it, not when its keys rotate; read the ADI authority set at verification time.
       - `id`: string — Your own opaque reference for this person.
-  - `execution`: "kernel" — `kernel`: the payment is made from your kernel account and needs no CERTEN validator. The legs of one chain become one payment that runs whole or not at all; each chain runs on its own, so an order between chains is refused (422 `ORDER_NEEDS_LINKED_INTENTS`). A contract call must name an event it will emit (422 `EFFECT_REQUIRED`). `expires_at` is at most seven days away, 24 hours when absent. `intent.account` names the data account when more than one could pay. Rebuild `signing_data.kernel.items` with the SDK (`decodeKernelIntent`, `checkKernelSigningData`) before you sign. It is charged when it is admitted, so it takes no `quote_id`. Absent: CERTEN validators settle it.
+  - `execution`: "kernel" — `kernel`: the payment is made from your kernel account and needs no CERTEN validator. The legs of one chain become one payment that runs whole or not at all; each chain runs on its own, so an order between chains is refused (422 `ORDER_NEEDS_LINKED_INTENTS`). A contract call must name an event it will emit (422 `EFFECT_REQUIRED`). `expires_at` is at most seven days away, 24 hours when absent. `intent.account` names the data account when more than one could pay. On a Midnight network a leg is one payment (`targetKind` `user`, or `shielded` with the type and the decimals of its token), and one intent makes one payment there; its outcome is attested by 3 of CERTEN's 4 Midnight attestors, one operator. Rebuild `signing_data.kernel.items` with the SDK (`decodeKernelIntent`, `checkKernelSigningData`) before you sign. It is charged when it is admitted, so it takes no `quote_id`. Absent: CERTEN validators settle it.
   - `idempotency_key`: string
   - `additional_authorities`: string[] — Key books that must ALSO sign this one transaction, written into the Accumulate transaction header (`authorities`). At most 8; each an `acc://` key book URL; lowercased and deduplicated; never the principal ADI's own book (`<adi>/book`). Accumulate holds the transaction until every one signs. CERTEN validators count each named book's signature and prove its pages in proof v2 (role `header-authority`), so the intent executes once every book has signed. Refused with 422 `HEADER_AUTHORITY_NOT_EXECUTABLE` on a deployment that has opted out (`INTENT_HEADER_AUTHORITIES=reject`); there, use an account-level authority on `<adi>/data` (POST /v1/governance add_authority).
   - `expires_at`: string — RFC 3339 date-time with a timezone (e.g. `2026-09-14T12:00:00Z`), written into the transaction header as `expire.atTime` in whole seconds. Must be between INTENT_EXPIRY_MIN_S (default 60 s) and INTENT_EXPIRY_MAX_S (default 7 days) from now. If every required authority has not signed by then, the transaction can no longer complete and the intent ends `failed` with `reason_code: expired` (no fee, no gas). Omit, or send null, for no expiry.
@@ -1967,7 +1973,7 @@ Response 200 — Delivery requeued:
 
 ## Gateway endpoints with no SDK method
 
-The SDK wraps 87 of the gateway's 136 operations. The rest are reachable only by
+The SDK wraps 87 of the gateway's 139 operations. The rest are reachable only by
 raw HTTP against the same base URL and `X-API-Key`. **There is no SDK method for these — do not invent one.**
 
 **Admin**
@@ -2011,6 +2017,7 @@ raw HTTP against the same base URL and `X-API-Key`. **There is no SDK method for
   - `GET /reference` — Human-readable API reference (HTML)
   - `GET /v1/entitlement/current` — Current signed entitlement epoch
   - `GET /v1/entitlement/health` — Entitlement publisher health
+  - `GET /v1/kernel-intents/{tx_hash}` — Get a kernel payment by its Accumulate transaction
   - `GET /v1/me` — Who this credential is, and what it may do
   - `GET /v1/portal/funding` — Funding overview for the active organization
   - `GET /v1/portal/funding/intents/{reference}` — Check a one-time payment
@@ -2028,4 +2035,8 @@ raw HTTP against the same base URL and `X-API-Key`. **There is no SDK method for
   - `POST /v1/registration-tokens/redeem` — Redeem a registration token for a new organization
   - `POST /v1/signup` — Create an organization by proving you hold a key
   - `POST /v1/signup/challenge` — Get a nonce to sign
+
+**transaction**
+  - `GET /v1/transaction/{id}/evidence` — List the evidence files of a kernel payment on Midnight
+  - `GET /v1/transaction/{id}/evidence/{sha256}` — Download one evidence file of a kernel payment on Midnight
 
