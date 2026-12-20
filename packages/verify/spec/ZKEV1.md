@@ -358,6 +358,7 @@ An `unverifiable` is recorded and checking goes on where it can. **Each slot of 
   "effects": { "declaration", "verdict", "which", "why" } | null,
   "block": { "basis": "finality" | "caller" | "none", "level": 1 | 2 | 3 },
   "blocks": [ { "role", "number", "hash", "basis", "level" } ],   // every block that the answer rests on
+  "finality": [ { "block": hash, "level": 2 | 3, "restsOn": text } ],   // each finality proof of the file that holds, and who could still make it false
   "approvers": "not_shown" | { … },
   "checks": [ { "id", "verdict", "reason", "detail" } ],
   "trust": [ name ], "notShown": [ name ], "summary": [ plain sentences ] }
@@ -408,6 +409,8 @@ One for each block of 1.1 that is shown to be final. `evidence` is a CFE1 contai
 **"I cannot judge" is not "it is false".** A verifier may lack the finality module, the pins for this chain, or the rule for this kind of evidence. Then the addition is neither counted nor refused: its block has no basis from it. If the caller names the block, that is the basis. If nobody does, the answer is `unverifiable{finality_not_judged}`, and another verifier may well say `verified`. In both cases `notShown` has `finality_not_judged`.
 A module is asked with the evidence, the chain id, the number, the hash and the level, and has three answers: it holds, it does not, cannot judge.
 One block may have several additions, with different levels. All that can be judged must hold, and the highest level counts.
+A module also needs the **header** of the block, to bind the proof to it. A verifier takes it from the file. The file does not show the header of a CONTROL without its `control` addition: then its finality proof cannot be judged.
+For each proof that holds, the answer says in `finality` and in `summary` what it rests on: for Ethereum Sepolia its sync committee; for level 2 of Base and Arbitrum Sepolia their one batch sender and Sepolia's sync committee; for level 3 their contracts on Sepolia, whoever can change them, and Sepolia's sync committee; for Adiri its committee, which is **one operator** on that test network.
 
 ### 9.2 `state`
 `{"block":<header RLP>,"core":<hash>,"epochEnds":null|{"after":[header RLP],"before":[header RLP]},"format":"zkev-add/1","kind":"state","later":{"afterRun":Inclusion|null,"epochs":[Epoch],"legRun":Inclusion|null,"proofs":[{"adapter","event":Inclusion}]},"nodes":[]}`

@@ -1,5 +1,16 @@
 # Changelog — @certen.io/proof-verify
 
+## Unreleased — evidence files of kernel accounts (`zkev/1`), and the program `certen-verify`
+
+### Added
+- `verifyZkevFile(bytes, options)` judges an evidence file of format `zkev/1` (`spec/ZKEV1.md`): both zero-knowledge proofs (SP1 and RISC Zero), the
+  kernel's address and release, the run on the target chain or the proof that the leg can never run, and the finality of the blocks. No network.
+- `certen-verify FILE` does the same on a command line, for these files and for proof v2 documents and bundles. Exit 0 verified, 1 refused,
+  2 not established, 3 no answer, 4 outcome verified but nobody showed that the intent was signed.
+- `isZkev` tells the two kinds of file apart.
+
+Known limits: the file does not show who approved (`approvers` is `not_shown`). An effect declaration cannot be read yet and gives `effects_format`.
+
 ## 0.6.0 — shielded Midnight transfers: component 5 verified, and a shielded leg checked before signing (unreleased; tag verify-v0.6.0 publishes it)
 
 New exported API, so a minor release. Phase B of the Midnight executor: a version 2 CERTEN account pays a shielded coin of a shielded token to
