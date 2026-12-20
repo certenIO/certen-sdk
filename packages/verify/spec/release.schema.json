@@ -228,8 +228,7 @@
         "creationHash",
         "deployer",
         "principalHashOffsets",
-        "runtimeCode",
-        "salt"
+        "runtimeCode"
        ],
        "properties": {
         "creationCode": {
@@ -247,10 +246,6 @@
         "deployer": {
          "type": "string",
          "pattern": "^0x[0-9a-f]{40}$"
-        },
-        "salt": {
-         "type": "string",
-         "pattern": "^0x[0-9a-f]{64}$"
         },
         "principalHashOffsets": {
          "type": "array",

@@ -25,6 +25,9 @@ NSL, NCB = "not-executed-state-long-after-synthetic", "not-executed-state-in-the
 N2, NC, NM = "not-executed-window-second-leg-synthetic", "not-executed-kernel-created-late-synthetic", "not-executed-epoch-moved-synthetic"
 NS, NB, NI = "not-executed-window-not-proven-synthetic", "not-executed-before-the-leg-synthetic", "not-executed-epoch-inside-a-block-synthetic"
 NL, NO, NX = "not-executed-after-tx-later-epoch-synthetic", "not-executed-after-tx-other-verifier-synthetic", "not-executed-epoch-window-tie-cfdc0555"
+L3, B2 = "executed-7c69d584", "not-executed-window-kernel-of-bvn2-synthetic"  # of the second release: the real kernels of DevNet.BVN3 and BVN2
+RB, R0, SB = ("not-executed-window-%s-synthetic" % x for x in ("release-build-any-salt", "release-build-salt-0", "second-build-any-salt"))
+NME, NAR = "not-executed-epoch-moved-before-the-earlier-leg-ran-synthetic", "not-executed-after-tx-ran-in-a-later-epoch-synthetic"
 OTHER = "0x" + "a7" * 20
 
 
@@ -261,7 +264,7 @@ def core_vectors(bases, add, Core, lst):
     other("block-before-any-release", E, "starts-later", "verified", None)
     other("release-second-in-the-list", E, "other-order", "verified", None)
     other("release-not-the-first-of-the-list-before-any", E, "other-order-starts-later", R, "release_not_in_force")
-    mut("block-under-the-next-release", E, lambda c: c.block(ts(1797811200)), R, "release_not_in_force")
+    mut("block-under-the-next-release", E, lambda c: c.block(ts(1797638400)), R, "release_not_in_force")
     mut("block-after-the-window", E, lambda c: c.block(ts(leg["notAfter"] + 1)), R, "window_rule")
     mut("block-before-the-window", E, lambda c: c.block(ts(leg["notBefore"] - 1)), R, "window_rule")
     mut("block-at-the-end-of-the-window", E, lambda c: c.block(ts(leg["notAfter"])), "verified", None)
@@ -489,7 +492,7 @@ def core_vectors(bases, add, Core, lst):
     absent = absent_height(bases[NWW], lc)
     mut("ledger-height-not-in-light-client", WR, reported(ledger=(0, word(absent))), R, "step_chain_gap")
     mut("header-hash-other", NWW, lambda c: c.state({lc: {head(H0, 0): b"\x11" * 32}}), R, "header_fork")
-    mut("wrapped-step-from-a-fork", NWS, lambda c: c.state({lc: {head(H1, 0): b"\x11" * 32}}), R, "header_fork")
+    mut("wrapped-step-from-a-fork", NWS, lambda c: c.c["records"][0].update(block=retime(c.c["records"][0]["block"], 1)) or c.state({lc: {head(H1, 0): b"\x11" * 32}}), R, "header_fork")
     bad = b"\x11" * 32
     ev = lambda i, v, log=la: lambda c: c.relog(A, edit_r=lambda r: r[3][log].__setitem__(2, r[3][log][2][:32 * i] + v + r[3][log][2][32 * i + 32:]))
     mut("proof-log-transaction-only", WR, lambda c: c.relog(A, edit_r=lambda r: r[3][la][1].__setitem__(1, bad)), R, "intent_proven_log")
@@ -518,9 +521,9 @@ def core_vectors(bases, add, Core, lst):
             mut("step-claimed-%s-record-too" % nm, n, lambda c: (put(HOP + [k], v)(c.c), c.edit(c.c["records"][0], record)) and None, R, "step_hop")
         mut("step-record-of-another-contract", n, lambda c: c.edit(c.c["records"][0], {lc: {"code": keccak(b"other")}}), R, "light_client_code")
         js("step-record-missing", n, ["records"], [], "unverifiable", "step_record_missing")
-        js("step-record-empty", n, ["records", 0, "nodes"], [], "unverifiable", "step_record_missing")
+        js("step-record-empty", n, ["records", 0, "nodes"], [], R, "step_not_needed")
         for i in (0, 3, len(bases[n]["records"][0]["nodes"]) - 1):
-            js("step-record-node-%d-missing" % i, n, ["records", 0, "nodes"], lambda y: y[:i] + y[i + 1:], "unverifiable", "step_record_missing")
+            js("step-record-node-%d-missing" % i, n, ["records", 0, "nodes"], lambda y: y[:i] + y[i + 1:], R, "step_not_needed")
         js("step-record-node-extra", n, ["records", 0, "nodes"], lambda y: nodes_with(y, ["0xc0"]), R, "node_unused")
         js("step-record-node-order", n, ["records", 0, "nodes"], lambda y: y[::-1], R, "format")
         mut("step-record-not-a-trie", n, lambda c: c.reroot(c.c["records"][0], ["0xc3010203"]), R, "state_form")
@@ -1133,7 +1136,8 @@ def core_vectors(bases, add, Core, lst):
     mut("authority-required", E, lambda c: None, "unverifiable", "authority", require=("authority",))
 
 
-    first_review(bases, files, mut, js, other, Core, lst, row)
+    ran = first_review(bases, files, mut, js, other, Core, lst, row)
+    second_review(bases, mut, js, lst, row, ran)
     adiri_vectors(bases, mut, lst, Core(bases[NS]))
 
 
@@ -1393,6 +1397,7 @@ def first_review(bases, files, mut, js, other, Core, lst, row):
 
 
 # ------------------------------------------------------------------ helpers on a core
+    return ran
 
 
 def one_block(proof, run):
@@ -1518,6 +1523,109 @@ def ends_vectors(cases):
     return out
 
 
+def second_review(bases, mut, js, lst, row, ran):
+    """what the review of draft 8 found, with both readings of a rule told apart"""
+    R, A, O, Z = "refused", "authorization", "outcome", "state"
+    release = lambda i: {"id": lst["releases"][i]["id"], "sha256": tohex(sha256(canonical(lst["releases"][i])))}
+
+    # ---- A1: every salt is allowed, and it is part of the address
+    salt_of = lambda n: bases[n]["kernel"]["salt"]
+    for n in (E, L3, B2, RB, SB):
+        js("salt-other", n, ["kernel", "salt"], flip(31), R, "kernel_address")
+        js("salt-zero", n, ["kernel", "salt"], "0x" + "00" * 32, R, "kernel_address")
+    js("salt-not-zero", R0, ["kernel", "salt"], salt_of(RB), R, "kernel_address")
+    js("salt-of-another-kernel", L3, ["kernel", "salt"], salt_of(B2), R, "kernel_address")
+    for n in (E, L3, B2):
+        mut("salt-missing", n, lambda c: c.c["kernel"].pop("salt") and None, R, "format")
+    js("salt-null", E, ["kernel", "salt"], None, R, "format")
+    js("salt-of-31-bytes", E, ["kernel", "salt"], lambda h: h[:-2], R, "format")
+    js("kernel-build-other", RB, ["kernel", "creationHash"], bases[E]["kernel"]["creationHash"], R, "kernel_address")
+    js("kernel-build-other", L3, ["kernel", "creationHash"], bases[RB]["kernel"]["creationHash"], R, "kernel_address")
+    js("under-the-release-before", L3, ["release"], release(0), R, "release_not_in_force")
+    js("light-client-of-another-partition", L3, [A, "lightClient"], row["lightClient"], R, "light_client_not_in_release")
+    js("light-client-of-another-partition", E, [A, "lightClient"], bases[L3][A]["lightClient"], R, "light_client_not_in_release")
+
+    # ---- A2: the first time from which the second release counts, and the second before it
+    start = int(lst["releases"][1]["validFrom"])
+    g = decode_index(decode_transaction(unhex(bases[FV]["intent"]["transaction"]))[2][0])[bases[FV]["leg"]["legIndex"]]
+
+    def block_at(t, i):
+        def f(c):
+            ran([dict(g, notBefore=start - 1000, notAfter=start + 1000)])(c)
+            c.c["leg"]["time"] = str(start - 1000)
+            c.c["release"] = release(i)
+            c.block(lambda h: h.__setitem__(11, minimal(t)))
+        return f
+    mut("a-second-before-the-next-release", FV, block_at(start - 1, 0), "verified", None)
+    mut("a-second-before-the-next-release-under-it", FV, block_at(start - 1, 1), R, "release_not_in_force")
+    mut("at-the-start-of-the-next-release", FV, block_at(start, 1), "verified", None)
+    mut("at-the-start-of-the-next-release-under-the-old-one", FV, block_at(start, 0), R, "release_not_in_force")
+
+    # ---- A3: a block that nobody knows
+    at_ = lambda c: c.block(lambda h: h.__setitem__(11, minimal(uint(h[11]) + 1)))
+    mut("made-up-block-and-a-proven-intent-asked", E, at_, "unverifiable", "block_authentication", require=("proven",), block=())
+    mut("no-block-known", E, lambda c: None, "unverifiable", "block_authentication", block=())
+    mut("made-up-block", NS, at_, "unverifiable", "block_authentication", block=())
+
+    # ---- A6: a records file that shows nothing, beside one that shows the header
+    H0 = int(bases[NWS][A]["steps"]["updates"]["to"])
+    beside = lambda f: lambda c: c.c["records"].append(f(record_file(c.c, row, [H0], retime(c.c[Z]["block"], 1))))
+    mut("step-records-beside-an-empty-file", NWS, beside(lambda r: dict(r, nodes=[])), R, "step_not_needed")
+    mut("step-records-beside-one-without-its-root", NWS, beside(lambda r: dict(r, nodes=[x for x in r["nodes"] if keccak(unhex(x)) != decode_header(unhex(r["block"]))["state"]])), R, "step_not_needed")
+
+    # ---- A8: each slot on its own. One slot is wrong and the nodes of another are not here
+    kernel, tx = unhex(bases[NW]["leg"]["kernel"]), unhex(bases[NW]["leg"]["txHash"])
+    anchor, lc = unhex(row["anchor"]), unhex(row["lightClient"])
+    used = int.from_bytes(keccak(keccak(word(1) + tx) + word(12)), "big")
+    rec = int.from_bytes(keccak(tx + word(0)), "big")
+    top = max(int(x["to"]) for x in sim.all_steps(bases[NW][A]["steps"]))
+    head = int.from_bytes(keccak(word(top) + word(3)), "big")
+
+    def leaf_gone(c, who, slots):
+        """without the last node of the way to each slot"""
+        st, gone = c.c[Z], set()
+        for s in slots:
+            nodes = Nodes(st["nodes"], "")
+            S = State(decode_header(unhex(st["block"]))["state"], nodes)
+            S.account(who)
+            before = set(nodes.used)
+            S.slot(S.account(who), s)
+            gone.add(next(h for h in nodes.used - before if is_leaf(nodes.m[h])))
+        st["nodes"] = [x for x in st["nodes"] if keccak(unhex(x)) not in gone]
+
+    def wrong_and_missing(edits, who, *slots):
+        def f(c):
+            if edits:
+                c.edit(c.c[Z], edits)
+            leaf_gone(c, who, slots)
+        return f
+    mut("epoch-not-shown", NW, wrong_and_missing({}, kernel, 1), "unverifiable", "state")
+    mut("epoch-not-shown-and-the-leg-ran", NW, wrong_and_missing({kernel: {used: word(1)}}, kernel, 1), R, "replay_slot_set")
+    mut("epoch-not-shown-and-another-verifier", NW, wrong_and_missing({kernel: {2: word(unhex(OTHER))}}, kernel, 1), R, "epoch_history")
+    mut("epoch-not-shown-and-another-code-hash", NW, wrong_and_missing({kernel: {6: b"\x11" * 32}}, kernel, 1), R, "epoch_history")
+    mut("verifier-not-shown-and-another-epoch", NW, wrong_and_missing({kernel: {1: b"\x11" * 32}}, kernel, 2), R, "epoch_history")
+    mut("record-flags-not-shown", NW, wrong_and_missing({}, anchor, rec + 3), "unverifiable", "state")
+    mut("record-height-not-shown-and-another-account", NW, wrong_and_missing({anchor: {rec: b"\x11" * 32}}, anchor, rec + 3), R, "anchor_record")
+    mut("record-account-not-shown-and-no-record", NW, wrong_and_missing({anchor: {rec + 3: word(9 << 160 | 29 << 128 | 1)}}, anchor, rec), R, "anchor_record")
+    mut("record-account-not-shown-and-other-flags", NW, wrong_and_missing({anchor: {rec + 3: word(1 << 192 | 9 << 160 | 1 << 128)}}, anchor, rec), R, "anchor_record")
+    mut("header-time-not-shown-and-another-header", NW, wrong_and_missing({lc: {head: b"\x11" * 32}}, lc, head + 2), R, "header_fork")
+
+    # ---- A11: the kernel had left the epoch when the earlier leg ran. The run says nothing about this leg, and is refused
+    js("earlier-leg-ran-after-the-block-and-is-shown", NME, [Z, "afterRun"], bases[NAR][Z]["afterRun"], R, "state_events")
+    js("after-tx-run-hidden", NAR, [Z, "afterRun"], None, R, "after_tx_unproven")
+
+    # ---- section 5 of the review: an event in another block that has the deciding block's number is not "by D"
+    in_twin = lambda event: lambda c: renumber(event(c), number_of(c.c[O]["block"]) - number_of(event(c)["header"]))
+    mut("creation-in-another-block-of-the-number-of-the-block", NS, in_twin(lambda c: c.c[O]["created"]), R, "kernel_not_created")
+    mut("proof-in-another-block-of-the-number-of-the-block", NW, in_twin(lambda c: c.c[A]["event"]), R, "intent_proven_log")
+    mut("after-tx-run-in-another-block-of-the-number-of-the-block", NQL, in_twin(lambda c: c.c[O]["afterRun"]), R, "after_tx_unproven")
+
+
+def is_leaf(raw):
+    v = rlp_decode(raw)
+    return len(v) == 2 and v[0][0] >> 4 & 2 != 0
+
+
 def adiri_vectors(bases, mut, lst, L):
     """7.4, the ends of an Adiri epoch. The files are those of the simulated chain with chain 2017 in the intent and in the calls, and with the
     chain's epoch in the headers"""
@@ -1544,7 +1652,7 @@ def adiri_vectors(bases, mut, lst, L):
         c.c["intent"]["transaction"] = tohex(tx)
         c.c["leg"].update(chainId=str(ref.ADIRI), txHash=tohex(h))
         c.c["authorization"]["accumulateReceipt"] = {"anchor": tohex(h), "entries": []}
-        for e in [x for x in (c.c[O]["created"], c.c[O]["afterRun"]) if x] + list(c.c["controls"].values()):
+        for e in [x for x in (c.c[O]["created"], c.c[O]["afterRun"], c.c[Z]["afterRun"]) if x] + list(c.c["controls"].values()):
             was = e["header"]
             c.relog(e, edit_t=lambda t: t.__setitem__(0, minimal(ref.ADIRI)))
             c.reheader(was, e["header"])
@@ -1716,6 +1824,12 @@ def adiri_vectors(bases, mut, lst, L):
     case("epoch-long-left-and-the-block-before-was-not-before-the-leg", NB, both(none, lambda c: pair(c, left - 1, T, T - 1, e=E - 1), p=T), R, CANON)
     case("epoch-long-left-ends-missing", NB, lambda c: link(c), *miss)
     case("epoch-long-left-in-epoch-0", NB, lambda c: link(c, e=0), *ok)
+
+    # ---- more than one CONTROL in one history: two after the deciding block. The kernel of "epoch-long-left" has three before it
+    T, N, d = times(NSL)
+    two = lambda c: pair(c, d + 100, N + 60, N + 70)
+    case("two-controls-after-the-block", NSL, window(two), *ok)
+    case("two-controls-after-the-block-the-second-hidden", NSL, lambda c: c.c[Z]["epochs"].pop() and window(two)(c), R, "epoch_history")
 
     # ---- the kernel is made in the deciding block
     T, N, d = times(NC)

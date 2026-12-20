@@ -22,6 +22,7 @@ WORLDS = json.loads(gzip.open(os.path.join(HERE, "sources", "worlds.json.gz")).r
 # the block of the state has another hash in the file than in the simulator, which keeps leaves for empty slots: see build_sim.dump
 SHOWN = {w["shown"]: (len(w["hashes"]) - 1, w["hashes"][-1]) for w in WORLDS.values() if w["shown"]}
 ROWS = [r for r in LIST["releases"][0]["deployments"] if r["chainId"] == "84532"]
+SIMULATED = {n: c for n, c in CORES.items() if n in WORLDS}  # the others are from real blocks: live_core.py
 
 
 def asked(x):
@@ -55,7 +56,7 @@ def truth(c, world):
     D, t, K, tx = head["number"], head["timestamp"], c["leg"]["kernel"], c["leg"]["txHash"]
     mine = [(n, x[0], x, d) for n, a, x, d in world["events"] if a == K]
     of = lambda topic, second: [n for n, t0, x, d in mine if t0 == tohex(topic) and x[1] == second]
-    ours = {(r["adapter"], r["adapterCodeHash"]) for r in ROWS}
+    ours = {(r["adapter"], r["adapterCodeHash"]) for x in LIST["releases"] if x["id"] == c["release"]["id"] for r in x["deployments"] if r["chainId"] == "84532"}
     url = c["kernel"]["principalUrl" if g["kind"] == 1 else "controlUrl"]
     leaf = tohex(leaf_of(g, sha256(url[6:].encode()), unhex(tx)))
     runs = [e for e in mine if e[1] == tohex(ref.T_EXECUTED if g["kind"] == 1 else ref.T_CONTROL) and e[2][1] == tx]
@@ -158,6 +159,14 @@ class Release(unittest.TestCase):
             for end in ("", "a164736f6c63430008140009", "a164736f6c6343000814000a"):  # no metadata; metadata; another length, so it is code
                 self.assertEqual(gen_release.risky(unhex("0x" + code + end)), want, (code, end))
 
+    def test_a_kernel_build_listed_twice_is_refused(self):
+        """7.2 finds the build by its creation hash, so the hash is unique in a release"""
+        self.refused(lambda change, plan: plan[1]["kernels"].append(plan[1]["kernels"][0]), "kernel build is listed twice")
+
+    def test_the_id_names_the_day_of_valid_from(self):
+        for r in LIST["releases"]:
+            self.assertEqual((r["id"], int(r["validFrom"]) % 86400), (time.strftime("testnet-%Y-%m-%d", time.gmtime(int(r["validFrom"]))), 0))
+
     def test_a_kernel_build_with_other_code_is_refused(self):
         self.refused(lambda change, plan: change("kernel-build.json", lambda v: v.update(creationCode=v["creationCode"] + "00")), "creation hash")
 
@@ -205,6 +214,16 @@ class ReleaseListProposal(unittest.TestCase):
             x["entries"][1]["release"] = change
             with self.assertRaises(Missing):
                 plist.read(x)
+
+    def test_a_kernel_build_listed_twice_is_malformed(self):
+        x = plist.published(dict(self.VECTORS[0], readAt="9000000"), LIST)
+        e = x["entries"][0]
+        self.assertIsNotNone(plist.release_of(e))
+        v = json.loads(unhex(e["release"]))
+        v["kernels"].append(v["kernels"][0])
+        e["release"] = tohex(canonical(v))
+        e["data"] = tohex(canonical(dict(json.loads(unhex(e["data"])), sha256=tohex(sha256(canonical(v))))))
+        self.assertIsNone(plist.release_of(e))
 
     def test_two_operators_with_different_lists(self):
         v = self.VECTORS[0]
@@ -261,7 +280,18 @@ class CommandLine(unittest.TestCase):
         self.assertEqual((code, r["reason"]), (2, "not_proven"))
         self.assertEqual(self.run_on(proven, "--require", "proven")[0], 0)
         self.assertEqual(self.run_on(proven, blocks=False)[0], 2)
+        r = self.run_on(proven, "--require", "proven", blocks=False)[1]
+        self.assertEqual((r["reason"], r["intentProven"], "not_proven" in {c["reason"] for c in r["checks"]}), ("block_authentication", None, True))
         self.assertEqual(self.run_on(proven, "--require", "prooven"), (3, None))  # a word that is not known is no answer
+
+
+    def test_the_answer_says_whose_release_list_it_used(self):
+        """the list decides everything. A list from the command line is not the one of this verifier, also when the bytes are the same"""
+        name = "executed-cfdc0555"
+        for more, source, line in (((), "embedded", "The release list in this verifier,"), (("--release-list", os.path.join(SPEC, "release-list.json")), "caller", "The release list that you gave,")):
+            code, r = self.run_on(name, *more)
+            self.assertEqual((code, r["release"]["source"]), (0, source))
+            self.assertTrue(any(x.startswith("Trusted: " + line) for x in r["summary"]), r["summary"])
 
 
 class DirectCalls(unittest.TestCase):
@@ -472,7 +502,7 @@ class Attack2Mixtures(unittest.TestCase):
     def test_no_mixture_of_two_true_files_says_anything_false(self):
         """every part of every file in the place of the same part of every other file, judged by a caller who reads the chain of the one or of the
         other. The blocks of two files are often of two chains that part somewhere"""
-        for n, c in CORES.items():
+        for n, c in SIMULATED.items():
             r = ref.verify(canonical(FILES[n]), LIST, on_chain(numbered(canonical(FILES[n])), WORLDS[n]))
             self.assertEqual(r["verdict"], "verified", n)
             self.assertEqual(truth(c, WORLDS[n]), tuple(r["outcome"][k] for k in ("status", "reason", "authorization")), n)
@@ -497,8 +527,8 @@ class Attack2Mixtures(unittest.TestCase):
         get = lambda c, p: c[p[0]] if len(p) == 1 else c[p[0]] and c[p[0]][p[1]]
         tried = passed = new = 0
         seen, known = {}, {canonical(x) for x in FILES.values()}
-        for na, a in CORES.items():
-            for nb, b in CORES.items():
+        for na, a in SIMULATED.items():
+            for nb, b in SIMULATED.items():
                 for group in groups if na != nb else ():
                     if any(len(p) == 2 and not (a[p[0]] and b[p[0]]) for p in group) or all(get(a, p) == get(b, p) for p in group):
                         continue

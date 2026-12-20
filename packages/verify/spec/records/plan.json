@@ -14,8 +14,8 @@
   ]
  },
  {
-  "id": "testnet-2026-12-21",
-  "validFrom": "1797811200",
+  "id": "testnet-2026-12-19",
+  "validFrom": "1797638400",
   "deployments": [
    {
     "record": "testnet-v4.json",

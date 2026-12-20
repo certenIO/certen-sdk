@@ -140,7 +140,7 @@ sch={"$schema":"https://json-schema.org/draft/2020-12/schema","title":"zkev/1 co
  "change":{"oneOf":[o(add=AD,codeHash=H32),o(remove=AD)]},
  "epochs":ar(o(blockHash=H32,blockNumber=W,changes=ar(ref("change")),salt=H32,txHash=H32)),
  "core":o(format=c("zkev/1"),release=o(id=T,sha256=H32),leg=o(chainId=N,kernel=AD,kind=it(1,2),legIndex=it(0,15),time=W,txHash=H32),intent=o(transaction=HX),
-  kernel=o(creationHash=H32,principalUrl=T,controlUrl=T,launchVerifiers=ar(AD),launchCodeHashes=ar(H32)),
+  kernel=o(creationHash=H32,salt=H32,principalUrl=T,controlUrl=T,launchVerifiers=ar(AD),launchCodeHashes=ar(H32)),
   authorization=o(status={"enum":["proven_on_chain","not_proven_on_chain","verifier_not_in_release"]},adapter=nul(AD),anchor=nul(AD),lightClient=nul(AD),event=nul(ref("inclusion")),steps=nul(o(backfills=ar(ref("path")),updates=ref("path"))),accumulateReceipt=nul(ref("receipt"))),
   outcome=o(status={"enum":["executed","not_executed"]},reason={"enum":[None,"epoch_moved","after_tx_unused","window_passed"]},block=HX,parent=nul(HX),event=nul(ref("inclusion")),created=nul(ref("inclusion")),epochs=ref("epochs"),afterRun=nul(ref("inclusion")))),
  "finality":o(block=H32,core=H32,evidence=HX,format=c("zkev-add/1"),kind=c("finality"),level=it(0,9)),
@@ -157,6 +157,6 @@ row=o(**{**{k:AD for k in("adapter","anchor","lightClient","verifierA","verifier
 off=ar(it(0,24576),minItems=1)
 rs={"$schema":"https://json-schema.org/draft/2020-12/schema","title":"certen-release-list/1","description":"ZKEV1.md section 5. Written by tools/zkev/gen_release.py from records.",
  **o(format=c("certen-release-list/1"),readAt=W,releases=ar(o(id=T,validFrom=W,deployments=ar(row,minItems=1),effectAsserter={"type":"null"},
- kernels=ar(o(creationCode=HX,creationHash=H32,runtimeCode=HX,deployer=AD,salt=H32,principalHashOffsets=off,controlHashOffsets=off),minItems=1)),minItems=1))}
+ kernels=ar(o(creationCode=HX,creationHash=H32,runtimeCode=HX,deployer=AD,principalHashOffsets=off,controlHashOffsets=off),minItems=1)),minItems=1))}
 open(S+'release.schema.json','w',newline='\n').write(json.dumps(rs,indent=1)+'\n')
 print(len(a))

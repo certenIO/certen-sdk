@@ -31,7 +31,7 @@ ROW = {**{k: ADDR for k in ("adapter", "anchor", "lightClient", "verifierA", "ve
        "checkpoint": {"height": num(64), "headerHash": H32, "nextValsHash": H32, "timeSeconds": num(64), "timeNanos": num(64)}}
 # release.schema.json. An asserter has a void reason of its own
 RELEASE = {"id": text, "validFrom": num(64), "deployments": [ROW], "effectAsserter": lambda v: True,
-           "kernels": [{"creationCode": HEX, "creationHash": H32, "runtimeCode": HEX, "deployer": ADDR, "salt": H32, "principalHashOffsets": [small(0, 24576)],
+           "kernels": [{"creationCode": HEX, "creationHash": H32, "runtimeCode": HEX, "deployer": ADDR, "principalHashOffsets": [small(0, 24576)],
                         "controlHashOffsets": [small(0, 24576)]}]}
 
 
@@ -52,7 +52,8 @@ def release_of(e):
         shape(r, RELEASE)
     except Refused:
         return None
-    return r if r["deployments"] and r["kernels"] and (r["id"], r["validFrom"]) == (x["id"], x["validFrom"]) else None
+    builds = [k["creationHash"] for k in r["kernels"]]
+    return r if r["deployments"] and builds and len(set(builds)) == len(builds) and (r["id"], r["validFrom"]) == (x["id"], x["validFrom"]) else None
 
 
 def read(v):

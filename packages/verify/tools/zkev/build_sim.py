@@ -6,7 +6,8 @@ timestamps: the deployments, the light client updates, the proofs, the kernel's 
 the live addresses, so the real proofs hold. Then it branches off for outcomes that did not happen on the live chain.
 Headers are anvil's, with the state root of the deciding block recomputed (see state_nodes). These files are evidence about a SIMULATED chain.
 
-usage: python build_sim.py <history.json> <corpus folder> <release-list.json> <out folder>
+usage: python build_sim.py <history.json> <corpus folder> <release-list.json> <out folder> [part]
+part: names between commas. Only these files and their worlds are then written
 needs: anvil on PATH. Uses only localhost. The output differs between runs in block hashes (anvil's randomness), so it is recorded
 once as an input of gen_vectors.py, which is deterministic.
 """
@@ -259,9 +260,11 @@ class Sim:
         self.lst = releases
         self.rel = releases["releases"][0]
         self.row = next(r for r in self.rel["deployments"] if r["chainId"] == str(CHAIN))
-        self.build = next(b for b in self.rel["kernels"] if H(b["creationCode"]) in H(next(t for t in history["transactions"] if t["tx"]["hash"] == history["kernel"]["deployTx"])["tx"]["input"]))
+        self.builds = {b["creationHash"]: b for b in self.rel["kernels"]}
+        call = H(self.h[history["kernel"]["deployTx"]]["tx"]["input"])  # to the CREATE2 deployer: the salt, the creation code, the arguments
+        self.build = next(b for b in self.rel["kernels"] if call[32:].startswith(H(b["creationCode"])))
         self.kernel = H(history["kernel"]["address"])
-        self.kc = history["kernel"]["construction"]
+        self.kc = dict(history["kernel"]["construction"], creationHash=self.build["creationHash"], salt=tohex(call[:32]))
         self.intents, self.controls = {}, {}
         for raw in history["intents"] + [json.load(open(f))["transaction"] for f in sorted(glob.glob(corpus + "/*/derived/p_intent.json"))]:
             raw = bytes.fromhex(raw.removeprefix("0x"))
@@ -347,7 +350,7 @@ class Sim:
         ours = {(H(self.row["adapter"]), H(self.row["adapterCodeHash"]))}
         one = lambda address, topic0, second, a, b: next((inclusion(i16(x["blockNumber"]), x["transactionHash"], address, topic0, second)
                                                           for x in self.logs(address, topic0, b, second) if i16(x["blockNumber"]) > a), None)
-        controls, epochs, later = {}, [], {"block": tohex(header_rlp(end)), "epochs": [], "proofs": [], "afterRun": None, "legRun": None}
+        controls, epochs, later = {}, [], {"block": tohex(header_rlp(end)), "epochEnds": None, "epochs": [], "proofs": [], "afterRun": None, "legRun": None}
         after = created = event = None
         if executed:
             topic0 = ref.T_EXECUTED if leg["kind"] == 1 else ref.T_CONTROL
@@ -408,7 +411,7 @@ class Sim:
         c = {"format": "zkev/1", "release": {"id": self.rel["id"], "sha256": tohex(sha256(canonical(self.rel)))},
              "leg": {"chainId": str(leg["chainId"]), "kernel": tohex(kernel), "kind": leg["kind"], "legIndex": leg_index, "time": str(time),
                      "txHash": tohex(tx_hash)},
-             "intent": {"transaction": tohex(raw)}, "kernel": dict(con, creationHash=self.build["creationHash"]),
+             "intent": {"transaction": tohex(raw)}, "kernel": con,
              "authorization": auth,
              "outcome": {"status": "executed" if executed else "not_executed", "reason": reason, "block": tohex(header_rlp(head)),
                          "parent": None if executed else tohex(header_rlp(before)), "event": event, "created": created, "epochs": epochs, "afterRun": after},
@@ -499,7 +502,7 @@ ACCEPTS = bytes.fromhex("600160005260206000f3")
 ANY = keccak(b"zkev/1 vector verifier outside the release")[12:]
 
 
-def main(history, corpus, releases, out):
+def main(history, corpus, releases, out, part=""):
     sim = Sim(json.load(open(history)), corpus, json.load(open(releases)))
     os.makedirs(out, exist_ok=True)
     anvil = subprocess.Popen(["anvil", "--port", str(PORT), "--chain-id", str(CHAIN), "--timestamp", str(sim.h[sim.order[0]]["ts"] - 10),
@@ -511,16 +514,18 @@ def main(history, corpus, releases, out):
                 break
             except OSError:
                 time.sleep(0.1)
-        run(sim, out)
+        run(sim, out, part)
     finally:
         anvil.terminate()
         anvil.wait()
 
 
-def run(sim, out):
+def run(sim, out, part):
     worlds = {}
 
     def save(name, core):
+        if part and name not in part.split(","):
+            return
         worlds[name] = sim.world
         open(os.path.join(out, name + ".json"), "wb").write(canonical(core))
         print("%-40s %7d bytes, %2d steps" % (name, len(canonical(core)), len(all_steps(view(core)["authorization"]["steps"]))))
@@ -640,15 +645,17 @@ def run(sim, out):
         return i16(rpc("eth_blockNumber"))
 
     def creation(con):
-        return H(sim.build["creationCode"]) + constructor_args(con["principalUrl"], con["controlUrl"], [H(x) for x in con["launchVerifiers"]],
+        return H(sim.builds[con["creationHash"]]["creationCode"]) + constructor_args(con["principalUrl"], con["controlUrl"], [H(x) for x in con["launchVerifiers"]],
                                                                [H(x) for x in con["launchCodeHashes"]])
 
-    def construct(name, verifiers):
-        """-> (construction, address)"""
+    place_of = lambda con: keccak(b"\xff" + H(sim.builds[con["creationHash"]]["deployer"]) + H(con["salt"]) + keccak(creation(con)))[12:]
+
+    def construct(name, verifiers, **other):
+        """-> (construction, address). other: creationHash, salt"""
         code = lambda a: tohex(keccak(H(rpc("eth_getCode", tohex(a), "latest"))))
         con = dict(sim.kc, principalUrl="acc://%s.acme/kernel" % name, controlUrl="acc://%s.acme/control" % name,
-                   launchVerifiers=[tohex(a) for a in verifiers], launchCodeHashes=[code(a) for a in verifiers])
-        return con, keccak(b"\xff" + H(sim.build["deployer"]) + H(sim.build["salt"]) + keccak(creation(con)))[12:]
+                   launchVerifiers=[tohex(a) for a in verifiers], launchCodeHashes=[code(a) for a in verifiers], **other)
+        return con, place_of(con)
 
     def with_payload(who, label, g, payload):
         g["payloadHash"] = keccak(payload)
@@ -657,7 +664,7 @@ def run(sim, out):
     def ops(salt, *x):
         return word(64) + sha256(salt.encode()) + word(len(x)) + b"".join(word(k) + word(a) + h for k, a, h in x)
     code_of = lambda a: keccak(H(rpc("eth_getCode", tohex(a), "latest")))
-    deploy = lambda con, ts: sim.calls([(H(sim.build["deployer"]), H(sim.build["salt"]) + creation(con))], ts)
+    deploy = lambda con, ts: sim.calls([(H(sim.builds[con["creationHash"]]["deployer"]), H(con["salt"]) + creation(con))], ts)
     newest = lambda: i16(rpc("eth_blockNumber"))
     t0 = sim.h[stop["prove"]]["ts"]
 
@@ -758,6 +765,35 @@ def run(sim, out):
             sim.mine(b)
             save("not-executed-control-hash-used-by-a-run-synthetic", sim.core(change, sim.mine(b + 2), "window_passed", construction=both))
         branch(one_hash)
+
+        def salts():
+            """every salt is allowed (4): the release build and the second build, each with a salt of its own, and the release build with salt 0"""
+            release = next(b for b in sim.builds if b != sim.build["creationHash"])
+            for name, kind, salt in (("release-build-any-salt", release, sha256(b"zkev/1 vector salt one")), ("release-build-salt-0", release, bytes(32)),
+                                     ("second-build-any-salt", sim.build["creationHash"], sha256(b"zkev/1 vector salt two"))):
+                def one():
+                    con3, R = construct("zkev1-salt", [V4], creationHash=kind, salt=tohex(salt))
+                    deploy(con3, a - 50)
+                    sim.mine(b)
+                    save("not-executed-window-%s-synthetic" % name, sim.core(s("salt", on(R, bytes(32), a, b), con3), sim.mine(b + 2), "window_passed", construction=con3))
+                branch(one)
+        branch(salts)
+
+        def earlier_leg_later():
+            """the kernel leaves the leg's epoch before the earlier leg runs: that run says nothing about the leg any more (7.4). The second file is of
+            a leg about which it does say something, so it shows the run"""
+            c1, e1 = control(con, P, bytes(32), "one", (1, V1, code_of(V1)))
+            rpc("anvil_setBalance", tohex(P), hex(10 ** 18))
+            first = with_payload(con["principalUrl"], "first", on(P, e1, a, b), decode_transaction(sim.intents[CFDC])[2][1])
+            h1 = decode_transaction(first)[0]
+            sim.mine(a + 20)
+            D1 = sim.mine(a + 22)
+            D = kernel_calls([c1], a + 30, V4)
+            kernel_calls([first], a + 40, V4)
+            sim.mine(a + 50)
+            save("not-executed-epoch-moved-before-the-earlier-leg-ran-synthetic", sim.core(s("moved-first", on(P, bytes(32), a, b, h1)), D, "epoch_moved", construction=con))
+            save("not-executed-after-tx-ran-in-a-later-epoch-synthetic", sim.core(s("waits-first", on(P, bytes(32), a, a + 20, h1)), D1, "after_tx_unused", construction=con))
+        branch(earlier_leg_later)
 
         def creation_decides():  # the kernel comes after the window
             con2, Q = construct("zkev1-late", [V4])
@@ -898,8 +934,27 @@ def run(sim, out):
         save(name, sim.core(tx, blocks[h]))
         if h == stop["cfdc"]:
             save("executed-with-state-cfdc0555", sim.core(tx, blocks[h], state=True))
+
+    def bvn2():
+        """the real kernel of DevNet.BVN2: its creation transaction, with its own salt, gives its address here too. Nothing has run on it yet, so the
+        rest is made up. The code of its launch verifier, of the anchor and of the light client is the one on Base Sepolia (bvn2.json)"""
+        live = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "sources", "bvn2.json")))
+        sim.rel = sim.lst["releases"][1]
+        sim.row = next(r for r in sim.rel["deployments"] if (r["chainId"], r["partition"]) == (str(CHAIN), "DevNet.BVN2"))
+        for k in ("adapter", "anchor", "lightClient"):
+            assert tohex(keccak(H(live[k]))) == sim.row[k + "CodeHash"], k
+            rpc("anvil_setCode", sim.row[k], live[k])
+        con, start = live["construction"], int(sim.rel["validFrom"])
+        ours = place_of(con)
+        assert tohex(ours) == live["address"] and H(live["deploy"]["input"]) == H(con["salt"]) + creation(con), "the kernel"
+        sim.calls([(H(live["deploy"]["to"]), H(live["deploy"]["input"]))], start + 60000)
+        a, b = start + 60100, start + 65000
+        x = synthetic(con["principalUrl"], "bvn2", [leg(bytes(32), a, b, kernel=ours)])
+        sim.mine(b)
+        save("not-executed-window-kernel-of-bvn2-synthetic", sim.core(x, sim.mine(b + 2), "window_passed", construction=con))
+    bvn2()
     open(out + "-worlds.json", "wb").write(canonical(worlds))
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:5])
+    main(*sys.argv[1:6])

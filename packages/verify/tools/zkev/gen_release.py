@@ -111,8 +111,8 @@ def generate(folder, plan):
             used.add(k)
             check(tohex(keccak(unhex(b["creationCode"]))) == b["creationHash"], k + ": creation hash")
             check(risky(unhex(b["runtimeCode"])) == [], k + ": the kernel can change or replace its records")
-            kernels.append({x: b[x] for x in ("controlHashOffsets", "creationCode", "creationHash", "deployer", "principalHashOffsets", "runtimeCode",
-                                              "salt")})
+            kernels.append({x: b[x] for x in ("controlHashOffsets", "creationCode", "creationHash", "deployer", "principalHashOffsets", "runtimeCode")})
+        check(len({k["creationHash"] for k in kernels}) == len(kernels), "a kernel build is listed twice")
         releases.append({"deployments": rows, "effectAsserter": None, "id": p["id"], "kernels": kernels, "validFrom": str(t)})
     check(used <= set(sources), "a record is missing from SOURCES.json: " + ", ".join(sorted(used - set(sources))))
     day = min(sources[n]["date"] for n in ("checkpoints.json", "code-hashes.json"))

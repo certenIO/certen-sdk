@@ -6,6 +6,8 @@ same addresses; the code hashes are compared with the release list) and asks the
   intent   the anchor, with the call data of the vector's proof transaction, in the state just before the real proof
   steps    the light client, with the step's values and proofs, in the state just before the real step; only steps that the vector changed.
            A step with other program ids goes to the two verifiers, since a call to the light client carries no program ids
+           The real payment on the contracts of DevNet.BVN3 was made after the recorded history. Its proofs go to the two verifiers too: all partitions
+           of one chain share them
   a, b     for a pair: each stack's verifier
 Answers are "accept", "revert", or null where the vector holds nothing that a contract would see; "why" then says so.
 
@@ -128,11 +130,11 @@ def run(s, row, src, fix):
     def ask_b(image, pv, seal):
         return ask(row["verifierB"], RISC0 + dynamic([("bytes", seal), image, sha256(pv)]))
 
-    def step(x):
+    def step(x, ours=True):
         if x["proofA"] is None or x["proofB"] is None:
             return None
         pv, a, b = unhex(x["publicValues"]), unhex(x["proofA"]), unhex(x["proofB"])
-        if (x["programA"], x["programB"]) != (row["stepProgramA"], row["stepProgramB"]):
+        if not ours or (x["programA"], x["programB"]) != (row["stepProgramA"], row["stepProgramB"]):
             both = ask_a(unhex(x["programA"]), pv, a), ask_b(unhex(x["programB"]), pv, b)
             return "accept" if both == ("accept", "accept") else "revert"
         h, sel = steps[x["real"]]
@@ -151,18 +153,24 @@ def run(s, row, src, fix):
         auth, old = json.loads(raw), base["authorization"]
         auth = auth.get("core", auth).get("authorization")
         ev = auth["event"] if isinstance(auth, dict) else None
+        ours = old["anchor"] in (None, row["anchor"])
 
         def call(inc):
             try:
                 tx = decode_envelope(gen.open_tries(inc)[0])
             except (ValueError, KeyError, IndexError, TypeError, Missing, Refused):
                 return None
-            return tx if tx["to"] is not None and tohex(tx["to"]) == row["anchor"] else None
+            return tx if tx["to"] is not None and tohex(tx["to"]) == (old["anchor"] or row["anchor"]) else None
         if isinstance(ev, dict) and (own or ev != old["event"]):
             tx = call(ev)
             if tx and (own or old["event"] is None or (call(old["event"]) or {"input": None})["input"] != tx["input"]):
-                h = proofs.get(tohex(tx["input"][4 + 96 + 32 + 8 * 32:][:32])) or proofs[base["leg"]["txHash"]]
-                got["intent"] = ask(row["anchor"], tx["input"], before[h])
+                if not ours:
+                    pv, a, b = direct_args(tx, unhex(old["anchor"]), (SEL_PROVE,), 608)
+                    both = ask_a(unhex(row["intentProgramA"]), pv, a), ask_b(unhex(row["intentProgramB"]), pv, b)
+                    got["intent"] = "accept" if both == ("accept", "accept") else "revert"
+                else:
+                    h = proofs.get(tohex(tx["input"][4 + 96 + 32 + 8 * 32:][:32])) or proofs[base["leg"]["txHash"]]
+                    got["intent"] = ask(row["anchor"], tx["input"], before[h])
         answers = []
         if isinstance(auth, dict) and isinstance(auth["steps"], dict):
             try:
@@ -171,7 +179,7 @@ def run(s, row, src, fix):
                 now = was = []
             for x, o in zip(now, was) if len(now) == len(was) else ():
                 if x.get("kind") == "direct" == o["kind"] and (own or any(x[k] != o[k] for k in JUDGED)):
-                    answers.append(step(dict(x, real=int(o["to"]))))
+                    answers.append(step(dict(x, real=int(o["to"])), ours))
         answers = [a for a in answers if a]
         if answers:
             got["steps"] = "revert" if "revert" in answers else "accept"

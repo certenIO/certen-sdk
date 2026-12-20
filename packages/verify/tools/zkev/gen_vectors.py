@@ -303,7 +303,8 @@ def answer(r):
     if r["verdict"] == "refused":
         return {k: r[k] for k in ("evidenceHash", "evidenceSize")}
     out = {k: r[k] for k in ("actionKey", "block", "effects", "evidenceHash", "evidenceSize", "intentProven", "outcome")}
-    out["blocks"] = [{k: b[k] for k in ("basis", "hash", "level", "number")} for b in r["blocks"]]
+    out["blocks"] = [{k: b[k] for k in ("basis", "hash", "level", "number", "role")} for b in r["blocks"]]
+    out["missing"] = sorted({c["reason"] for c in r["checks"] if c["verdict"] == "unverifiable"})
     if r["verdict"] == "verified":
         out.update(headline=r["summary"][0], kernelCall=next((c["detail"] for c in r["checks"] if c["id"] == "kernel_call"), None), notShown=r["notShown"], trust=r["trust"])
     return out
@@ -405,7 +406,8 @@ def main(src, lst_path, out):
         manifest.append({"name": p["name"], "class": "pair", "source": p["source"], "expect": p["expect"],
                          "oracles": {"reference": {"verdict": got[0], "reason": got[1]}, "solidity": None}, "sha256": tohex(sha256(canonical(body)))})
     row = next(r for r in LIST["releases"][0]["deployments"] if r["chainId"] == str(sim.CHAIN))
-    real = {(int(s["from"]), int(s["to"])): s for x in bases.values() for s in sim.all_steps(sim.view(x)["authorization"]["steps"]) if s["kind"] == "direct"}
+    real = {(int(s["from"]), int(s["to"])): s for x in bases.values() if sim.view(x)["authorization"]["lightClient"] == row["lightClient"]
+            for s in sim.all_steps(sim.view(x)["authorization"]["steps"]) if s["kind"] == "direct"}
     for p in json.load(open(os.path.join(src, "proofs.json"))):
         v = words(unhex(p["publicValues"]))
         if p["name"].startswith(("chain-", "k8-agg-")):
@@ -454,6 +456,8 @@ def main(src, lst_path, out):
 
 
 def source_of(base, is_base):
+    if base == "executed-7c69d584":
+        return "real blocks of Base Sepolia, real intent and real proofs (live_core.py)" if is_base else "mutation of " + base
     kind = "simulated chain" + (", synthetic intent" if base.endswith("-synthetic") else ", real intent and real proofs replayed from Base Sepolia")
     return kind if is_base else "mutation of " + base
 

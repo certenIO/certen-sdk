@@ -414,10 +414,15 @@
       "creationHash",
       "launchCodeHashes",
       "launchVerifiers",
-      "principalUrl"
+      "principalUrl",
+      "salt"
      ],
      "properties": {
       "creationHash": {
+       "type": "string",
+       "pattern": "^0x[0-9a-f]{64}$"
+      },
+      "salt": {
        "type": "string",
        "pattern": "^0x[0-9a-f]{64}$"
       },

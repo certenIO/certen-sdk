@@ -45,7 +45,7 @@ CORE = {
     "release": {"id": text, "sha256": H32},
     "leg": {"chainId": num(256), "kernel": ADDR, "kind": small(1, 2), "legIndex": small(0, 15), "time": num(64), "txHash": H32},
     "intent": {"transaction": HEX},
-    "kernel": {"creationHash": H32, "principalUrl": text, "controlUrl": text, "launchVerifiers": [ADDR], "launchCodeHashes": [H32]},
+    "kernel": {"creationHash": H32, "salt": H32, "principalUrl": text, "controlUrl": text, "launchVerifiers": [ADDR], "launchCodeHashes": [H32]},
     "authorization": {
         "status": oneof("proven_on_chain", "not_proven_on_chain", "verifier_not_in_release"),
         "adapter": Null(ADDR), "anchor": Null(ADDR), "lightClient": Null(ADDR), "event": Null(INCLUSION),
@@ -192,7 +192,7 @@ def verify_core(core, lst, S, files):
     need(build is not None, "kernel_build", kern["creationHash"])
     args = constructor_args(kern["principalUrl"], kern["controlUrl"], [unhex(x) for x in kern["launchVerifiers"]],
                             [unhex(x) for x in kern["launchCodeHashes"]])
-    address = keccak(b"\xff" + unhex(build["deployer"]) + unhex(build["salt"]) + keccak(unhex(build["creationCode"]) + args))[12:]
+    address = keccak(b"\xff" + unhex(build["deployer"]) + unhex(kern["salt"]) + keccak(unhex(build["creationCode"]) + args))[12:]
     need(address == kernel, "kernel_address", "the construction gives " + tohex(address))
     ids = {1: sha256(kern["principalUrl"][6:].encode()), 2: sha256(kern["controlUrl"][6:].encode())}
     need(principal == (kern["principalUrl"] if leg["kind"] == 1 else kern["controlUrl"]), "kernel_source", principal)
@@ -245,7 +245,7 @@ def verify_core(core, lst, S, files):
         replay(out["epochs"], history, None, D, S)
         for v in views:
             check_history(v, history, keccak(bytes(code)), kernel, leg, tx_hash, D, S)
-            if v["kernel"] is not None and not all_ours(v["kernel"]["set"], ours):
+            if not all_ours([x for x in v["kernel"]["set"] if None not in x], ours):
                 S.trust.append("kernel_other_verifiers")
         leaves = check_controls(files["control"], [x for h in [history] + [v["history"] for v in views] for x in h.controls], kernel, chain, S, bool(adds))
         for v in views:
@@ -328,14 +328,14 @@ def look(v, S, check, f):
 def check_history(v, history, code, kernel, leg, tx_hash, D, S):
     """the CONTROLs by D and those up to W lead to the epoch and to the four verifier slots of W, as the kernel stores them"""
     later, W = v["later"], v["W"]
-    ks = v["kernel"] = look(v, S, "kernel_state", lambda: read_kernel(v["state"], kernel, leg, tx_hash))
-    need(ks is None or ks["code"] == code, "kernel_code", "no code, or other code")
+    ks = {k: look(v, S, "kernel_state", lambda f=f: f(v["state"])) for k, f in kernel_parts(kernel, leg, tx_hash).items()}
+    ks = v["kernel"] = in_places(ks)
+    need(ks["code"] in (None, code), "kernel_code", "no code, or other code")
     h = v["history"] = replay(later["epochs"], history.copy(), D, W, S)
     for x in [later["afterRun"], later["legRun"]] + [x["event"] for x in later["proofs"]]:
         need(x is None or is_later(read_header(x["header"], "a later event"), D, W), "epoch_history", "an event on the wrong side of the deciding block")
-    if ks is not None:
-        need(ks["epoch"] == h.epochs[-1], "epoch_history", "the history ends at another epoch")
-        need(ks["set"] == h.sets[-1], "epoch_history", "the history ends at another verifier set")
+    need(ks["epoch"] in (None, h.epochs[-1]), "epoch_history", "the history ends at another epoch")
+    need(all(x in (None, y) for a, b in zip(ks["set"], h.sets[-1], strict=True) for x, y in zip(a, b)), "epoch_history", "the history ends at another verifier set")
 
 
 def check_controls(files, wanted, kernel, chain, S, all_named=True):
@@ -379,7 +379,7 @@ def check_unused(v, kernel, leg, tx_hash, leaf, leaves, chain, S):
     run, ks = v["later"]["legRun"], v["kernel"]
     need(run is None or leg["kind"] == 1, "state_events", "a later CONTROL is in `epochs`, not in `legRun`")
     shown = run is not None or (leg["kind"] == 2 and any(unhex(x["txHash"]) == tx_hash for x in v["later"]["epochs"]))
-    if ks is not None:
+    if ks["used"] is not None:
         need(ks["used"] == ZERO or shown, "replay_slot_set", "the leg ran")
         need(ks["used"] == word(1) or not shown, "replay_slot_set", "a run is shown, and the state does not hold the hash as used")
     other = leaves.get(tx_hash) if leg["kind"] == 2 else None
@@ -406,11 +406,20 @@ def check_after(out, views, leg, kernel, chain, D, S):
             run_of(run, "the run of afterTx", kernel, T_EXECUTED, leg["afterTx"], T, chain, S)
 
 
+def kernel_parts(kernel, leg, tx_hash):
+    """what the state says of the kernel, each slot on its own: {name: how to read it}"""
+    slot = lambda key: lambda st: st.slot(st.account(kernel), key)
+    out = {"code": lambda st: (st.account(kernel) or {"code": b""})["code"], "epoch": slot(1), "used": slot(keccak(keccak(word(leg["kind"]) + tx_hash) + word(12)))}
+    return {**out, **{i: slot(i) for i in range(2, 10)}}
+
+
+def in_places(ks):
+    """the eight slots of the verifiers as four places. None: not shown"""
+    return dict({k: ks[k] for k in ("code", "epoch", "used")}, set=[(ks[i] and ks[i][12:], ks[i + 4]) for i in range(2, 6)])
+
+
 def read_kernel(st, kernel, leg, tx_hash):
-    a = st.account(kernel)
-    used = lambda kind, h: st.slot(a, keccak(keccak(word(kind) + h) + word(12)))
-    return {"code": a and a["code"], "epoch": st.slot(a, 1), "used": used(leg["kind"], tx_hash),
-            "set": [(st.slot(a, i)[12:], st.slot(a, i + 4)) for i in range(2, 6)]}
+    return in_places({k: f(st) for k, f in kernel_parts(kernel, leg, tx_hash).items()})
 
 
 def all_ours(members, ours):
@@ -479,14 +488,19 @@ def replay(epochs, h, after, until, S):
     return h
 
 
-def read_record(st, row, tx_hash, full=False):
-    a = st.account(unhex(row["anchor"]))
+def read_record(st, row, tx_hash, full=False, get=lambda f: f()):
+    """the anchor's record. get: how to take one slot. None: not shown. A record whose flag byte is not 1 is none, whatever else is there"""
+    at = lambda: st.account(unhex(row["anchor"]))
     base = keccak(tx_hash + word(0))
-    s3 = st.slot(a, plus(base, 3))
-    r = {"exists": s3[7] == 1, "code": None if a is None else tohex(a["code"]), "height": int.from_bytes(s3[24:], "big"),
-         "index": int.from_bytes(s3[16:24], "big"), "flags": int.from_bytes(s3[12:16], "big"), "executor": int.from_bytes(s3[8:12], "big")}
-    if full and r["exists"]:
-        r["account"], r["commitment"], r["accountId"] = [st.slot(a, plus(base, i)) for i in range(3)]
+    s3 = get(lambda: st.slot(at(), plus(base, 3)))
+    r = {"exists": None, "height": None, "index": None, "flags": None, "executor": None}
+    if s3 is not None:
+        r = {"exists": s3[7] == 1, "height": int.from_bytes(s3[24:], "big"), "index": int.from_bytes(s3[16:24], "big"),
+             "flags": int.from_bytes(s3[12:16], "big"), "executor": int.from_bytes(s3[8:12], "big")}
+    if full:
+        r["code"] = get(lambda: tohex((at() or {"code": b""})["code"]))
+        if r["exists"] is not False:
+            r["account"], r["commitment"], r["accountId"] = [get(lambda i=i: st.slot(at(), plus(base, i))) for i in range(3)]
     return r
 
 
@@ -611,8 +625,8 @@ def check_records(v, auth, tx_hash, chain, rows, S):
     for r in rows:
         if r["adapter"] == auth["adapter"]:
             break  # check_anchored compares it
-        got = look(v, S, "anchor_state", lambda r=r: read_record(v["state"], r, tx_hash))
-        if got is None or not got["exists"]:
+        got = read_record(v["state"], r, tx_hash, get=lambda f: look(v, S, "anchor_state", f))
+        if not got["exists"]:
             continue
         need(left and left[0]["adapter"] == r["adapter"], "proof_event_missing", "an anchor holds a record, and its first event is not shown")
         first_proof(left.pop(0)["event"], unhex(r["anchor"]), tx_hash, chain, "state_events", S)
@@ -667,31 +681,33 @@ def check_proven(run, auth, leg, born, ran, row, tx_hash, entry_hash, account_id
 def check_anchored(v, facts, row, tx_hash, account_id, S):
     """6.4, 6.5 in the state of W: the anchor's record is the statement, and the light client holds the headers that the steps lead to"""
     pv, heights, known = facts  # known is empty when a segment file is missing: the state is read all the same
-    rec = look(v, S, "anchor_state", lambda: read_record(v["state"], row, tx_hash, True))
-    if rec is not None:
-        need(rec["code"] == row["anchorCodeHash"], "anchor_code")
-        n = [None if x is None else int.from_bytes(x, "big") for x in pv]
-        need(rec["exists"], "anchor_record", "none")
-        need((rec["account"], rec["commitment"], rec["accountId"]) == (pv[7], pv[9], account_id), "anchor_record", "account or commitment")
+    rec = read_record(v["state"], row, tx_hash, True, lambda f: look(v, S, "anchor_state", f))
+    need(rec["code"] in (None, row["anchorCodeHash"]), "anchor_code")
+    n = [None if x is None else int.from_bytes(x, "big") for x in pv]
+    need(rec["exists"] is not False, "anchor_record", "none")
+    need(all(x in (None, y) for x, y in ((rec["account"], pv[7]), (rec["commitment"], pv[9]), (rec["accountId"], account_id))), "anchor_record", "account or commitment")
+    if rec["exists"]:
         need((rec["height"], rec["index"], rec["executor"]) == (n[3], n[10], n[11]), "anchor_record", "height, index or executor")
         need(rec["flags"] & n[12] == n[12] and (rec["flags"] ^ n[12]) & ~17 == 0, "anchor_record", "flags")
-    lc = look(v, S, "header_state", lambda: read_headers(v["state"], row, heights))
-    if lc is not None:
-        need(lc.pop("code") == row["lightClientCodeHash"], "light_client_code")
-        for x in heights:
-            need(lc[x] is not None, "header_anchored", "the light client has no header %d" % x)
-            need(not known or lc[x] == known[x], "header_fork", "height %d" % x)
-        if known:
-            S.ok("anchored", "the light client holds these headers")
+    lc = read_headers(v["state"], row, heights, lambda f: look(v, S, "header_state", f))
+    need(lc["code"] in (None, row["lightClientCodeHash"]), "light_client_code")
+    for x in heights:
+        need(lc[x] is not None, "header_anchored", "the light client has no header %d" % x)
+        need(not known or all(a in (None, b) for a, b in zip(lc[x], known[x], strict=True)), "header_fork", "height %d" % x)
+    if known and v["whole"]:
+        S.ok("anchored", "the light client holds these headers")
 
 
-def read_headers(st, row, want):
-    a = st.account(unhex(row["lightClient"]))
-    out = {"code": None if a is None else tohex(a["code"])}
+def read_headers(st, row, want, get=lambda f: f()):
+    """{"code", height: header, or None when the light client has none}. get: how to take one slot. None in a header: not shown"""
+    at = lambda: st.account(unhex(row["lightClient"]))
+    out = {"code": get(lambda: tohex((at() or {"code": b""})["code"]))}
     for x in sorted(want):
         b = keccak(word(x) + word(3))
-        s = [st.slot(a, plus(b, j)) for j in range(3)]
-        out[x] = None if s[0] == ZERO else (s[0], s[1], int.from_bytes(s[2][24:], "big"), int.from_bytes(s[2][20:24], "big"))
+        s = [get(lambda: st.slot(at(), b))]
+        if s[0] != ZERO:
+            s += [get(lambda j=j: st.slot(at(), plus(b, j))) for j in (1, 2)]
+        out[x] = None if s[0] == ZERO else (s[0], s[1], s[2] and int.from_bytes(s[2][24:], "big"), s[2] and int.from_bytes(s[2][20:24], "big"))
     return out
 
 
@@ -737,7 +753,7 @@ def follow(steps, row, heights, hashes, S):
     need(end[0] in needed or end[0] == start[0], "step_not_needed", "updates after the last one needed")
     need(S.given <= S.read, "step_not_needed", "a segment that no path names")
     need(set(S.hops) <= S.hopped, "step_not_needed", "a hop that no wrapped step asks for")
-    for r in () if any(x == "step_record_missing" for x, _ in S.unverifiable) else S.records:  # else this file may be the one that lacks a node
+    for r in S.records:
         need(r.covers, "step_not_needed", "a records file that shows no header of a wrapped step")
         need(r.state.nodes.all_used(), "node_unused", "records")
     return {x: known[x] for x in heights}
@@ -912,6 +928,11 @@ def sized(v):
         sized(x)
 
 
+def proven(S, basis):
+    """whether Accumulate executed the intent. None: nobody can say, as long as one block of the answer may be made up"""
+    return None if S.outcome is None or basis == "none" else S.outcome["authorization"] == "proven_on_chain"
+
+
 def verify(raw, lst, trusted_blocks=(), require=(), release_source="embedded", finality=None, segments=None):
     """raw: bytes of a core or of a zkev-file/1. trusted_blocks: (chainId, hash) that the caller vouches for.
     finality(evidence, chainId, number, hash, level) -> None, CANNOT, or why it is refused. segments: {name: bytes}, the segment files beside the file."""
@@ -982,7 +1003,7 @@ def verify(raw, lst, trusted_blocks=(), require=(), release_source="embedded", f
             if r == "authority":
                 S.unver("require", "authority", "the file does not show who approved")
             elif r == "proven":
-                if S.outcome is None or S.outcome["authorization"] != "proven_on_chain":
+                if not proven(S, basis):
                     S.unver("require", "not_proven", "no proof that Accumulate executed this transaction, so nothing shows that it was signed")
             elif r not in ("finality:2", "finality:3"):
                 raise ValueError("unknown requirement " + r)
@@ -1000,16 +1021,16 @@ def verify(raw, lst, trusted_blocks=(), require=(), release_source="embedded", f
     return {"verdict": verdict, "reason": reason, "detail": detail, "evidenceHash": core_raw and tohex(sha256(core_raw)), "evidenceSize": core_raw and str(len(core_raw)),
             "release": None if S.release is None else dict(S.release, source=release_source),
             "releaseList": {"readAt": lst["readAt"], "sha256": tohex(sha256(canonical(lst)))}, "verifyingKeys": KEYS,
-            "intentProven": None if S.outcome is None else S.outcome["authorization"] == "proven_on_chain", "actionKey": S.actionKey, "outcome": S.outcome,
+            "intentProven": proven(S, basis), "actionKey": S.actionKey, "outcome": S.outcome,
             "effects": S.effects, "block": {"basis": basis, "level": level} if facts else {"basis": "none", "level": 1},
             "blocks": [] if verdict == "refused" or reason == "too_large" else blocks, "approvers": "not_shown",
             "checks": S.checks, "trust": sorted(set(S.trust)), "notShown": sorted(set(S.not_shown)),
-            "summary": summary(verdict, reason, detail, S, lst)}
+            "summary": summary(verdict, reason, detail, S, lst, release_source)}
 
 
 TRUST = {
     "accumulate_consensus": "Accumulate's own validators, for what is on Accumulate.",
-    "release_list": "The release list in this verifier, {sha256}, read at {readAt}: the addresses, programs and checkpoints CERTEN published. A newer list may refuse "
+    "release_list": "The release list {source}, {sha256}, read at {readAt}: the addresses, programs and checkpoints {published}. A newer list may refuse "
                     "what this one accepts.",
     "target_chain_consensus": "The target chain's consensus.",
     "proof_systems": "That nobody can forge a proof of both SP1 and RISC Zero: their Groth16 circuits, the setups behind them and the curve BN254. That the two programs "
@@ -1038,21 +1059,22 @@ def headline(k, o):
     return "NOT SHOWN: that anyone signed transaction %s, or that Accumulate holds it. Leg %d of the file's transaction with this hash %s" % (k["txHash"], k["legIndex"], end)
 
 
-def summary(verdict, reason, detail, S, lst):
+def summary(verdict, reason, detail, S, lst, source):
     if verdict == "refused":
         return ["Refused: %s. %s" % (reason, detail)]
-    names = dict(KEYS, readAt=lst["readAt"], sha256=tohex(sha256(canonical(lst))))
+    names = dict(KEYS, **{"embedded": {"source": "in this verifier", "published": "CERTEN published"},
+                           "caller": {"source": "that you gave", "published": "in it are only as good as your source for them"}}[source], readAt=lst["readAt"], sha256=tohex(sha256(canonical(lst))))
     s = [headline(S.actionKey, S.outcome), "Deciding block: %s." % S.outcome["block"]["number"]] if verdict == "verified" else ["Not established: %s. %s" % (reason, detail)]
     s += ["Not shown: who approved."] + ["Not shown: " + NOT_SHOWN[t].format(**names) for t in sorted(set(S.not_shown))]
     return s + ["Trusted: " + TRUST[t].format(**names) for t in sorted(set(S.trust))]
 
 
 def main(argv):
-    path, lst, blocks, req = None, os.path.join(HERE, "..", "..", "spec", "release-list.json"), [], []
+    path, lst, source, blocks, req = None, os.path.join(HERE, "..", "..", "spec", "release-list.json"), "embedded", [], []
     it = iter(argv)
     for a in it:
         if a == "--release-list":
-            lst = next(it)
+            lst, source = next(it), "caller"
         elif a == "--trusted-block":
             c, h = next(it).split(":")
             blocks.append((int(c), unhex(h)))
@@ -1060,7 +1082,7 @@ def main(argv):
             req.append(next(it))
         else:
             path = a
-    r = verify(open(path, "rb").read(), json.load(open(lst)), blocks, req)
+    r = verify(open(path, "rb").read(), json.load(open(lst)), blocks, req, source)
     print(json.dumps(r, indent=1, sort_keys=True))
     return {"verified": 0 if r["intentProven"] else 4, "refused": 1, "unverifiable": 2}[r["verdict"]]
 

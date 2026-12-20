@@ -29,7 +29,7 @@
      "mainChain": true,
      "position": "1",
      "release": {
-      "of": "testnet-2026-12-21",
+      "of": "testnet-2026-12-19",
       "set": {
        "validFrom": "2000000"
       }
@@ -43,7 +43,7 @@
     "999999": "testnet-2026-12-09",
     "1000000": "testnet-2026-12-09",
     "1999999": "testnet-2026-12-09",
-    "2000000": "testnet-2026-12-21"
+    "2000000": "testnet-2026-12-19"
    },
    "readings": [
     {
@@ -99,7 +99,7 @@
      "mainChain": false,
      "position": null,
      "release": {
-      "of": "testnet-2026-12-21",
+      "of": "testnet-2026-12-19",
       "set": {
        "validFrom": "1500000",
        "id": "scratch"
@@ -159,7 +159,7 @@
      "mainChain": true,
      "position": "5",
      "release": {
-      "of": "testnet-2026-12-21",
+      "of": "testnet-2026-12-19",
       "set": {
        "validFrom": "2000000",
        "id": "late"
@@ -175,7 +175,7 @@
      "mainChain": true,
      "position": "6",
      "release": {
-      "of": "testnet-2026-12-21",
+      "of": "testnet-2026-12-19",
       "set": {
        "validFrom": "2100000"
       }
@@ -205,7 +205,7 @@
     "960000": "testnet-2026-12-09",
     "1600000": "testnet-2026-12-09",
     "2000000": "testnet-2026-12-09",
-    "2100000": "testnet-2026-12-21"
+    "2100000": "testnet-2026-12-19"
    },
    "readings": [
     {
@@ -245,7 +245,7 @@
      "mainChain": true,
      "position": "1",
      "release": {
-      "of": "testnet-2026-12-21",
+      "of": "testnet-2026-12-19",
       "set": {
        "validFrom": "2000000"
       }
