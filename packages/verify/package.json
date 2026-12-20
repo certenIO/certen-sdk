@@ -30,6 +30,7 @@
   "scripts": {
     "build": "node ../../scripts/build-package.mjs",
     "test": "vitest run",
+    "test:quick": "vitest run --config vitest.quick.config.ts",
     "typecheck": "tsc --noEmit",
     "prepack": "npm run build"
   },
