@@ -129,7 +129,8 @@ export function registerTransactionCommands(program: Command): void {
         'When the proof runs: on_demand starts now (the cycle takes minutes); on_cadence batches it (cheaper)',
       ).choices(['on_demand', 'on_cadence']),
     )
-    .addOption(new Option('--execution <how>', 'kernel: pay from the identity\'s kernel account (--from then names it, if there are several)').choices(['kernel']))
+    .addOption(new Option('--execution <how>', 'kernel: pay from the identity\'s kernel account (--from then names it, if there are several). Legs on several chains in order: '
+      + 'give --intent with executionMode sequential (rollbackPolicy stop or continue_on_failure); the order is signed and serviced, not enforced').choices(['kernel']))
     .option('--idempotency-key <key>', 'Idempotency key (one is generated if omitted)')
     .option('--sign-with <key>', 'Local key: sign the returned hash and submit it in one step')
     .option('--wait', 'Wait for the proof cycle to reach a terminal state (default off with --json)')

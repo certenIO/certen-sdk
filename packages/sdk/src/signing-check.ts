@@ -17,6 +17,7 @@ import { MIDNIGHT_CONTRACT_RECIPIENT_REASON } from './midnight-address.js';
 import { KERNEL_KIND_EXECUTE, kernelKeccak } from './kernel/wire.js';
 import { hexToBytes as hexBytes } from './bytes.js';
 import { checkKernelSigningData, matchKernelPayment, type KernelPaymentChain } from './kernel/signing.js';
+import { describeKernelOrder, kernelOrderOf, type KernelLegOrder } from './kernel/order.js';
 import type { KernelIntentLeg } from './kernel/build.js';
 import { KERNEL_MIDNIGHT_ATTESTATION, type KernelMidnightPayment } from './kernel/midnight.js';
 import type { Expectation, ExpectedLeg, ExpectedOperation, SigningSummary } from '@certen.io/proof-verify';
@@ -313,13 +314,41 @@ export async function kernelChainsFromIntent(intent: Record<string, unknown>): P
   return chains;
 }
 
+/**
+ * The order an intent asks for between its chains, as the gateway reads it (C06-A8): `sequential`, `rollbackPolicy: stop`, or a dependency on a
+ * leg of another chain ask for one (`continue_on_failure` with them: the later legs run even when one before could not). Null: each chain on its own.
+ */
+export function kernelOrderFromIntent(intent: Record<string, unknown>): KernelLegOrder | null {
+  const legs = (Array.isArray(intent.legs) ? intent.legs : []) as Record<string, unknown>[];
+  const chainOf = (l: Record<string, unknown>) => chainInfo((l?.chainId ?? l?.chain) as string | number | undefined)?.chainId;
+  const names = new Map<string, number | undefined>(legs.map((l, i) => [String(l?.legId ?? `leg-${i + 1}`), chainOf(l)]));
+  const chains: (number | undefined)[] = [];
+  let cross = false, back = false;
+  for (const l of legs) {
+    const c = chainOf(l);
+    if (chains.includes(c) && chains[chains.length - 1] !== c) back = true;
+    if (!chains.includes(c)) chains.push(c);
+    const deps = (l?.dependsOnLegs ?? l?.depends_on_legs ?? []) as unknown[];
+    if (Array.isArray(deps) && deps.some((d) => names.has(String(d)) && names.get(String(d)) !== c)) cross = true;
+  }
+  if (chains.length < 2) return null;
+  const mode = intent.executionMode, rollback = intent.rollbackPolicy ?? intent.rollback_policy;
+  if (mode === 'atomic') return unavailable('all or nothing between chains cannot be kept; no relayer can undo a leg that has run');
+  if (mode === 'parallel' && (rollback === 'stop' || cross)) return unavailable('executionMode parallel with an order between chains asks for two things at once');
+  const order: KernelLegOrder | null = rollback === 'stop' || ((mode === 'sequential' || cross) && rollback !== 'continue_on_failure') ? 'stop'
+    : rollback === 'continue_on_failure' && (mode === 'sequential' || cross) ? 'continue' : null;
+  if (order && back) return unavailable('in an order, the legs of one chain come next to each other');
+  return order;
+}
+
 /** The entry is read from its bytes and matched to the request; then the transaction must be exactly that entry, written by the stated key. */
 async function checkKernelPayment(signingData: unknown, c: IntentSigningContext): Promise<SigningSummary> {
   if (c.additionalAuthorities?.length) return unavailable('a kernel payment is approved by the authorities of its data account; it takes no additional ones');
   const chains = await kernelChainsFromIntent(c.intent);
+  const order = kernelOrderFromIntent(c.intent);
   try {
     const account = c.intent.account as string | undefined;
-    const intent = matchKernelPayment(signingData, { adiUrl: c.adiUrl, chains, ...(account ? { account } : {}), ...(c.expiresAt ? { expiresAt: c.expiresAt } : {}) });
+    const intent = matchKernelPayment(signingData, { adiUrl: c.adiUrl, chains, ...(account ? { account } : {}), ...(c.expiresAt ? { expiresAt: c.expiresAt } : {}), ...(order ? { order } : {}) });
     const s = await checkGovernanceSigning(signingData, {
       adiUrl: c.adiUrl,
       operations: [{ type: 'write_data', account_url: intent.account, entries: intent.items.map((i) => i.slice(2)) }],
@@ -366,7 +395,9 @@ function describeKernelPayment(s: SigningSummary, intent: ReturnType<typeof matc
       };
     });
   });
-  if (intent.legs.length > 1) text.push('  each chain runs its part on its own: one may run and another not');
+  const order = kernelOrderOf(intent.header.metadata as string | undefined);
+  if (order) text.push(`  ${describeKernelOrder(order, intent.legs.map((l) => chainInfo(Number(l.chainId))?.slug ?? String(l.chainId)))}`);
+  else if (intent.legs.length > 1) text.push('  each chain runs its part on its own: one may run and another not');
   const asked = (c.intent.legs as Array<{ contractCall?: { expectedEvents?: unknown[] } }>).some((l) => l?.contractCall?.expectedEvents?.length);
   if (asked) text.push('  the events you expect are not part of what is signed; they are looked at after it has run');
   text.push(`  signing hash      ${s.hashes.toSign}`);

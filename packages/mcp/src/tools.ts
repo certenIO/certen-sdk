@@ -1347,7 +1347,10 @@ const WRITE_TOOLS: ToolDef[] = [
           enum: ['kernel'],
           description:
             'OPTIONAL. `kernel`: the payment runs from the identity\'s kernel account. State it as `legs` (amounts in WHOLE units, e.g. "0.5"; a call\'s value in wei); '
-            + 'the legs of one chain run together or not at all, each chain on its own. Omit for the usual way.',
+            + 'the legs of one chain run together or not at all, each chain on its own unless the intent asks for an order: `executionMode` `sequential` '
+            + '(or `rollbackPolicy` `stop`) runs the chains one after the other in the order of the legs, held back after one that cannot run; with '
+            + '`rollbackPolicy` `continue_on_failure` the later ones run all the same. The order is signed (the header\'s metadata) and is SERVICED, not '
+            + 'enforced: a third party who proves a later leg himself can run it early. The signing check names it in words. Omit for the usual way.',
         },
         idempotencyKey: str('Idempotency key. One is generated if omitted — do not omit it on a retry.'),
         confirm: CONFIRM,

@@ -8,6 +8,7 @@ import { KERNEL_ERROR_CODES, KERNEL_KIND_EXECUTE, encodeKernelHeader, isZero32, 
 import { KERNEL_DEFAULT_CHECK_RETURN, KERNEL_DEFAULT_MIN_GAS, decodeKernelIntent, type KernelIntent } from './build.js';
 
 import type { KernelMidnightPayment } from './midnight.js';
+import { KERNEL_ORDER_TEXT, kernelOrderOf, kernelOrderProblem, type KernelLegOrder } from './order.js';
 
 type Rec = Record<string, unknown>;
 const HEADER_FIELDS = new Set(['principal', 'initiator', 'memo', 'metadata']);
@@ -62,6 +63,11 @@ export interface KernelPaymentRequest {
   chains: KernelPaymentChain[];
   /** The end the request sets; without one, no later than 24 hours from now. */
   expiresAt?: Date | string;
+  /**
+   * The order the request asks for between its chains (kernel/order.ts). Then the header's metadata must be exactly its text, the last leg ends
+   * at the request's end and each other leg before the one after it. Without one, the header carries no order.
+   */
+  order?: KernelLegOrder;
   /** Unix seconds; default the local clock. */
   now?: number;
 }
@@ -91,6 +97,15 @@ export function matchKernelPayment(signingData: unknown, r: KernelPaymentRequest
   if (r.account !== undefined && lc(account) !== lc(r.account).replace(/\/+$/, '')) differs('the account', r.account, account);
 
   const intent = decodeKernelIntent({ account, items: items as string[] });
+  const metadata = typeof header.metadata === 'string' && header.metadata ? header.metadata : undefined;
+  let order: KernelLegOrder | null;
+  try { order = kernelOrderOf(metadata); } catch (e) { return differs('the order of the legs', r.order ?? 'none', e instanceof Error ? e.message : String(e)); }
+  if (metadata) intent.header = { ...intent.header, metadata: (metadata.startsWith('0x') ? metadata : `0x${metadata}`) as Hex };
+  if ((r.order ?? null) !== order) differs('the order of the legs', r.order ? KERNEL_ORDER_TEXT[r.order] : 'none', order ? KERNEL_ORDER_TEXT[order] : 'none');
+  if (order && intent.legs.length > 1) {
+    const problem = kernelOrderProblem(intent.legs);
+    if (problem) differs('the windows of the legs', 'each leg ending after the one before it, on chains of their own', problem);
+  }
   if (intent.legs.length !== r.chains.length) differs('the number of chains', r.chains.length, intent.legs.length);
   const now = r.now ?? Math.floor(Date.now() / 1000);
   const end = r.expiresAt === undefined ? null : Math.floor(new Date(r.expiresAt).getTime() / 1000);
@@ -103,7 +118,11 @@ export function matchKernelPayment(signingData: unknown, r: KernelPaymentRequest
     if (want.from !== undefined && paysFrom !== lc(want.from)) differs(`${at}the paying account`, want.from, paysFrom);
     const after = want.afterTx ? `0x${lc(want.afterTx).replace(/^0x/, '')}` : null;
     if (after ? leg.afterTx !== after : !isZero32(leg.afterTx)) differs(`${at}afterTx`, after ?? 'none', leg.afterTx);
-    if (end !== null ? leg.notAfter !== BigInt(end) : leg.notAfter > BigInt(now + DAY_S + CLOCK_S)) differs(`${at}the end of the window`, end ?? 'within 24 hours', leg.notAfter);
+    // In an order every leg but the last ends earlier (its turn leaves time for those after it); none ends after the request's end.
+    const last = !order || i === intent.legs.length - 1;
+    if (end !== null ? (last ? leg.notAfter !== BigInt(end) : leg.notAfter >= BigInt(end) || leg.notAfter <= BigInt(now)) : leg.notAfter > BigInt(now + DAY_S + CLOCK_S)) {
+      differs(`${at}the end of the window`, end === null ? 'within 24 hours' : last ? end : `before ${end}`, leg.notAfter);
+    }
     if (leg.notBefore > BigInt(now + CLOCK_S)) differs(`${at}the start of the window`, 'now', leg.notBefore);
     if (want.payment || leg.midnight) {
       const got = leg.midnight?.kind === KERNEL_KIND_EXECUTE ? leg.midnight.payment : undefined;
