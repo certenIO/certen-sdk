@@ -16,6 +16,7 @@
  "kernel/abi.ts number: 96 -> (95) | if (room < 0 || part.length < 96) return false;": "the bound only stops early: what is written anew is longer than the input by then, and the comparison at the end says no",
  "kernel/abi.ts operator in room < 0: < -> <= | if (room < 0 || part.length < 96) return false;": "the bound only stops early: what is written anew is longer than the input by then, and the comparison at the end says no",
  "leg.ts operator in event!.logIndex < run.logIndex: < -> <= | need(event!.index < run.index || (event!.index === run.index": "one log is never both events, so the two places are never equal",
+ "outcome/view.ts text: '0x' -> 'other' | const codeOf = (st: State, address: Hex): Hex => st.account(": "an address without an account has no code. Its text is compared with the hashes of the release only, and no text that is not a hash is one of them",
  "release.ts operator in BigInt(b.validFrom) > BigInt(a.validFrom: > -> >= | return (begun.length > 0 ? begun : releases.slice(0, 1)).red": "no two releases of a list have one date",
  "risc0.ts number: 0 -> (-1) | for (let i = RISC0_KEY.ic.length - 2; i >= 0; i -= 2) list =": "the loop goes down in steps of two from an even number, so it never sees -1",
  "risc0.ts operator in seal.length > LENGTH: > -> >= | if (seal.length !== LENGTH) return refused(seal.length > LEN": "the length is not LENGTH at this place, so the two say the same",

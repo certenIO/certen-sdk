@@ -23,7 +23,7 @@ export function historyCases(load: (path: string) => any, prove: Prove, kept: Ma
   // ---- sets
   add('a verifier is in a set by address and by code', [true, false, false, false], () => [isIn([A, B], B), isIn([A, B], X), isIn([A], [A[0], B[1]]), isIn([A], [B[0], A[1]])]);
   add('a set that is all ours', [true, true, false, false, false], () => [[A, NOBODY], [], [A, X], [A, [NOBODY[0], A[1]]], [A, [X[0], NOBODY[1]]]].map((s) => allOurs(s as Member[], [A, B])));
-  add('a kernel has four places', [[A, NOBODY, NOBODY, NOBODY], [A, B, X, Y]], () => [[A], [A, B, X, Y]].map((s) => born(s, block(1)).sets[0]));
+  add('a kernel has four places', [[NOBODY, NOBODY, NOBODY, NOBODY], [A, NOBODY, NOBODY, NOBODY], [A, B, X, Y]], () => [[], [A], [A, B, X, Y]].map((s) => born(s, block(1)).sets[0]));
 
   // ---- CONTROLs
   const control = (n: number, ...changes: any[]): any => ({ blockHash: word(n), blockNumber: String(n), changes, salt: word(50 + n), txHash: word(60 + n) });
@@ -64,13 +64,19 @@ export function historyCases(load: (path: string) => any, prove: Prove, kept: Ma
   });
   add('no other chain has ends to show', [undefined, 'refused epoch_edges'], () => [null, { before: [], after: next }].map((e) => said(() => checkEnds(e, late({ chain: 84532n }), here, new Session()))));
 
+  add('nor when its header has a number where Adiri has the epoch', [], () => {
+    const S = new Session();
+    checkEnds(null, dead({ D: { ...dead().D, epoch: 1n } }), two, S);
+    return S.missing;
+  });
+
   // ---- a fault in here is no answer about the file
-  add('a fault while the state is read', 'TypeError', () => {
-    const view: any = { W: block(9), ends: null, later: { epochs: [], afterRun: null, legRun: null, proofs: [] }, whole: true, state: { account: () => { throw new TypeError('ours'); } } };
+  add('a fault while the state is read', 'ours', () => {
+    const view: any = { W: block(9), ends: null, later: { epochs: [], afterRun: null, legRun: null, proofs: [] }, whole: true, state: { account: () => { throw new TypeError('ours'); }, slot: () => ZERO } };
     try {
       checkHistory(view, here, ZERO, { leg: { kernel: who(1), kind: 0 }, intent: { hash: ZERO } } as any, block(9) as any, new Session());
     } catch (e) {
-      return (e as Error).name;
+      return (e as Error).message;
     }
     return 'it went on';
   });
@@ -108,6 +114,22 @@ export function historyCases(load: (path: string) => any, prove: Prove, kept: Ma
     ({ W: block(9), ends: null, later: { epochs: [], afterRun: null, legRun: null, proofs: [], ...later }, whole: true, state: { slot, account } });
   const gone = (): never => { throw new MissingNode('x'); };
   add('a CONTROL with the same hash says nothing about a leg that is none', undefined, () => checkUnused(viewOf({}, gone), { used: ZERO } as any, facts, new Map([[facts.intent.hash, facts.leaf]]), new Session()));
+  add('the name of the check when a slot of the kernel is missing', ['kernel_state state'], () => {
+    const S = new Session();
+    const v = viewOf({}, gone, () => ({ code: ZERO }));
+    checkHistory(v, born([A], block(1)), ZERO, facts, block(9) as any, S);
+    return [...new Set(S.checks.map((c) => `${c.id} ${c.reason}`))];
+  });
+  add('a later run that is the leg itself, with more data', 'refused replay_slot_set', () => {
+    const ran: TestLog = { address: kernel, topics: [EVENT.executed, facts.intent.hash, word(9)], data: facts.leaf + '00'.repeat(32) };
+    checkUnused(viewOf({ legRun: { ...blockOf(callOf(kernel, '0x01', 84532), receiptOf(2, [ran]), at(8n, 500n)), logIndex: 0 } }, gone), { used: word(1) } as any, facts, new Map(), new Session());
+  });
+  add('the block of a CONTROL is known with its header from the receipt', ['a CONTROL', true], () => {
+    const S = new Session();
+    const [file, wanted] = receipt([applied(word(60))], []);
+    checkControls([file], [wanted], facts, true, S);
+    return [S.blocks[0]?.role, S.blocks[0]?.block.raw === file.event.header];
+  });
   add('what a later run of the same hash is to the answer', ['a later run of the same hash'], () => {
     const S = new Session();
     const ran: TestLog = { address: kernel, topics: [EVENT.executed, facts.intent.hash, word(9)], data: word(74) };
@@ -121,20 +143,23 @@ export function historyCases(load: (path: string) => any, prove: Prove, kept: Ma
     return S.checks.map((c) => `${c.id} ${c.reason}`);
   });
   /** A record with every byte in use, and the header that the proof leads to. change: slots by the number of the read */
-  const anchored = (o: { flags?: bigint; exists?: number; slot?: (n: number) => Hex | null; account?: (a: Hex) => any } = {}) => (): unknown => {
+  const anchored = (o: { flags?: bigint; exists?: number; slot?: (n: number) => Hex | null; account?: (a: Hex) => any; heads?: null } = {}) => (): unknown => {
     const [height, index, executor] = [0x8182838485868788n, 0x9192939495969798n, 0xa1a2a3a4n];
     const pv: any[] = Array(13).fill(ZERO);
     Object.assign(pv, { 3: word(height), 7: word(7), 9: word(8), 10: word(index), 11: word(executor), 12: word(0xb0000002n) });
     const head = word((BigInt(o.exists ?? 1) << 192n) | (executor << 160n) | ((o.flags ?? 0xb0000002n) << 128n) | (index << 64n) | height);
-    const slots = [head, word(7), word(8), facts.accountId, word(1), word(2), word((6n << 64n) | 5n)]; // in the order in which they are read
+    const slots = [head, word(7), word(8), facts.accountId, word(1), word(2), word((1n << 96n) | (0xc1c2c3c4n << 64n) | 0xd1d2d3d4d5d6d7d8n)]; // in the order in which they are read
     const row: any = { anchor: who(5), anchorCodeHash: word(5), lightClient: who(6), lightClientCodeHash: word(6) };
     let n = 0;
     const v = viewOf({}, () => { const i = n++; return (o.slot ?? (() => null))(i) ?? slots[i]!; }, o.account ?? ((a) => ({ code: word(a === who(5) ? 5 : 6) })));
     const S = new Session();
-    checkAnchored(v, { pv, heights: [[height, null]], heads: new Map([[height, { hash: word(1), next: word(2), seconds: 5n, nanos: 6n }]]) } as any, row, facts, S);
+    checkAnchored(v, { pv, heights: [[height, null]], heads: o.heads === null ? null : new Map([[height, { hash: word(1), next: word(2), seconds: 0xd1d2d3d4d5d6d7d8n, nanos: 0xc1c2c3c4n }]]) } as any, row, facts, S);
     return S.checks.map((c) => `${c.id} ${c.reason}`);
   };
   add('a record with every byte in use', ['anchored null'], anchored());
+  add('a header of the light client that is not the one of the steps', Array(4).fill('refused header_fork'), () => ([[4, word(3)], [5, word(3)], [6, word(0xc1c2c3c4n << 64n)], [6, word(0xd1d2d3d4d5d6d7d8n)]] as const)
+    .map(([at, x]) => said(anchored({ slot: (n) => (n === at ? x : null) }))));
+  add('steps that are not all here: the headers are asked for, and nothing is said of them', [], anchored({ heads: null }));
   add('the two flags that a later call may set', [['anchored null'], ['anchored null'], 'refused anchor_record', 'refused anchor_record'], () => [0xb0000003n, 0xb0000012n, 0xb0000006n, 0xb0000000n].map((flags) => said(anchored({ flags }))));
   add('no record: nobody asks for the rest of it', 'refused anchor_record', anchored({ exists: 0, slot: (n) => (n === 0 ? null : gone()) }));
   add('the names of the checks when nothing is there', ['anchor_state state', 'header_state state'], () => [...new Set(anchored({ slot: gone, account: gone })() as string[])]);
@@ -198,6 +223,19 @@ export function historyCases(load: (path: string) => any, prove: Prove, kept: Ma
     } });
     const alone = verifyZkev(canonical(of('0x0a')), list, { prove });
     return [asked, r.finality.map((x) => [x.restsOn, x.level]), r.blocks.find((b) => b.hash === D.hash)!.basis, alone.finality[0] ?? null, alone.checks.some((c) => c.detail.endsWith('no finality module'))];
+  });
+  add('a module is told when the file does not show the header of a block', [null], () => {
+    const base = 'not-executed-window-removed-and-added-synthetic';
+    const { core, additions } = file(base);
+    const block = core.outcome.epochs[0].blockHash;
+    const finality = { block, core: sha256(canonical(core)), evidence: '0x0a', format: 'zkev-add/1', kind: 'finality', level: 2 };
+    const asked: unknown[] = [];
+    const rest = additions.filter((a: any) => a.kind !== 'control');
+    verifyZkev(canonical({ additions: [finality, ...rest], core, format: 'zkev-file/1', segments: [] }), checkReleaseList(listOf(held(base))), { prove, finality: (_e, _c, b) => {
+      asked.push(b.header);
+      return { holds: null, why: '' };
+    } });
+    return asked;
   });
   add('the header of a block stays known, whoever names the block first', [['first', '0xaa'], ['first', '0xaa'], ['first', undefined]], () => [[{}, { raw: '0xaa' }], [{ raw: '0xaa' }, {}], [{}, {}]].map(([x, y]) => {
     const S = new Session();
