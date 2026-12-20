@@ -1953,6 +1953,14 @@ export interface ChainDripResponse {
 }
 
 /** A kernel account of an identity on one chain. */
+/** A file of a Midnight kernel payment's evidence: its SHA-256 and where it is served. */
+export interface EvidenceFileRef { sha256: string; url: string }
+/** `GET /v1/transaction/{id}/evidence`: for each Midnight leg with evidence, the files its check needs. */
+export interface TransactionEvidence {
+  intent_id: string;
+  legs: { leg_index: number; chain_id: number; entry: EvidenceFileRef; release: EvidenceFileRef; bundles: (EvidenceFileRef & { name: string })[] }[];
+}
+
 export interface IdentityKernel {
   chain: string;
   chain_id: number;

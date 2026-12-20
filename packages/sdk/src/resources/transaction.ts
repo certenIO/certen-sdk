@@ -3,6 +3,7 @@ import { omitUndefined, apiPath } from '../internal.js';
 import { paginate } from '../client.js';
 import { CertenError } from '../errors.js';
 import { headerFieldsBody } from '../header-fields.js';
+import { sha256 } from '../sha256.js';
 import type {
   CreateTransactionParams,
   CreateTransactionResponse,
@@ -13,6 +14,7 @@ import type {
   ListTransactionsParams,
   TransactionQuoteParams,
   TransactionQuoteResponse,
+  TransactionEvidence,
 } from '../types.js';
 
 export class TransactionResource {
@@ -82,6 +84,29 @@ export class TransactionResource {
   async get(id: string): Promise<TransactionResponse> {
     const { data } = await this.http.get(apiPath`/v1/transaction/${id}`);
     return data;
+  }
+
+  /** A kernel payment by its Accumulate transaction: the same answer as `get()`, also for one written without this API. Needs transaction:read. */
+  async getByKernelTx(txHash: string): Promise<TransactionResponse> {
+    const { data } = await this.http.get(apiPath`/v1/kernel-intents/${txHash}`);
+    return data;
+  }
+
+  /** The evidence files of a Midnight kernel payment, by SHA-256: the entry, the attestors' release and the bundles its check needs. */
+  async evidence(id: string): Promise<TransactionEvidence> {
+    const { data } = await this.http.get(apiPath`/v1/transaction/${id}/evidence`);
+    return data;
+  }
+
+  /** One evidence file, as its bytes. Refused (`EVIDENCE_HASH_MISMATCH`) unless they hash to `sha256`: the gateway only passes them on. */
+  async evidenceFile(id: string, sha256Hex: string): Promise<{ data: Uint8Array; contentType: string }> {
+    const want = String(sha256Hex).toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(want)) throw new CertenError('certen: an evidence file is named by its SHA-256, 64 hex digits', 0, 'INVALID_ARGUMENT');
+    const response = await this.http.get(apiPath`/v1/transaction/${id}/evidence/${want}`, { responseType: 'arraybuffer' });
+    const data = typeof Buffer !== 'undefined' ? Buffer.from(response.data as ArrayBuffer) : new Uint8Array(response.data as ArrayBuffer);
+    const got = Array.from(sha256(data), (b) => b.toString(16).padStart(2, '0')).join('');
+    if (got !== want) throw new CertenError(`certen: the evidence file ${want} that was received hashes to ${got}`, 0, 'EVIDENCE_HASH_MISMATCH');
+    return { data, contentType: String(response.headers['content-type'] ?? 'application/octet-stream') };
   }
 
   // Declared `{ transactions, pagination }`; the endpoint returns `{ transactions, limit, offset }`

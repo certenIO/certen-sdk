@@ -1715,6 +1715,40 @@ Response 200 — The transaction intent, including a joined `proof` object when 
   - `completed_at`: any
   - `proof`: { id, bundle_url, layers, governance, attestations, parts, unavailable }
 
+#### certen.transaction.getByKernelTx()
+
+A kernel payment by its Accumulate transaction: the same answer as `get()`, also for one written without this API.
+
+GET /v1/kernel-intents/{tx_hash} — Get a kernel payment by its Accumulate transaction
+
+The same answer as GET /v1/transaction/{id}, for a payment this organization wrote or pays for, also when it was written to Accumulate without this API. Requires transaction:read.
+
+Path parameters:
+  - `tx_hash`: string
+
+#### certen.transaction.evidence()
+
+The evidence files of a Midnight kernel payment, by SHA-256: the entry, the attestors' release and the bundles its check needs.
+
+GET /v1/transaction/{id}/evidence — List the evidence files of a kernel payment on Midnight
+
+For each leg on a Midnight network whose outcome is proven: the entry that 3 of CERTEN's 4 Midnight attestors, one operator, signed, the header bundles it names and the release it is checked against, each by its SHA-256. With these files the outcome is checked offline. Requires the transaction:read or transaction:write scope.
+
+Path parameters:
+  - `id`: string
+
+#### certen.transaction.evidenceFile()
+
+One evidence file, as its bytes.
+
+GET /v1/transaction/{id}/evidence/{sha256} — Download one evidence file of a kernel payment on Midnight
+
+The bytes whose SHA-256 is the last part of the address, for a file that GET /v1/transaction/{id}/evidence lists. Requires the transaction:read or transaction:write scope.
+
+Path parameters:
+  - `id`: string
+  - `sha256`: string
+
 #### certen.transaction.list()
 
 GET /v1/transactions — List transaction intents
@@ -1973,7 +2007,7 @@ Response 200 — Delivery requeued:
 
 ## Gateway endpoints with no SDK method
 
-The SDK wraps 87 of the gateway's 139 operations. The rest are reachable only by
+The SDK wraps 90 of the gateway's 139 operations. The rest are reachable only by
 raw HTTP against the same base URL and `X-API-Key`. **There is no SDK method for these — do not invent one.**
 
 **Admin**
@@ -2017,7 +2051,6 @@ raw HTTP against the same base URL and `X-API-Key`. **There is no SDK method for
   - `GET /reference` — Human-readable API reference (HTML)
   - `GET /v1/entitlement/current` — Current signed entitlement epoch
   - `GET /v1/entitlement/health` — Entitlement publisher health
-  - `GET /v1/kernel-intents/{tx_hash}` — Get a kernel payment by its Accumulate transaction
   - `GET /v1/me` — Who this credential is, and what it may do
   - `GET /v1/portal/funding` — Funding overview for the active organization
   - `GET /v1/portal/funding/intents/{reference}` — Check a one-time payment
@@ -2035,8 +2068,4 @@ raw HTTP against the same base URL and `X-API-Key`. **There is no SDK method for
   - `POST /v1/registration-tokens/redeem` — Redeem a registration token for a new organization
   - `POST /v1/signup` — Create an organization by proving you hold a key
   - `POST /v1/signup/challenge` — Get a nonce to sign
-
-**transaction**
-  - `GET /v1/transaction/{id}/evidence` — List the evidence files of a kernel payment on Midnight
-  - `GET /v1/transaction/{id}/evidence/{sha256}` — Download one evidence file of a kernel payment on Midnight
 
