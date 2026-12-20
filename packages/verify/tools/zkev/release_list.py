@@ -13,7 +13,7 @@ from zkev_lib import *  # noqa: E402,F403
 
 LEAD = 3600  # seconds between the entry and its validFrom
 ENTRY_LIMIT = 20480  # bytes: Accumulate takes no larger transaction, and a release has about 90,000
-VOID = ("not_on_main_chain", "wrong_signer", "malformed", "names_asserter", "published_late", "valid_from_taken")
+VOID = ("not_on_main_chain", "wrong_signer", "malformed", "names_asserter", "id_taken", "published_late", "valid_from_taken")
 H32 = hexstr(32)
 # what is written on Accumulate: the release by its hash
 ENTRY = {"format": oneof("certen-release-entry/1"), "id": text, "sha256": H32, "validFrom": num(64)}
@@ -68,7 +68,7 @@ def release_of(e):
 def read(v):
     """-> the releases that count, in the order of the account. Refuses a list that says something else of an entry than the rules do"""
     shape(v, LIST)
-    out, taken, last = [], set(), None
+    out, ids, dates, last = [], set(), set(), None
     for i, e in enumerate(v["entries"]):
         need(e["mainChain"] == (e["position"] is not None), "list_order", "only an entry of the main chain has a position")
         need(int(e["time"]) <= int(v["readAt"]), "list_order", "an entry is younger than the reading")
@@ -79,13 +79,20 @@ def read(v):
         r = release_of(e) if e["mainChain"] and e["book"] == v["book"] else None
         void = ("not_on_main_chain" if not e["mainChain"] else "wrong_signer" if e["book"] != v["book"] else "malformed" if r is None
                 else "names_asserter" if r["effectAsserter"] is not None
+                else "id_taken" if r["id"] in ids  # the first valid one counts: one slip must not stop every verifier
                 else "published_late" if out and int(r["validFrom"]) < int(e["time"]) + LEAD
-                else "valid_from_taken" if r["validFrom"] in taken else None)
+                else "valid_from_taken" if r["validFrom"] in dates else None)
         need(e["void"] == void, "list_void", "entry %d: %s by the rules" % (i, void))
         if void is None:
-            taken.add(r["validFrom"])
+            ids.add(r["id"])
+            dates.add(r["validFrom"])
             out.append(r)
     return out
+
+
+def ignored(v):
+    """the entries of a file that read() takes, which do not count: [(position in the file, reason)]. Whoever builds a list from an account says them in his answer"""
+    return [(i, e["void"]) for i, e in enumerate(v["entries"]) if e["void"] is not None]
 
 
 def in_force(releases, d):
@@ -109,7 +116,8 @@ def release_at(readings, d):
 
 
 def published(v, embedded):
-    """a vector's short form -> a list file. `release`: {"of": id in the embedded list, "set": {key: other value}}, or null. `names`: what the entry
+    """a vector's short form -> a list file. `release`: {"of": id in the embedded list, "set": {key: other value}, "twice": [key of a
+    list whose first element stands there twice], "reverse": [key of a list in the other order]}, or null. `names`: what the entry
     says in place of the id or the validFrom of its release"""
     entries = []
     for e in v["entries"]:
@@ -117,6 +125,7 @@ def published(v, embedded):
         s, names = e.pop("release"), e.pop("names", {})
         if s is not None:
             r = dict(next(x for x in embedded["releases"] if x["id"] == s["of"]), **s["set"])
+            r.update({k: r[k][:1] + r[k] for k in s.get("twice", ())}, **{k: r[k][::-1] for k in s.get("reverse", ())})
             raw = canonical(r)
             e["data"] = tohex(canonical({"format": "certen-release-entry/1", "id": r["id"], "sha256": tohex(sha256(raw)), "validFrom": r["validFrom"], **names}))
             e["release"] = tohex(raw)

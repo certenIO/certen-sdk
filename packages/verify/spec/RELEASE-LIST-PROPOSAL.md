@@ -41,8 +41,12 @@ Entry = {"position",         // on the main chain, from 0. null for a scratch wr
 | `wrong_signer` | approved by another book |
 | `malformed` | `data` is not an entry of section 1, or the bytes it names are no release with this `id` and `validFrom` |
 | `names_asserter` | the release names an effect asserter |
+| `id_taken` | an earlier valid entry has this `id`, with the same content or with other |
 | `published_late` | `time` is less than an hour before `validFrom`. The first entry that is void for no other reason is excepted |
 | `valid_from_taken` | an earlier valid entry has this `validFrom` |
+
+**The first valid entry of an `id` counts. A later one changes nothing,** whatever it says: nobody can take an entry back, so one slip must not stop every verifier. The `id` and the `validFrom` of a void entry stay free: after a malformed entry a good one with the same `id` counts.
+Whoever builds a list from the account names the entries that do not count, each with its reason, in his answer. So a list built this way never has an `id` or a `validFrom` twice. A finished list file that has one twice is refused all the same (ZKEV1 section 5): no account gives such a list.
 
 Positions ascend and times do not go back, else the file is refused (`list_order`). A reader works out `void` himself, and refuses a file that says something else (`list_void`).
 The embedded `release-list.json` is then the valid releases of such a file, in its order, with its `readAt`.

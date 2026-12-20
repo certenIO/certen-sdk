@@ -7,7 +7,7 @@ const b = (h) => Uint8Array.from(Buffer.from(h.slice(2), 'hex'));
 const p = load('test/fixtures/zk/pair-vectors.json')[0];
 const [A, B, V, PA, PB] = [p.programA, p.programB, p.publicValuesA, p.proofA, p.proofB].map(b);
 const z = await api(build('timing'));
-const time = (f) => { const t = performance.now(); if (f() !== null) throw new Error('the proof does not hold'); return performance.now() - t; };
+const time = (f) => { const t = performance.now(); if (f().holds !== true) throw new Error('the proof does not hold'); return performance.now() - t; };
 const ms = (x) => `${x.toFixed(1)} ms`;
 const both = () => z.verifyBothStacks({ program: A, publicValues: V, proof: PA }, { program: B, publicValues: V, proof: PB }, [[A, B]]);
 console.log(`both stacks, first time: ${ms(time(both))}`);

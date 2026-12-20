@@ -22,8 +22,12 @@ const FIX = 'test/fixtures/zk/';
 const nameA = (at: number): string => (at < 4 ? 'selector' : at < 36 ? 'exit_code' : at < 68 ? 'vk_root' : 'groth16_a');
 const nameB = (at: number): string => (at < 4 ? 'selector' : 'groth16_b');
 
-export function cases(api: typeof Api, load: Load): Case[] {
+export function cases(code: typeof Api, load: Load): Case[] {
   const out: Case[] = [];
+  /** what the code says, as one word: the cases ask nothing but { holds: true } for a proof that holds */
+  const inOneWord = (r: Api.Held<string>): string | null => (r.holds === true && Object.keys(r).length === 1 ? null : r.holds === false ? r.reason : 'neither');
+  const api = { ...code, verifySp1: (...a: Parameters<typeof Api.verifySp1>) => inOneWord(code.verifySp1(...a)), verifyRisc0: (...a: Parameters<typeof Api.verifyRisc0>) => inOneWord(code.verifyRisc0(...a)),
+    verifyBothStacks: (...a: Parameters<typeof Api.verifyBothStacks>) => inOneWord(code.verifyBothStacks(...a)) };
   const is = (name: string, got: () => unknown, want: unknown): void => { out.push({ name, got, want }); };
   const refuses = (name: string, f: () => unknown): void => is(name, () => { try { f(); return 'an answer'; } catch (e) { return (e as Error).constructor.name; } }, 'RangeError');
   const { P, R } = api;
@@ -85,6 +89,17 @@ export function cases(api: typeof Api, load: Load): Case[] {
   for (const cut of [0, 3, 4, 259]) is(`proof B cut to ${cut}`, () => api.verifyRisc0(B, V, PB.subarray(0, cut)), 'proof_length');
   for (const more of [1, 32]) is(`proofs with ${more} more bytes`, () => [api.verifySp1(A, V, join(PA, new Uint8Array(more))), api.verifyRisc0(B, V, join(PB, new Uint8Array(more)))], ['trailing_bytes', 'trailing_bytes']);
   is('the stacks swapped', () => [api.verifySp1(A, V, PB), api.verifyRisc0(B, V, PA)], ['proof_length', 'trailing_bytes']);
+  // the two strings of public values are compared whole, length too (review of OV-3, F1)
+  const both = (va: Uint8Array, vb: Uint8Array, pa = A): unknown => api.verifyBothStacks({ program: pa, publicValues: va, proof: PA }, { program: B, publicValues: vb, proof: PB }, [[pa, B]]);
+  for (const n of [0, V.length - 32, V.length - 1]) {
+    is(`stack A with the first ${n} bytes of the values`, () => both(V.subarray(0, n), V), 'public_values_mismatch_between_stacks');
+    is(`stack B with the first ${n} bytes of the values`, () => both(V, V.subarray(0, n)), 'public_values_mismatch_between_stacks');
+  }
+  refuses('a program id of 31 bytes that the list holds too', () => both(V, V, A.subarray(1)));
+  for (const [name, at] of [['A', 0], ['B', 64], ['C', 192]] as const) {
+    const none = new Uint8Array(name === 'B' ? 128 : 64);
+    is(`${name} at infinity alone`, () => [api.verifySp1(A, V, put(PA, 100 + at, none)), api.verifyRisc0(B, V, put(PB, 4 + at, none))], ['groth16_a', 'groth16_b']);
+  }
   refuses('a program id of 31 bytes, A', () => api.verifySp1(A.subarray(1), V, PA));
   refuses('a program id of 33 bytes, B', () => api.verifyRisc0(join(B, new Uint8Array(1)), V, PB));
 

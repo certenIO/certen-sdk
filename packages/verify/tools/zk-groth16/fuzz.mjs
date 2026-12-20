@@ -92,7 +92,7 @@ function next() {
     const k = below(10);
     if (k === 0) { const q = damage(program, 0); if (q.length === 32) program = q; } else if (k === 1) values = damage(values, 0); else proof = damage(proof, head);
   }
-  return [{ op: what, program: program.toString('hex'), values: values.toString('hex'), data: proof.toString('hex') }, check(program, values, proof) ?? 'taken'];
+  return [{ op: what, program: program.toString('hex'), values: values.toString('hex'), data: proof.toString('hex') }, ((r) => (r.holds ? 'taken' : r.reason))(check(program, values, proof))];
 }
 
 const py = spawn('python', [join(root, 'tools/zk-groth16/fuzz_oracle.py')], { stdio: ['pipe', 'pipe', 'inherit'] });

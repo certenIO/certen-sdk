@@ -1,7 +1,7 @@
 /** Stack A: SP1 v6.1.0 Groth16, in the order of SP1VerifierGroth16.sol (spec/public-inputs.md 2). */
 import { sha256 } from '@noble/hashes/sha2';
 import { toBigInt } from './bn254.js';
-import { equal, pinned, needProgramId } from './bytes.js';
+import { equal, HOLDS, pinned, needProgramId, refused, type Held } from './bytes.js';
 import { groth16 } from './groth16.js';
 import { SP1_KEY, SP1_VERIFIER_HASH, SP1_VK_ROOT } from './pins.js';
 
@@ -15,12 +15,12 @@ const SELECTOR = pinned(SP1_VERIFIER_HASH).subarray(0, 4);
 export const sp1Inputs = (program: Uint8Array, publicValues: Uint8Array, nonce: bigint): bigint[] =>
   [toBigInt(program), BigInt.asUintN(253, toBigInt(sha256(publicValues))), 0n, SP1_VK_ROOT, nonce];
 
-/** null: the program with this verifying key ended well with these public values. Else why not. */
-export function verifySp1(program: Uint8Array, publicValues: Uint8Array, proof: Uint8Array): Sp1Refusal | null {
+/** It holds when the program with this verifying key ended well with these public values. */
+export function verifySp1(program: Uint8Array, publicValues: Uint8Array, proof: Uint8Array): Held<Sp1Refusal> {
   needProgramId(program);
-  if (proof.length !== LENGTH) return proof.length > LENGTH ? 'trailing_bytes' : 'proof_length';
-  if (!equal(proof.subarray(0, 4), SELECTOR)) return 'selector';
-  if (toBigInt(proof.subarray(4, 36)) !== 0n) return 'exit_code';
-  if (toBigInt(proof.subarray(36, 68)) !== SP1_VK_ROOT) return 'vk_root';
-  return groth16(SP1_KEY, sp1Inputs(program, publicValues, toBigInt(proof.subarray(68, 100))), proof.subarray(100)) ? null : 'groth16_a';
+  if (proof.length !== LENGTH) return refused(proof.length > LENGTH ? 'trailing_bytes' : 'proof_length');
+  if (!equal(proof.subarray(0, 4), SELECTOR)) return refused('selector');
+  if (toBigInt(proof.subarray(4, 36)) !== 0n) return refused('exit_code');
+  if (toBigInt(proof.subarray(36, 68)) !== SP1_VK_ROOT) return refused('vk_root');
+  return groth16(SP1_KEY, sp1Inputs(program, publicValues, toBigInt(proof.subarray(68, 100))), proof.subarray(100)) ? HOLDS : refused('groth16_a');
 }

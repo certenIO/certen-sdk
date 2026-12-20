@@ -1,7 +1,7 @@
 /** Stack B: RISC Zero v3.1.0 Groth16, in the order of RiscZeroGroth16Verifier.sol (spec/public-inputs.md 3). */
 import { sha256 } from '@noble/hashes/sha2';
 import { toBigInt } from './bn254.js';
-import { ascii, concat, equal, pinned, needProgramId, reversed } from './bytes.js';
+import { ascii, concat, equal, HOLDS, pinned, needProgramId, refused, reversed, type Held } from './bytes.js';
 import { groth16 } from './groth16.js';
 import { RISC0_BN254_CONTROL_ID, RISC0_CONTROL_ROOT, RISC0_KEY, RISC0_POST_STATE } from './pins.js';
 
@@ -38,11 +38,11 @@ export function claimDigest(image: Uint8Array, publicValues: Uint8Array): Uint8A
 /** The two halves of a digest, each read with its low byte first. */
 const split = (d: Uint8Array): bigint[] => [toBigInt(reversed(d.subarray(0, 16))), toBigInt(reversed(d.subarray(16)))];
 
-/** null: the program with this image id halted with code 0 and wrote these public values. Else why not. */
-export function verifyRisc0(image: Uint8Array, publicValues: Uint8Array, seal: Uint8Array): Risc0Refusal | null {
+/** It holds when the program with this image id halted with code 0 and wrote these public values. */
+export function verifyRisc0(image: Uint8Array, publicValues: Uint8Array, seal: Uint8Array): Held<Risc0Refusal> {
   needProgramId(image);
-  if (seal.length !== LENGTH) return seal.length > LENGTH ? 'trailing_bytes' : 'proof_length';
-  if (!equal(seal.subarray(0, 4), RISC0_SELECTOR)) return 'selector';
+  if (seal.length !== LENGTH) return refused(seal.length > LENGTH ? 'trailing_bytes' : 'proof_length');
+  if (!equal(seal.subarray(0, 4), RISC0_SELECTOR)) return refused('selector');
   const inputs = [...split(ROOT), ...split(claimDigest(image, publicValues)), toBigInt(ID)];
-  return groth16(RISC0_KEY, inputs, seal.subarray(4)) ? null : 'groth16_b';
+  return groth16(RISC0_KEY, inputs, seal.subarray(4)) ? HOLDS : refused('groth16_b');
 }

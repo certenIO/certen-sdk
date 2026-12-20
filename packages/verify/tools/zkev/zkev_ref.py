@@ -1035,7 +1035,8 @@ TRUST = {
                     "what this one accepts.",
     "target_chain_consensus": "The target chain's consensus.",
     "proof_systems": "That nobody can forge a proof of both SP1 and RISC Zero: their Groth16 circuits, the setups behind them and the curve BN254. That the two programs "
-                     "in the release list do what their specification says. That the two verifying keys built into this verifier are the right ones: SP1 {sp1}, RISC Zero {risc0}.",
+                     "in the release list do what their specification says. That the two verifying keys built into this verifier are the right ones: SP1 {sp1}, RISC Zero {risc0}. "
+                     "Both proofs are checked here with the same curve code and the same SHA-256, so a mistake there would count for both.",
     "block_from_caller": "You gave the hash of one or more blocks. This answer is only as good as your source for them.",
     "checked_by_contract": "What the contracts checked when the leg ran is not checked again here: that the leg ran once only, and that the account's verifier accepted it. "
                            "Which other verifiers the account accepts is not shown.",

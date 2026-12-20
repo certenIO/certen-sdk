@@ -1,6 +1,6 @@
 {
  "format": "certen-release-list-proposal-vectors/1",
- "status": "PROPOSAL, not approved",
+ "status": "approved form; the account does not exist yet",
  "vectors": [
   {
    "name": "two-releases",
@@ -600,6 +600,296 @@
     "1600000": "the-first",
     "1700000": "the-first",
     "1800000": "the-first"
+   },
+   "readings": [
+    {
+     "operator": "one",
+     "readAt": "9000000"
+    },
+    {
+     "operator": "two",
+     "readAt": "9000000"
+    }
+   ]
+  },
+  {
+   "name": "one-release-twice",
+   "why": "the second entry is the first once more. It changes nothing, and the list goes on after it",
+   "account": "acc://list.example.acme/releases",
+   "book": "acc://list.example.acme/book",
+   "entries": [
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "0",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1000000",
+       "id": "the-first"
+      }
+     },
+     "time": "1000500",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+     "void": null
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "1",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1000000",
+       "id": "the-first"
+      }
+     },
+     "time": "1200000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000002",
+     "void": "id_taken"
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "2",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1600000",
+       "id": "the-second"
+      }
+     },
+     "time": "1300000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+     "void": null
+    }
+   ],
+   "inForce": {
+    "1": "the-first",
+    "1599999": "the-first",
+    "1600000": "the-second"
+   },
+   "readings": [
+    {
+     "operator": "one",
+     "readAt": "9000000"
+    },
+    {
+     "operator": "two",
+     "readAt": "9000000"
+    }
+   ]
+  },
+  {
+   "name": "one-id-for-two-releases",
+   "why": "the second entry has the id of the first and other content, in time and with a free date. The first counts. The date that the second names stays free",
+   "account": "acc://list.example.acme/releases",
+   "book": "acc://list.example.acme/book",
+   "entries": [
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "0",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1000000",
+       "id": "the-first"
+      }
+     },
+     "time": "1000500",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+     "void": null
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "1",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1600000",
+       "id": "the-first"
+      },
+      "reverse": [
+       "deployments"
+      ]
+     },
+     "time": "1200000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000002",
+     "void": "id_taken"
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "2",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1600000",
+       "id": "the-second"
+      }
+     },
+     "time": "1300000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+     "void": null
+    }
+   ],
+   "inForce": {
+    "1599999": "the-first",
+    "1600000": "the-second",
+    "9000000": "the-second"
+   },
+   "readings": [
+    {
+     "operator": "one",
+     "readAt": "9000000"
+    },
+    {
+     "operator": "two",
+     "readAt": "9000000"
+    }
+   ]
+  },
+  {
+   "name": "a-void-entry-takes-no-id",
+   "why": "a malformed entry and one that names an asserter, each followed by a good one of the same id. The good one counts",
+   "account": "acc://list.example.acme/releases",
+   "book": "acc://list.example.acme/book",
+   "entries": [
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "0",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "900000",
+       "id": "the-first",
+       "deployments": []
+      }
+     },
+     "time": "1000400",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+     "void": "malformed"
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "1",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1000000",
+       "id": "the-first"
+      }
+     },
+     "time": "1000500",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000002",
+     "void": null
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "2",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1600000",
+       "id": "the-second",
+       "effectAsserter": "0x1111111111111111111111111111111111111111"
+      }
+     },
+     "time": "1200000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+     "void": "names_asserter"
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "3",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1600000",
+       "id": "the-second"
+      }
+     },
+     "time": "1300000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000004",
+     "void": null
+    }
+   ],
+   "inForce": {
+    "1": "the-first",
+    "1599999": "the-first",
+    "1600000": "the-second"
+   },
+   "readings": [
+    {
+     "operator": "one",
+     "readAt": "9000000"
+    },
+    {
+     "operator": "two",
+     "readAt": "9000000"
+    }
+   ]
+  },
+  {
+   "name": "a-build-twice",
+   "why": "a release that lists one kernel build twice is none",
+   "account": "acc://list.example.acme/releases",
+   "book": "acc://list.example.acme/book",
+   "entries": [
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "0",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1000000",
+       "id": "the-first"
+      }
+     },
+     "time": "1000500",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+     "void": null
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "1",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1600000",
+       "id": "the-second"
+      },
+      "twice": [
+       "kernels"
+      ]
+     },
+     "time": "1300000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000002",
+     "void": "malformed"
+    }
+   ],
+   "inForce": {
+    "1600000": "the-first"
    },
    "readings": [
     {

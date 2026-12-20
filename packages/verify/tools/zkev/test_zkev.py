@@ -196,6 +196,10 @@ class ReleaseListProposal(unittest.TestCase):
             for d, want in v["inForce"].items():
                 got = plist.release_at(readings, int(d))
                 self.assertEqual(got if isinstance(got, str) else got["id"], want, (v["name"], d))
+            for _, x in readings:  # a list made from an account is one that a verifier takes
+                if plist.read(x):
+                    plist.check_list({"format": "certen-release-list/1", "readAt": x["readAt"], "releases": plist.read(x)})
+                self.assertEqual(plist.ignored(x), [(i, e["void"]) for i, e in enumerate(v["entries"]) if e["void"]])
         seen = {e["void"] for v in self.VECTORS for e in v["entries"]}
         self.assertEqual(seen, {None, *plist.VOID})  # every reason has its vector
 
@@ -257,6 +261,16 @@ class TargetChainBytes(unittest.TestCase):
         self.assertEqual(rlp_decode(rlp_encode(x)), x)
         with self.assertRaises(ValueError):
             rlp_decode(rlp_encode([x]))
+
+    def test_a_list_in_the_place_of_to_or_input_is_refused(self):
+        for at, n, kind in ((4, 11, 1), (5, 12, 2), (5, 13, 4), (3, 9, 0)):
+            for i in (None, at, at + 2):
+                raw = (bytes([kind]) if kind else b"") + rlp_encode([[b"\x01"] if j == i else b"\x01" for j in range(n)])
+                if i is None:
+                    decode_envelope(raw)
+                else:
+                    with self.assertRaises(ValueError):
+                        decode_envelope(raw)
 
     def test_a_long_receipt_is_read_in_a_moment(self):
         logs = [[b"\x11" * 20, [bytes([i & 255]) * 32], bytes(100)] for i in range(20000)]
