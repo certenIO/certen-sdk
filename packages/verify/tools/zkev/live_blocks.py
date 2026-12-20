@@ -68,7 +68,7 @@ def receipt_raw(r):
 def main(releases, out):
     lst = json.load(open(releases))
     got = {"readAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "chains": {}}
-    for row in lst["releases"][0]["deployments"]:
+    for row in [r for r in lst["releases"][0]["deployments"] if r["partition"] == "DevNet.BVN1"]:
         c, url = row["chainId"], PROVIDERS[row["chainId"]]
         tip, logs, size = i16(rpc(url, "eth_blockNumber")), [], 50000
         at, b = 0, tip  # the first block of the release

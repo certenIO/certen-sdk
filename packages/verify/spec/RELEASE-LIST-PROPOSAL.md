@@ -6,7 +6,7 @@ Code: `tools/zkev/release_list.py`. Vectors: `release-list-proposal-vectors.json
 
 ## 1. On Accumulate: the release by its hash
 
-Accumulate takes no transaction above 20,480 bytes. The two releases in `release-list.json` have 82,721 and 95,159 bytes, nearly all of it the code of two kernel builds. **So an entry cannot hold a release.** It names one:
+Accumulate takes no transaction above 20,480 bytes. The release in `release-list.json` has 95,007 bytes, nearly all of it the code of two kernel builds. **So an entry cannot hold a release.** It names one:
 
 ```
 {"format":"certen-release-entry/1","id","sha256","validFrom"}

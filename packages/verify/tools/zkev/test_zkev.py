@@ -15,6 +15,7 @@ import build_sim as sim, gen_release, release_list as plist, zkev_ref as ref  # 
 
 SPEC = os.path.join(HERE, "..", "..", "spec")
 LIST = json.load(open(os.path.join(SPEC, "release-list.json")))
+TWO = sim.two_releases(LIST)  # for tests only: real recordings that are older than the published release name an older one
 FILES = {f[:-8]: json.loads(gzip.open(os.path.join(HERE, "sources", "cores", f)).read())
          for f in sorted(os.listdir(os.path.join(HERE, "sources", "cores"))) if f[:-8] not in sim.REFUSED}
 CORES = {n: sim.view(x) for n, x in FILES.items()}
@@ -26,11 +27,11 @@ SIMULATED = {n: c for n, c in CORES.items() if n in WORLDS}  # the others are fr
 
 
 def asked(x):
-    return sim.asked(canonical(x), LIST)
+    return sim.asked(canonical(x), TWO)
 
 
 def numbered(raw):
-    return [(int(b["number"]), unhex(b["hash"])) for b in ref.verify(raw, LIST)["blocks"]]
+    return [(int(b["number"]), unhex(b["hash"])) for b in ref.verify(raw, TWO)["blocks"]]
 
 
 def on_chain(blocks, world):
@@ -56,7 +57,7 @@ def truth(c, world):
     D, t, K, tx = head["number"], head["timestamp"], c["leg"]["kernel"], c["leg"]["txHash"]
     mine = [(n, x[0], x, d) for n, a, x, d in world["events"] if a == K]
     of = lambda topic, second: [n for n, t0, x, d in mine if t0 == tohex(topic) and x[1] == second]
-    ours = {(r["adapter"], r["adapterCodeHash"]) for x in LIST["releases"] if x["id"] == c["release"]["id"] for r in x["deployments"] if r["chainId"] == "84532"}
+    ours = {(r["adapter"], r["adapterCodeHash"]) for x in TWO["releases"] if x["id"] == c["release"]["id"] for r in x["deployments"] if r["chainId"] == "84532"}
     url = c["kernel"]["principalUrl" if g["kind"] == 1 else "controlUrl"]
     leaf = tohex(leaf_of(g, sha256(url[6:].encode()), unhex(tx)))
     runs = [e for e in mine if e[1] == tohex(ref.T_EXECUTED if g["kind"] == 1 else ref.T_CONTROL) and e[2][1] == tx]
@@ -120,6 +121,11 @@ class Release(unittest.TestCase):
             self.run_with(edit)
         self.assertIn(text, str(e.exception))
 
+    def test_the_published_list_has_one_release_and_none_for_tests(self):
+        self.assertEqual([r["id"] for r in LIST["releases"]], ["testnet-2026-12-19"])
+        self.assertTrue(sim.TWO.startswith("test-only") and TWO["releases"][0]["id"].startswith("test-only"))
+        self.assertEqual(TWO["releases"][1:], LIST["releases"])
+
     def test_the_records_give_the_list(self):
         self.assertEqual(canonical(self.run_with(lambda change, plan: None)), canonical(LIST))
 
@@ -143,9 +149,13 @@ class Release(unittest.TestCase):
         self.refused(lambda change, plan: change("code-hashes.json", one), "two providers")
 
     def test_order_and_repeats(self):
-        self.refused(lambda change, plan: plan[1].update(validFrom=plan[0]["validFrom"]), "one validFrom")
-        self.assertEqual([r["id"] for r in self.run_with(lambda change, plan: plan.reverse())["releases"]], [r["id"] for r in LIST["releases"]][::-1])
-        self.refused(lambda change, plan: plan[1].update(id=plan[0]["id"]), "twice")
+        def two(second):
+            def edit(change, plan):
+                plan.append(dict(copy.deepcopy(plan[0]), **second))
+            return edit
+        self.refused(two({"id": "another"}), "one validFrom")
+        self.assertEqual([r["id"] for r in self.run_with(two({"id": "earlier", "validFrom": "1796774400"}))["releases"]], [LIST["releases"][0]["id"], "earlier"])  # the order of the account
+        self.refused(two({"validFrom": "1"}), "twice")
 
     def test_code_that_could_rewrite_its_records_is_refused(self):
         for key in ("lightClient", "anchor"):
@@ -161,7 +171,7 @@ class Release(unittest.TestCase):
 
     def test_a_kernel_build_listed_twice_is_refused(self):
         """7.2 finds the build by its creation hash, so the hash is unique in a release"""
-        self.refused(lambda change, plan: plan[1]["kernels"].append(plan[1]["kernels"][0]), "kernel build is listed twice")
+        self.refused(lambda change, plan: plan[0]["kernels"].append(plan[0]["kernels"][0]), "kernel build is listed twice")
 
     def test_the_id_names_the_day_of_valid_from(self):
         for r in LIST["releases"]:
@@ -268,7 +278,7 @@ class CommandLine(unittest.TestCase):
             return out.returncode, json.loads(out.stdout) if out.stdout else None
 
     def test_exit_codes(self):
-        proven = next(n for n, c in CORES.items() if c["outcome"]["status"] == "executed" and c["authorization"]["status"] == "proven_on_chain")
+        proven = "executed-7c69d584"  # under the published list, which is the one in the verifier
         foreign = next(n for n, c in CORES.items() if c["outcome"]["status"] == "executed" and c["authorization"]["status"] == "verifier_not_in_release")
         code, r = self.run_on(proven)
         self.assertEqual((code, r["verdict"], r["intentProven"]), (0, "verified", True))
@@ -287,7 +297,7 @@ class CommandLine(unittest.TestCase):
 
     def test_the_answer_says_whose_release_list_it_used(self):
         """the list decides everything. A list from the command line is not the one of this verifier, also when the bytes are the same"""
-        name = "executed-cfdc0555"
+        name = "executed-7c69d584"
         for more, source, line in (((), "embedded", "The release list in this verifier,"), (("--release-list", os.path.join(SPEC, "release-list.json")), "caller", "The release list that you gave,")):
             code, r = self.run_on(name, *more)
             self.assertEqual((code, r["release"]["source"]), (0, source))
@@ -334,14 +344,14 @@ class Attack1RealBlocks(unittest.TestCase):
             self.assertIsNotNone(ref.direct_args(t, unhex(x["anchor"]), (SEL_PROVE,), 608))
 
     def test_real_proofs_of_the_intents(self):
-        rows = {r["chainId"]: r for r in LIST["releases"][0]["deployments"]}
+        rows = {r["chainId"]: r for r in TWO["releases"][0]["deployments"]}
         for c, x in self.LIVE.items():
             _, t, _ = ref.inclusion(x["event"], c)
             pv, a, b = ref.direct_args(t, unhex(x["anchor"]), (SEL_PROVE,), 608)
             ref.both_stacks(unhex(rows[c]["intentProgramA"]), unhex(rows[c]["intentProgramB"]), pv, a, b, c)
 
     def test_state(self):
-        rows = {r["chainId"]: r for r in LIST["releases"][0]["deployments"]}
+        rows = {r["chainId"]: r for r in TWO["releases"][0]["deployments"]}
         for c, x in self.LIVE.items():
             h = ref.read_header(x["state"]["header"], c)
             self.assertEqual(tohex(h["hash"]), x["state"]["blockHash"])
@@ -470,7 +480,7 @@ class Finality(unittest.TestCase):
                for (_, h), n in zip(blocks, levels, strict=True) if n]
         f = dict(x, additions=sorted(fin + x["additions"], key=sim.place))
         module = lambda evidence, chain, number, h, level: None if evidence == h and (chain, h) in blocks else "another block"
-        return ref.verify(canonical(f), LIST, finality=module, **kw)
+        return ref.verify(canonical(f), TWO, finality=module, **kw)
 
     def test_all_blocks_and_the_lowest_level(self):
         x = FILES["not-executed-state-long-after-synthetic"]
@@ -494,7 +504,7 @@ class Finality(unittest.TestCase):
         a = {"block": tohex(asked(x)[0][1]), "core": tohex(sha256(canonical(x["core"]))), "evidence": "0x00", "format": "zkev-add/1", "kind": "finality", "level": 2}
         for change, ok in (({}, True), ({"block": "0x" + "11" * 32}, False), ({"level": 1}, False), ({"level": 4}, False)):
             f = dict(x, additions=sorted([dict(a, **change)] + x["additions"], key=sim.place))
-            r = ref.verify(canonical(f), LIST, asked(x), finality=lambda *_: None)
+            r = ref.verify(canonical(f), TWO, asked(x), finality=lambda *_: None)
             self.assertEqual((r["verdict"], r["reason"]), ("verified", None) if ok else ("refused", "finality_invalid"), change)
 
 
@@ -503,7 +513,7 @@ class Attack2Mixtures(unittest.TestCase):
         """every part of every file in the place of the same part of every other file, judged by a caller who reads the chain of the one or of the
         other. The blocks of two files are often of two chains that part somewhere"""
         for n, c in SIMULATED.items():
-            r = ref.verify(canonical(FILES[n]), LIST, on_chain(numbered(canonical(FILES[n])), WORLDS[n]))
+            r = ref.verify(canonical(FILES[n]), TWO, on_chain(numbered(canonical(FILES[n])), WORLDS[n]))
             self.assertEqual(r["verdict"], "verified", n)
             self.assertEqual(truth(c, WORLDS[n]), tuple(r["outcome"][k] for k in ("status", "reason", "authorization")), n)
         paths = [[k] for k in ("leg", "intent", "kernel", "authorization", "outcome", "state")]
@@ -544,10 +554,10 @@ class Attack2Mixtures(unittest.TestCase):
                     if raw in known:
                         continue
                     if raw not in seen:
-                        r = ref.verify(raw, LIST)
+                        r = ref.verify(raw, TWO)
                         seen[raw] = [(int(x["number"]), unhex(x["hash"])) for x in r["blocks"]]
                     for w in {na, nb} if seen[raw] else ():
-                        r = ref.verify(raw, LIST, on_chain(seen[raw], WORLDS[w]))
+                        r = ref.verify(raw, TWO, on_chain(seen[raw], WORLDS[w]))
                         if r["verdict"] == "verified":
                             passed += 1
                             got = tuple(r["outcome"][k] for k in ("status", "reason", "authorization"))
@@ -565,7 +575,7 @@ class Attack3EveryPlace(unittest.TestCase):
         tried = timed = 0
         for n, c in CORES.items():
             t, raw = asked(FILES[n]), canonical(FILES[n]).decode()
-            first = ref.verify(raw.encode(), LIST, t)
+            first = ref.verify(raw.encode(), TWO, t)
             c_trust = first["notShown"]
             places = []
 
@@ -597,7 +607,7 @@ class Attack3EveryPlace(unittest.TestCase):
                 else:
                     at[p[-1]] = v + "1"
                 self.assertNotEqual(canonical(sim.emit(d)).decode(), raw)
-                r = ref.verify(canonical(sim.emit(d)), LIST, t)
+                r = ref.verify(canonical(sim.emit(d)), TWO, t)
                 tried += 1
                 if p == ["leg", "time"] and "leg_time_unproven" in c_trust:
                     # stated in 7.4 and 11: nothing proves this time, and it is no part of the facts

@@ -15,7 +15,7 @@ NAME = "executed-7c69d584"
 URL = live.PROVIDERS["84532"]
 KERNEL_CALL = "0xac7f9e1e2a3538dddddb99ded50b620661bbce63e7f248840d2dbcdb3495b9cb"  # the transaction that ran the leg
 FIRST = "0x42998a5"  # the light client was made in this block, and the rest later
-RELEASE, PARTITION = 1, "DevNet.BVN3"
+RELEASE, PARTITION = 0, "DevNet.BVN3"
 MEMO, INITIATOR = "CERTEN_KERNEL_V1 kermit test", "0x1060aebf0ae3b8678cd18c16d07dd20644e59580364cebe3fb3b3b378e5518cb"  # in the header on Accumulate
 
 

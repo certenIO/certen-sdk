@@ -25,20 +25,22 @@ NSL, NCB = "not-executed-state-long-after-synthetic", "not-executed-state-in-the
 N2, NC, NM = "not-executed-window-second-leg-synthetic", "not-executed-kernel-created-late-synthetic", "not-executed-epoch-moved-synthetic"
 NS, NB, NI = "not-executed-window-not-proven-synthetic", "not-executed-before-the-leg-synthetic", "not-executed-epoch-inside-a-block-synthetic"
 NL, NO, NX = "not-executed-after-tx-later-epoch-synthetic", "not-executed-after-tx-other-verifier-synthetic", "not-executed-epoch-window-tie-cfdc0555"
-L3, B2 = "executed-7c69d584", "not-executed-window-kernel-of-bvn2-synthetic"  # of the second release: the real kernels of DevNet.BVN3 and BVN2
+L3, B2 = "executed-7c69d584", "not-executed-window-kernel-of-bvn2-synthetic"  # of the published release: the real kernels of DevNet.BVN3 and BVN2
 RB, R0, SB = ("not-executed-window-%s-synthetic" % x for x in ("release-build-any-salt", "release-build-salt-0", "second-build-any-salt"))
 NME, NAR = "not-executed-epoch-moved-before-the-earlier-leg-ran-synthetic", "not-executed-after-tx-ran-in-a-later-epoch-synthetic"
 OTHER = "0x" + "a7" * 20
 
 
 def release_lists(lst):
-    """the real list, and lists that differ in one value: each names its first release again, with another hash"""
+    """the published list, the list of two releases for tests, and lists that differ from that one in one value: each names its releases again, with
+    another hash"""
     out = {"release": lst}
+    lst = out[sim.TWO] = sim.two_releases(lst)
 
-    def variant(name, f):
+    def variant(name, f, first_only=False):
         v = copy.deepcopy(lst)
-        rows = [r for r in v["releases"][0]["deployments"] if r["chainId"] == "84532"]
-        f(v["releases"][0], rows[0])
+        for x in v["releases"][:1 if first_only else 2]:
+            f(x, next(r for r in x["deployments"] if r["chainId"] == "84532"))
         out[name] = v
     variant("executor-8", lambda r, d: d.update(allowedExecutorVersions=[8]))
     variant("executor-10", lambda r, d: d.update(allowedExecutorVersions=[10]))
@@ -59,11 +61,11 @@ def release_lists(lst):
     variant("other-checkpoint", lambda r, d: d["checkpoint"].update(headerHash="0x" + "11" * 32))
 
     variant("early-checkpoint", lambda r, d: d["checkpoint"].update(timeSeconds="1"))
-    variant("starts-later", lambda r, d: r.update(validFrom="1797000000"))  # after the blocks of the first positives
+    variant("starts-later", lambda r, d: r.update(validFrom="1797000000"), True)  # after the blocks of the first positives
 
     def variant_order(name, start):
         """the second release stands first in the list"""
-        variant(name, lambda r, d: r.update(validFrom=start))
+        variant(name, lambda r, d: r.update(validFrom=start), True)
         out[name]["releases"].reverse()
     variant_order("other-order", lst["releases"][0]["validFrom"])
     variant_order("other-order-starts-later", "1797000000")
@@ -102,7 +104,9 @@ def flip(at, bit=1):
     return f
 
 
-def core_vectors(bases, add, Core, lst):
+def core_vectors(bases, add, Core, published):
+    lists = release_lists(published)
+    lst = lists[sim.TWO]
     files, bases = bases, {n: sim.view(b) for n, b in bases.items()}
 
     def mut(name, base, f, *expect, **kw):
@@ -169,7 +173,6 @@ def core_vectors(bases, add, Core, lst):
     second = {"id": lst["releases"][1]["id"], "sha256": tohex(sha256(canonical(lst["releases"][1])))}
     js("release-not-yet-in-force", E, ["release"], second, R, "release_not_in_force")
     js("chain-mainnet", E, ["leg", "chainId"], "1", R, "chain_not_in_release")
-    lists = release_lists(lst)
 
     def other(name, base, vname, *expect, f=None):
         def g(c):
@@ -467,7 +470,7 @@ def core_vectors(bases, add, Core, lst):
         c.c["leg"]["time"] = str(t)
         return {head(H1, 2): word(num_(a[12]) << 64 | t - 1), head(H0, 2): word(num_(b[12]) << 64 | t)}
 
-    def wrapped_not_run(flags=29, time=None, on="release", held=None):
+    def wrapped_not_run(flags=29, time=None, on=sim.TWO, held=None):
         def f(c):
             at = c.c[A]["event"]["logIndex"]
 
@@ -1541,7 +1544,7 @@ def second_review(bases, mut, js, lst, row, ran):
     js("salt-of-31-bytes", E, ["kernel", "salt"], lambda h: h[:-2], R, "format")
     js("kernel-build-other", RB, ["kernel", "creationHash"], bases[E]["kernel"]["creationHash"], R, "kernel_address")
     js("kernel-build-other", L3, ["kernel", "creationHash"], bases[RB]["kernel"]["creationHash"], R, "kernel_address")
-    js("under-the-release-before", L3, ["release"], release(0), R, "release_not_in_force")
+    js("under-the-release-before", L3, ["release"], release(0), R, "release_not_in_force", release=sim.TWO)
     js("light-client-of-another-partition", L3, [A, "lightClient"], row["lightClient"], R, "light_client_not_in_release")
     js("light-client-of-another-partition", E, [A, "lightClient"], bases[L3][A]["lightClient"], R, "light_client_not_in_release")
 
@@ -1556,10 +1559,16 @@ def second_review(bases, mut, js, lst, row, ran):
             c.c["release"] = release(i)
             c.block(lambda h: h.__setitem__(11, minimal(t)))
         return f
-    mut("a-second-before-the-next-release", FV, block_at(start - 1, 0), "verified", None)
-    mut("a-second-before-the-next-release-under-it", FV, block_at(start - 1, 1), R, "release_not_in_force")
-    mut("at-the-start-of-the-next-release", FV, block_at(start, 1), "verified", None)
-    mut("at-the-start-of-the-next-release-under-the-old-one", FV, block_at(start, 0), R, "release_not_in_force")
+    two = {"release": sim.TWO}
+    mut("a-second-before-the-next-release", FV, block_at(start - 1, 0), "verified", None, **two)
+    mut("a-second-before-the-next-release-under-it", FV, block_at(start - 1, 1), R, "release_not_in_force", **two)
+    mut("at-the-start-of-the-next-release", FV, block_at(start, 1), "verified", None, **two)
+    mut("at-the-start-of-the-next-release-under-the-old-one", FV, block_at(start, 0), R, "release_not_in_force", **two)
+    # the published list has one release. Before its start it is in force all the same, as the first of the list (5): a real older recording is judged by it
+    for n in bases:
+        if bases[n]["release"]["id"] == lst["releases"][0]["id"] and n != ES:
+            js("under-the-published-list", n, ["release"], release(1), "verified", None, release="release")
+    js("under-a-release-that-was-never-published", E, ["release"], release(0), R, "release_unknown", release="release")
 
     # ---- A3: a block that nobody knows
     at_ = lambda c: c.block(lambda h: h.__setitem__(11, minimal(uint(h[11]) + 1)))

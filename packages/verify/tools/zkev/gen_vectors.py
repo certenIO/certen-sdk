@@ -340,25 +340,27 @@ def trusted(raw, lst, kw):
 
 def main(src, lst_path, out):
     global LIST
-    LIST = json.load(open(lst_path))
+    published = json.load(open(lst_path))
+    LIST = sim.two_releases(published)
     bases = {f[:-8]: json.loads(gzip.open(os.path.join(src, "cores", f)).read()) for f in sorted(os.listdir(os.path.join(src, "cores")))}
     vectors = []
 
     def add(name, base, result, expect, **kw):
         """result: a file, or bytes. kw: block (what the caller vouches for), require, release (name of a list), source"""
+        kw.setdefault("release", "release" if sim.view(bases[base])["release"]["id"] == LIST["releases"][1]["id"] else sim.TWO)
         vectors.append(dict(kw, name=name, base=base, result=result.out() if isinstance(result, Core) else result, expect=expect))
 
     for n in bases:
         add(n, n, bases[n], ("refused", "addition_core") if n in sim.REFUSED else ("verified", None))
     import mutations
-    mutations.core_vectors(bases, add, Core, LIST)
+    mutations.core_vectors(bases, add, Core, published)
     proofs = json.load(open(os.path.join(src, "proofs.json")))
     pairs = mutations.pair_vectors(proofs)
 
     os.makedirs(os.path.join(out, "bases"), exist_ok=True)
     for n, c in bases.items():
         write(os.path.join(out, "bases", n + ".json"), canonical(c))
-    lists = mutations.release_lists(LIST)
+    lists = mutations.release_lists(published)
     manifest, core_out, bad = [], [], []
     names = set()
     for v in vectors:
@@ -447,7 +449,7 @@ def main(src, lst_path, out):
             write(os.path.join(out, "release-lists", n + ".json"), canonical(v) + b"\n")
     files = {os.path.relpath(os.path.join(d, f), out).replace("\\", "/"): tohex(sha256(open(os.path.join(d, f), "rb").read()))
              for d, _, fs in os.walk(out) for f in fs if f != "MANIFEST.json"}
-    m = {"format": "zkev-vectors/1", "releaseListSha256": tohex(sha256(canonical(LIST))), "files": files, "vectors": manifest}
+    m = {"format": "zkev-vectors/1", "releaseListSha256": tohex(sha256(canonical(published))), "files": files, "vectors": manifest}
     write(os.path.join(out, "MANIFEST.json"), (json.dumps(m, indent=1, sort_keys=True) + "\n").encode())
     pos = sum(m["expect"]["verdict"] == "verified" for m in manifest)
     print("%d vectors: %d positive, %d not; %d without a solidity verdict" % (len(manifest), pos, len(manifest) - pos,

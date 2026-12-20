@@ -253,13 +253,23 @@ REFUSED = ("executed-with-state-cfdc0555",)
 
 
 # ------------------------------------------------------------------ the builder
+TWO = "test-only-two-releases"
+
+
+def two_releases(lst):
+    """for tests only: the release list with an older release before its own. The recordings of real payments that are older than the start of the
+    published release stand under it, with their own times. No such release was ever published"""
+    first = lst["releases"][0]
+    older = dict(first, id="test-only-2026-12-09", validFrom="1796774400", deployments=[r for r in first["deployments"] if r["partition"] == "DevNet.BVN1"])
+    return dict(lst, releases=[older] + lst["releases"])
+
+
 class Sim:
     def __init__(self, history, corpus, releases):
         self.h = {t["tx"]["hash"]: t for t in history["transactions"]}
         self.order = [t["tx"]["hash"] for t in history["transactions"]]
-        self.lst = releases
-        self.rel = releases["releases"][0]
-        self.row = next(r for r in self.rel["deployments"] if r["chainId"] == str(CHAIN))
+        self.lst = two_releases(releases)
+        self.use(0, "DevNet.BVN1")
         self.builds = {b["creationHash"]: b for b in self.rel["kernels"]}
         call = H(self.h[history["kernel"]["deployTx"]]["tx"]["input"])  # to the CREATE2 deployer: the salt, the creation code, the arguments
         self.build = next(b for b in self.rel["kernels"] if call[32:].startswith(H(b["creationCode"])))
@@ -269,6 +279,11 @@ class Sim:
         for raw in history["intents"] + [json.load(open(f))["transaction"] for f in sorted(glob.glob(corpus + "/*/derived/p_intent.json"))]:
             raw = bytes.fromhex(raw.removeprefix("0x"))
             self.intents[decode_transaction(raw)[0]] = raw
+
+    def use(self, i, partition):
+        """the cores that follow name this release"""
+        self.rel = self.lst["releases"][i]
+        self.row = next(r for r in self.rel["deployments"] if (r["chainId"], r["partition"]) == (str(CHAIN), partition))
 
     def find(self, prefix, table=None):
         hit = [k for k in (table or self.order) if (k if isinstance(k, str) else tohex(k)).startswith(prefix)]
@@ -569,6 +584,14 @@ def run(sim, out, part):
         f()
         assert rpc("evm_revert", s)
 
+    def published(f):
+        """legs of our own making, on a chain that goes on after the start of the published release"""
+        def g():
+            sim.use(1, "DevNet.BVN1")
+            f()
+            sim.use(0, "DevNet.BVN1")
+        return g
+
     # a forwarder sends the proof, or the last header and the proof: these are wrapped
     def wrapped(name, step, runs):
         def f():
@@ -666,7 +689,7 @@ def run(sim, out, part):
     code_of = lambda a: keccak(H(rpc("eth_getCode", tohex(a), "latest")))
     deploy = lambda con, ts: sim.calls([(H(sim.builds[con["creationHash"]]["deployer"]), H(con["salt"]) + creation(con))], ts)
     newest = lambda: i16(rpc("eth_blockNumber"))
-    t0 = sim.h[stop["prove"]]["ts"]
+    t0 = int(sim.lst["releases"][1]["validFrom"]) + 3600
 
     # an EXECUTE through a verifier that is not in the release, added by a CONTROL
     def through_foreign():
@@ -677,7 +700,7 @@ def run(sim, out, part):
         x = with_payload(principal, "foreign", leg(epoch3, t0 - 100, t0 + 5000), decode_transaction(sim.intents[CFDC])[2][1])
         kernel_calls([x], t0 + 50, ANY)
         save("executed-verifier-not-in-release-synthetic", sim.core(x, newest()))
-    branch(through_foreign)
+    branch(published(through_foreign))
 
     # the CONTROL that ends the epoch of cfdc0555 removes the adapter whose anchor holds the proof (review F1)
     def removed():
@@ -874,7 +897,7 @@ def run(sim, out, part):
                                                                        construction=both))
         save("not-executed-window-second-leg-synthetic", sim.core(s("two", [on(K0, bytes(32), b - 100, b), on(P, bytes(32), b - 100, b)]), D, "window_passed",
                                                                   leg_index=1, construction=con))
-    branch(own)
+    branch(published(own))
 
     # nobody proves or runs cfdc0555
     def unproven():
@@ -939,8 +962,7 @@ def run(sim, out, part):
         """the real kernel of DevNet.BVN2: its creation transaction, with its own salt, gives its address here too. Nothing has run on it yet, so the
         rest is made up. The code of its launch verifier, of the anchor and of the light client is the one on Base Sepolia (bvn2.json)"""
         live = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "sources", "bvn2.json")))
-        sim.rel = sim.lst["releases"][1]
-        sim.row = next(r for r in sim.rel["deployments"] if (r["chainId"], r["partition"]) == (str(CHAIN), "DevNet.BVN2"))
+        sim.use(1, "DevNet.BVN2")
         for k in ("adapter", "anchor", "lightClient"):
             assert tohex(keccak(H(live[k]))) == sim.row[k + "CodeHash"], k
             rpc("anvil_setCode", sim.row[k], live[k])
