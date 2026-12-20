@@ -5,7 +5,7 @@ import { embeddedPins, parsePinsOverride } from '../../src/proof-v2/finality/pin
 import type { Registry } from '../../src/proof-v2/finality/registry.js';
 import { registerKinds } from '../../src/proof-v2/finality/surface.js';
 import { hex, keccak, sha256, unhex, type Hex } from '../../src/zk/bytes.js';
-import { finalityOf, RESTS_ON } from '../../src/zk/finality.js';
+import { CANNOT_JUDGE, finalityOf, RESTS_ON } from '../../src/zk/finality.js';
 import { isZkev, verifyZkevFile } from '../../src/zk/index.js';
 import { canonical } from '../../src/zk/json.js';
 import { checkReleaseList } from '../../src/zk/release.js';
@@ -42,6 +42,17 @@ export async function doorCases(read: (path: string) => string, bytes: ReadBytes
   const registry = await registerKinds();
 
   // ---- the modules
+  add('what this verifier cannot judge, and says so', ['batch_format_unsupported', 'contract_identity_unproven', 'epoch_record_codec_unsupported', 'finality_chain_unsupported', 'finality_evidence_too_large',
+    'finality_evidence_unrecognised', 'finality_fork_unsupported', 'finality_ledger_behind', 'finality_pin_unknown', 'finality_pin_window', 'finality_pins_corrupt', 'finality_verifier_failed', 'game_type_unsupported',
+    'header_chain_exceeds_bound', 'l1_batch_header_unknown', 'pin_mismatch'], () => [...CANNOT_JUDGE].sort());
+  add('what a proof of each kind rests on, in words', {
+  'eth-sepolia/finalized/v1': "the sync committee of Ethereum Sepolia, followed from a committee that is pinned in this verifier",
+  'base-sepolia/l1_posted/v1': "Base's one batch sender, who put the data of this block on Ethereum Sepolia, and Sepolia's sync committee, for that being final. Nobody has confirmed the block to Sepolia yet",
+  'base-sepolia/finalized/v1': "Base's dispute game on Ethereum Sepolia, which nobody won against in time, whoever can change its contracts, and Sepolia's sync committee",
+  'arb-sepolia/l1_posted/v1': "Arbitrum's batch poster, who put the data of this block on Ethereum Sepolia, and Sepolia's sync committee, for that being final. Nobody has confirmed the block to Sepolia yet",
+  'arb-sepolia/finalized/v1': "Arbitrum's assertion on Ethereum Sepolia, which its contracts confirmed, whoever can change these contracts, and Sepolia's sync committee",
+  'adiri/finalized/v1': "the signatures of Adiri's committee, followed from a first committee that is pinned in this verifier. One operator runs this test network, so it is that operator's word",
+  }, () => RESTS_ON);
   const real: Real[] = kept.get('real') ?? kept.set('real', realProofs(bytes)).get('real');
   for (const r of real) {
     const ask = finalityOf(registry, r.pins === null ? embeddedPins() : parsePinsOverride(r.pins));
