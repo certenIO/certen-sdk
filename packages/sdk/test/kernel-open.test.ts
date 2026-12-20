@@ -119,3 +119,16 @@ describe('openKernelAccounts', () => {
     await expect(open({ chains: [] })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
   });
 });
+
+describe('kernelAccountPaid (review M3-1 N-3)', () => {
+  it('finds a paid account by its whole address, on Midnight by 32 bytes and not by the 20 of its name', async () => {
+    const { kernelAccountPaid } = await import('../src/index.js');
+    const A = `0x${'a1'.repeat(12)}${'b2'.repeat(20)}`;
+    const mn = { chain_id: 6436001, kernel: `0x${'b2'.repeat(20)}`, address: A };
+    expect(kernelAccountPaid([mn], { chain_id: 6436001, address: A.toUpperCase().replace('0X', '0x') })).toBe(true);
+    expect(kernelAccountPaid([mn], { chain_id: 6436001, address: `0x${'77'.repeat(12)}${'b2'.repeat(20)}` })).toBe(false);
+    expect(kernelAccountPaid([mn], { chain_id: 6436002, address: A })).toBe(false);
+    expect(kernelAccountPaid([{ chain_id: 84532, kernel: `0x${'ab'.repeat(20)}` }], { chain_id: 84532, address: `0x${'AB'.repeat(20)}` })).toBe(true);
+    expect(kernelAccountPaid([mn], { chain_id: 6436001 })).toBe(false);
+  });
+});

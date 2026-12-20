@@ -27,6 +27,11 @@ export interface OpenKernelAccountsParams {
   onStep?: (text: string) => void;
 }
 
+/** Is this account in the list of those paid for? By its whole address: on a Midnight network `kernel` is only the last 20 bytes of it. */
+export function kernelAccountPaid(list: readonly { chain_id: number; kernel: string; address?: string | null }[], k: { chain_id: number; address?: string | null }): boolean {
+  return !!k.address && list.some((x) => x.chain_id === k.chain_id && (x.address ?? x.kernel).toLowerCase() === k.address!.toLowerCase());
+}
+
 export interface OpenedKernelAccount extends IdentityKernel {
   registered: boolean;
 }
@@ -68,7 +73,7 @@ export async function openKernelAccounts(client: CertenClient, p: OpenKernelAcco
 
   const payer = async () => (p.register === false ? [] : (await client.kernelAccounts.list()).data);
   const paid = await payer();
-  const registered = (k: IdentityKernel, list: typeof paid) => list.some((x) => x.chain_id === k.chain_id && (x.address ?? x.kernel).toLowerCase() === k.address?.toLowerCase());
+  const registered = (k: IdentityKernel, list: typeof paid) => kernelAccountPaid(list, k);
   // An account needs an entry in a block before that of its first payment. Once an account is registered that is behind it.
   if (!paid.some((x) => x.principal.toLowerCase() === account)) {
     for (const url of [account, control]) {

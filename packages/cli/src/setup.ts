@@ -1,5 +1,5 @@
 import {
-  CertenClient, CertenError, gasFundingPlan, openKernelAccounts, redeemRegistrationToken, selfSignup,
+  CertenClient, CertenError, gasFundingPlan, kernelAccountPaid, openKernelAccounts, redeemRegistrationToken, selfSignup,
   type ChainsListResponse, type GasFundingPlan, type Identity, type Readiness, type ReadinessCheck,
 } from '@certen.io/sdk';
 import {
@@ -234,7 +234,7 @@ export async function runSetup(opts: SetupOptions, io: SetupIo): Promise<SetupOu
   const execution = byKernel(chain) ? 'kernel' as const : undefined;
   if (execution) {
     const there = (await client.identity.get(identity.id, { include: [] })).kernels?.find((k) => k.chain === chain && k.state === 'deployed');
-    const paid = there && (await client.kernelAccounts.list()).data.some((x) => x.chain_id === there.chain_id && x.kernel.toLowerCase() === there.address?.toLowerCase());
+    const paid = there && kernelAccountPaid((await client.kernelAccounts.list()).data, there);
     if (there && paid) {
       io.say(`  5. Account      reusing the kernel account ${there.address} on ${chain}`);
       steps.push({ step: 'kernel account', status: 'skipped', detail: `${there.address} on ${chain}` });
