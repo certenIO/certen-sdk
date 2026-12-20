@@ -33,14 +33,20 @@ export interface ZkevAnswer extends Verdict {
 const KEYS = { risc0: hex(RISC0_KEY_DIGEST), sp1: SP1_VERIFIER_HASH as Hex };
 
 /** Who that consensus is today, where it is not many. */
-const CONSENSUS: Readonly<Record<string, string>> = {
+export const CONSENSUS: Readonly<Record<string, string>> = {
   2017: ' Adiri is a test network that one operator runs, so it is the word of that operator.',
   84532: ' For Base Sepolia that is the word of its one sequencer, until Ethereum Sepolia has the block (levels 2 and 3).',
   421614: ' For Arbitrum Sepolia that is the word of its one sequencer, until Ethereum Sepolia has the block (levels 2 and 3).',
 };
 
+/** The words for the consensus of this chain, if it is not many. */
+export const consensusOf = (chain: string | undefined): string => CONSENSUS[String(chain)] ?? '';
+
 /** Whether a parsed file says that it is one of ours. It may still be refused. */
-export const isZkev = (v: unknown): boolean => typeof v === 'object' && v !== null && 'format' in v && typeof v.format === 'string' && v.format.startsWith('zkev');
+export const isZkev = (v: unknown): boolean => {
+  const format = (v as { format?: unknown } | null | undefined)?.format;
+  return typeof format === 'string' && format.startsWith('zkev');
+};
 
 /** The first sentence. It claims no more than what is proven. */
 function headline({ actionKey: k, outcome: o }: Verdict): string {
@@ -50,7 +56,7 @@ function headline({ actionKey: k, outcome: o }: Verdict): string {
   return `NOT SHOWN: that anyone signed transaction ${k!.txHash}, or that Accumulate holds it. Leg ${k!.legIndex} of the file's transaction with this hash ${end}`;
 }
 
-function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseList']): string[] {
+export function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseList']): string[] {
   if (v.verdict === 'refused') return [`Refused: ${v.reason}. ${v.detail}`];
   const notShown: Record<string, string> = {
     accumulate_not_proven: 'That Accumulate holds this transaction, or that anyone signed it. What the account did does not depend on it.',
@@ -62,7 +68,7 @@ function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseList']): s
   const trust: Record<string, string> = {
     accumulate_consensus: "Accumulate's own validators, for what is on Accumulate.",
     release_list: `The release list ${own ? 'in this verifier' : 'that you gave'}, ${list.sha256}, read at ${list.readAt}: the addresses, programs and checkpoints ${own ? 'in it' : 'in it are only as good as your source for them'}. A newer list may refuse what this one accepts.`,
-    target_chain_consensus: `The target chain's consensus.${CONSENSUS[v.actionKey?.chainId ?? ''] ?? ''}`,
+    target_chain_consensus: `The target chain's consensus.${consensusOf(v.actionKey?.chainId)}`,
     proof_systems: `That nobody can forge a proof of both SP1 and RISC Zero: their Groth16 circuits, the setups behind them and the curve BN254. That the two programs in the release list do what their specification says. That the two verifying keys built into this verifier are the right ones: SP1 ${KEYS.sp1}, RISC Zero ${KEYS.risc0}. Both proofs are checked here with the same curve code and the same SHA-256, so a mistake there would count for both.`,
     block_from_caller: 'You gave the hash of one or more blocks. This answer is only as good as your source for them.',
     checked_by_contract: "What the contracts checked when the leg ran is not checked again here: that the leg ran once only, and that the account's verifier accepted it. Which other verifiers the account accepts is not shown.",

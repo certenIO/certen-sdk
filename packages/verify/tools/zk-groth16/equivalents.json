@@ -8,6 +8,7 @@
  "bn254.ts operator in y >= P: >= -> > | if (x >= P || y >= P) return null;": "the same as for x",
  "bytes.ts number: 0 -> (-1) | for (let i = 0; i < b.length; i++) b[i] = s.charCodeAt(i);": "a write outside of a typed array does nothing, and the loop ends all the same",
  "bytes.ts operator in i < b.length: < -> <= | for (let i = 0; i < b.length; i++) b[i] = s.charCodeAt(i);": "a write outside of a typed array does nothing, and the loop ends all the same",
+ "finality.ts number: 1n -> 2n | registry.judgeAddendum({ chain, number, hash: unhex(hash), h": "judgeAddendum judges one proof and reads no seq: the place of an addendum in a chain of them is checked in addendum.ts, which a zkev/1 file has no use for",
  "groth16.ts condition: have -> false | if (have) return have;": "the points of a key are kept for speed. Without that the answer is the same, only slower",
  "groth16.ts statement: ready.set(k, p); -> ; | ready.set(k, p);": "the same as for \"have\"",
  "kernel/abi.ts number: 0 -> (-1) | if (room < 0 || part.length < 96) return false;": "the bound only stops early: what is written anew is longer than the input by then, and the comparison at the end says no",

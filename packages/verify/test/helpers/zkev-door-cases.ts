@@ -6,7 +6,7 @@ import type { Registry } from '../../src/proof-v2/finality/registry.js';
 import { registerKinds } from '../../src/proof-v2/finality/surface.js';
 import { hex, keccak, sha256, unhex, type Hex } from '../../src/zk/bytes.js';
 import { CANNOT_JUDGE, finalityOf, RESTS_ON } from '../../src/zk/finality.js';
-import { isZkev, verifyZkevFile } from '../../src/zk/index.js';
+import { CONSENSUS, consensusOf, isZkev, summaryOf, verifyZkevFile } from '../../src/zk/index.js';
 import { canonical } from '../../src/zk/json.js';
 import { checkReleaseList } from '../../src/zk/release.js';
 import { verifyZkev } from '../../src/zk/run.js';
@@ -157,6 +157,24 @@ export async function doorCases(read: (path: string) => string, bytes: ReadBytes
   const spec = JSON.parse(read('spec/release-list.json'));
   add('which release it was', [(parsed(good).core ?? parsed(good)).release, sha256(canonical(spec)), spec.readAt], () => [{ id: own.release.id, sha256: own.release.sha256 }, own.releaseList.sha256, own.releaseList.readAt]);
   add('the verifying key of SP1, and who approved', [JSON.parse(read('tools/zkev/keys.json')).sp1.verifierHash, 'not_shown'], () => [ran.verifyingKeys.sp1.replace(/^0x/, ''), ran.approvers]);
-  add('which files are ours', [true, true, true, false, false, false, false], () => [{ format: 'zkev/1' }, { format: 'zkev-file/1' }, { format: 'zkev/9' }, { format: 'certen-proof/2' }, {}, null, 'zkev'].map(isZkev));
+  add('who the consensus of a target chain is, where it is not many', {
+  2017: ' Adiri is a test network that one operator runs, so it is the word of that operator.',
+  84532: ' For Base Sepolia that is the word of its one sequencer, until Ethereum Sepolia has the block (levels 2 and 3).',
+  421614: ' For Arbitrum Sepolia that is the word of its one sequencer, until Ethereum Sepolia has the block (levels 2 and 3).',
+  }, () => CONSENSUS);
+  add('the words for a chain of many, and for one of few', ['', '', CONSENSUS[2017]], () => [undefined, '11155111', '2017'].map(consensusOf));
+  add('a finality proof is told of with the number of its block', ['Trusted: for block 8 being final (level 3): them.'], () => {
+    const v: any = { verdict: 'refused', reason: 'x', detail: 'y', notShown: [], trust: [], blocks: [{ hash: '0x07', number: '7' }, { hash: '0x08', number: '8' }], finality: [{ block: '0x08', level: 3, restsOn: 'them' }] };
+    return summaryOf({ ...v, verdict: 'unverifiable' }, true, { readAt: '0', sha256: '0x00' }).slice(-1);
+  });
+  const beside = await (async () => {
+    const v = vectors.find((x) => x.name === 'executed-cfdc0555/segment-of-99-steps')!;
+    const whole = parsed(v);
+    const bare = canonical({ ...whole, segments: [] });
+    const o = { releaseList: listOf(v), trustedBlocks: v.trustedBlocks as any };
+    return [(await verifyZkevFile(bare, o)).reason, (await verifyZkevFile(bare, { ...o, segments: whole.segments.map(unhex) })).reason];
+  })();
+  add('a segment file beside the evidence', ['segment_missing', 'step_cut'], () => beside);
+  add('which files are ours', [true, true, true, false, false, false, false, false, false], () => [{ format: 'zkev/1' }, { format: 'zkev-file/1' }, { format: 'zkev/9' }, { format: 'certen-proof/2' }, {}, null, 'zkev', { format: 5 }, ['zkev']].map(isZkev));
   return out;
 }
