@@ -197,6 +197,7 @@ const STEPS: Record<string, Step> = {
   NOT_READY: 'certen status',
   NOT_CONFIRMED: 'certen status',
   DOCTOR_CHECKS_FAILED: 'certen status',
+  KERNELS_INCOMPLETE: (c) => `certen kernel create ${uuidArg(c.details.identity_id)} --chain <chain> --sign-with <key>`,
   NO_ABSTRACT_ACCOUNT: 'certen identity link-chain <id> --chain <chain>',
   CHAIN_NOT_LINKED: 'certen identity link-chain <id> --chain <chain>',
   ABSTRACT_ACCOUNT_UNFUNDED: (c) => `certen gas --chain ${chainOf(c.details)} --wait`,

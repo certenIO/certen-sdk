@@ -1,0 +1,100 @@
+/**
+ * From an identity to kernel accounts that can pay, in one call: the two data accounts with their own authority, the contract on each
+ * chain, the warm-up entries, and who pays. Every step looks first at what is there, so the same call after any stop goes on from it.
+ */
+import type { CertenClient } from '../client.js';
+import { CertenError } from '../errors.js';
+import type { PrincipalSigner } from '../principal-entries.js';
+import type { IdentityKernel } from '../types.js';
+import { setupKernelAccounts, warmUpKernelAccount } from './setup.js';
+
+export interface OpenKernelAccountsParams {
+  identityId: string;
+  /** Chain names, e.g. `['base-sepolia']`. */
+  chains: string[];
+  /** A key on the identity's key page. Not needed for an identity whose key CERTEN keeps, except to register. */
+  signer: PrincipalSigner;
+  /** Data account names under the identity. Default `kernel` and `control`. */
+  account?: string;
+  control?: string;
+  /** Reads data accounts that are there already, to see that they have their own authority. */
+  accumulateRpc?: string;
+  /** Ask that this organization pays for the accounts. Default true; needs `billing:read` and `billing:write`. */
+  register?: boolean;
+  /** Default 30 minutes. After it the result says how far each chain has come; the same call goes on from there. */
+  timeoutMs?: number;
+  pollMs?: number;
+  onStep?: (text: string) => void;
+}
+
+export interface OpenedKernelAccount extends IdentityKernel {
+  registered: boolean;
+}
+
+/** What the gateway answers while an account that was just created is not there yet. */
+const NOT_YET = ['ACCOUNT_UNREADABLE', 'KERNEL_ACCOUNTS_NOT_READY'];
+
+export async function openKernelAccounts(client: CertenClient, p: OpenKernelAccountsParams): Promise<OpenedKernelAccount[]> {
+  const until = Date.now() + (p.timeoutMs ?? 30 * 60_000);
+  const step = p.onStep ?? (() => undefined);
+  const sleep = () => new Promise((r) => { setTimeout(r, p.pollMs ?? 10_000); });
+  if (p.chains.length === 0) throw new CertenError('certen: name at least one chain', 0, 'INVALID_ARGUMENT');
+  const look = () => client.identity.get(p.identityId, { include: [] });
+
+  const identity = await look();
+  const page = identity.key_page_url;
+  if (identity.status !== 'active' || !page) throw new CertenError(`certen: the identity is ${identity.status}; kernel accounts come after it is active`, 0, 'IDENTITY_NOT_ACTIVE');
+  const names = { identity: identity.adi_url.toLowerCase(), page: page.toLowerCase(), principal: p.account ?? 'kernel', control: p.control ?? 'control' };
+
+  const accounts = await setupKernelAccounts(client, { ...names, signer: p.signer, ...(p.accumulateRpc ? { accumulateRpc: p.accumulateRpc } : {}) });
+  for (const a of accounts) step(`${a.url}: ${a.state}`);
+  const [account, control] = accounts.map((a) => a.url) as [string, string];
+  const fresh = accounts.some((a) => a.state === 'created');
+
+  const ordered: IdentityKernel[] = [];
+  for (const chain of p.chains) {
+    for (;;) {
+      try {
+        const k = await client.identity.createKernel(p.identityId, { chain, account, control });
+        step(`${chain}: ${k.state}`);
+        ordered.push(k);
+        break;
+      } catch (e) {
+        if (!(fresh && e instanceof CertenError && NOT_YET.includes(String(e.code)) && Date.now() < until)) throw e;
+        await sleep();
+      }
+    }
+  }
+
+  const payer = async () => (p.register === false ? [] : (await client.kernelAccounts.list()).data);
+  const paid = await payer();
+  const registered = (k: IdentityKernel, list: typeof paid) => list.some((x) => x.chain_id === k.chain_id && x.kernel.toLowerCase() === k.address?.toLowerCase());
+  // An account needs an entry in a block before that of its first payment. Once an account is registered that is behind it.
+  if (!paid.some((x) => x.principal.toLowerCase() === account)) {
+    for (const url of [account, control]) {
+      await warmUpKernelAccount(client, { ...names, principal: url, signer: p.signer });
+      step(`${url}: first entry written`);
+    }
+  }
+
+  const mine = (all: IdentityKernel[] | undefined) => ordered.map((o) => all?.find((k) => k.chain_id === o.chain_id && k.account === account && k.control === control) ?? o);
+  let now = mine((await look()).kernels);
+  while (now.some((k) => k.state !== 'deployed' && k.state !== 'failed') && Date.now() < until) {
+    await sleep();
+    now = mine((await look()).kernels);
+  }
+
+  const out: OpenedKernelAccount[] = [];
+  for (const k of now) {
+    let done = registered(k, paid);
+    if (!done && p.register !== false && k.state === 'deployed' && k.address) {
+      await client.kernelAccounts.register({
+        chainId: k.chain_id, kernel: k.address, keyPage: page, principal: account, publicKey: p.signer.publicKey, sign: (h) => p.signer.sign(h),
+      });
+      done = true;
+    }
+    step(`${k.chain}: ${k.state}${k.address ? ` at ${k.address}` : ''}${done ? ', registered' : ''}${k.reason ? `, ${k.reason}` : ''}`);
+    out.push({ ...k, registered: done });
+  }
+  return out;
+}

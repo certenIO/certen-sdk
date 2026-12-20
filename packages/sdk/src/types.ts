@@ -115,6 +115,8 @@ export interface Identity {
   error_message?: string | null;
   credit_balance: number;
   chain_accounts: ChainAccount[];
+  /** Kernel accounts ordered for this identity. No address before a contract is there and checked. */
+  kernels?: IdentityKernel[];
   created_at: string;
 }
 
@@ -1946,4 +1948,20 @@ export interface ChainDripResponse {
   symbol: string | null;
   explorer_url: string | null;
   note: string;
+}
+
+/** A kernel account of an identity on one chain. */
+export interface IdentityKernel {
+  chain: string;
+  chain_id: number;
+  /** `ordered`: to be deployed. `confirming`: deployed, not yet checked. `failed`: order it again. */
+  state: 'ordered' | 'confirming' | 'deployed' | 'failed';
+  /** The data account whose entries the kernel executes. */
+  account: string;
+  /** The data account whose entries change its verifiers. */
+  control: string;
+  /** Only when `deployed`. */
+  address?: string;
+  reason?: string;
+  tx_hash?: string;
 }

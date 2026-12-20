@@ -20,6 +20,8 @@ export interface RegisterKernelAccountParams {
   kernel: string;
   /** The page your key is on; its book may write the kernel's data account. */
   keyPage: string;
+  /** The data account it must belong to, when you know it: another one is refused before anything is signed. */
+  principal?: string;
   publicKey: string;
   /** Receives the hex of the bytes of the text, as every other signer here receives the hex of what it signs. */
   sign: SignFn;
@@ -51,7 +53,7 @@ export class KernelAccountsResource {
     const lines = String(c?.message ?? '').split('\n');
     const known: [string, RegExp | string][] = [
       ['CERTEN: pay for this kernel account', ''], ['organisation: ', /^[0-9a-f-]{36}$/], ['chain: ', String(p.chainId)], ['kernel: ', p.kernel.toLowerCase()],
-      ['principal: ', /^acc:\/\/[a-z0-9._/-]{1,255}$/], ['key page: ', p.keyPage], ['challenge: ', String(c?.id)], ['valid until: ', /^\d{4}-\d\d-\d\dT[\d:.]{8,12}Z$/],
+      ['principal: ', p.principal?.toLowerCase() ?? /^acc:\/\/[a-z0-9._/-]{1,255}$/], ['key page: ', p.keyPage], ['challenge: ', String(c?.id)], ['valid until: ', /^\d{4}-\d\d-\d\dT[\d:.]{8,12}Z$/],
     ];
     const bad = known.findIndex(([head, rest], i) => {
       const line = lines[i] ?? '';

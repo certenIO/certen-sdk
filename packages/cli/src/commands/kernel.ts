@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { Command } from 'commander';
 import {
-  CertenClient, CertenError, chainInfo, buildKernelIntent, kernelEvmReaderFromRpc, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
+  CertenClient, CertenError, chainInfo, openKernelAccounts, buildKernelIntent, kernelEvmReaderFromRpc, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
   type BuildKernelIntentParams, type KernelReleaseList, type KernelReviewContext, type KernelReviewFinding,
 } from '@certen.io/sdk';
 import { printOutput, human, isJsonMode } from '../output.js';
@@ -18,6 +18,7 @@ import { commandPrompter } from '../prompt.js';
  *   kernel review <intent.json>                            review an intent (as `build` wrote it, or {account, items, header})
  *
  *   kernel accounts                                        the kernel accounts this organization pays for
+ *   kernel create <identity> --chain --sign-with            data accounts, contract, first entries and payer, in one command
  *   kernel register --chain --kernel --key-page --sign-with    start paying for one: signs the gateway's text after checking it word for word
  *
  * `build` and `review` neither sign nor send. `build` reads each kernel's code and `epoch()` from the node named for its chain (the only network it touches);
@@ -63,12 +64,40 @@ async function getClient(): Promise<CertenClient> {
 export function registerKernelCommands(program: Command): void {
   const kernel = program
     .command('kernel')
-    .description('Kernel intents (V1): build and review the WriteData a kernel account receives., and the accounts your organization pays for.');
+    .description('Kernel intents (V1): build and review the WriteData a kernel account receives, and the accounts your organization pays for.');
 
   kernel
     .command('accounts')
     .description('The kernel accounts your organization pays for')
     .action(async () => { printOutput((await (await getClient()).kernelAccounts.list()) as unknown as Record<string, unknown>); });
+
+  kernel
+    .command('create')
+    .description('Create kernel accounts for an identity: its data accounts, the contract on each chain, and who pays. Repeat it after a stop')
+    .argument('<identity>', 'The identity id')
+    .requiredOption('--chain <chain>', 'A chain, e.g. base-sepolia; repeat for more', collect, [])
+    .requiredOption('--sign-with <key>', 'Local key on the identity\'s key page')
+    .option('--account <name>', 'Data account for payments', 'kernel')
+    .option('--control <name>', 'Data account for changes of verifiers', 'control')
+    .option('--no-register', 'Do not ask that your organization pays for them')
+    .option('--timeout <minutes>', 'How long to wait for the contracts', '30')
+    .action(async (id: string, opts: { chain: string[]; signWith: string; account: string; control: string; register: boolean; timeout: string }) => {
+      const chains = opts.chain.map((c) => assertChain(c, '--chain'));
+      const minutes = Number(opts.timeout);
+      if (!(minutes > 0 && minutes <= 1440)) throw new UsageError('--timeout takes minutes, at most 1440', 'INVALID_ARGUMENT');
+      const client = await getClient();
+      const signer = await resolveSigner(opts.signWith);
+      const done = await openKernelAccounts(client, {
+        identityId: id, chains, signer, account: opts.account, control: opts.control, register: opts.register, timeoutMs: minutes * 60_000,
+        onStep: (t) => { if (!isJsonMode()) human(`  ${t}`); },
+      });
+      const open = done.filter((k) => k.state !== 'deployed');
+      if (open.length > 0) {
+        throw new CliError(`not deployed yet: ${open.map((k) => `${k.chain} (${k.reason ?? k.state})`).join(', ')}. The same command goes on from here.`,
+          'KERNELS_INCOMPLETE', EXIT.FAILED, false, { identity_id: id, kernels: done });
+      }
+      printOutput({ kernels: done });
+    });
 
   kernel
     .command('register')

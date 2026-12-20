@@ -1332,6 +1332,57 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           "additionalProperties": true
         }
       },
+      "kernels": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "chain",
+            "chain_id",
+            "state",
+            "account",
+            "control"
+          ],
+          "properties": {
+            "chain": {
+              "type": "string"
+            },
+            "chain_id": {
+              "type": "integer"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "ordered",
+                "confirming",
+                "deployed",
+                "failed"
+              ]
+            },
+            "account": {
+              "type": "string",
+              "description": "The data account whose entries the kernel executes."
+            },
+            "control": {
+              "type": "string",
+              "description": "The data account whose entries change its verifiers."
+            },
+            "address": {
+              "type": "string",
+              "description": "Only when `deployed`: the contract is there and its code, accounts and verifier were checked on the chain."
+            },
+            "reason": {
+              "type": "string",
+              "description": "Why it failed. The same request orders it again."
+            },
+            "tx_hash": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Kernel accounts ordered with POST /v1/identity/{id}/kernels."
+      },
       "created_at": {},
       "signing_mode": {
         "type": "string"
@@ -1621,6 +1672,57 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           "type": "object",
           "additionalProperties": true
         }
+      },
+      "kernels": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "chain",
+            "chain_id",
+            "state",
+            "account",
+            "control"
+          ],
+          "properties": {
+            "chain": {
+              "type": "string"
+            },
+            "chain_id": {
+              "type": "integer"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "ordered",
+                "confirming",
+                "deployed",
+                "failed"
+              ]
+            },
+            "account": {
+              "type": "string",
+              "description": "The data account whose entries the kernel executes."
+            },
+            "control": {
+              "type": "string",
+              "description": "The data account whose entries change its verifiers."
+            },
+            "address": {
+              "type": "string",
+              "description": "Only when `deployed`: the contract is there and its code, accounts and verifier were checked on the chain."
+            },
+            "reason": {
+              "type": "string",
+              "description": "Why it failed. The same request orders it again."
+            },
+            "tx_hash": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "Kernel accounts ordered with POST /v1/identity/{id}/kernels."
       },
       "created_at": {},
       "signing_mode": {

@@ -141,6 +141,20 @@ certen kernel review intent.json --release release.json
 
 Neither signs nor sends. Both exit 1 when any finding refuses; `build` then prints no intent.
 
+## Kernel accounts for an identity
+
+```bash
+certen kernel create <identity id> --chain base-sepolia --chain arbitrum-sepolia --sign-with me
+```
+
+or `openKernelAccounts(client, { identityId, chains, signer })` in the SDK. Both create the data accounts `<identity>/kernel` (payments) and
+`<identity>/control` (changes of verifiers) with their own authority, order the contract on each chain, write the first entry into each
+account, and register your organization as the payer. After a stop, run the same thing again: it goes on from where it is.
+
+The address is shown when the contract is there and CERTEN's own reading of the chain has confirmed its code, its two accounts and its
+verifier. Until then the state is `ordered` or `confirming` and there is no address, because money sent to an address without its contract
+cannot be moved. A contract that could not be deployed is `failed`, costs nothing, and can be ordered again.
+
 ## Paying through `POST /v1/transaction`
 
 The short way: the gateway builds the entry, the SDK reads it back from its bytes, compares every call with your request, and only then signs.

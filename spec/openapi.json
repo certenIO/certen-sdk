@@ -1194,6 +1194,57 @@
                         "additionalProperties": true
                       }
                     },
+                    "kernels": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "chain",
+                          "chain_id",
+                          "state",
+                          "account",
+                          "control"
+                        ],
+                        "properties": {
+                          "chain": {
+                            "type": "string"
+                          },
+                          "chain_id": {
+                            "type": "integer"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "ordered",
+                              "confirming",
+                              "deployed",
+                              "failed"
+                            ]
+                          },
+                          "account": {
+                            "type": "string",
+                            "description": "The data account whose entries the kernel executes."
+                          },
+                          "control": {
+                            "type": "string",
+                            "description": "The data account whose entries change its verifiers."
+                          },
+                          "address": {
+                            "type": "string",
+                            "description": "Only when `deployed`: the contract is there and its code, accounts and verifier were checked on the chain."
+                          },
+                          "reason": {
+                            "type": "string",
+                            "description": "Why it failed. The same request orders it again."
+                          },
+                          "tx_hash": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "description": "Kernel accounts ordered with POST /v1/identity/{id}/kernels."
+                    },
                     "created_at": {},
                     "signing_mode": {
                       "type": "string"
@@ -1488,6 +1539,57 @@
                         "type": "object",
                         "additionalProperties": true
                       }
+                    },
+                    "kernels": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "chain",
+                          "chain_id",
+                          "state",
+                          "account",
+                          "control"
+                        ],
+                        "properties": {
+                          "chain": {
+                            "type": "string"
+                          },
+                          "chain_id": {
+                            "type": "integer"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "ordered",
+                              "confirming",
+                              "deployed",
+                              "failed"
+                            ]
+                          },
+                          "account": {
+                            "type": "string",
+                            "description": "The data account whose entries the kernel executes."
+                          },
+                          "control": {
+                            "type": "string",
+                            "description": "The data account whose entries change its verifiers."
+                          },
+                          "address": {
+                            "type": "string",
+                            "description": "Only when `deployed`: the contract is there and its code, accounts and verifier were checked on the chain."
+                          },
+                          "reason": {
+                            "type": "string",
+                            "description": "Why it failed. The same request orders it again."
+                          },
+                          "tx_hash": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "description": "Kernel accounts ordered with POST /v1/identity/{id}/kernels."
                     },
                     "created_at": {},
                     "signing_mode": {
@@ -1980,6 +2082,517 @@
                       "type": "string"
                     }
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/identity/{id}/kernels": {
+      "post": {
+        "summary": "Create a kernel account on a chain",
+        "tags": [
+          "Identity"
+        ],
+        "description": "Orders the contract that executes what this identity writes into a data account. The identity must be active, and both data accounts must exist with their own authority (`acc://<identity>/kernel` and `acc://<identity>/control` unless named). The answer has no address: GET /v1/identity/{id} shows it under `kernels` when the contract is there and has been checked. Money sent to a contract that is not there cannot be moved. The same request again changes nothing and costs nothing. Requires identity:write.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "chain"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "chain": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "Chain name or numeric id, from GET /v1/chains.",
+                    "example": "base-sepolia"
+                  },
+                  "account": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "pattern": "^acc://[a-z0-9./_-]+$",
+                    "description": "The data account whose entries the kernel executes."
+                  },
+                  "control": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "pattern": "^acc://[a-z0-9./_-]+$",
+                    "description": "The data account whose entries change its verifiers."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "x-retry-safety": "idempotent",
+        "x-retry-note": "The contract follows from the two accounts, so a repeat is the same order; it answers with its state and its payment is given back.",
+        "x-required-scopes": [
+          "identity:write"
+        ],
+        "x-scope-mode": "any",
+        "responses": {
+          "202": {
+            "description": "Ordered, or already there.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "chain",
+                    "chain_id",
+                    "state",
+                    "account",
+                    "control"
+                  ],
+                  "properties": {
+                    "chain": {
+                      "type": "string"
+                    },
+                    "chain_id": {
+                      "type": "integer"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "ordered",
+                        "confirming",
+                        "deployed",
+                        "failed"
+                      ]
+                    },
+                    "account": {
+                      "type": "string",
+                      "description": "The data account whose entries the kernel executes."
+                    },
+                    "control": {
+                      "type": "string",
+                      "description": "The data account whose entries change its verifiers."
+                    },
+                    "address": {
+                      "type": "string",
+                      "description": "Only when `deployed`: the contract is there and its code, accounts and verifier were checked on the chain."
+                    },
+                    "reason": {
+                      "type": "string",
+                      "description": "Why it failed. The same request orders it again."
+                    },
+                    "tx_hash": {
+                      "type": "string"
+                    }
+                  },
+                  "description": "Ordered, or already there."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An unknown chain, or accounts that a kernel cannot obey.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "An unknown chain, or accounts that a kernel cannot obey.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Missing or invalid authentication credentials.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment required. NOTHING WAS CHARGED AND NO WORK WAS STARTED. The body carries everything needed to settle and retry: `quote` is the binding price, `balance.shortfall_usd` is how much is missing, and `resolve` is a live payment target — send EXACTLY `resolve.amount_usd` to `resolve.to_address` on `resolve.chain`, since attribution matches on the exact amount and a different figure will not credit automatically. Then repeat this request with `quote_id` set to `quote.quote_id` before `quote_expires_at`. `resolve` is null only when no chain is currently accepting deposits; the refusal itself is still correct.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Payment required. NOTHING WAS CHARGED AND NO WORK WAS STARTED. The body carries everything needed to settle and retry: `quote` is the binding price, `balance.shortfall_usd` is how much is missing, and `resolve` is a live payment target — send EXACTLY `resolve.amount_usd` to `resolve.to_address` on `resolve.chain`, since attribution matches on the exact amount and a different figure will not credit automatically. Then repeat this request with `quote_id` set to `quote.quote_id` before `quote_expires_at`. `resolve` is null only when no chain is currently accepting deposits; the refusal itself is still correct.",
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Always `PAYMENT_REQUIRED`."
+                    },
+                    "quote": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "description": "The binding price for this work. Pass `quote_id` on the retry to hold it."
+                    },
+                    "balance": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "properties": {
+                        "available_usd": {
+                          "type": "string"
+                        },
+                        "held_usd": {
+                          "type": "string"
+                        },
+                        "spendable_usd": {
+                          "type": "string"
+                        },
+                        "shortfall_usd": {
+                          "type": "string",
+                          "description": "How much is missing. Send at least this."
+                        }
+                      }
+                    },
+                    "resolve": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "description": "A live way to pay, built at the moment of refusal. Null if no chain accepts deposits.",
+                      "properties": {
+                        "payment_intent": {
+                          "type": "string",
+                          "description": "Reference for GET /v1/billing/deposits/{reference}."
+                        },
+                        "chain": {
+                          "type": "string"
+                        },
+                        "to_address": {
+                          "type": "string"
+                        },
+                        "amount_usd": {
+                          "type": "string",
+                          "description": "Send EXACTLY this. Attribution matches the exact amount."
+                        },
+                        "expires_at": {},
+                        "reused_existing": {
+                          "type": "boolean",
+                          "description": "True when an already-open intent covered the shortfall. A retry loop reuses one intent rather than opening a new one per refusal."
+                        },
+                        "portal_url": {
+                          "type": "string"
+                        },
+                        "cli_command": {
+                          "type": "string"
+                        },
+                        "note": {
+                          "type": "string"
+                        }
+                      },
+                      "nullable": true
+                    },
+                    "how_to_pay": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "description": "The same steps as endpoints, for a caller not using `resolve`."
+                    },
+                    "quote_expires_at": {
+                      "description": "Retry with the quote before this instant or it must be re-priced."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated principal lacks the identity:write scope.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Authenticated principal lacks the identity:write scope.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No identity with this id exists for the caller's org.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No identity with this id exists for the caller's org.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "KERNEL_ACCOUNTS_NOT_READY, SPONSOR_KEY_PRESENT or IDENTITY_NOT_ACTIVE: what is missing is in the text.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "KERNEL_ACCOUNTS_NOT_READY, SPONSOR_KEY_PRESENT or IDENTITY_NOT_ACTIVE: what is missing is in the text.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "KERNEL_PARTITION_UNSUPPORTED.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "KERNEL_PARTITION_UNSUPPORTED.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "KERNEL_DEPLOY_LIMIT.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "retry-after": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "KERNEL_DEPLOY_LIMIT.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Accumulate could not be read; nothing was ordered.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Accumulate could not be read; nothing was ordered.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This deployment does not create kernel accounts, or the chain cannot be read reliably.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "This deployment does not create kernel accounts, or the chain cannot be read reliably.",
+                  "type": "object",
+                  "additionalProperties": true
                 }
               }
             }

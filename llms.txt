@@ -203,7 +203,7 @@ not proof**; `destination_note` says so beside it.
 
 ## Methods
 
-90 methods across 18 resources. Signatures and field-level detail: `llms-full.txt`.
+91 methods across 18 resources. Signatures and field-level detail: `llms-full.txt`.
 
 **certen.admin**
   - `certen.admin.scopes()` — Every permission a key can be granted, and what each one covers.
@@ -263,6 +263,7 @@ not proof**; `destination_note` says so beside it.
   - `certen.identity.readiness()` — What is needed to act as this identity, in ONE gateway read: the identity and its status, whether its key is on its key page, its credits, optionally one chain's account and native balance, and the organisation's spendable balance.
   - `certen.identity.topUpCredits()` — Top up the Accumulate credits of this identity's key page, **paid by the platform's sponsor account** (the organisation is not charged).
   - `certen.identity.drip()` — Ask the platform to send this identity's deployed account on `chain` a small amount of native token for gas, **on testnets only**.
+  - `certen.identity.createKernel()` — Order a kernel account on one chain.
   - `certen.identity.update()` — Link or unlink chains, set a webhook, or supply a `publicKey` to repair an identity created without one.
   - `certen.identity.retire()` — Retire an identity, freeing the slot it occupies against the org quota.
   - `certen.identity.retrieveMnemonic()` — Collect the mnemonic generated for a `signing_mode: "provider"` identity.
@@ -331,6 +332,6 @@ not proof**; `destination_note` says so beside it.
   - `certen.webhooks.delivery()` — One delivery, including the response body the endpoint returned.
   - `certen.webhooks.redeliver()` — Send a delivery again.
 
-The gateway exposes 135 operations; the SDK wraps 86 of them. Anything not listed
+The gateway exposes 136 operations; the SDK wraps 87 of them. Anything not listed
 above has **no SDK method** — see the closing section of `llms-full.txt` for what is reachable only
 by raw HTTP. Do not invent a method name.

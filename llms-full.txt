@@ -1011,6 +1011,7 @@ Response 200 — The identity plus any requested enrichments (governance, balanc
   - `credit_balance`: number — Accumulate credits on the identity's key page (its creditBalance / 100: Accumulate keeps credits to two decimals). Read live from the key page when `credit_balance_source` is `key_page`; when that read failed it is the balance read when provisioning finished (`recorded`). RB4-F44.
   - `credit_balance_source`: "key_page" | "recorded"
   - `chain_accounts`: object[]
+  - `kernels`: { chain, chain_id, state, account, control, address, reason, tx_hash }[] — Kernel accounts ordered with POST /v1/identity/{id}/kernels.
   - `created_at`: any
   - `signing_mode`: string
   - `signing_provider`: object
@@ -1103,6 +1104,32 @@ Response 202 — It may have been sent: check the balance, do not retry:
   - `explorer_url`: string
   - `note`: string
 
+#### certen.identity.createKernel()
+
+Order a kernel account on one chain.
+
+POST /v1/identity/{id}/kernels — Create a kernel account on a chain
+
+Orders the contract that executes what this identity writes into a data account. The identity must be active, and both data accounts must exist with their own authority (`acc://<identity>/kernel` and `acc://<identity>/control` unless named). The answer has no address: GET /v1/identity/{id} shows it under `kernels` when the contract is there and has been checked. Money sent to a contract that is not there cannot be moved. The same request again changes nothing and costs nothing. Requires identity:write.
+
+Path parameters:
+  - `id`: string
+
+Request body:
+  - `chain`: string **required** — Chain name or numeric id, from GET /v1/chains.
+  - `account`: string — The data account whose entries the kernel executes.
+  - `control`: string — The data account whose entries change its verifiers.
+
+Response 202 — Ordered, or already there:
+  - `chain`: string
+  - `chain_id`: integer
+  - `state`: "ordered" | "confirming" | "deployed" | "failed"
+  - `account`: string — The data account whose entries the kernel executes.
+  - `control`: string — The data account whose entries change its verifiers.
+  - `address`: string — Only when `deployed`: the contract is there and its code, accounts and verifier were checked on the chain.
+  - `reason`: string — Why it failed. The same request orders it again.
+  - `tx_hash`: string
+
 #### certen.identity.update()
 
 Link or unlink chains, set a webhook, or supply a `publicKey` to repair an identity created without one.
@@ -1131,6 +1158,7 @@ Response 200 — The updated identity, re-fetched with default enrichments (same
   - `credit_balance`: number — Accumulate credits on the identity's key page (its creditBalance / 100: Accumulate keeps credits to two decimals). Read live from the key page when `credit_balance_source` is `key_page`; when that read failed it is the balance read when provisioning finished (`recorded`). RB4-F44.
   - `credit_balance_source`: "key_page" | "recorded"
   - `chain_accounts`: object[]
+  - `kernels`: { chain, chain_id, state, account, control, address, reason, tx_hash }[] — Kernel accounts ordered with POST /v1/identity/{id}/kernels.
   - `created_at`: any
   - `signing_mode`: string
   - `signing_provider`: object
@@ -1939,7 +1967,7 @@ Response 200 — Delivery requeued:
 
 ## Gateway endpoints with no SDK method
 
-The SDK wraps 86 of the gateway's 135 operations. The rest are reachable only by
+The SDK wraps 87 of the gateway's 136 operations. The rest are reachable only by
 raw HTTP against the same base URL and `X-API-Key`. **There is no SDK method for these — do not invent one.**
 
 **Admin**
