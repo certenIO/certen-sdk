@@ -9,7 +9,7 @@ Every rule is one call of need() or of Session.unver(). rule_kill.py switches ea
 import json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import bn254  # noqa: E402
+import bn254, release_list  # noqa: E402
 from zkev_lib import *  # noqa: E402,F403
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -935,6 +935,7 @@ def proven(S, basis):
 
 def verify(raw, lst, trusted_blocks=(), require=(), release_source="embedded", finality=None, segments=None):
     """raw: bytes of a core or of a zkev-file/1. trusted_blocks: (chainId, hash) that the caller vouches for.
+    lst: a list that release_list.check_list takes; main() asks it.
     finality(evidence, chainId, number, hash, level) -> None, CANNOT, or why it is refused. segments: {name: bytes}, the segment files beside the file."""
     S = Session()
     core_raw, blocks, basis, level, unjudged = None, [], "none", 1, set()
@@ -1062,7 +1063,7 @@ def headline(k, o):
 def summary(verdict, reason, detail, S, lst, source):
     if verdict == "refused":
         return ["Refused: %s. %s" % (reason, detail)]
-    names = dict(KEYS, **{"embedded": {"source": "in this verifier", "published": "CERTEN published"},
+    names = dict(KEYS, **{"embedded": {"source": "in this verifier", "published": "in it"},
                            "caller": {"source": "that you gave", "published": "in it are only as good as your source for them"}}[source], readAt=lst["readAt"], sha256=tohex(sha256(canonical(lst))))
     s = [headline(S.actionKey, S.outcome), "Deciding block: %s." % S.outcome["block"]["number"]] if verdict == "verified" else ["Not established: %s. %s" % (reason, detail)]
     s += ["Not shown: who approved."] + ["Not shown: " + NOT_SHOWN[t].format(**names) for t in sorted(set(S.not_shown))]
@@ -1082,7 +1083,9 @@ def main(argv):
             req.append(next(it))
         else:
             path = a
-    r = verify(open(path, "rb").read(), json.load(open(lst)), blocks, req, source)
+    lst = json.load(open(lst))
+    release_list.check_list(lst)  # else no answer
+    r = verify(open(path, "rb").read(), lst, blocks, req, source)
     print(json.dumps(r, indent=1, sort_keys=True))
     return {"verified": 0 if r["intentProven"] else 4, "refused": 1, "unverifiable": 2}[r["verdict"]]
 

@@ -33,6 +33,15 @@ ROW = {**{k: ADDR for k in ("adapter", "anchor", "lightClient", "verifierA", "ve
 RELEASE = {"id": text, "validFrom": num(64), "deployments": [ROW], "effectAsserter": lambda v: True,
            "kernels": [{"creationCode": HEX, "creationHash": H32, "runtimeCode": HEX, "deployer": ADDR, "principalHashOffsets": [small(0, 24576)],
                         "controlHashOffsets": [small(0, 24576)]}]}
+USED = {"format": oneof("certen-release-list/1"), "readAt": num(64), "releases": [RELEASE]}
+
+
+def check_list(v):
+    """the list that a verifier works with (release.schema.json). Raises when it is none: then there is no answer"""
+    shape(v, USED)
+    once = [[r["id"] for r in v["releases"]], [r["validFrom"] for r in v["releases"]]] + [[k["creationHash"] for k in r["kernels"]] for r in v["releases"]]
+    if not v["releases"] or not all(r["deployments"] and r["kernels"] for r in v["releases"]) or any(len(set(x)) != len(x) for x in once):
+        raise ValueError("the release list is empty somewhere, or has an id, a validFrom or a creationHash twice")
 
 
 def release_of(e):
@@ -100,15 +109,16 @@ def release_at(readings, d):
 
 
 def published(v, embedded):
-    """a vector's short form -> a list file. `release`: {"of": id in the embedded list, "set": {key: other value}}, or null"""
+    """a vector's short form -> a list file. `release`: {"of": id in the embedded list, "set": {key: other value}}, or null. `names`: what the entry
+    says in place of the id or the validFrom of its release"""
     entries = []
     for e in v["entries"]:
         e = dict(e)
-        s = e.pop("release")
+        s, names = e.pop("release"), e.pop("names", {})
         if s is not None:
             r = dict(next(x for x in embedded["releases"] if x["id"] == s["of"]), **s["set"])
             raw = canonical(r)
-            e["data"] = tohex(canonical({"format": "certen-release-entry/1", "id": r["id"], "sha256": tohex(sha256(raw)), "validFrom": r["validFrom"]}))
+            e["data"] = tohex(canonical({"format": "certen-release-entry/1", "id": r["id"], "sha256": tohex(sha256(raw)), "validFrom": r["validFrom"], **names}))
             e["release"] = tohex(raw)
         entries.append(dict(e, release=e.get("release")))
     return {"account": v["account"], "book": v["book"], "entries": entries, "format": "certen-release-list-published/1", "readAt": v["readAt"]}

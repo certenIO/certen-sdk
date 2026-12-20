@@ -302,6 +302,33 @@ class CommandLine(unittest.TestCase):
             code, r = self.run_on(name, *more)
             self.assertEqual((code, r["release"]["source"]), (0, source))
             self.assertTrue(any(x.startswith("Trusted: " + line) for x in r["summary"]), r["summary"])
+            self.assertNotIn("published", " ".join(r["summary"]))  # nothing is, before the account exists (C10)
+
+
+class BrokenLists(unittest.TestCase):
+    """a list that breaks its own form gives no answer, whoever gave it (section 5)"""
+    def out(self, change, name="executed-7c69d584"):
+        lst, f = copy.deepcopy(LIST), copy.deepcopy(FILES[name])
+        change(lst, lst["releases"][0])
+        f.get("core", f)["release"]["sha256"] = tohex(sha256(canonical(lst["releases"][0])))  # the file names the release as it is in this list
+        with tempfile.TemporaryDirectory() as d:
+            x, p = os.path.join(d, "list.json"), os.path.join(d, "x.json")
+            open(x, "wb").write(canonical(lst))
+            open(p, "wb").write(canonical(f))
+            args = [a for c, h in asked(FILES[name]) for a in ("--trusted-block", "%d:%s" % (c, tohex(h)))]
+            return subprocess.run([sys.executable, os.path.join(HERE, "zkev_ref.py"), p, *args, "--release-list", x], capture_output=True, text=True)
+
+    def test_they_give_no_answer(self):
+        other = lambda **k: lambda l, r: l["releases"].append(dict(r, **k))
+        for name, change in (("a build twice", lambda l, r: r["kernels"].append(r["kernels"][1])), ("one validFrom twice", other(id="another")),
+                             ("one id twice", other(validFrom="1")), ("no build", lambda l, r: r.update(kernels=[])), ("no row", lambda l, r: r.update(deployments=[])),
+                             ("a build with a salt", lambda l, r: r["kernels"][1].update(salt="0x" + "00" * 32)),
+                             ("a key too many", lambda l, r: l.update(more=1)), ("another format", lambda l, r: l.update(format="certen-release-list/2"))):
+            p = self.out(change)
+            self.assertEqual((p.returncode, p.stdout), (3, ""), name)
+        with self.assertRaises(ValueError):
+            plist.check_list({"format": "certen-release-list/1", "readAt": "1", "releases": []})
+        self.assertEqual(self.out(lambda l, r: r.update(validFrom="1")).returncode, 0)  # another list that keeps the form
 
 
 class DirectCalls(unittest.TestCase):

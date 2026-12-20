@@ -1197,6 +1197,9 @@
 "0x7de80d9c10399f4fe2cc78383fe958d9d5d6c02d7a0212ad32d38fab2c14f9ff": {
 "intent": "accept"
 },
+"0x7e6107a952bc0e53eba0a4f5973c1be607bd31c5caf2667d8ca1cb049c83277c": {
+"intent": "accept"
+},
 "0x7ecae44c425bd629c97240a111a21550fb0c4a7490c963cb94728318124200bb": {
 "intent": "accept"
 },
@@ -1516,6 +1519,9 @@
 "intent": "accept"
 },
 "0x9f899f4e27e7c5179cc27a057acfb17a3a4366678d70326a3caecccceb979dc7": {
+"intent": "accept"
+},
+"0x9fa0688f2a06f79f9eb044c1d48fc4fd84a734e1647e3f6a7a40ef8f2940734e": {
 "intent": "accept"
 },
 "0x9fbc4cc8032f31ce5b770b34c06864c3d2607e622185918f95a15d4989e6b5c9": {

@@ -347,6 +347,7 @@ REVIEWED = [
      'r = {"exists": None if full and s3[7] != 1 and any(get(lambda i=i: st.slot(at(), plus(base, i))) is None for i in range(3)) else s3[7] == 1,'),
     ('a header is read as one', 'zkev_ref.py', 'need(not known or all(a in (None, b)',
      'need(not known or None in lc[x] or all(a in (None, b)'),
+    ('a proof that no record asks for is judged although a node is missing', 'zkev_ref.py', 'need(not v["whole"] or not left', 'need(not left'),
     ('a records file that lacks a node is passed over', 'zkev_ref.py', '    for r in S.records:\n        need(r.covers',
      '    for r in () if any(x == "step_record_missing" for x, _ in S.unverifiable) else S.records:\n        need(r.covers'),
     ('a run of afterTx is taken for a moved epoch', 'zkev_ref.py', 'need(asks or run is None, "state_events", "no use for `afterRun`")',

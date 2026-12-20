@@ -1619,6 +1619,15 @@ def second_review(bases, mut, js, lst, row, ran):
     mut("record-account-not-shown-and-other-flags", NW, wrong_and_missing({anchor: {rec + 3: word(1 << 192 | 9 << 160 | 1 << 128)}}, anchor, rec), R, "anchor_record")
     mut("header-time-not-shown-and-another-header", NW, wrong_and_missing({lc: {head: b"\x11" * 32}}, lc, head + 2), R, "header_fork")
 
+
+    def unasked(c):
+        x = copy.deepcopy(bases[NWL][A]["event"])
+        renumber(x, number_of(c.c[O]["block"]) + 1 - number_of(x["header"]))
+        c.c[Z]["proofs"] = [{"adapter": row["adapter"], "event": x}]
+        leaf_gone(c, kernel, [1])
+    mut("proof-that-no-record-asks-for-and-a-record-not-shown", NPL, wrong_and_missing({}, anchor, rec + 3), "unverifiable", "state")
+    mut("proof-that-no-record-asks-for-and-the-epoch-not-shown", NWL, unasked, "unverifiable", "state")
+
     # ---- A11: the kernel had left the epoch when the earlier leg ran. The run says nothing about this leg, and is refused
     js("earlier-leg-ran-after-the-block-and-is-shown", NME, [Z, "afterRun"], bases[NAR][Z]["afterRun"], R, "state_events")
     js("after-tx-run-hidden", NAR, [Z, "afterRun"], None, R, "after_tx_unproven")

@@ -22,7 +22,7 @@ import copy, gzip, hashlib, json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from zkev_lib import *  # noqa: E402,F403
-import bn254, build_sim as sim, zkev_ref as ref  # noqa: E402
+import bn254, build_sim as sim, release_list, zkev_ref as ref  # noqa: E402
 
 CHAIN = 84532
 GOOD = [("verified", None)]
@@ -361,6 +361,8 @@ def main(src, lst_path, out):
     for n, c in bases.items():
         write(os.path.join(out, "bases", n + ".json"), canonical(c))
     lists = mutations.release_lists(published)
+    for v in lists.values():
+        release_list.check_list(v)
     manifest, core_out, bad = [], [], []
     names = set()
     for v in vectors:
