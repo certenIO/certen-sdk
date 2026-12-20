@@ -245,8 +245,12 @@ function kernelMidnightChain(info: ChainCatalogueEntry, src: Record<string, unkn
   if (before.some((c) => c.chainId === info.chainId)) return unavailable(`${where}: a kernel on ${info.slug} makes one payment for each entry; send the second in an intent of its own`);
   const asset = (src.asset && typeof src.asset === 'object' ? src.asset : {}) as Record<string, unknown>;
   const symbol = src.tokenSymbol ?? asset.symbol;
-  if ((src.tokenAddress ?? asset.address) !== undefined && symbol !== undefined && symbol !== null) {
-    return unavailable(`${where}: tokenSymbol of a Midnight token cannot be checked, because nothing on the chain names it; leave it out`);
+  const type = src.tokenAddress ?? asset.address;
+  if (type !== undefined && symbol !== undefined && symbol !== null) {
+    // The NIGHT type takes the symbol NIGHT, as at the gateway; any other type has no symbol that the chain names.
+    if (typeof type === 'string' && /^(0x)?0{64}$/.test(type)) {
+      if (String(symbol).toUpperCase() !== info.nativeSymbol.toUpperCase()) return unavailable(`${where}: ${String(symbol)} is not the native asset of ${info.slug} (${info.nativeSymbol}), whose type tokenAddress names`);
+    } else return unavailable(`${where}: tokenSymbol of a Midnight token cannot be checked, because nothing on the chain names it; leave it out`);
   }
   const leg = midnightExpectedLeg(info, { ...src, toAddress: src.toAddress ?? src.to }, where);
   const from = (src.fromAddress ?? src.from) as string | undefined;

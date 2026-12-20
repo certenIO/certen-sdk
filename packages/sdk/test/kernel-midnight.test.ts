@@ -313,6 +313,9 @@ describe('a payment through the gateway is signed only as asked', () => {
     await no([leg, { ...leg, amount: '2' }], /one payment/);
     await no([{ ...leg, fromAddress: WORD }], /64 hex digits/);
     await no([{ ...leg, tokenSymbol: 'DUST' }], /token/);
+    const night = { ...leg, tokenAddress: '00'.repeat(32), tokenDecimals: 6 };   // the NIGHT type, as the gateway reads it (review M3-2 S-2)
+    await no([{ ...night, tokenSymbol: 'USDC' }], /USDC is not the native asset/);
+    expect((await kernelChainsFromIntent({ legs: [{ ...night, tokenSymbol: 'night' }] }))[0]!.payment).toMatchObject({ token: `0x${'00'.repeat(32)}`, amount: 1_500_000n });
     await no([{ ...leg, tokenAddress: TOKEN, tokenDecimals: 0, tokenSymbol: 'USDC' }], /tokenSymbol of a Midnight token cannot be checked/);   // as the gateway (review M3-1 M-3)
   });
 });
