@@ -1,5 +1,5 @@
 // The rules about the life of a kernel, one by one, and what the answer about a leg that did not run says of itself: things that no vector can show alone.
-import { sha256, word, ZERO, type Hex } from '../../src/zk/bytes.js';
+import { hex, sha256, word, ZERO, type Hex } from '../../src/zk/bytes.js';
 import { canonical } from '../../src/zk/json.js';
 import { allOurs, born, checkEnds, checkReason, checkTimes, isIn, NOBODY, replay, type Dead, type Life, type Member } from '../../src/zk/outcome/history.js';
 import { checkAfter, checkAnchored, checkControls, checkHistory, checkUnused } from '../../src/zk/outcome/view.js';
@@ -173,5 +173,37 @@ export function historyCases(load: (path: string) => any, prove: Prove, kept: Ma
     const r = judge(f, list, base);
     return [r.verdict, r.effects?.verdict ?? r.detail];
   });
+  add('a leg that ran says so, and by which release it was judged', [['ok executed'], true], () => {
+    const base = 'executed-7c69d584';
+    const r = judge(file(base), listOf(held(base)), base);
+    const core = file(base).core ?? file(base);
+    return [told(r, 'outcome')[0], JSON.stringify(r.release) === JSON.stringify(core.release)];
+  });
+  add('the check that has no state to read', ['state state'], () => {
+    const base = 'not-executed-window-not-proven-synthetic';
+    const f = file(base);
+    f.additions = f.additions.filter((a: any) => a.kind !== 'state');
+    return judge(f, listOf(held(base)), base).checks.filter((c: any) => c.verdict !== 'ok').map((c: any) => `${c.id} ${c.reason}`);
+  });
+  add('what a finality module is asked, and what its answer leaves', [['0x0a', '84532', true, true, 2], [['they who sign', 2]], 'finality', null, true], () => {
+    const base = 'executed-7c69d584';
+    const core = file(base).core ?? file(base);
+    const D = readHeader(core.outcome.block, 'D');
+    const of = (evidence: string): any => ({ additions: [{ block: D.hash, core: sha256(canonical(core)), evidence, format: 'zkev-add/1', kind: 'finality', level: 2 }], core, format: 'zkev-file/1', segments: [] });
+    let asked: unknown[] = [];
+    const list = checkReleaseList(listOf(held(base)));
+    const r = verifyZkev(canonical(of('0x0a')), list, { prove, finality: (evidence, chain, b, level) => {
+      asked = [hex(evidence), String(chain), b.hash === D.hash && b.number === D.number, b.header !== null && hex(b.header) === core.outcome.block, level];
+      return { holds: true, restsOn: 'they who sign' };
+    } });
+    const alone = verifyZkev(canonical(of('0x0a')), list, { prove });
+    return [asked, r.finality.map((x) => [x.restsOn, x.level]), r.blocks.find((b) => b.hash === D.hash)!.basis, alone.finality[0] ?? null, alone.checks.some((c) => c.detail.endsWith('no finality module'))];
+  });
+  add('the header of a block stays known, whoever names the block first', [['first', '0xaa'], ['first', '0xaa'], ['first', undefined]], () => [[{}, { raw: '0xaa' }], [{ raw: '0xaa' }, {}], [{}, {}]].map(([x, y]) => {
+    const S = new Session();
+    S.restsOn('first', { ...block(1), ...x } as any);
+    S.restsOn('second', { ...block(1), ...y } as any);
+    return [S.blocks[0]!.role, (S.blocks[0]!.block as any).raw];
+  }));
   return out;
 }
