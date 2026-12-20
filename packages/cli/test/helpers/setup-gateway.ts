@@ -64,6 +64,8 @@ export interface SetupGatewayOptions {
    * reads of the identity (`Infinity`: never). Default: the gateway takes both and knows no kernel accounts.
    */
   kernelsAfterReads?: number;
+  /** The contract cannot be deployed. */
+  kernelFails?: boolean;
   existing?: { id: string; name: string; adi: string; status?: string; canSign?: boolean; funded?: boolean; keyHash?: string };
 }
 
@@ -90,6 +92,8 @@ export interface SetupGateway {
     retired: string[];
     /** Who pays for which kernel account. */
     payers: Array<Record<string, unknown>>;
+    /** Accumulate says of the data accounts that they have no authority of their own. */
+    inheriting?: boolean;
     lastCreateBody?: Record<string, unknown>;
   };
   close(): Promise<void>;
@@ -246,7 +250,7 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
       const identity = state.identities.find((i) => `${i.adi}/book/1` === q.params?.scope);
       if (dataAccounts.has(q.params?.scope ?? '')) {
         const url = q.params!.scope!;
-        return send(200, { jsonrpc: '2.0', id: q.id ?? 1, result: { recordType: 'account', account: { type: 'dataAccount', url, authorities: [{ url: url.replace(/\/[^/]+$/, '/book') }] } } });
+        return send(200, { jsonrpc: '2.0', id: q.id ?? 1, result: { recordType: 'account', account: { type: 'dataAccount', url, authorities: state.inheriting ? [] : [{ url: url.replace(/\/[^/]+$/, '/book') }] } } });
       }
       if (!identity || identity.status !== 'active') {
         return send(200, { jsonrpc: '2.0', id: q.id ?? 1, error: { code: -33001, message: `${q.params?.scope ?? 'account'} not found` } });
@@ -286,7 +290,7 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
       if (!record) return send(404, { message: 'identity not found' });
       record.reads += 1;
       if (record.status === 'provisioning' && record.reads > o.provisioningReads) record.status = o.finalStatus;
-      if (record.status === 'active' && --kernelReads < 0) for (const k of kernels) Object.assign(k, { state: 'deployed', address: FAKE.kernel });
+      if (record.status === 'active' && --kernelReads < 0) for (const k of kernels) Object.assign(k, o.kernelFails ? { state: 'failed', reason: 'reverted' } : { state: 'deployed', address: FAKE.kernel });
       if (o.fundAfterReads !== undefined && record.reads >= o.fundAfterReads) state.funded = true;
       return send(200, identityOf(record, true));
     }

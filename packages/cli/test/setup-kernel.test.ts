@@ -62,6 +62,25 @@ describe('a gateway that takes only kernel accounts', () => {
     expect(again.code, again.stdout + again.stderr).toBe(0);
     expect([made, g.state.payers.length, creates() - made, g.count('POST /v1/identity')]).toEqual([2, 1, 0, 1]);
   }, 120_000);
+
+  it('data accounts that are there and have no authority of their own stop setup: no payment from them could ever be proven', async () => {
+    const g = await gateway({ kernelsAfterReads: 0 });
+    const home = newHome();
+    expect((await certen(NEW, { home, apiUrl: g.url })).code).toBe(0);
+    g.state.payers.length = 0;
+    g.state.inheriting = true;
+    const again = await certen(['--json', 'setup', '--yes', '--no-keyring', '--poll-interval', '0.1'], { home, apiUrl: g.url });
+    expect([again.code, envelope(again).error!.code, g.state.payers.length]).toEqual([1, 'KERNEL_AUTHORITY_REFUSED', 0]);
+  }, 120_000);
+
+  it('a contract that could not be deployed is no finished setup, and the same command goes on from there', async () => {
+    const g = await gateway({ kernelsAfterReads: 0, kernelFails: true });
+    const home = newHome();
+    const r = await certen(NEW, { home, apiUrl: g.url });
+    expect([r.code, envelope(r).error!.code, envelope(r).error!.message.includes('run `certen setup` again')]).toEqual([1, 'KERNELS_INCOMPLETE', true]);
+    expect(r.stdout).toContain('reverted');
+    expect(readConfig(home).profiles.default).toMatchObject({ key: 'dev', chain: 'base-sepolia' });
+  }, 120_000);
 });
 
 it('init links no chain there and says which command opens the account', async () => {
