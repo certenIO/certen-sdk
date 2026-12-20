@@ -45,7 +45,7 @@ const EDGE = [0n, 1n, 2n, P - 1n, P, P + 1n, R - 1n, R, R + 1n, (1n << 253n) - 1
 /** some change of bytes that knows nothing of their meaning, but for where words begin */
 function damage(b, head) {
   const c = Buffer.from(b);
-  const words = Math.floor((c.length - head) / 32);
+  const words = Math.max(0, Math.floor((c.length - head) / 32)); // none in a proof that was cut inside its head
   const at = head + 32 * below(Math.max(words, 1));
   switch (below(8)) {
     case 0: case 1: if (c.length) c[below(c.length)] ^= 1 << below(8); return c;
