@@ -243,6 +243,11 @@ export interface IntentSigningContext {
 function kernelMidnightChain(info: ChainCatalogueEntry, src: Record<string, unknown>, where: string, before: KernelPaymentChain[]): KernelPaymentChain {
   if (src.contractCall ?? src.contract_call) return unavailable(`${where}: a kernel on ${info.slug} makes payments and calls no contract`);
   if (before.some((c) => c.chainId === info.chainId)) return unavailable(`${where}: a kernel on ${info.slug} makes one payment for each entry; send the second in an intent of its own`);
+  const asset = (src.asset && typeof src.asset === 'object' ? src.asset : {}) as Record<string, unknown>;
+  const symbol = src.tokenSymbol ?? asset.symbol;
+  if ((src.tokenAddress ?? asset.address) !== undefined && symbol !== undefined && symbol !== null) {
+    return unavailable(`${where}: tokenSymbol of a Midnight token cannot be checked, because nothing on the chain names it; leave it out`);
+  }
   const leg = midnightExpectedLeg(info, { ...src, toAddress: src.toAddress ?? src.to }, where);
   const from = (src.fromAddress ?? src.from) as string | undefined;
   if (from !== undefined && !/^0x[0-9a-fA-F]{64}$/.test(from)) return unavailable(`${where}: fromAddress is the address of the kernel, 0x and 64 hex digits`);
