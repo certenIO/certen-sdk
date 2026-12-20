@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { checkIntentSigning } from '../src/index.js';
+import { ADI, honestKernel } from './helpers/honest-kernel.js';
+
+/**
+ * Review M3-1 N-1: before a kernel payment is signed, every limit the request sets is read from it, and every member that a kernel payment cannot carry
+ * is refused by name: a wrong gateway could otherwise give an entry that is good for longer, or in another order, than was asked.
+ */
+const PUB = '11'.repeat(32);
+const TO = `0x${'22'.repeat(20)}`;
+const leg = { chain: 'base-sepolia', toAddress: TO, amount: '1' };
+const check = async (asked: Record<string, unknown>, sentBy: Record<string, unknown> = { intent: { legs: asked.legs } }) => {
+  const a = await honestKernel(sentBy, { publicKey: PUB });
+  return checkIntentSigning(a.body.signing_data, { adiUrl: ADI, intent: asked, execution: 'kernel', signerPublicKey: PUB });
+};
+const refused = (why: RegExp) => ({ code: 'SIGNING_EXPECTATION_UNAVAILABLE', message: expect.stringMatching(why) });
+
+describe('the end of a kernel payment', () => {
+  const at = (s: number) => new Date((Math.floor(Date.now() / 1000) + s) * 1000).toISOString();
+  it('is the one the request names: an entry good for longer is refused', async () => {
+    const soon = at(3600);
+    await expect(check({ legs: [leg], expiresAt: soon })).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH', message: expect.stringMatching(/end of the window/) });
+    expect((await check({ legs: [leg], expiresAt: soon }, { intent: { legs: [leg] }, expires_at: soon })).expiresAt).toBe(soon.replace('.000Z', 'Z').replace(/Z$/, '.000Z'));
+  });
+  it('may be three days ahead, as the gateway allows, when the request says so', async () => {
+    const later = at(3 * 86_400);
+    await expect(check({ legs: [leg], expiresAt: later }, { intent: { legs: [leg] }, expires_at: later })).resolves.toBeTruthy();
+  });
+  it('is refused when the request does not say it as a time', async () => {
+    await expect(check({ legs: [leg], expiresAt: 'tomorrow' })).rejects.toMatchObject(refused(/expiresAt/));
+  });
+});
+
+describe('what a kernel payment cannot carry is refused by name', () => {
+  const other = { ...leg, chain: 'arbitrum-sepolia' };
+  it.each([
+    ['rollbackPolicy "stop" over two chains', { rollbackPolicy: 'stop', legs: [leg, other] }, /rollbackPolicy "stop"/],
+    ['executionMode "sequential" over two chains', { executionMode: 'sequential', legs: [leg, other] }, /executionMode "sequential"/],
+    ['a leg that depends on one of another chain', { legs: [{ ...leg, legId: 'a' }, { ...other, dependsOnLegs: ['a'] }] }, /depends on a leg of another chain/],
+    ['a leg that depends on none before it', { legs: [{ ...leg, dependsOnLegs: ['z'] }] }, /depends on z/],
+    ['grantRef', { grantRef: 'g', legs: [leg] }, /grantRef/],
+    ['policyHash', { policyHash: 'p', legs: [leg] }, /policyHash/],
+    ['subject', { subject: 's', legs: [leg] }, /subject/],
+    ['two afterTx on one chain', { legs: [{ ...leg, afterTx: '0a'.repeat(32) }, { ...leg, afterTx: '0b'.repeat(32) }] }, /afterTx/],
+  ])('%s', async (_n, asked, why) => {
+    await expect(check(asked as Record<string, unknown>)).rejects.toMatchObject(refused(why));
+  });
+  it('and what it can carry is still signed', async () => {
+    await expect(check({ rollbackPolicy: 'stop', legs: [leg, { ...leg, legId: 'b', dependsOnLegs: ['leg-1'] }] })).resolves.toBeTruthy();
+    await expect(check({ rollbackPolicy: 'continue_on_failure', executionMode: 'parallel', legs: [leg, other] })).resolves.toBeTruthy();
+  });
+});

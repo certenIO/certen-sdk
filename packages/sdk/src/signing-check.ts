@@ -264,7 +264,12 @@ function kernelMidnightChain(info: ChainCatalogueEntry, src: Record<string, unkn
 export async function kernelChainsFromIntent(intent: Record<string, unknown>): Promise<KernelPaymentChain[]> {
   const legs = intent.legs;
   if (!Array.isArray(legs) || legs.length === 0) return unavailable('a kernel payment is stated as `legs`, whose amounts are in whole units; the single-transfer shape means base units there, which is easily confused');
+  for (const claim of ['grantRef', 'policyHash', 'subject']) {
+    if (intent[claim] !== undefined && intent[claim] !== null) return unavailable(`intent.${claim} cannot be carried in a kernel payment`);
+  }
   const chains: KernelPaymentChain[] = [];
+  /** Each leg's name and chain, for dependsOnLegs: a kernel cannot see another chain. */
+  const named = new Map<string, number>();
   const v = await verifier();
   const encode = (sig: string, args: unknown[]): string => {
     try { return v.encodeCall(sig, args); } catch (e) { return asCertenError(v, e); }
@@ -275,6 +280,14 @@ export async function kernelChainsFromIntent(intent: Record<string, unknown>): P
     const info = chainInfo((leg.chainId ?? leg.chain) as string | number | undefined);
     if (!info) return unavailable(`${where} names no chain of the catalogue`);
     if (leg.chain !== undefined && chainInfo(leg.chain as string)?.chainId !== info.chainId) return unavailable(`${where}: chain and chainId name different chains`);
+    const depends = leg.dependsOnLegs ?? leg.depends_on_legs ?? [];
+    if (!Array.isArray(depends)) return unavailable(`${where}: dependsOnLegs must be a list`);
+    for (const d of depends) {
+      const on = named.get(String(d));
+      if (on === undefined) return unavailable(`${where}: it depends on ${String(d)}, which is no leg before it`);
+      if (on !== info.chainId) return unavailable(`${where} depends on a leg of another chain, and a kernel cannot see another chain`);
+    }
+    named.set(leg.legId !== undefined && leg.legId !== null ? String(leg.legId) : `leg-${i + 1}`, info.chainId);
     if (info.family === 'midnight') {
       chains.push(kernelMidnightChain(info, leg, where, chains));
       continue;
@@ -306,9 +319,20 @@ export async function kernelChainsFromIntent(intent: Record<string, unknown>): P
     const same = chains.find((c) => c.chainId === info.chainId);
     if (!same) { chains.push({ chainId: info.chainId, ...(from ? { from } : {}), ...(afterTx ? { afterTx } : {}), calls: [call] }); continue; }
     if (from && same.from && from.toLowerCase() !== same.from.toLowerCase()) return unavailable(`${where}: the legs of one chain are paid from one account`);
+    if (afterTx && same.afterTx && afterTx.toLowerCase().replace(/^0x/, '') !== same.afterTx.toLowerCase().replace(/^0x/, '')) {
+      return unavailable(`${where}: the legs of one chain run together, so they wait for one afterTx, not two`);
+    }
     if (from) same.from ??= from;
     if (afterTx) same.afterTx ??= afterTx;
     same.calls.push(call);
+  }
+  if (chains.length > 1) {
+    // An order between chains is not in kernel payments yet, so it is refused, as by the gateway. Branch vr/c06-order (gateway and SDK) builds it and
+    // replaces these two refusals.
+    const rollback = intent.rollbackPolicy ?? intent.rollback_policy;
+    if (rollback === 'stop') return unavailable('rollbackPolicy "stop" needs an order between chains, which a kernel payment does not have');
+    const mode = intent.executionMode;
+    if (mode === 'sequential' || mode === 'atomic') return unavailable(`executionMode "${String(mode)}" needs an order between chains, which a kernel payment does not have`);
   }
   return chains;
 }
@@ -317,9 +341,17 @@ export async function kernelChainsFromIntent(intent: Record<string, unknown>): P
 async function checkKernelPayment(signingData: unknown, c: IntentSigningContext): Promise<SigningSummary> {
   if (c.additionalAuthorities?.length) return unavailable('a kernel payment is approved by the authorities of its data account; it takes no additional ones');
   const chains = await kernelChainsFromIntent(c.intent);
+  // The end the request sets: an entry good for longer is not what was asked for.
+  const inner = c.intent.expiresAt;
+  if (inner !== undefined && inner !== null && (typeof inner !== 'string' || !/^\d{4}-\d\d-\d\dT.*(Z|[+-]\d\d:\d\d)$/.test(inner) || Number.isNaN(Date.parse(inner)))) {
+    return unavailable('intent.expiresAt is no time (an ISO 8601 time with its zone)');
+  }
+  const seconds = (t: Date | string) => Math.floor(new Date(t).getTime() / 1000);
+  if (typeof inner === 'string' && c.expiresAt !== undefined && seconds(inner) !== seconds(c.expiresAt)) return unavailable('expiresAt and intent.expiresAt differ');
+  const end = c.expiresAt ?? (typeof inner === 'string' ? inner : undefined);
   try {
     const account = c.intent.account as string | undefined;
-    const intent = matchKernelPayment(signingData, { adiUrl: c.adiUrl, chains, ...(account ? { account } : {}), ...(c.expiresAt ? { expiresAt: c.expiresAt } : {}) });
+    const intent = matchKernelPayment(signingData, { adiUrl: c.adiUrl, chains, ...(account ? { account } : {}), ...(end ? { expiresAt: end } : {}) });
     const s = await checkGovernanceSigning(signingData, {
       adiUrl: c.adiUrl,
       operations: [{ type: 'write_data', account_url: intent.account, entries: intent.items.map((i) => i.slice(2)) }],
