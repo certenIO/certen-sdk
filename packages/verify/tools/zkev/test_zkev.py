@@ -249,8 +249,8 @@ class CommandLine(unittest.TestCase):
             return out.returncode, json.loads(out.stdout) if out.stdout else None
 
     def test_exit_codes(self):
-        proven = next(n for n, c in CORES.items() if c["outcome"]["status"] == "executed" and c["outcome"]["authorization"] == "proven_on_chain")
-        foreign = next(n for n, c in CORES.items() if c["outcome"]["status"] == "executed" and c["outcome"]["authorization"] == "verifier_not_in_release")
+        proven = next(n for n, c in CORES.items() if c["outcome"]["status"] == "executed" and c["authorization"]["status"] == "proven_on_chain")
+        foreign = next(n for n, c in CORES.items() if c["outcome"]["status"] == "executed" and c["authorization"]["status"] == "verifier_not_in_release")
         code, r = self.run_on(proven)
         self.assertEqual((code, r["verdict"], r["intentProven"]), (0, "verified", True))
         self.assertTrue(r["summary"][0].startswith("Leg "))
