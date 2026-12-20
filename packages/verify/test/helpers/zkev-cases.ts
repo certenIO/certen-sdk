@@ -1,14 +1,15 @@
 // What zkev/1 has to say, as cases: the vectors of the specification, the recorded answers of the contract, and the rules that no vector can show.
 // No test library here: the mutation tool runs the same cases (tools/zk-groth16/mutate.mjs). Cases about bytes are in zkev-byte-cases.ts.
 import { createHash } from 'node:crypto';
-import { unhex, word, type Hex } from '../../src/zk/bytes.js';
+import { unhex, word, ZERO, type Hex } from '../../src/zk/bytes.js';
 import { HOP_STEPS, STEPS } from '../../src/zk/format.js';
 import { canonical } from '../../src/zk/json.js';
 import { kernelAddress, kernelUrlOk } from '../../src/zk/kernel/address.js';
 import { decodeIndex, leafOf } from '../../src/zk/kernel/derivation.js';
-import { Malformed, Refusal } from '../../src/zk/refusal.js';
+import { checkEnds, checkReason, checkTimes, type Dead, type Life } from '../../src/zk/outcome/history.js';
+import { Malformed, need, Refusal } from '../../src/zk/refusal.js';
 import { checkReleaseList, readReleaseAccount, releaseAt, ReleaseBytesMissing } from '../../src/zk/release.js';
-import { NotThisOutcome, verifyRun, type Options } from '../../src/zk/run.js';
+import { verifyZkev, type Options } from '../../src/zk/run.js';
 import { Session } from '../../src/zk/session.js';
 import { followSteps, type HeaderFiles, type Prove } from '../../src/zk/statement/steps.js';
 import { merkleRoot } from '../../src/zk/statement/transaction.js';
@@ -36,7 +37,6 @@ export function said(f: () => unknown): unknown {
     if (e instanceof Refusal) return 'refused ' + e.reason;
     if (e instanceof Malformed) return 'Malformed';
     if (e instanceof ReleaseBytesMissing) return 'ReleaseBytesMissing';
-    if (e instanceof NotThisOutcome) return 'NotThisOutcome';
     if (e instanceof RangeError) return 'RangeError';
     throw e;
   }
@@ -53,11 +53,33 @@ function files(load: Load, prove: Prove, kept: Map<string, any>): Case[] {
       name: v.name, want: { ...v.expect, answer },
       got: () => {
         const list = lists.get(v.releaseList) ?? lists.set(v.releaseList, checkReleaseList(listOf(v))).get(v.releaseList);
-        const r = said(() => verifyRun(bytesOf(v), list, { trustedBlocks: v.trustedBlocks, require: v.require as Options['require'], finality: standIn(v.finality), prove })) as any;
+        const r = said(() => verifyZkev(bytesOf(v), list, { trustedBlocks: v.trustedBlocks, require: v.require as Options['require'], finality: standIn(v.finality), prove })) as any;
         return typeof r === 'string' ? r : { verdict: r.verdict, reason: r.reason, answer: answerOf(r) };
       },
     };
   });
+}
+
+// ---- the block that ends a leg for good, on a chain with epochs of its own
+
+/** The rule alone, with blocks that are given by their numbers, times and epochs (as C07 has them). */
+function ends(load: Load): Case[] {
+  const block = ([number, hash, parent, timestamp, epoch]: [number, string, string, number, number]) => ({ number: BigInt(number), hash, parent, timestamp: BigInt(timestamp), epoch: BigInt(epoch) });
+  return load('test/fixtures/zk/ends-vectors.json').map((v: any): Case => ({ name: v.name, want: `${v.expect.verdict} ${v.expect.reason}`, got: () => {
+    const [D, S] = [block(v.block), new Session()];
+    const created = { number: BigInt(v.created), hash: v.created === v.block[0] ? D.hash : 'created' };
+    const life: Life = v.leftAt ? { epochs: [ZERO, word(1)], sets: [[], []], blocks: [created, { number: BigInt(v.leftAt), hash: 'left' }], before: Number(v.leftAt < v.block[0]) }
+      : { epochs: [ZERO], sets: [[]], blocks: [created], before: 0 };
+    const dead: Dead = { chain: 2017n, leg: { epoch: v.leftAt ? ZERO : word(9), notAfter: BigInt(v.notAfter), afterTx: ZERO }, time: BigInt(v.time), D, parentTime: BigInt(v.parentTime), reason: v.reason, afterRan: false };
+    const r = said(() => {
+      checkTimes(dead);
+      need(D.timestamp >= dead.time, 'before_leg');
+      checkReason(dead, life);
+      checkEnds(v.ends && { before: v.ends.before.map(block), after: v.ends.after.map(block) }, dead, life, S);
+      return 'held';
+    });
+    return r !== 'held' ? `${r}` : S.missing.length > 0 ? 'unverifiable ' + S.missing[0]!.reason : 'verified null';
+  } }));
 }
 
 // ---- DerivationV1
@@ -232,5 +254,5 @@ function account(load: Load): Case[] {
 /** The small cases come first: the mutation tool stops at the first one that notices. kept: what was read and made, for a caller that asks many times. */
 export function cases(read: Read, prove: Prove, kept = new Map<string, any>()): Case[] {
   const load: Load = (p) => kept.get(p) ?? kept.set(p, JSON.parse(read(p))).get(p);
-  return [...addresses(load), ...byteCases(load), ...transactionCases(load), ...derivation(read, load), ...steps(load, prove), ...runCases(load, prove), ...files(load, prove, kept), ...account(load)];
+  return [...addresses(load), ...byteCases(load), ...transactionCases(load), ...derivation(read, load), ...ends(load), ...steps(load, prove), ...runCases(load, prove), ...files(load, prove, kept), ...account(load)];
 }

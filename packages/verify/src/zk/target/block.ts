@@ -4,7 +4,7 @@ import type { Call } from '../kernel/abi.js';
 import type { AdditionOf, Inclusion } from '../format.js';
 import { form, Malformed, need, Refusal } from '../refusal.js';
 import type { Row } from '../release.js';
-import type { Session } from '../session.js';
+import type { BlockName, Session } from '../session.js';
 import type { Head, Records } from '../statement/steps.js';
 import { items, MissingNode, Nodes, rlp, rlpList, str, uint, type Rlp } from './trie.js';
 
@@ -98,6 +98,9 @@ export const EVENT = {
   ledger: topic('IntentLedgerHeaders(bytes32,uint64,bytes32,uint64,bytes32)'),
   executed: topic('Executed(bytes32,bytes32,address)'),
   control: topic('ControlApplied(bytes32,bytes32,address,bytes32)'),
+  created: topic('KernelCreated(string,string,bytes32,bytes32)'),
+  added: topic('VerifierAdded(address,bytes32)'),
+  removed: topic('VerifierRemoved(address)'),
 };
 
 /** The first IntentProven of this anchor for this hash, and the IntentLedgerHeaders that follows only the first one. */
@@ -114,7 +117,9 @@ export function firstProof(event: Inclusion, anchor: Hex, txHash: Hex, chain: bi
 }
 
 /** h is D or a block before it, if its number is true. */
-export const isBy = (h: Header, D: Header): boolean => h.number < D.number || h.hash === D.hash;
+export const isBy = (h: BlockName, D: BlockName): boolean => h.number < D.number || h.hash === D.hash;
+/** h comes after D and not after W, if its number is true. */
+export const isLater = (h: BlockName, D: BlockName, W: BlockName): boolean => (D.number < h.number && h.number < W.number) || (h.hash === W.hash && W.hash !== D.hash);
 
 /** Accounts and slots under one state root. */
 export class State {

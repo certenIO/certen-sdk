@@ -4,7 +4,7 @@ import { canonical } from '../../src/zk/json.js';
 import { need, Refusal } from '../../src/zk/refusal.js';
 import { checkLeg, checkProof, claimedRow } from '../../src/zk/leg.js';
 import { checkReleaseList } from '../../src/zk/release.js';
-import { verifyRun, type Options } from '../../src/zk/run.js';
+import { verifyZkev, type Options } from '../../src/zk/run.js';
 import { Session } from '../../src/zk/session.js';
 import type { Prove } from '../../src/zk/statement/steps.js';
 import { decodeTransaction } from '../../src/zk/statement/transaction.js';
@@ -21,7 +21,7 @@ export function runCases(load: (path: string) => any, prove: Prove): Case[] {
   const run = (): any => base('executed-7c69d584');
   const foreign = (): any => base('executed-verifier-not-in-release-synthetic');
   const ask = (core: any, o: Options = {}, additions: any[] | null = null, segments: any = []): any =>
-    verifyRun(canonical(additions === null ? core : { additions, core, format: 'zkev-file/1', segments }), core === null || core.release?.id === published().releases[0]!.id ? published() : forTests(), { prove, ...o });
+    verifyZkev(canonical(additions === null ? core : { additions, core, format: 'zkev-file/1', segments }), core === null || core.release?.id === published().releases[0]!.id ? published() : forTests(), { prove, ...o });
   const out: Case[] = [];
   const add = (name: string, want: unknown, f: () => unknown): void => void out.push({ name, want, got: () => said(f) });
   const named = (core: any, additions: any[] | null = null, segments: any = []) => (): unknown => {
@@ -37,7 +37,7 @@ export function runCases(load: (path: string) => any, prove: Prove): Case[] {
   const bare = 'block_authentication unverifiable block_authentication';
   add('the checks of a direct call', [...good, bare, bare], () => checks(ask(run())));
   add('the checks of a leg without a proof', ['format', 'release', 'intent', 'kernel', 'block', 'kernel_call', 'outcome', 'authorization'].map((x) => x + ' ok null'), () => checks(ask(foreign(), trusting(foreign()))));
-  add('the same without prove: the real check of both proofs', 'block_authentication', () => verifyRun(canonical(run()), published()).reason);
+  add('the same without prove: the real check of both proofs', 'block_authentication', () => verifyZkev(canonical(run()), published()).reason);
   add('verified', ['verified', null, null, true, 'caller'], () => { const r = ask(run(), trusting(run())); return [r.verdict, r.reason, r.detail, r.intentProven, r.block.basis]; });
   add('nothing proven', ['verified', false], () => { const r = ask(foreign(), trusting(foreign())); return [r.verdict, r.intentProven]; });
   add('what is missing is said in words', true, () => ask(run()).detail.includes('the deciding block'));
@@ -70,7 +70,7 @@ export function runCases(load: (path: string) => any, prove: Prove): Case[] {
     const list = load('test/fixtures/zk/release-lists/effect-asserter.json');
     const c = base('executed-cfdc0555');
     c.release.sha256 = sha256(canonical(list.releases.find((x: any) => x.id === c.release.id)));
-    const r = verifyRun(canonical(c), checkReleaseList(list), { prove, ...trusting(c) });
+    const r = verifyZkev(canonical(c), checkReleaseList(list), { prove, ...trusting(c) });
     return [checks(r).at(-1), r.outcome, r.effects];
   });
   add('the words of a refusal', ['a', 'a: b', 'a'], () => [new Refusal('a').message, new Refusal('a', 'b').message, (() => { try { need(false, 'a'); } catch (e) { return (e as Error).message; } return ''; })()]);
@@ -86,7 +86,7 @@ export function runCases(load: (path: string) => any, prove: Prove): Case[] {
     ['a list as segment', run(), [], [['0x01']]], ['a number as segment', run(), [], [1]], ['a text as segment', run(), [], ['x']], ['null as addition', run(), [null], []], ['a text as addition', run(), ['x'], []], ['an addition without a kind', run(), [{}], []], ['a segment twice', run(), [], ['0x01', '0x01']]] as [string, any, any, any][]) {
     add('a container: ' + name, 'refused format', named(core, additions, segments));
   }
-  add('a container with a key more', 'refused format', () => { const r = verifyRun(canonical({ additions: [], core: run(), format: 'zkev-file/1', more: 1, segments: [] }), published()); return `${r.verdict} ${r.reason}`; });
+  add('a container with a key more', 'refused format', () => { const r = verifyZkev(canonical({ additions: [], core: run(), format: 'zkev-file/1', more: 1, segments: [] }), published()); return `${r.verdict} ${r.reason}`; });
   const control = (header: Hex, index: number, logIndex: number): any => ({ event: { header, index, logIndex, nodes: [] }, format: 'zkev-add/1', kind: 'control' });
   const hop = (from: string, to: string): any => ({ format: 'zkev-add/1', from, kind: 'hop', steps: [], to });
   const inOrder: [string, any, any, string][] = [
@@ -187,7 +187,7 @@ export function runCases(load: (path: string) => any, prove: Prove): Case[] {
     const f = checkLeg(c, c.release.id === published().releases[0]!.id ? published() : forTests(), S);
     const leg = { ...f.leg, notAfter: notAfter ?? f.leg.notAfter };
     const place = ran ? c.outcome.event : null;
-    const heads = checkProof(c, { ...f, leg }, claimedRow(c, f)!, readHeader(c.outcome.block, 'x'), place, { segments: new Map(), given: new Set(), records: [], hops: [] }, S, prove);
+    const { heads } = checkProof(c, { ...f, leg }, claimedRow(c, f)!, readHeader(c.outcome.block, 'x'), place, { segments: new Map(), given: new Set(), records: [], hops: [] }, S, prove);
     return heads instanceof Map;
   };
   add('the proof of a leg that did not run, in its deciding block', true, alone(base('not-executed-proven-in-the-block-cfdc0555').core, false));
@@ -218,7 +218,7 @@ export function runCases(load: (path: string) => any, prove: Prove): Case[] {
   add('a proven run with another payload', 'refused leaf_mismatch', payload(run(), lastOne(Uint8Array.of(1))));
   add('a proven run with a payload of 64 bytes', 'refused item_64_bytes', payload(run(), lastOne(new Uint8Array(64))));
   add('a run without a proof: nobody opened the payloads', 'refused executed_log', payload(foreign(), lastOne(new Uint8Array(64))));
-  add('a proven leg that did not run', 'NotThisOutcome', payload(base('not-executed-window-cfdc0555').core, lastOne(new Uint8Array(64))));
+  add('a proven leg that did not run, with another payload than the one that was proven', 'refused intent_proven_log', payload(base('not-executed-window-cfdc0555').core, lastOne(new Uint8Array(64))));
   add('an item too many', 'refused index_invalid', payload(run(), (items) => [...items, Uint8Array.of(1)]));
   return out;
 }

@@ -1,17 +1,17 @@
-/**
- * The verdict on one zkev/1 file of a leg that ran (ZKEV1 1.1, 2, 7.3, 8, 9.1). A file of a leg that did not run is judged up to its outcome: what can be
- * refused before it is refused here, and for the rest there is no answer (NotThisOutcome), never `verified`. Not exported by the package.
- */
-import { hex, sha256, tail20, unhex, type Hex } from './bytes.js';
+/** The verdict on one zkev/1 file (ZKEV1 1.1, 2, 7.3, 7.4, 8, 9): of a leg that ran, or of one that did not and no longer can. */
+import { hex, sha256, tail20, unhex, ZERO, type Hex } from './bytes.js';
 import { ADDITION, ADDITION_KINDS, CORE, isHex, type Addition, type AdditionOf, type Core } from './format.js';
 import { verifyBothStacks } from './groth16/index.js';
 import { canonical, parse, sized } from './json.js';
 import { isKernelCall } from './kernel/abi.js';
+import { accountId } from './kernel/address.js';
 import { checkAccumulateReceipt, checkLeg, checkProof, claimedRow, type LegFacts } from './leg.js';
 import { need, Refusal } from './refusal.js';
 import { inForce, type ReleaseList } from './release.js';
 import { Session, type Check } from './session.js';
 import type { Prove } from './statement/steps.js';
+import { allOurs, born, checkEnds, checkReason, checkTimes, replay, type Dead, type Member, type Reason } from './outcome/history.js';
+import { checkAfter, checkAnchored, checkControls, checkCreated, checkHistory, checkRecords, checkUnused, kernelCode, openView, shownMembers, type View } from './outcome/view.js';
 import { EVENT, included, ofChain, readHeader, RecordsFile, type Header } from './target/block.js';
 
 /** What a finality module says: the proof holds, it does not, or this verifier has no rule or no pins for such a proof. */
@@ -36,7 +36,7 @@ export interface Verdict {
   /** null: nobody can say, as long as one block of the answer may be made up */
   intentProven: boolean | null;
   actionKey: { chainId: string; kernel: Hex; kind: number; legIndex: number; txHash: Hex } | null;
-  outcome: { authorization: string; block: { hash: Hex; number: string; timestamp: string }; leaf: Hex; reason: null; status: 'executed'; transaction: Hex } | null;
+  outcome: { authorization: string; block: { hash: Hex; number: string; timestamp: string }; leaf: Hex; reason: Reason | null; status: 'executed' | 'not_executed'; /** the transaction in which it ran */ transaction: Hex | null } | null;
   effects: { declaration: null; verdict: string; which: never[]; why: null } | null;
   block: { basis: Basis; level: number };
   blocks: { role: string; number: string; hash: Hex; basis: Basis; level: number }[];
@@ -44,9 +44,6 @@ export interface Verdict {
   trust: string[];
   notShown: string[];
 }
-
-/** The file is about a leg that did not run, and nothing before its outcome is wrong. */
-export class NotThisOutcome extends Error {}
 
 interface Files { control: AdditionOf<'control'>[]; finality: AdditionOf<'finality'>[]; hop: AdditionOf<'hop'>[]; records: AdditionOf<'records'>[]; state: AdditionOf<'state'>[] }
 
@@ -102,19 +99,12 @@ function orderKey(a: Addition): string {
   return [a.kind, ...place].join(' ');
 }
 
-/** 9.3, for a leg that ran: each file is read, so that a broken one is refused by its own name, and then no element of the core asks for it. */
-function refuseControls(files: readonly AdditionOf<'control'>[], f: LegFacts): void {
-  for (const x of files) {
-    const { log, transaction } = included(x.event, 'the receipt of a CONTROL');
-    need(log.address === f.leg.kernel && log.topics.length === 3 && log.topics[0] === EVENT.control, 'control_receipt', 'not this event of this kernel');
-    ofChain(transaction, f.chain, 'the receipt of a CONTROL');
-  }
-  need(files.length === 0, 'control_receipt', 'a file that no CONTROL in the core asks for');
-}
-
 /** 7.3. -> the adapter that the kernel names, and the hash of the transaction */
-function checkRun(core: Core, f: LegFacts, D: Header, S: Session): { adapter: Hex; transaction: Hex } {
-  const { event, block } = core.outcome;
+function checkRun(core: Core, controls: Files['control'], f: LegFacts, D: Header, S: Session): { adapter: Hex; transaction: Hex } {
+  const { event, block, reason, epochs, afterRun } = core.outcome;
+  need(reason === null && epochs.length === 0 && afterRun === null, 'outcome_form', 'executed');
+  need(core.authorization.status !== 'not_proven_on_chain', 'authorization_status', 'a verifier accepted a leg that ran');
+  checkControls(controls, [], f, true, S);
   need(event!.header === block, 'event_block');
   const { log, transaction } = included(event!, 'the run');
   need(log.address === f.leg.kernel, 'executed_log', 'address');
@@ -126,7 +116,35 @@ function checkRun(core: Core, f: LegFacts, D: Header, S: Session): { adapter: He
   const adapter = tail20(log.topics[2]!);
   need(f.rows.some((r) => r.adapter === adapter) === (core.authorization.status === 'proven_on_chain'), 'authorization_status', `the leg ran through ${adapter}`);
   S.ok('kernel_call', isKernelCall(transaction, f.leg.kernel, f.leg.kind) ? 'direct' : 'wrapped');
+  S.trust.add('checked_by_contract');
   return { adapter, transaction: transaction.hash };
+}
+
+/** 7.4. -> the states that show it, and the verifiers of the kernel during the leg's epoch, or else at D */
+function checkNotRun(core: Core, files: Files, f: LegFacts, D: Header, parent: Header, ours: readonly Member[], S: Session): { views: View[]; chosen: readonly Member[] } {
+  const { outcome: out, kernel: k } = core;
+  const { reason } = out;
+  need(reason !== null, 'outcome_form', 'not executed');
+  need(out.afterRun === null || f.leg.afterTx !== ZERO, 'outcome_form', 'afterRun without afterTx');
+  if (files.state.length === 0) S.unverifiable('state', 'state', 'the file holds no state proof, so nothing shows that the leg did not run');
+  const views = files.state.map((x) => openView(x, D, S));
+  const dead: Dead = { chain: f.chain, leg: f.leg, time: BigInt(core.leg.time), D, parentTime: parent.timestamp, reason, afterRan: out.afterRun !== null };
+  checkTimes(dead);
+  const launch = k.launchVerifiers.slice(0, k.launchCodeHashes.length).map((x, i): Member => [x, k.launchCodeHashes[i]!]);
+  const { life, steps } = replay(out.epochs, born(launch, checkCreated(out.created!, f, D, S)), null, D, S);
+  const code = kernelCode(f, [accountId(k.principalUrl), accountId(k.controlUrl)]);
+  const at = views.map((v) => {
+    const x = checkHistory(v, life, code, f, D, S);
+    if (!allOurs(shownMembers(x.kernel), ours)) S.trust.add('kernel_other_verifiers');
+    return { v, ...x };
+  });
+  const leaves = checkControls(files.control, [...steps, ...at.flatMap((x) => x.steps)], f, views.length > 0, S);
+  for (const x of at) checkUnused(x.v, x.kernel, f, leaves, S);
+  checkAfter(out, views, f, D, S);
+  need(D.timestamp >= dead.time, 'before_leg', 'the deciding block is older than the leg');
+  checkReason(dead, life);
+  for (const v of views) checkEnds(v.ends, dead, life, S);
+  return { views, chosen: life.sets.at(life.epochs.indexOf(f.leg.epoch))! };
 }
 
 /** 9.1 and 1.1: what speaks for each block that the answer rests on. */
@@ -162,7 +180,7 @@ function checkBlocks(additions: readonly AdditionOf<'finality'>[], chain: string
 const ONLY_WEAKER = ['block_authentication', 'finality_not_judged', 'finality_level', 'authority', 'not_proven'];
 
 /** list: what checkReleaseList let through. */
-export function verifyRun(raw: Uint8Array, list: ReleaseList, o: Options = {}): Verdict {
+export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}): Verdict {
   const S = new Session();
   const prove = o.prove ?? verifyBothStacks;
   let evidence: Uint8Array | null = null;
@@ -181,34 +199,42 @@ export function verifyRun(raw: Uint8Array, list: ReleaseList, o: Options = {}): 
     need((out.parent === null) === ran, 'outcome_form', 'parent');
     need((out.created === null) === ran, 'outcome_form', 'created');
     need((out.event === null) !== ran, 'outcome_form', 'event');
-    if (!ran) need(readHeader(out.parent!, 'outcome.parent').hash === D.parent, 'parent_link');
+    const parent = ran ? null : readHeader(out.parent!, 'outcome.parent');
+    need(parent === null || parent.hash === D.parent, 'parent_link');
     const force = inForce(list.releases, D.timestamp);
     need(force.id === f.release.id, 'release_not_in_force', `in force: ${force.id}`);
     S.ok('block', `number ${D.number}`);
-    if (!ran) throw new NotThisOutcome('this function judges legs that ran');
 
-    need(out.reason === null && out.epochs.length === 0 && out.afterRun === null, 'outcome_form', 'executed');
-    need(auth.status !== 'not_proven_on_chain', 'authorization_status', 'a verifier accepted a leg that ran');
-    refuseControls(files.control, f);
-    const run = checkRun(core, f, D, S);
-    S.trust.add('checked_by_contract');
-    S.ok('outcome', 'executed');
+    const ours = f.rows.map((r): Member => [r.adapter, r.adapterCodeHash]);
+    const run = parent === null ? checkRun(core, files.control, f, D, S) : null;
+    const { views, chosen } = parent === null ? { views: [], chosen: ours } : checkNotRun(core, files, f, D, parent, ours, S);
+    S.ok('outcome', run === null ? `not executed: ${out.reason}` : 'executed');
 
     if (auth.status === 'proven_on_chain') S.trust.add('proof_systems');
     const row = claimedRow(core, f);
+    need(run === null || row === null || run.adapter === row.adapter, 'canonical_choice', 'the leg ran through another adapter of the release');
+    const trusted = f.rows.filter((r) => chosen.some((x) => x[0] === r.adapter && x[1] === r.adapterCodeHash));
+    for (const v of views) checkRecords(v, auth.adapter, trusted, f, S);
     if (row !== null) {
-      need(run.adapter === row.adapter, 'canonical_choice', 'the leg ran through another adapter of the release');
+      need(trusted.includes(row), 'authorization_status', 'the kernel did not trust this adapter');
       const records = files.records.map((x) => new RecordsFile(x, S));
       const given = { segments: new Map([...(o.segments ?? []), ...segments]), given: new Set(segments.keys()), records, hops: files.hop };
-      checkProof(core, f, row, D, out.event!, given, S, prove);
+      const proof = checkProof(core, f, row, D, out.event, given, S, prove);
+      for (const v of views) checkAnchored(v, proof, row, f, S);
     } else {
+      const unknown = auth.status === 'verifier_not_in_release';
+      need(run !== null || unknown !== allOurs(chosen, ours), 'authorization_status', 'the verifier set says otherwise');
       checkAccumulateReceipt(auth.accumulateReceipt!, f.intent.hash);
       need(files.records.length === 0 && files.hop.length === 0 && segments.size === 0, 'step_not_needed', 'records, hops or segments for a leg without steps');
-      for (const x of ['accumulate_not_proven', 'leg_time_unproven', 'verifier_not_in_release']) S.notShown.add(x);
-      S.ok('authorization', "not judged: the kernel's verifier is not in this release");
+      for (const x of ['accumulate_not_proven', 'leg_time_unproven', ...(unknown ? ['verifier_not_in_release'] : [])]) S.notShown.add(x);
+      S.ok('authorization', unknown ? "not judged: the kernel's verifier is not in this release" : 'not proven on this chain at or before the deciding block');
+    }
+    for (const v of views) {
+      need(!v.whole || v.state.nodes.allUsed, 'node_unused', 'state');
+      S.ok('state', `at block ${v.W.number}`);
     }
     // then nothing is told, so the answer below never says "no effect" for such a release
-    if (f.release.effectAsserter !== null) S.unverifiable('effects', 'effects_format', 'this version cannot read effect declarations');
+    if (ran && f.release.effectAsserter !== null) S.unverifiable('effects', 'effects_format', 'this version cannot read effect declarations');
     const blocks = checkBlocks(files.finality, ref.chainId, o, S);
     if (blocks.some((b) => b.basis === 'caller')) S.trust.add('block_from_caller');
     const level = Math.min(...blocks.map((b) => b.level));
@@ -223,8 +249,8 @@ export function verifyRun(raw: Uint8Array, list: ReleaseList, o: Options = {}): 
     if (first !== undefined) [verdict, reason, detail] = ['unverifiable', first.reason, first.detail];
     facts = {
       actionKey: { chainId: ref.chainId, kernel: ref.kernel, kind: ref.kind, legIndex: ref.legIndex, txHash: ref.txHash }, blocks,
-      effects: { declaration: null, verdict: 'no_effect_declared', which: [], why: null },
-      outcome: { authorization: auth.status, block: { hash: D.hash, number: String(D.number), timestamp: String(D.timestamp) }, leaf: f.leaf, reason: null, status: 'executed', transaction: run.transaction },
+      effects: { declaration: null, verdict: ran ? 'no_effect_declared' : 'not_executed', which: [], why: null },
+      outcome: { authorization: auth.status, block: { hash: D.hash, number: String(D.number), timestamp: String(D.timestamp) }, leaf: f.leaf, reason: out.reason, status: out.status, transaction: run && run.transaction },
     };
   } catch (e) {
     if (!(e instanceof Refusal)) throw e;
