@@ -459,7 +459,15 @@ export class CertenClient {
         const status = error.response?.status ?? 0;
         // A non-JSON error body (an edge 502, an HTML error page) leaves `data` as a string, so
         // `data?.code` is undefined — fall back to the status map rather than to UNKNOWN_ERROR.
-        const body = error.response?.data;
+        // A request for bytes (`responseType: 'arraybuffer'`) gets its error body as bytes too: read them as the JSON they are, or the gateway's
+        // code and an older gateway's unmatched route would be lost.
+        const raw: unknown = error.response?.data;
+        let body = error.response?.data as { error?: string; code?: string } | string | undefined;
+        if (raw instanceof ArrayBuffer || ArrayBuffer.isView(raw)) {
+          const bytes = raw instanceof ArrayBuffer ? new Uint8Array(raw) : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+          const text = new TextDecoder().decode(bytes);
+          try { body = JSON.parse(text) as { error?: string; code?: string }; } catch { body = text; }
+        }
         const sentCode = typeof body === 'object' && body !== null ? body.code : undefined;
 
         // "This gateway has no such endpoint" and "that thing does not exist" are both 404s, and

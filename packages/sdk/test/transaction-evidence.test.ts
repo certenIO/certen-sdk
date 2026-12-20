@@ -39,4 +39,11 @@ describe('kernel payments in the SDK', () => {
     await expect(c.transaction.evidenceFile(ID, SHA)).rejects.toMatchObject({ code: 'EVIDENCE_HASH_MISMATCH' });
     await expect(c.transaction.evidenceFile(ID, 'nothex')).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
   });
+  it('a refusal of a file keeps the gateway\'s code and message, and an older gateway is named as such (review M3-2 S-1)', async () => {
+    const c = await client((p) => (p.startsWith('/v1/transaction/old')
+      ? [404, 'application/json', { statusCode: 404, message: `Route GET:${p} not found` }]
+      : [404, 'application/json', { error: 'This transaction has no such evidence', code: 'KERNEL_EVIDENCE_NOT_FOUND' }]));
+    await expect(c.transaction.evidenceFile(ID, SHA)).rejects.toMatchObject({ code: 'KERNEL_EVIDENCE_NOT_FOUND', message: expect.stringContaining('no such evidence') });
+    await expect(c.transaction.evidenceFile('old', SHA)).rejects.toMatchObject({ code: 'ENDPOINT_NOT_ON_GATEWAY' });
+  });
 });
