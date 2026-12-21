@@ -14,7 +14,7 @@ export { CertenAgent, ed25519Signer } from './agent.js';
 export type { AgentSigner, CertenAgentState, ProvisionParams } from './agent.js';
 
 export {
-  CertenSigningDataError, checkIntentSigning, checkCosigning, checkGovernanceSigning, inspectSigningData, kernelChainsFromIntent, legsFromIntent, toBaseUnits,
+  CertenSigningDataError, checkIntentSigning, checkCosigning, checkGovernanceSigning, inspectSigningData, kernelChainsFromIntent, kernelOrderFromIntent, legsFromIntent, toBaseUnits,
   SIGNING_DATA_MISMATCH, SIGNING_DATA_ABSENT, SIGNING_VERIFIER_UNAVAILABLE, SIGNING_EXPECTATION_UNAVAILABLE,
 } from './signing-check.js';
 export type { SigningSummary, ExpectedLeg, ExpectedOperation, Expectation } from './signing-check.js';
@@ -23,6 +23,11 @@ export type { BeforeSign } from './resources/execute.js';
 export { writeKernelIntent, checkKernelSigningData } from './kernel/write.js';
 export type { KernelAccount, RegisterKernelAccountParams } from './resources/kernel-accounts.js';
 export { matchKernelPayment } from './kernel/signing.js';
+// The order of the legs on several chains (C06-A8): the header's metadata, kept by CERTEN's relayer (serviced, not enforced).
+export {
+  KERNEL_ORDER_TEXT, KERNEL_ORDER_GUARANTEE, KERNEL_ORDER_SENTENCE, KERNEL_ORDER_DEFAULT_LEG_S, KERNEL_ORDER_NOT_UNDERSTOOD,
+  kernelOrderMetadata, kernelOrderOf, kernelOrderedEnds, describeKernelOrder, kernelOrderProblem, type KernelLegOrder,
+} from './kernel/order.js';
 export type { KernelPaymentChain, KernelPaymentRequest } from './kernel/signing.js';
 export type { KernelWriteResult } from './kernel/write.js';
 // Kernel data accounts created with their OWN authority (verifier A's OWN_AUTHORITY), signed through the governance route. See kernel/setup.ts.

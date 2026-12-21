@@ -34,6 +34,7 @@ import {
   type KernelMidnightPayload, type KernelMidnightRecord,
 } from './midnight.js';
 import type { KernelMidnightReader } from './midnight-state.js';
+import { KERNEL_ORDER_DEFAULT_LEG_S, kernelOrderMetadata, kernelOrderOf, kernelOrderProblem, kernelOrderedEnds, type KernelLegOrder } from './order.js';
 
 /** Default `minGas` when the caller sets none (INTENT_WIRE section 5). */
 export const KERNEL_DEFAULT_MIN_GAS = 50_000n;
@@ -115,6 +116,14 @@ export interface BuildKernelIntentParams {
   writeToState?: boolean;
   /** Header metadata (free, not read by validators). */
   metadata?: Hex;
+  /**
+   * An order of the legs on several chains (kernel/order.ts): written as the header's metadata, so it takes no `metadata` of its own. A leg that
+   * sets no notAfter ends the time of the legs after it before notAfter (`orderLegSeconds`, each 7200 s when absent). CERTEN's relayer keeps it:
+   * `serviced`, not enforced.
+   */
+  order?: KernelLegOrder;
+  /** Seconds each leg takes, for the windows of an order. */
+  orderLegSeconds?: number[];
   /**
    * Header fields the caller wants on the transaction. Only `principal` (equal to the account), `memo` (equal to CERTEN_KERNEL_V1) and
    * `metadata` are accepted; any other field (expire, holdUntil, authorities, additionalAuthorities, hashLock, ...) is refused (D-2).
@@ -264,7 +273,8 @@ function windowOf(leg: KernelLegInput, p: BuildKernelIntentParams, now: number, 
 }
 
 /** Build a kernel intent. See the file comment for everything it refuses. */
-export async function buildKernelIntent(p: BuildKernelIntentParams): Promise<KernelIntent> {
+export async function buildKernelIntent(params: BuildKernelIntentParams): Promise<KernelIntent> {
+  let p = params;
   const account = checkKernelUrl(p.principalOrControlUrl);
   checkKernelHeaderFields(p.header, account);
   if (!Array.isArray(p.legs) || p.legs.length === 0) fail(KERNEL_ERROR_CODES.build, 'at least one leg');
@@ -273,7 +283,16 @@ export async function buildKernelIntent(p: BuildKernelIntentParams): Promise<Ker
   if (onMidnight.includes(true) && typeof p.midnight?.kernel !== 'function') fail(KERNEL_ERROR_CODES.build, 'midnight must provide kernel, to read the kernel of a leg on a Midnight network');
   const now = p.now ?? Math.floor(Date.now() / 1000);
   const writeToState = p.writeToState === true;
+  if (p.order !== undefined) {
+    if (p.order !== 'stop' && p.order !== 'continue') fail(KERNEL_ERROR_CODES.build, 'order is stop or continue');
+    if (p.metadata !== undefined || p.header?.metadata !== undefined) fail(KERNEL_ERROR_CODES.build, 'an order is the header\'s metadata; give no metadata with it');
+    const seconds = p.orderLegSeconds ?? p.legs.map(() => KERNEL_ORDER_DEFAULT_LEG_S);
+    if (seconds.length !== p.legs.length) fail(KERNEL_ERROR_CODES.build, 'orderLegSeconds names one time for each leg');
+    const ends = kernelOrderedEnds(Number(p.notAfter ?? now + KERNEL_DEFAULT_WINDOW_AHEAD_S), now, seconds);
+    p = { ...p, metadata: kernelOrderMetadata(p.order), legs: p.legs.map((leg, i) => (leg.notAfter === undefined ? { ...leg, notAfter: ends[i] } : leg)) };
+  }
   const metadata = p.metadata ?? (p.header?.metadata as Hex | undefined);
+  const order = kernelOrderOf(metadata);
 
   // 1. payloads, windows, kinds: everything that needs no chain.
   const drafts = p.legs.map((leg, i) => {
@@ -306,6 +325,11 @@ export async function buildKernelIntent(p: BuildKernelIntentParams): Promise<Ker
     const payload = encodeKernelControl(ops, salt);
     return { chainId, kernel, kind: KERNEL_KIND_CONTROL as KernelKind, payload, ops, salt, afterTx, ...win };
   });
+
+  if (order && drafts.length > 1) {
+    const problem = kernelOrderProblem(drafts);
+    if (problem) fail(KERNEL_ERROR_CODES.window, `the legs have an order, and ${problem}`, { rule: 'leg_order' });
+  }
 
   // 2. the chains: code, then epoch, immediately before the index.
   const epochs: Hex[] = [];

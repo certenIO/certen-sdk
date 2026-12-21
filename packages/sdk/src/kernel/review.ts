@@ -33,13 +33,16 @@ import {
 import { KERNEL_MIDNIGHT_MAX_SHIELDED, type KernelMidnightPayload } from './midnight.js';
 import { decodeKernelIntent, type KernelIntent, type KernelIntentCall } from './build.js';
 import { kernelOwnAuthorityProblem } from './lightclient.js';
+import { describeKernelOrder, kernelOrderOf, kernelOrderProblem, type KernelLegOrder } from './order.js';
+import { chainInfo } from '../chains.js';
 import { keccak256 } from '../execution-proof.js';
 import { bytesToHex, utf8 } from '../bytes.js';
 import { CertenError } from '../errors.js';
 
 export type KernelReviewRule =
   | 'control_change' | 'verifier_not_released' | 'release_list_missing' | 'call_defaults' | 'control_pending' | 'moment_sensitive'
-  | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules' | 'account_busy' | 'own_authority' | 'shielded_amount';
+  | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules' | 'account_busy' | 'own_authority' | 'shielded_amount'
+  | 'leg_order';
 
 export interface KernelReviewFinding {
   rule: KernelReviewRule;
@@ -194,6 +197,16 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
   } catch (e) {
     out.push({ rule: 'index_rules', level: 'refuse', message: e instanceof Error ? e.message : String(e) });
     return out;
+  }
+  // leg_order (C06-A8): the order in the header's metadata, in words, for whoever signs; or why no relayer would run it.
+  let order: KernelLegOrder | null = null;
+  try { order = kernelOrderOf(header.metadata as string | undefined); } catch (e) {
+    out.push({ rule: 'leg_order', level: 'refuse', message: e instanceof Error ? e.message : String(e) });
+  }
+  if (order) {
+    const problem = it.legs.length > 1 ? kernelOrderProblem(it.legs) : null;
+    if (problem) out.push({ rule: 'leg_order', level: 'refuse', message: `the legs have an order, and ${problem}` });
+    else out.push({ rule: 'leg_order', level: 'warn', message: describeKernelOrder(order, it.legs.map((l) => chainInfo(Number(l.chainId))?.slug ?? `chain ${l.chainId}`)) });
   }
   // account_busy: the validators judge D-7 from the account as they read it after the fact; a write sharing its block with
   // another, or followed by an authority change before they read it, is refused and lost (validator kernel/v1-intents).

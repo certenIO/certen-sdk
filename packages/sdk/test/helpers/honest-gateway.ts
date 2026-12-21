@@ -81,7 +81,7 @@ export async function honestIntent(
 export function honestGovernance(
   op: any,
   adiUrl: string,
-  opts: { id?: string; publicKey?: string; keyPage?: string; status?: string } = {},
+  opts: { id?: string; publicKey?: string; keyPage?: string; status?: string; /** hex: the header's metadata */ headerMetadata?: string } = {},
 ) {
   let principal = `${adiUrl}/book/1`;
   let body: Record<string, unknown>;
@@ -97,7 +97,7 @@ export function honestGovernance(
     default: throw new Error(`honestGovernance: no recipe for ${op.type}`);
   }
   const metadata = { type: 'ed25519', public_key: opts.publicKey ?? '11'.repeat(32), signer: opts.keyPage ?? `${adiUrl}/book/1`, signer_version: 1, timestamp_us: 1790000000000000 };
-  const transaction = { header: { principal }, body };
+  const transaction = { header: { principal, ...(opts.headerMetadata ? { metadata: opts.headerMetadata } : {}) }, body };
   const r = reconstructSigning(transaction, metadata);
   return {
     status: 201,
