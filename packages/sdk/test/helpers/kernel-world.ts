@@ -47,6 +47,8 @@ export class World {
   /** A gateway that changes what it was asked for. */
   tamper?: (principal: string, body: any) => { principal: string; body: any };
   sponsors: string[] | undefined = [hashOf(sponsor.publicKey)];
+  /** Books whose holders sign elsewhere and agree to every transaction: their vote is taken as given. */
+  others = new Set<string>();
   private prepared = new Map<string, any>();
   private server?: Server;
   url = '';
@@ -69,6 +71,7 @@ export class World {
 
   // ── Accumulate ──
   private voted(tx: { votes: Map<string, Set<string>> }, book: string): boolean {
+    if (this.others.has(book)) return true;
     const n = this.accounts[book]?.pageCount ?? 0;
     return Array.from({ length: n }, (_, i) => this.accounts[`${book}/${i + 1}`]).some((p) => {
       const on = new Set(p.keys.map((k: any) => k.publicKeyHash));

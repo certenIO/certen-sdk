@@ -26,7 +26,7 @@ import { kernelFail, kernelUrlProblem } from './wire.js';
 import { KERNEL_AUTHORITY_REFUSED, checkKernelAuthorityOperations, kernelNetworkHostProblem, kernelOwnAuthorityProblem } from './lightclient.js';
 import {
   KERNEL_CONTROL_BOOK_DIFFERS, KERNEL_CONTROL_BOOK_SHARED, KERNEL_CONTROL_SIGNERS_MISSING, KERNEL_SETUP_WAITING, KERNEL_SPONSOR_KEYS_UNKNOWN,
-  kernelControlProblem, keyHashOf, planKernelControl, plannedSigners, type KernelControlPlan, type KernelSigner, type Signers,
+  kernelControlProblem, keyHashOf, planKernelControl, plannedSigners, type ControlPage, type KernelControlPlan, type KernelSigner, type Signers,
 } from './control.js';
 import { accumulateNode, pageOf, type AccumulateNode } from './node.js';
 import { act, pause, there, type Party, type Run, type Signed } from './setup-steps.js';
@@ -166,6 +166,8 @@ const run = (client: CertenClient, identity: string, page: string, p: Pick<Kerne
 
 type OwnBooks = { url: string; disabled: boolean }[];
 const enabled = (own: OwnBooks): string[] => own.filter((b) => !b.disabled).map((b) => b.url);
+/** Every authority, disabled ones too: who may sign is judged over all of them, as the gateway's judge does, since a disabled one can be enabled again. */
+const every = (own: OwnBooks): string[] => own.map((b) => b.url);
 
 /** The node to read, and the sponsor's keys. */
 async function network(client: CertenClient, p: Pick<KernelSetupParams, 'accumulateRpc' | 'sponsorKeyHashes' | 'fetch'>): Promise<{ node: AccumulateNode; sponsors: string[] }> {
@@ -202,6 +204,24 @@ function controlParty(c: KernelControlPlan, signers: readonly KernelSigner[] = [
   return { page: c.page, signers: signers.slice(0, c.threshold) };
 }
 
+/**
+ * The control book as it is: null while it is not there, else the one named key it was made with (`only`) or all the named keys and the threshold
+ * (`whole`). Anything else there under that name is refused by name; setupKernelAccounts and kernelSetupSteps both look through this.
+ */
+async function lookControlBook(node: AccumulateNode, c: KernelControlPlan): Promise<{ page: ControlPage; only: string | null; whole: boolean } | null> {
+  const book = await node.account(c.book);
+  const a = book?.type === 'keyBook' ? await node.account(c.page) : book;
+  if (book === null || a === null) return null;                                               // both come in one block; a node may show one first
+  const page = pageOf(c.page, a);
+  const governs = (book.authorities ?? []).map((x) => String(x.url).toLowerCase().replace(/\/+$/, ''));
+  const only = page.keys.length === 1 && page.entries?.length === 1 && page.need === 1 && c.keyHashes.includes(page.keys[0]!) ? page.keys[0]! : null;
+  const whole = page.need === c.threshold && page.keys.length === c.keyHashes.length && page.entries?.length === c.keyHashes.length && c.keyHashes.every((k) => page.keys.includes(k));
+  if (book.type !== 'keyBook' || page.delegates.length > 0 || page.barred || Number(book.pageCount ?? 1) !== 1 || governs.length !== 1 || governs[0] !== c.book || !(only || whole)) {
+    return kernelFail(KERNEL_CONTROL_BOOK_DIFFERS, `${c.book} is there and is not the control book you named: it must be governed by itself alone, may change its keys, and hold exactly the named keys, ${c.threshold} of which must sign. Name another book, or the keys and the threshold it has.`);
+  }
+  return { page, only, whole };
+}
+
 /** The control book, whole: made if it is not there, its keys and threshold set if that is still to do, and with credits to sign. */
 async function controlBook(r: Run, node: AccumulateNode, c: KernelControlPlan, by: Party): Promise<void> {
   const make = async (first: string): Promise<string | undefined> => {
@@ -211,19 +231,7 @@ async function controlBook(r: Run, node: AccumulateNode, c: KernelControlPlan, b
       throw e;
     }
   };
-  const look = async () => {
-    const book = await node.account(c.book);
-    const a = book?.type === 'keyBook' ? await node.account(c.page) : book;
-    if (book === null || a === null) return null;                                               // both come in one block; a node may show one first
-    const page = pageOf(c.page, a);
-    const governs = (book.authorities ?? []).map((x) => String(x.url).toLowerCase());
-    const only = page.keys.length === 1 && page.need === 1 && c.keyHashes.includes(page.keys[0]!) ? page.keys[0]! : null;
-    const whole = page.need === c.threshold && page.keys.length === c.keyHashes.length && c.keyHashes.every((k) => page.keys.includes(k));
-    if (book.type !== 'keyBook' || page.delegates.length > 0 || Number(book.pageCount ?? 1) !== 1 || governs.length !== 1 || governs[0] !== c.book || !(only || whole)) {
-      return kernelFail(KERNEL_CONTROL_BOOK_DIFFERS, `${c.book} is there and is not the control book you named: it must be governed by itself alone and hold exactly the named keys, ${c.threshold} of which must sign. Name another book, or the keys and the threshold it has.`);
-    }
-    return { page, only, whole };
-  };
+  const look = () => lookControlBook(node, c);
 
   let now = await look();
   if (now === null) {
@@ -292,16 +300,20 @@ async function judged(client: CertenClient, a: Judged) {
   const [payOwn, own] = [await ownBooks(node, principal.url), await ownBooks(node, control)];
   refuseInherited(principal.url, payOwn, giveOwn(pays.book, principal.url));
   refuseInherited(control, own, SEPARATE);
-  const payers = await node.signers([pays.book, ...enabled(payOwn ?? [])]);
-  const found: { node: AccumulateNode; principal: KernelAccountPlanned; payOwn: OwnBooks | null; control: string; own: OwnBooks | null; plan?: KernelAccountPlan } = { node, principal, payOwn, control, own };
+  const payers = await node.signers([pays.book, ...every(payOwn ?? [])]);
+  const found: { node: AccumulateNode; principal: KernelAccountPlanned; payOwn: OwnBooks | null; control: string; own: OwnBooks | null; plan?: KernelAccountPlan; book?: Awaited<ReturnType<typeof lookControlBook>> } = { node, principal, payOwn, control, own };
   if (own) {
-    const problem = kernelControlProblem(payers, await node.signers(enabled(own)), enabled(own), sponsors);
+    const problem = kernelControlProblem(payers, await node.signers(every(own)), enabled(own), sponsors);
     insist(problem, problem?.code === KERNEL_CONTROL_BOOK_SHARED ? ` ${SEPARATE}` : '');
     return found;
   }
   const plan = planKernelAccounts(a);
-  insist(kernelControlProblem(payers, plannedSigners(plan.control!), [plan.control!.book], sponsors));
-  return { ...found, plan };
+  const c = plan.control!;
+  insist(kernelControlProblem(payers, plannedSigners(c), [c.book], sponsors));
+  // A control book that is there already is held to the rules as it is, not as it was planned.
+  const book = await lookControlBook(node, c);
+  if (book?.whole) insist(kernelControlProblem(payers, await node.signers([c.book]), [c.book], sponsors));
+  return { ...found, plan, book };
 }
 
 export interface KernelSetupStep {
@@ -315,14 +327,12 @@ export interface KernelSetupStep {
  * names. Reads Accumulate, needs public keys only, signs nothing. No steps: both accounts are there and have their first entries.
  */
 export async function kernelSetupSteps(client: CertenClient, a: Judged): Promise<{ identity: string; account: string; control: string; steps: KernelSetupStep[] }> {
-  const { node, principal, payOwn, control, own, plan } = await judged(client, a);
+  const { node, principal, payOwn, control, own, plan, book } = await judged(client, a);
   const steps: KernelSetupStep[] = [];
   const c = plan?.control;
   if (c) {
-    const page = await node.account(c.page);
-    const now = page === null ? null : pageOf(c.page, page);
-    if (now === null) steps.push({ operations: [c.create], signedBy: [a.page] });
-    if (now === null || now.keys.length < c.keyHashes.length || now.need !== c.threshold) steps.push({ operations: c.fill, signedBy: [c.page] });
+    if (!book) steps.push({ operations: [c.create], signedBy: [a.page] });
+    if (!book?.whole) steps.push({ operations: c.fill, signedBy: [c.page] });
   }
   if (!payOwn) steps.push({ operations: [principal.operation], signedBy: [a.page] });
   if (plan) steps.push({ operations: [plan.accounts[1]!.operation], signedBy: [a.page, plan.control!.page] });
@@ -425,10 +435,10 @@ export async function separateKernelControl(client: CertenClient, a: KernelSetup
   const { node, sponsors } = await network(client, a);
   const own = await ownBooks(node, url);
   if (own === null) return planFail(`${url} is not there. \`certen kernel create\` makes it with a key book of its own.`);
-  const payers = await node.signers([pays.book, ...enabled(await ownBooks(node, principal) ?? [])]);
+  const payers = await node.signers([pays.book, ...every(await ownBooks(node, principal) ?? [])]);
   const paying = (list: OwnBooks) => list.map((b) => b.url).filter((b) => payers.books.has(b));
   if (own.length > 0 && paying(own).length === 0) {
-    insist(kernelControlProblem(payers, await node.signers(enabled(own)), enabled(own), sponsors));
+    insist(kernelControlProblem(payers, await node.signers(every(own)), enabled(own), sponsors));
     return { control: url, book: enabled(own)[0] ?? own[0]!.url, state: 'already', removed: [] };
   }
   const c = planKernelAccounts(a).control!;
@@ -457,7 +467,7 @@ export async function separateKernelControl(client: CertenClient, a: KernelSetup
     now = await there(r, `${url} without ${book}`, tx, () => obeys((b) => !b.some((x) => x.url === book)));
     r.step(`${url}: ${book}, which pays, can no longer sign for it`);
   }
-  const problem = kernelControlProblem(payers, await node.signers(enabled(now)), enabled(now), sponsors);
+  const problem = kernelControlProblem(payers, await node.signers(every(now)), enabled(now), sponsors);
   if (problem) kernelFail(problem.code, `${problem.message} The control book holds ${url}, and this is still to do.`);
   return { control: url, book: c.book, state: 'separated', removed };
 }

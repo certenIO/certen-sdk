@@ -10,6 +10,9 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
   accounts obeyed the identity's one key book, so whoever could pay could also take the kernel account.
 - One key book, a common key, a sponsor key or a book without a spare key is refused by name before anything is signed.
 - `openKernelAccounts` writes the first entry of both accounts before it orders the contract, as the gateway asks.
+- The control rules are the gateway's: each page entry is one vote (a key and a book in one entry count once), every single lost key is tried, a page
+  barred by its `transactionBlacklist` from `updateKeyPage` or `updateAccountAuth` is no control, disabled authorities are counted, and a page needs the
+  larger of its accept and response thresholds. `kernelSetupSteps` holds a control book that is there to the same checks as the set-up.
 - An account that exists and inherits is refused as before; one whose control account obeys the paying book is refused with `KERNEL_CONTROL_BOOK_SHARED`.
 
 ### Added

@@ -77,7 +77,15 @@ export function planKernelControl(p: { identity: string; paymentBook: string; co
 
 // ── who can sign ─────────────────────────────────────────────────────────────────────────────────────────────
 
-export interface ControlPage { url: string; need: number; keys: string[]; delegates: string[]; credits: number }
+/** One entry of a key page: a key, a book that stands on it in place of a key, or both. Accumulate counts one vote for it. */
+export interface ControlPageEntry { key?: string; delegate?: string }
+export interface ControlPage {
+  url: string; need: number; keys: string[]; delegates: string[]; credits: number;
+  /** Its entries, each one vote. Absent: one per key and one per delegate. */
+  entries?: ControlPageEntry[];
+  /** It may not sign UpdateKeyPage or UpdateAccountAuth (transactionBlacklist), so it cannot change keys or authorities, which control needs. */
+  barred?: boolean;
+}
 /** Everything that can sign for an account: its key books, those that govern them, and those that stand on their pages. */
 export interface Signers { books: Set<string>; pages: ControlPage[] }
 
@@ -93,9 +101,41 @@ export function kernelControlProblem(pays: Signers, controls: Signers, own: read
     const c = controls.pages.find((x) => x.keys.some((k) => p.keys.includes(k)));
     if (c) return { code: KERNEL_CONTROL_KEY_SHARED, message: `One key stands on ${p.url}, for payments, and on ${c.url}, for control, so whoever holds it can pay and can also take the kernel account. Name another control key.` };
   }
-  const tight = own.find((b) => !controls.pages.some((p) => p.url.startsWith(`${b}/`) && p.keys.length + p.delegates.length > p.need));
-  if (tight) return { code: KERNEL_CONTROL_KEYS_TOO_FEW, message: `One lost key would be enough to lose ${tight}, and with it the kernel account, for good. Put one more key on its page, held somewhere else.` };
+  const tight = lostWithOneKey(controls, own)[0];
+  if (tight) {
+    const pages = pagesOf(controls, tight);
+    if (pages.length > 0 && pages.every((p) => p.barred)) {
+      return { code: KERNEL_CONTROL_KEYS_TOO_FEW, message: `No page of ${tight} may change keys or authorities (its transactionBlacklist bars it), so the kernel account cannot be kept under control. Clear the blacklist of one page that has a spare key.` };
+    }
+    return { code: KERNEL_CONTROL_KEYS_TOO_FEW, message: `One lost key would be enough to lose ${tight}, and with it the kernel account, for good. Put one more key on its page, held somewhere else.` };
+  }
   return null;
+}
+
+// The same loss check as the gateway's judge (api-gateway account-checks.ts lostWithOneKey); fixtures/kernel/control-loss.json is shared by both.
+const entriesOf = (p: ControlPage): ControlPageEntry[] => p.entries ?? [...p.keys.map((key) => ({ key })), ...p.delegates.map((delegate) => ({ delegate }))];
+const pagesOf = (s: Signers, book: string): ControlPage[] => s.pages.filter((p) => p.url.slice(0, p.url.lastIndexOf('/')) === book);
+
+/** The books that can still sign when `lost` is gone: a page that is not barred and has enough entries left, an entry kept by its key or by a book that can sign. */
+function canSign(s: Signers, lost: string): Set<string> {
+  const able = new Set<string>();
+  const left = (p: ControlPage) => entriesOf(p).filter((e) => (e.key !== undefined && e.key !== lost) || (e.delegate !== undefined && able.has(e.delegate))).length;
+  for (let more = true; more;) {
+    more = false;
+    for (const b of s.books) if (!able.has(b) && pagesOf(s, b).some((p) => !p.barred && left(p) >= p.need)) { able.add(b); more = true; }
+  }
+  return able;
+}
+
+/** Which of `own` are lost with some one key. A book that stands on a page is one entry of it, however many keys it has. */
+export function lostWithOneKey(s: Signers, own: readonly string[]): string[] {
+  const safe = new Set(own.filter((b) => pagesOf(s, b).some((p) => !p.barred && entriesOf(p).length > p.need)));
+  for (const lost of ['', ...new Set(s.pages.flatMap((p) => p.keys))]) {
+    if (safe.size === 0) break;
+    const able = canSign(s, lost);
+    for (const b of safe) if (!able.has(b)) safe.delete(b);
+  }
+  return own.filter((b) => !safe.has(b));
 }
 
 export const plannedSigners = (c: KernelControlPlan): Signers => ({ books: new Set([c.book]), pages: [{ url: c.page, need: c.threshold, keys: c.keyHashes, delegates: [], credits: 0 }] });

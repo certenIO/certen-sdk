@@ -9,7 +9,8 @@ const MAX_PAGES = 100;
 const lower = (u: unknown): string => String(u ?? '').toLowerCase().replace(/\/+$/, '');
 
 export interface AccumulateAccount {
-  type?: string; url?: string; pageCount?: number; authDisabled?: boolean; keys?: unknown[]; acceptThreshold?: number; creditBalance?: number;
+  type?: string; url?: string; pageCount?: number; authDisabled?: boolean; keys?: unknown[]; acceptThreshold?: number; responseThreshold?: number; creditBalance?: number;
+  transactionBlacklist?: unknown;
   authorities?: { url?: string; disabled?: boolean }[];
 }
 
@@ -23,10 +24,30 @@ export interface AccumulateNode {
 
 const bad = (m: string): never => kernelFail(KERNEL_ACCOUNT_UNREADABLE, m);
 
+/**
+ * A key page as the gateway's judge reads it (api-gateway account-facts.ts): each entry is one vote, kept by its key or by its book; the larger of the
+ * accept and response thresholds; a threshold that is not a number is no number (and so no page that can sign); barred when its transactionBlacklist
+ * names UpdateKeyPage or UpdateAccountAuth, the only two Accumulate knows (protocol/access_control.go). Another word there cannot be judged.
+ */
 export function pageOf(url: string, a: AccumulateAccount): ControlPage {
-  const delegates = (a.keys ?? []).map((k) => (k as { delegate?: unknown } | null)?.delegate).filter((d): d is string => typeof d === 'string' && d !== '').map(lower);
-  // A page that states no threshold needs one signature: that is how a new page is.
-  return { url, need: Number(a.acceptThreshold ?? 1) || 1, keys: keyHashesOf(a), delegates, credits: Number(a.creditBalance ?? 0) };
+  const list = Array.isArray(a.keys) ? a.keys : [];
+  const entries = list.map((k) => {
+    const key = keyHashesOf({ keys: [k] })[0];
+    const d = (k as { delegate?: unknown } | null)?.delegate;
+    const delegate = typeof d === 'string' && d !== '' ? lower(d) : undefined;
+    if (key === undefined && delegate === undefined) return bad(`an entry of ${url} is neither a key nor a key book`);
+    return { ...(key !== undefined ? { key } : {}), ...(delegate !== undefined ? { delegate } : {}) };
+  });
+  const blacklist = a.transactionBlacklist ?? [];
+  if (!Array.isArray(blacklist) || blacklist.some((t) => !['updatekeypage', 'updateaccountauth'].includes(String(t).toLowerCase()))) {
+    return bad(`the transactionBlacklist of ${url} names what Accumulate does not know: ${JSON.stringify(blacklist).slice(0, 80)}`);
+  }
+  return {
+    // A page that states no threshold needs one signature: that is how a new page is.
+    url, need: Math.max(1, Number(a.acceptThreshold ?? 1), Number(a.responseThreshold ?? 1)),
+    keys: [...new Set(entries.flatMap((e) => (e.key ? [e.key] : [])))], delegates: [...new Set(entries.flatMap((e) => (e.delegate ? [e.delegate] : [])))],
+    entries, barred: blacklist.length > 0, credits: Number(a.creditBalance ?? 0),
+  };
 }
 
 export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs?: number } = {}): AccumulateNode {

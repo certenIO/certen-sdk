@@ -1,0 +1,444 @@
+{
+ "about": "Shared by certen-sdk (packages/sdk/test/fixtures/kernel/control-loss.json) and api-gateway (test/fixtures/kernel/control-loss.json), byte for byte: is the control book of a kernel account lost when one key is lost? own: the books the control account names. Each entry of a page is one vote, kept by its key or by its book. A barred page may not change keys or authorities.",
+ "cases": [
+  {
+   "name": "2 of 3 keys",
+   "own": [
+    "acc://a.acme/control-book"
+   ],
+   "books": {
+    "acc://a.acme/control-book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 2,
+       "entries": [
+        {
+         "key": "2121212121212121212121212121212121212121212121212121212121212121"
+        },
+        {
+         "key": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        {
+         "key": "2323232323232323232323232323232323232323232323232323232323232323"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "lost": false
+  },
+  {
+   "name": "2 of 2 keys",
+   "own": [
+    "acc://a.acme/control-book"
+   ],
+   "books": {
+    "acc://a.acme/control-book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 2,
+       "entries": [
+        {
+         "key": "2121212121212121212121212121212121212121212121212121212121212121"
+        },
+        {
+         "key": "2222222222222222222222222222222222222222222222222222222222222222"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "lost": true
+  },
+  {
+   "name": "1 of a key and a book that holds only that key",
+   "own": [
+    "acc://a.acme/control-book"
+   ],
+   "books": {
+    "acc://a.acme/control-book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 1,
+       "entries": [
+        {
+         "key": "2121212121212121212121212121212121212121212121212121212121212121"
+        },
+        {
+         "delegate": "acc://x.acme/book"
+        }
+       ]
+      }
+     ]
+    },
+    "acc://x.acme/book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 1,
+       "entries": [
+        {
+         "key": "2121212121212121212121212121212121212121212121212121212121212121"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "lost": true
+  },
+  {
+   "name": "2 of a key and an entry with a key and a book: two votes, not three",
+   "own": [
+    "acc://a.acme/control-book"
+   ],
+   "books": {
+    "acc://a.acme/control-book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 2,
+       "entries": [
+        {
+         "key": "2121212121212121212121212121212121212121212121212121212121212121"
+        },
+        {
+         "key": "2222222222222222222222222222222222222222222222222222222222222222",
+         "delegate": "acc://x.acme/book"
+        }
+       ]
+      }
+     ]
+    },
+    "acc://x.acme/book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 1,
+       "entries": [
+        {
+         "key": "2424242424242424242424242424242424242424242424242424242424242424"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "lost": true
+  },
+  {
+   "name": "1 of a key and an entry with a key and a book",
+   "own": [
+    "acc://a.acme/control-book"
+   ],
+   "books": {
+    "acc://a.acme/control-book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 1,
+       "entries": [
+        {
+         "key": "2121212121212121212121212121212121212121212121212121212121212121"
+        },
+        {
+         "key": "2222222222222222222222222222222222222222222222222222222222222222",
+         "delegate": "acc://x.acme/book"
+        }
+       ]
+      }
+     ]
+    },
+    "acc://x.acme/book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 1,
+       "entries": [
+        {
+         "key": "2424242424242424242424242424242424242424242424242424242424242424"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "lost": false
+  },
+  {
+   "name": "2 of 3 keys, the page barred from changing keys",
+   "own": [
+    "acc://a.acme/control-book"
+   ],
+   "books": {
+    "acc://a.acme/control-book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 2,
+       "entries": [
+        {
+         "key": "2121212121212121212121212121212121212121212121212121212121212121"
+        },
+        {
+         "key": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        {
+         "key": "2323232323232323232323232323232323232323232323232323232323232323"
+        }
+       ],
+       "barred": true
+      }
+     ]
+    }
+   },
+   "lost": true
+  },
+  {
+   "name": "a barred page and a second page that has a spare",
+   "own": [
+    "acc://a.acme/control-book"
+   ],
+   "books": {
+    "acc://a.acme/control-book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 2,
+       "entries": [
+        {
+         "key": "2121212121212121212121212121212121212121212121212121212121212121"
+        },
+        {
+         "key": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        {
+         "key": "2323232323232323232323232323232323232323232323232323232323232323"
+        }
+       ],
+       "barred": true
+      },
+      {
+       "need": 1,
+       "entries": [
+        {
+         "key": "2424242424242424242424242424242424242424242424242424242424242424"
+        },
+        {
+         "key": "2525252525252525252525252525252525252525252525252525252525252525"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "lost": false
+  },
+  {
+   "name": "1 of a key and a book with another key",
+   "own": [
+    "acc://a.acme/control-book"
+   ],
+   "books": {
+    "acc://a.acme/control-book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 1,
+       "entries": [
+        {
+         "key": "2121212121212121212121212121212121212121212121212121212121212121"
+        },
+        {
+         "delegate": "acc://x.acme/book"
+        }
+       ]
+      }
+     ]
+    },
+    "acc://x.acme/book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 1,
+       "entries": [
+        {
+         "key": "2222222222222222222222222222222222222222222222222222222222222222"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "lost": false
+  },
+  {
+   "name": "1 of one book that has two keys: the book is one entry",
+   "own": [
+    "acc://a.acme/control-book"
+   ],
+   "books": {
+    "acc://a.acme/control-book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 1,
+       "entries": [
+        {
+         "delegate": "acc://x.acme/book"
+        }
+       ]
+      }
+     ]
+    },
+    "acc://x.acme/book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 1,
+       "entries": [
+        {
+         "key": "2121212121212121212121212121212121212121212121212121212121212121"
+        },
+        {
+         "key": "2222222222222222222222222222222222222222222222222222222222222222"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "lost": true
+  },
+  {
+   "name": "1 of a key and a book that still needs 2 of 3 when that key is lost",
+   "own": [
+    "acc://a.acme/control-book"
+   ],
+   "books": {
+    "acc://a.acme/control-book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 1,
+       "entries": [
+        {
+         "key": "2121212121212121212121212121212121212121212121212121212121212121"
+        },
+        {
+         "delegate": "acc://x.acme/book"
+        }
+       ]
+      }
+     ]
+    },
+    "acc://x.acme/book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 2,
+       "entries": [
+        {
+         "key": "2121212121212121212121212121212121212121212121212121212121212121"
+        },
+        {
+         "key": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        {
+         "key": "2323232323232323232323232323232323232323232323232323232323232323"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "lost": false
+  },
+  {
+   "name": "1 of a key and a book that can sign only through this page",
+   "own": [
+    "acc://a.acme/control-book"
+   ],
+   "books": {
+    "acc://a.acme/control-book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 1,
+       "entries": [
+        {
+         "key": "2121212121212121212121212121212121212121212121212121212121212121"
+        },
+        {
+         "delegate": "acc://x.acme/book"
+        }
+       ]
+      }
+     ]
+    },
+    "acc://x.acme/book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 1,
+       "entries": [
+        {
+         "delegate": "acc://a.acme/control-book"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "lost": true
+  },
+  {
+   "name": "a book that is governed by another adds no vote",
+   "own": [
+    "acc://a.acme/control-book"
+   ],
+   "books": {
+    "acc://a.acme/control-book": {
+     "authorities": [
+      "acc://x.acme/book"
+     ],
+     "pages": [
+      {
+       "need": 2,
+       "entries": [
+        {
+         "key": "2121212121212121212121212121212121212121212121212121212121212121"
+        },
+        {
+         "key": "2222222222222222222222222222222222222222222222222222222222222222"
+        }
+       ]
+      }
+     ]
+    },
+    "acc://x.acme/book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 1,
+       "entries": [
+        {
+         "key": "2323232323232323232323232323232323232323232323232323232323232323"
+        },
+        {
+         "key": "2424242424242424242424242424242424242424242424242424242424242424"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "lost": true
+  }
+ ]
+}
