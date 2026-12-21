@@ -22,8 +22,8 @@ const pinsFile = readFileSync(join(here, '..', '..', 'src', 'proof-v2', 'finalit
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 const want = (raw: Uint8Array): Uint8Array => hexToBytes(sha256Hex(raw));
 
-/** The sha256 of certen-validator pv2/rb12-eps-denim@c05fe30d pkg/finality/pins/finality-pins.json (PinsSHA256 there; the sync target; before it pv2/rb11-e1-raise@cbb6373 held fdba733e...5440). The framework's first value, 507d72b3..., was the file at pv2/rb11-b-finality-framework@4377bb3. */
-const VALIDATOR_PINS_SHA256 = '9f4fc10feca95909272c9f6eaef1a38d7a06110cfead0a88cb79e8ffd7a3d1cf';
+/** The sync target PinsSHA256: the 9f4fc10f... file of certen-validator pv2/rb12-eps-denim@c05fe30d with its Sepolia ledger extended from the root pin to period 1445 (VR-F50, tools/finality-pins/extend-sepolia.mjs; the validator copy and its pins-links/ are routed to the same bytes). Before it 9f4fc10f...d1cf, and before that pv2/rb11-e1-raise@cbb6373 held fdba733e...5440. The framework's first value, 507d72b3..., was the file at pv2/rb11-b-finality-framework@4377bb3. */
+const VALIDATOR_PINS_SHA256 = '07e70b53951e785f1a928bd3d21efe7b4521c7e17e35541b88f9bdfad712c2ff';
 
 const codeOf = (f: () => unknown): string => {
   try {
@@ -62,7 +62,10 @@ describe("the embedded pins hold the Sepolia network section of 4.2 with its roo
     expect(e.genesisTime).toBe(1655733600n);
     expect(e.spec).toBe('consensus-specs v1.7.0-beta.4 aa16bb4c');
     expect([e.syncCommitteeSize, e.minParticipants, e.epochsPerPeriod, e.maxLinks, e.maxSpineHeaders]).toEqual([512n, 342n, 256n, 64n, 16384n]);
-    expect(e.anchors.map((a) => [a.period, a.wspEpochs, a.linkSha256])).toEqual([[1378n, 279n, 'e55bc5ef6ede9cf7b1f09ba302d1723001bd03268672f2dd4875c8c38889c81d']]);
+    expect(e.anchors.map((a) => [a.period, a.wspEpochs, a.linkSha256])[0]).toEqual([1378n, 279n, 'e55bc5ef6ede9cf7b1f09ba302d1723001bd03268672f2dd4875c8c38889c81d']);
+    // VR-F50: one appended entry per period after the root pin, to 1445, none widening the window, none carrying a block_root
+    expect(e.anchors.map((a) => a.period)).toEqual(Array.from({ length: 68 }, (_, i) => 1378n + BigInt(i)));
+    for (const a of e.anchors.slice(1)) expect([a.wspEpochs, a.blockRoot]).toEqual([279n, '']);
     expect(e.forks.map((f) => [f.name, Number(f.epoch), f.version, f.layout])).toEqual([
       ['genesis', 0, '0x90000069', null], ['altair', 50, '0x90000070', null], ['bellatrix', 100, '0x90000071', null],
       ['capella', 56832, '0x90000072', null], ['deneb', 132608, '0x90000073', null], ['electra', 222464, '0x90000074', 'electra'],
@@ -70,7 +73,8 @@ describe("the embedded pins hold the Sepolia network section of 4.2 with its roo
     ]);
     expect(codeOf(() => anchorFor(e, 1000n))).toBe('finality_pin_unknown');
     expect(anchorFor(e, 1378n).period).toBe(1378n);
-    expect(anchorFor(e, 5000n).period).toBe(1378n);
+    expect(anchorFor(e, 1400n).period).toBe(1400n);
+    expect(anchorFor(e, 5000n).period).toBe(1445n);
   });
   it('an absent Sepolia section is finality_pin_unknown and a raw section of another chain is kept', () => {
     const only = parsePinsOverride(enc('{\n  "format": "certen-finality-pins/1",\n  "onchain_commitment": null,\n  "published_utc": "2026-10-20T02:35:00Z"\n}\n'));

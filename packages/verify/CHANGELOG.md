@@ -13,6 +13,13 @@
 
 Known limits: the file does not show who approved (`approvers` is `not_shown`). An effect declaration cannot be read yet and gives `effects_format`.
 
+### Changed
+- The built-in finality pins extend the Sepolia sync-committee ledger from the root pin (period 1378) to period 1445, one entry per period, each
+  committee proven by the signatures of the one before it (VR-F50). Sepolia finality, and the L1 finality under Base Sepolia and Arbitrum
+  Sepolia, is judged again for blocks after 2026-12-18T09:31Z (until the end of period 1509, 2027-03-04T15:04Z, without a further extension). `PINS_SHA256`
+  is now `07e70b53...c2ff` (was `9f4fc10f...d1cf`, which this file extends: the root and every other value are unchanged). Upkeep is one command,
+  `npm run pins:extend-sepolia` (`tools/finality-pins/README.md`).
+
 ## 0.6.0 — shielded Midnight transfers: component 5 verified, and a shielded leg checked before signing (unreleased; tag verify-v0.6.0 publishes it)
 
 New exported API, so a minor release. Phase B of the Midnight executor: a version 2 CERTEN account pays a shielded coin of a shielded token to

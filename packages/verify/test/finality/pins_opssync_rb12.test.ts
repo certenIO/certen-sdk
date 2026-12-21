@@ -82,7 +82,7 @@ function permutations<T>(items: T[]): T[][] {
 
 describe('the digest of the shipped file (pins_det_rb12_test.go TestThePinsDigestOfTheShippedFileIsTheOneTheChannelPublishes)', () => {
   it('is the one the channel publishes, and the load of it answers the same every time with the same identity', () => {
-    const published = '9f4fc10feca95909272c9f6eaef1a38d7a06110cfead0a88cb79e8ffd7a3d1cf';
+    const published = '07e70b53951e785f1a928bd3d21efe7b4521c7e17e35541b88f9bdfad712c2ff'; // VR-F50: 9f4fc10f... with the Sepolia ledger extended to period 1445
     expect(hexLower(sha256(embeddedPinsBytes()))).toBe(published);
     expect(PINS_SHA256).toBe(published);
     for (let i = 0; i < 3; i++) {
