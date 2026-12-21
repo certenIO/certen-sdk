@@ -115,6 +115,18 @@ describe('signing an ordered payment from the gateway', () => {
     const added = await honestKernel({ intent, expires_at: expiresAt }, { publicKey: '11'.repeat(32) });
     expect(await check(added.body.signing_data, { ...intent, executionMode: undefined })).toMatch(/SIGNING_DATA_MISMATCH/);
   });
+  it('the end set inside the intent binds an ordered payment too: its last leg ends there, no leg later', async () => {
+    const at = (h: number) => new Date(Math.floor(Date.now() / 1000) * 1000 + h * 3_600_000).toISOString();
+    const own = { ...intent, expiresAt: at(20) };
+    const of = async (end: string) => {
+      const a = await honestKernel({ intent, expires_at: end }, { publicKey: '11'.repeat(32) });
+      return checkIntentSigning(a.body.signing_data, { adiUrl: ADI, intent: own, execution: 'kernel', signerKeyPage: KEY_PAGE })
+        .then((r) => r.text.join('\n'), (e) => `${e.code} ${e.message}`);
+    };
+    expect(await of(at(20))).toContain(describeKernelOrder('stop', ['base-sepolia', 'arbitrum-sepolia']));
+    expect(await of(at(23))).toMatch(/SIGNING_DATA_MISMATCH .*end of the window/);
+    expect(await of(at(19))).toMatch(/SIGNING_DATA_MISMATCH .*end of the window/);
+  });
   it('the windows of an ordered payment are checked against the end asked for', () => {
     const end = Math.floor(Date.parse(expiresAt) / 1000);
     expect(kernelOrderedEnds(end, end - 86_400, [7200, 7200])).toEqual([end - 7200, end]);

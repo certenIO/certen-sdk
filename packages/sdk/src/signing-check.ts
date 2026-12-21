@@ -278,8 +278,8 @@ export async function kernelChainsFromIntent(intent: Record<string, unknown>): P
     if (intent[claim] !== undefined && intent[claim] !== null) return unavailable(`intent.${claim} cannot be carried in a kernel payment`);
   }
   const chains: KernelPaymentChain[] = [];
-  /** Each leg's name and chain, for dependsOnLegs: a kernel cannot see another chain. */
-  const named = new Map<string, number>();
+  /** The names of the legs so far, for dependsOnLegs. On another chain it asks for an order (kernelOrderFromIntent). */
+  const named = new Set<string>();
   const v = await verifier();
   const encode = (sig: string, args: unknown[]): string => {
     try { return v.encodeCall(sig, args); } catch (e) { return asCertenError(v, e); }
@@ -293,11 +293,9 @@ export async function kernelChainsFromIntent(intent: Record<string, unknown>): P
     const depends = leg.dependsOnLegs ?? leg.depends_on_legs ?? [];
     if (!Array.isArray(depends)) return unavailable(`${where}: dependsOnLegs must be a list`);
     for (const d of depends) {
-      const on = named.get(String(d));
-      if (on === undefined) return unavailable(`${where}: it depends on ${String(d)}, which is no leg before it`);
-      if (on !== info.chainId) return unavailable(`${where} depends on a leg of another chain, and a kernel cannot see another chain`);
+      if (!named.has(String(d))) return unavailable(`${where}: it depends on ${String(d)}, which is no leg before it`);
     }
-    named.set(leg.legId !== undefined && leg.legId !== null ? String(leg.legId) : `leg-${i + 1}`, info.chainId);
+    named.add(leg.legId !== undefined && leg.legId !== null ? String(leg.legId) : `leg-${i + 1}`);
     if (info.family === 'midnight') {
       chains.push(kernelMidnightChain(info, leg, where, chains));
       continue;
@@ -336,14 +334,8 @@ export async function kernelChainsFromIntent(intent: Record<string, unknown>): P
     if (afterTx) same.afterTx ??= afterTx;
     same.calls.push(call);
   }
-  if (chains.length > 1) {
-    // An order between chains is not in kernel payments yet, so it is refused, as by the gateway. Branch vr/c06-order (gateway and SDK) builds it and
-    // replaces these two refusals.
-    const rollback = intent.rollbackPolicy ?? intent.rollback_policy;
-    if (rollback === 'stop') return unavailable('rollbackPolicy "stop" needs an order between chains, which a kernel payment does not have');
-    const mode = intent.executionMode;
-    if (mode === 'sequential' || mode === 'atomic') return unavailable(`executionMode "${String(mode)}" needs an order between chains, which a kernel payment does not have`);
-  }
+  // An order between chains goes into the header (kernel/order.ts); what no relayer could keep, `atomic` for one, is refused here too.
+  if (chains.length > 1) kernelOrderFromIntent(intent);
   return chains;
 }
 
