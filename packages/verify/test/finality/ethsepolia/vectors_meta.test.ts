@@ -78,7 +78,7 @@ describe('the pins-links fixture and the embedded root-pin bootstrap', () => {
     expect(f.length).toBe(25679);
     expect(sha256Hex(f)).toBe('e55bc5ef6ede9cf7b1f09ba302d1723001bd03268672f2dd4875c8c38889c81d');
     expect(filesOnDisk('eth_sepolia_pins_links')).toEqual(['1378.ssz']);
-    expect(Object.keys(EMBEDDED_LINKS_BASE64)).toEqual(['1378']);
+    expect(Object.keys(EMBEDDED_LINKS_BASE64)[0]).toBe('1378'); // VR-F50: the ledger's later links follow it
     expect(Buffer.from(EMBEDDED_LINKS_BASE64['1378']!, 'base64').equals(f)).toBe(true);
   });
 });

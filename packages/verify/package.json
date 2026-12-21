@@ -17,6 +17,9 @@
     },
     "./package.json": "./package.json"
   },
+  "bin": {
+    "certen-verify": "dist/bin/certen-verify.js"
+  },
   "files": [
     "dist/",
     "README.md",
@@ -27,7 +30,10 @@
   "scripts": {
     "build": "node ../../scripts/build-package.mjs",
     "test": "vitest run",
+    "test:quick": "vitest run --config vitest.quick.config.ts",
     "typecheck": "tsc --noEmit",
+    "pins:extend-sepolia": "npm run build && node tools/finality-pins/extend-sepolia.mjs --publication-rule lodestar+one",
+    "pins:check": "npm run build && node tools/finality-pins/extend-sepolia.mjs --check",
     "prepack": "npm run build"
   },
   "dependencies": {
@@ -46,6 +52,7 @@
   },
   "devDependencies": {
     "@midnightntwrk/onchain-runtime-v4": "4.0.2",
+    "ajv": "8.20.0",
     "typescript": "^5.5.0",
     "vitest": "^5.0.3",
     "@types/node": "^22.0.0"

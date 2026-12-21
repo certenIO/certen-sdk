@@ -62,3 +62,5 @@ export * from './s3/index.js';
 export * from './s6/index.js';
 export * as finality from './proof-v2/finality/index.js';
 export * as identity from './proof-v2/identity/index.js';
+export { verifyZkevFile, isZkev } from './zk/index.js';
+export type { ZkevAnswer, ZkevOptions } from './zk/index.js';

@@ -1,0 +1,906 @@
+{
+ "format": "certen-release-list-proposal-vectors/1",
+ "status": "approved form; the account does not exist yet",
+ "vectors": [
+  {
+   "name": "two-releases",
+   "why": "the first may be late. The second is there exactly one hour before it begins. Before both, the first of the list",
+   "account": "acc://list.example.acme/releases",
+   "book": "acc://list.example.acme/book",
+   "entries": [
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "0",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1000000",
+       "id": "the-first"
+      }
+     },
+     "time": "1000500",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+     "void": null
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "1",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "2000000",
+       "id": "the-second"
+      }
+     },
+     "time": "1996400",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000002",
+     "void": null
+    }
+   ],
+   "inForce": {
+    "999999": "the-first",
+    "1000000": "the-first",
+    "1999999": "the-first",
+    "2000000": "the-second"
+   },
+   "readings": [
+    {
+     "operator": "one",
+     "readAt": "9000000"
+    },
+    {
+     "operator": "two",
+     "readAt": "9000000"
+    }
+   ]
+  },
+  {
+   "name": "void-entries",
+   "why": "one entry for each reason, and one good one after them. A void entry stops nothing and takes no validFrom",
+   "account": "acc://list.example.acme/releases",
+   "book": "acc://list.example.acme/book",
+   "entries": [
+    {
+     "book": "acc://writer.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "0",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "950000",
+       "id": "by-the-writer"
+      }
+     },
+     "time": "900000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+     "void": "wrong_signer"
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "1",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1000000",
+       "id": "the-first"
+      }
+     },
+     "time": "1000500",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000002",
+     "void": null
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": false,
+     "position": null,
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1500000",
+       "id": "scratch"
+      }
+     },
+     "time": "1000600",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000002",
+     "void": "not_on_main_chain"
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x7b7d",
+     "mainChain": true,
+     "position": "2",
+     "release": null,
+     "time": "1100000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+     "void": "malformed"
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "3",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1600000",
+       "id": "no-rows",
+       "deployments": []
+      }
+     },
+     "time": "1200000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000004",
+     "void": "malformed"
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "4",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1600000",
+       "id": "asserter",
+       "effectAsserter": "0x1111111111111111111111111111111111111111"
+      }
+     },
+     "time": "1200000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000005",
+     "void": "names_asserter"
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "5",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "2000000",
+       "id": "late"
+      }
+     },
+     "time": "1996401",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000006",
+     "void": "published_late"
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "6",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "2100000",
+       "id": "the-second"
+      }
+     },
+     "time": "1996401",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000007",
+     "void": null
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "7",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "2100000",
+       "id": "same-time"
+      }
+     },
+     "time": "1996402",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000008",
+     "void": "valid_from_taken"
+    }
+   ],
+   "inForce": {
+    "960000": "the-first",
+    "1600000": "the-first",
+    "2000000": "the-first",
+    "2100000": "the-second"
+   },
+   "readings": [
+    {
+     "operator": "one",
+     "readAt": "9000000"
+    },
+    {
+     "operator": "two",
+     "readAt": "9000000"
+    }
+   ]
+  },
+  {
+   "name": "read-too-early",
+   "why": "a reading from before the block says nothing about it, and one operator is not enough",
+   "account": "acc://list.example.acme/releases",
+   "book": "acc://list.example.acme/book",
+   "entries": [
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "0",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1000000",
+       "id": "the-first"
+      }
+     },
+     "time": "1000500",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+     "void": null
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "1",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "2000000",
+       "id": "the-second"
+      }
+     },
+     "time": "1996400",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000002",
+     "void": null
+    }
+   ],
+   "inForce": {
+    "1996000": "the-first",
+    "3000000": "release_list_old"
+   },
+   "readings": [
+    {
+     "operator": "one",
+     "readAt": "1996500"
+    },
+    {
+     "operator": "two",
+     "readAt": "1996400"
+    },
+    {
+     "operator": "one",
+     "readAt": "9000000"
+    }
+   ]
+  },
+  {
+   "name": "the-published-list",
+   "why": "as the list will stand: one entry, later than its validFrom. The first entry is excepted from the rule of one hour, and is in force for the blocks before it too",
+   "account": "acc://list.example.acme/releases",
+   "book": "acc://list.example.acme/book",
+   "entries": [
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "0",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {}
+     },
+     "time": "1798000000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+     "void": null
+    }
+   ],
+   "inForce": {
+    "1": "testnet-2026-12-19",
+    "1797638399": "testnet-2026-12-19",
+    "1797638400": "testnet-2026-12-19",
+    "1799000000": "testnet-2026-12-19",
+    "1799000001": "release_list_old"
+   },
+   "readings": [
+    {
+     "operator": "one",
+     "readAt": "1799000000"
+    },
+    {
+     "operator": "two",
+     "readAt": "1799000000"
+    }
+   ]
+  },
+  {
+   "name": "a-void-entry-takes-no-date",
+   "why": "the void entry names the date of the good one after it. The good one counts",
+   "account": "acc://list.example.acme/releases",
+   "book": "acc://list.example.acme/book",
+   "entries": [
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "0",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1000000",
+       "id": "the-first"
+      }
+     },
+     "time": "1000500",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+     "void": null
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "1",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1600000",
+       "id": "asserter",
+       "effectAsserter": "0x1111111111111111111111111111111111111111"
+      }
+     },
+     "time": "1200000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000002",
+     "void": "names_asserter"
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "2",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1600000",
+       "id": "the-second"
+      }
+     },
+     "time": "1300000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+     "void": null
+    }
+   ],
+   "inForce": {
+    "1599999": "the-first",
+    "1600000": "the-second"
+   },
+   "readings": [
+    {
+     "operator": "one",
+     "readAt": "9000000"
+    },
+    {
+     "operator": "two",
+     "readAt": "9000000"
+    }
+   ]
+  },
+  {
+   "name": "a-later-entry-with-an-earlier-date",
+   "why": "before the first date of all, the first of the list is in force, not the one with the lowest date. An answer already given stays",
+   "account": "acc://list.example.acme/releases",
+   "book": "acc://list.example.acme/book",
+   "entries": [
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "0",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "2000000",
+       "id": "the-first"
+      }
+     },
+     "time": "1500000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+     "void": null
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "1",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1600000",
+       "id": "the-second"
+      }
+     },
+     "time": "1500100",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000002",
+     "void": null
+    }
+   ],
+   "inForce": {
+    "1": "the-first",
+    "1599999": "the-first",
+    "1600000": "the-second",
+    "1999999": "the-second",
+    "2000000": "the-first"
+   },
+   "readings": [
+    {
+     "operator": "one",
+     "readAt": "9000000"
+    },
+    {
+     "operator": "two",
+     "readAt": "9000000"
+    }
+   ]
+  },
+  {
+   "name": "entries-that-name-another-release",
+   "why": "an entry whose id, or whose validFrom, is not that of the bytes it names",
+   "account": "acc://list.example.acme/releases",
+   "book": "acc://list.example.acme/book",
+   "entries": [
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "0",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1000000",
+       "id": "the-first"
+      }
+     },
+     "time": "1000500",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+     "void": null
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "1",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1600000",
+       "id": "one"
+      }
+     },
+     "time": "1200000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000002",
+     "void": "malformed",
+     "names": {
+      "id": "another"
+     }
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "2",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1700000",
+       "id": "two"
+      }
+     },
+     "time": "1200001",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+     "void": "malformed",
+     "names": {
+      "validFrom": "1800000"
+     }
+    }
+   ],
+   "inForce": {
+    "1600000": "the-first",
+    "1700000": "the-first",
+    "1800000": "the-first"
+   },
+   "readings": [
+    {
+     "operator": "one",
+     "readAt": "9000000"
+    },
+    {
+     "operator": "two",
+     "readAt": "9000000"
+    }
+   ]
+  },
+  {
+   "name": "releases-that-are-none",
+   "why": "a release with a key that the schema does not have, one without a kernel build, and an entry longer than Accumulate takes",
+   "account": "acc://list.example.acme/releases",
+   "book": "acc://list.example.acme/book",
+   "entries": [
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "0",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1000000",
+       "id": "the-first"
+      }
+     },
+     "time": "1000500",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+     "void": null
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "1",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1600000",
+       "id": "one",
+       "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+      }
+     },
+     "time": "1200000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000002",
+     "void": "malformed"
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "2",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1700000",
+       "id": "two",
+       "kernels": []
+      }
+     },
+     "time": "1200001",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+     "void": "malformed"
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "3",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1800000",
+       "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+     },
+     "time": "1200002",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000004",
+     "void": "malformed"
+    }
+   ],
+   "inForce": {
+    "1600000": "the-first",
+    "1700000": "the-first",
+    "1800000": "the-first"
+   },
+   "readings": [
+    {
+     "operator": "one",
+     "readAt": "9000000"
+    },
+    {
+     "operator": "two",
+     "readAt": "9000000"
+    }
+   ]
+  },
+  {
+   "name": "one-release-twice",
+   "why": "the second entry is the first once more. It changes nothing, and the list goes on after it",
+   "account": "acc://list.example.acme/releases",
+   "book": "acc://list.example.acme/book",
+   "entries": [
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "0",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1000000",
+       "id": "the-first"
+      }
+     },
+     "time": "1000500",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+     "void": null
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "1",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1000000",
+       "id": "the-first"
+      }
+     },
+     "time": "1200000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000002",
+     "void": "id_taken"
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "2",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1600000",
+       "id": "the-second"
+      }
+     },
+     "time": "1300000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+     "void": null
+    }
+   ],
+   "inForce": {
+    "1": "the-first",
+    "1599999": "the-first",
+    "1600000": "the-second"
+   },
+   "readings": [
+    {
+     "operator": "one",
+     "readAt": "9000000"
+    },
+    {
+     "operator": "two",
+     "readAt": "9000000"
+    }
+   ]
+  },
+  {
+   "name": "one-id-for-two-releases",
+   "why": "the second entry has the id of the first and other content, in time and with a free date. The first counts. The date that the second names stays free",
+   "account": "acc://list.example.acme/releases",
+   "book": "acc://list.example.acme/book",
+   "entries": [
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "0",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1000000",
+       "id": "the-first"
+      }
+     },
+     "time": "1000500",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+     "void": null
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "1",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1600000",
+       "id": "the-first"
+      },
+      "reverse": [
+       "deployments"
+      ]
+     },
+     "time": "1200000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000002",
+     "void": "id_taken"
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "2",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1600000",
+       "id": "the-second"
+      }
+     },
+     "time": "1300000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+     "void": null
+    }
+   ],
+   "inForce": {
+    "1599999": "the-first",
+    "1600000": "the-second",
+    "9000000": "the-second"
+   },
+   "readings": [
+    {
+     "operator": "one",
+     "readAt": "9000000"
+    },
+    {
+     "operator": "two",
+     "readAt": "9000000"
+    }
+   ]
+  },
+  {
+   "name": "a-void-entry-takes-no-id",
+   "why": "a malformed entry and one that names an asserter, each followed by a good one of the same id. The good one counts",
+   "account": "acc://list.example.acme/releases",
+   "book": "acc://list.example.acme/book",
+   "entries": [
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "0",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "900000",
+       "id": "the-first",
+       "deployments": []
+      }
+     },
+     "time": "1000400",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+     "void": "malformed"
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "1",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1000000",
+       "id": "the-first"
+      }
+     },
+     "time": "1000500",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000002",
+     "void": null
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "2",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1600000",
+       "id": "the-second",
+       "effectAsserter": "0x1111111111111111111111111111111111111111"
+      }
+     },
+     "time": "1200000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000003",
+     "void": "names_asserter"
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "3",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1600000",
+       "id": "the-second"
+      }
+     },
+     "time": "1300000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000004",
+     "void": null
+    }
+   ],
+   "inForce": {
+    "1": "the-first",
+    "1599999": "the-first",
+    "1600000": "the-second"
+   },
+   "readings": [
+    {
+     "operator": "one",
+     "readAt": "9000000"
+    },
+    {
+     "operator": "two",
+     "readAt": "9000000"
+    }
+   ]
+  },
+  {
+   "name": "a-build-twice",
+   "why": "a release that lists one kernel build twice is none",
+   "account": "acc://list.example.acme/releases",
+   "book": "acc://list.example.acme/book",
+   "entries": [
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "0",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1000000",
+       "id": "the-first"
+      }
+     },
+     "time": "1000500",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+     "void": null
+    },
+    {
+     "book": "acc://list.example.acme/book",
+     "data": "0x",
+     "mainChain": true,
+     "position": "1",
+     "release": {
+      "of": "testnet-2026-12-19",
+      "set": {
+       "validFrom": "1600000",
+       "id": "the-second"
+      },
+      "twice": [
+       "kernels"
+      ]
+     },
+     "time": "1300000",
+     "txHash": "0x0000000000000000000000000000000000000000000000000000000000000002",
+     "void": "malformed"
+    }
+   ],
+   "inForce": {
+    "1600000": "the-first"
+   },
+   "readings": [
+    {
+     "operator": "one",
+     "readAt": "9000000"
+    },
+    {
+     "operator": "two",
+     "readAt": "9000000"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,69 @@
+/** The contract ABI as far as ZKEV1 needs it: canonical encodings, and whether an input is one (6.2, 7.3). */
+import { ascii, big, concat, equal, hex, keccak, unhex, word, type Hex } from '../bytes.js';
+
+export const w32 = (x: bigint | number | Hex): Uint8Array => unhex(word(x));
+const roomy = (n: number): number => 32 * Math.ceil(n / 32);
+/** `bytes` and `string`: the length, the bytes, zeros up to a whole word. */
+export const abiBytes = (b: Uint8Array): Uint8Array => concat(w32(b.length), b, new Uint8Array(roomy(b.length) - b.length));
+/** Offsets, then the parts that they lead to. */
+export function abiTuple(parts: readonly Uint8Array[]): Uint8Array {
+  let at = 32 * parts.length;
+  const head = parts.map((p) => w32((at += p.length) - p.length));
+  return concat(...head, ...parts);
+}
+const selector = (signature: string): Hex => keccak(ascii(signature)).slice(0, 10);
+export const PROVE = selector('proveIntent(bytes,bytes,bytes)');
+const EXECUTE = selector('execute((uint32,bytes32,bytes32,uint64,uint64,bytes32),(address,uint256,bytes,uint256,bool)[],address,bytes)');
+const CONTROL = selector('control((uint32,bytes32,bytes32,uint64,uint64,bytes32),(uint8,address,bytes32)[],bytes32,address,bytes)');
+
+export interface Call { type: number; to: Hex; input: Uint8Array }
+/** 6.2, 7.3: an envelope of a known type that calls this contract, with one of these functions. */
+const calls = (tx: Call, to: Hex, selectors: readonly Hex[]): boolean => [0, 1, 2, 4].includes(tx.type) && tx.to === to && selectors.includes(hex(tx.input.subarray(0, 4)));
+
+export interface ProofCall { publicValues: Uint8Array; proofA: Uint8Array; proofB: Uint8Array }
+/** 6.2: the arguments when the transaction is a direct call with public values of this length, else null. */
+export function directProof(tx: Call, to: Hex, selectors: readonly Hex[], length: number): ProofCall | null {
+  if (!calls(tx, to, selectors)) return null;
+  let at = 4 + 96;
+  const [publicValues, proofA, proofB] = [length, 356, 260].map((size) => {
+    const b = tx.input.subarray(at + 32, at + 32 + size);
+    at += 32 + roomy(size);
+    return b;
+  }) as [Uint8Array, Uint8Array, Uint8Array];
+  return equal(concat(tx.input.subarray(0, 4), abiTuple([publicValues, proofA, proofB].map(abiBytes))), tx.input) ? { publicValues, proofA, proofB } : null;
+}
+
+/**
+ * 7.3: whether the transaction calls the kernel itself, with exactly the canonical encoding of its own arguments: they are read, written anew, and
+ * compared. What lies past the end reads as zero or as too short, and then the two differ.
+ */
+export function isKernelCall(tx: Call, kernel: Hex, kind: number): boolean {
+  if (!calls(tx, kernel, [kind === 1 ? EXECUTE : CONTROL])) return false;
+  const b = tx.input.subarray(4);
+  let fits = true;
+  /** the word at p, of a type with this many bits */
+  const at = (p: bigint, bits = 256n): Uint8Array => {
+    const w = b.subarray(Number(p), Number(p) + 32);
+    if (big(w) >> bits !== 0n) fits = false;
+    return w;
+  };
+  const data = (p: bigint): Uint8Array => abiBytes(b.subarray(Number(p) + 32, Number(p + 32n + big(at(p)))));
+  const list = big(at(192n));
+  const n = big(at(list));
+  // What is written anew may not get longer than the input: a count may be huge, and many calls may all point to the same long data
+  const parts: Uint8Array[] = [];
+  let room = b.length;
+  for (let i = 0n; i < n; i++) {
+    const p = list + 32n + (kind === 1 ? big(at(list + 32n + 32n * i)) : 96n * i);
+    const part = kind === 1 ? concat(at(p, 160n), at(p + 32n), w32(160), at(p + 96n), at(p + 128n, 1n), data(p + big(at(p + 64n)))) : concat(at(p, 8n), at(p + 32n, 160n), at(p + 64n));
+    parts.push(part);
+    room -= part.length;
+    if (room < 0 || part.length < 96) return false;
+  }
+  const body = concat(w32(n), kind === 1 ? abiTuple(parts) : concat(...parts));
+  const salt = kind === 1 ? 0 : 32; // `control` has the salt after the list
+  const [verifier, auth] = [at(BigInt(224 + salt), 160n), data(big(at(BigInt(256 + salt))))];
+  for (const [p, bits] of [[0n, 32n], [96n, 64n], [128n, 64n]] as const) at(p, bits);
+  const size = 32 * 9 + salt;
+  return fits && equal(b, concat(b.subarray(0, 192), w32(size), b.subarray(224, 224 + salt), verifier, w32(size + body.length), body, auth));
+}

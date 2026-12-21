@@ -1,0 +1,2044 @@
+[
+ {
+  "name": "Adiri: D inside an epoch, the start of the next shown",
+  "block": [
+   11,
+   "b11",
+   "",
+   1100,
+   1
+  ],
+  "parentTime": 1000,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 1000,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     13,
+     "b13",
+     "b12",
+     1300,
+     2
+    ]
+   ],
+   "before": []
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: D is the first block of its epoch",
+  "block": [
+   6,
+   "b6",
+   "",
+   600,
+   1
+  ],
+  "parentTime": 500,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 500,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     13,
+     "b13",
+     "b12",
+     1300,
+     2
+    ]
+   ],
+   "before": []
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: D is the last block of its epoch",
+  "block": [
+   12,
+   "b12",
+   "",
+   1200,
+   1
+  ],
+  "parentTime": 1100,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 1100,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     13,
+     "b13",
+     "b12",
+     1300,
+     2
+    ]
+   ],
+   "before": []
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: D in epoch 0: no epoch before it",
+  "block": [
+   4,
+   "b4",
+   "",
+   400,
+   0
+  ],
+  "parentTime": 300,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 300,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     5,
+     "b5",
+     "b4",
+     500,
+     0
+    ],
+    [
+     6,
+     "b6",
+     "b5",
+     600,
+     1
+    ]
+   ],
+   "before": []
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: after_tx_unused",
+  "block": [
+   11,
+   "b11",
+   "",
+   1100,
+   1
+  ],
+  "parentTime": 1000,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 1000,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     13,
+     "b13",
+     "b12",
+     1300,
+     2
+    ]
+   ],
+   "before": []
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: the next epoch starts earlier than this one ended, one second after the window",
+  "block": [
+   11,
+   "b11",
+   "",
+   1100,
+   1
+  ],
+  "parentTime": 1000,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 1000,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     13,
+     "b13",
+     "b12",
+     1001,
+     2
+    ]
+   ],
+   "before": []
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: the next epoch starts in the last second of the window",
+  "block": [
+   11,
+   "b11",
+   "",
+   1100,
+   1
+  ],
+  "parentTime": 1000,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 1000,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     13,
+     "b13",
+     "b12",
+     1000,
+     2
+    ]
+   ],
+   "before": []
+  },
+  "want": "block_time_invalid"
+ },
+ {
+  "name": "Adiri: the same for after_tx_unused",
+  "block": [
+   11,
+   "b11",
+   "",
+   1100,
+   1
+  ],
+  "parentTime": 1000,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 1000,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     13,
+     "b13",
+     "b12",
+     1000,
+     2
+    ]
+   ],
+   "before": []
+  },
+  "want": "block_time_invalid"
+ },
+ {
+  "name": "Adiri: the epoch before ended in the last second of the window",
+  "block": [
+   11,
+   "b11",
+   "",
+   1100,
+   1
+  ],
+  "parentTime": 1000,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 1000,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     13,
+     "b13",
+     "b12",
+     1300,
+     2
+    ]
+   ],
+   "before": []
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: the epoch before ended after the window, and this one started inside it: the leg could still run then",
+  "block": [
+   11,
+   "b11",
+   "",
+   1100,
+   1
+  ],
+  "parentTime": 1000,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 1000,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     13,
+     "b13",
+     "b12",
+     1300,
+     2
+    ]
+   ],
+   "before": []
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: the epoch before ended after the window, but before the leg",
+  "block": [
+   6,
+   "b6",
+   "",
+   600,
+   1
+  ],
+  "parentTime": 500,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 400,
+  "time": 550,
+  "ends": {
+   "after": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     13,
+     "b13",
+     "b12",
+     1300,
+     2
+    ]
+   ],
+   "before": []
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: the epoch before ended at T, after the window, and this one started before T",
+  "block": [
+   7,
+   "b7",
+   "",
+   600,
+   1
+  ],
+  "parentTime": 450,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 400,
+  "time": 500,
+  "ends": {
+   "after": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     13,
+     "b13",
+     "b12",
+     1300,
+     2
+    ]
+   ],
+   "before": []
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: the epoch before ended after the window, but before the kernel",
+  "block": [
+   7,
+   "b7",
+   "",
+   700,
+   1
+  ],
+  "parentTime": 600,
+  "reason": "window_passed",
+  "created": 7,
+  "leftAt": 0,
+  "notAfter": 400,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     13,
+     "b13",
+     "b12",
+     1300,
+     2
+    ]
+   ],
+   "before": []
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: the kernel is in the last block of the epoch before, which passed the window, and this one started inside it",
+  "block": [
+   7,
+   "b7",
+   "",
+   700,
+   1
+  ],
+  "parentTime": 350,
+  "reason": "window_passed",
+  "created": 5,
+  "leftAt": 0,
+  "notAfter": 400,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     13,
+     "b13",
+     "b12",
+     1300,
+     2
+    ]
+   ],
+   "before": []
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: a moved epoch needs no word about the epochs of the chain",
+  "block": [
+   8,
+   "b8",
+   "",
+   800,
+   1
+  ],
+  "parentTime": 700,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 8,
+  "notAfter": 1000,
+  "time": 100,
+  "ends": null,
+  "want": ""
+ },
+ {
+  "name": "Adiri: a moved epoch with them",
+  "block": [
+   8,
+   "b8",
+   "",
+   800,
+   1
+  ],
+  "parentTime": 700,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 8,
+  "notAfter": 1000,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     13,
+     "b13",
+     "b12",
+     1300,
+     2
+    ]
+   ],
+   "before": [
+    [
+     5,
+     "b5",
+     "b4",
+     500,
+     0
+    ],
+    [
+     6,
+     "b6",
+     "b5",
+     600,
+     1
+    ]
+   ]
+  },
+  "want": "epoch_edges"
+ },
+ {
+  "name": "Adiri: the ends of the epoch are missing",
+  "block": [
+   11,
+   "b11",
+   "",
+   1100,
+   1
+  ],
+  "parentTime": 1000,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 1000,
+  "time": 100,
+  "ends": null,
+  "want": "epoch_edges_missing"
+ },
+ {
+  "name": "Adiri: the start of the next epoch is missing",
+  "block": [
+   11,
+   "b11",
+   "",
+   1100,
+   1
+  ],
+  "parentTime": 1000,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 1000,
+  "time": 100,
+  "ends": {
+   "after": [],
+   "before": []
+  },
+  "want": "epoch_edges"
+ },
+ {
+  "name": "Adiri: only the first block of the next epoch",
+  "block": [
+   11,
+   "b11",
+   "",
+   1100,
+   1
+  ],
+  "parentTime": 1000,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 1000,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     13,
+     "b13",
+     "b12",
+     1300,
+     2
+    ]
+   ],
+   "before": []
+  },
+  "want": "epoch_edges"
+ },
+ {
+  "name": "Adiri: the end of the epoch before, which nobody asks for, and not the next",
+  "block": [
+   11,
+   "b11",
+   "",
+   1100,
+   1
+  ],
+  "parentTime": 1000,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 1000,
+  "time": 100,
+  "ends": {
+   "after": [],
+   "before": [
+    [
+     5,
+     "b5",
+     "b4",
+     500,
+     0
+    ],
+    [
+     6,
+     "b6",
+     "b5",
+     600,
+     1
+    ]
+   ]
+  },
+  "want": "epoch_edges"
+ },
+ {
+  "name": "Adiri: a later block of the next epoch shown as its first",
+  "block": [
+   11,
+   "b11",
+   "",
+   1100,
+   1
+  ],
+  "parentTime": 1000,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 1000,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     14,
+     "b14",
+     "b12",
+     1400,
+     2
+    ]
+   ],
+   "before": []
+  },
+  "want": "epoch_edges"
+ },
+ {
+  "name": "Adiri: the first block of the next epoch has another parent",
+  "block": [
+   11,
+   "b11",
+   "",
+   1100,
+   1
+  ],
+  "parentTime": 1000,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 1000,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     13,
+     "b13",
+     "b11",
+     1300,
+     2
+    ]
+   ],
+   "before": []
+  },
+  "want": "epoch_edges"
+ },
+ {
+  "name": "Adiri: two blocks of the next epoch",
+  "block": [
+   11,
+   "b11",
+   "",
+   1100,
+   1
+  ],
+  "parentTime": 1000,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 1000,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     13,
+     "b13",
+     "b12",
+     1300,
+     2
+    ],
+    [
+     14,
+     "b14",
+     "b13",
+     1400,
+     2
+    ]
+   ],
+   "before": []
+  },
+  "want": "epoch_edges"
+ },
+ {
+  "name": "Adiri: two blocks of this epoch",
+  "block": [
+   11,
+   "b11",
+   "",
+   1100,
+   1
+  ],
+  "parentTime": 1000,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 1000,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     11,
+     "b11",
+     "b10",
+     1100,
+     1
+    ],
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ]
+   ],
+   "before": []
+  },
+  "want": "epoch_edges"
+ },
+ {
+  "name": "Adiri: the start of this epoch shown as the start of the next",
+  "block": [
+   11,
+   "b11",
+   "",
+   1100,
+   1
+  ],
+  "parentTime": 1000,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 1000,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     5,
+     "b5",
+     "b4",
+     500,
+     0
+    ],
+    [
+     6,
+     "b6",
+     "b5",
+     600,
+     1
+    ]
+   ],
+   "before": []
+  },
+  "want": "epoch_edges"
+ },
+ {
+  "name": "Adiri: the end of this epoch shown as the end of the one before, where nobody asks",
+  "block": [
+   11,
+   "b11",
+   "",
+   1100,
+   1
+  ],
+  "parentTime": 1000,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 1000,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     13,
+     "b13",
+     "b12",
+     1300,
+     2
+    ]
+   ],
+   "before": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     13,
+     "b13",
+     "b12",
+     1300,
+     2
+    ]
+   ]
+  },
+  "want": "epoch_edges"
+ },
+ {
+  "name": "Adiri: the end of the epoch before shown where nobody asks",
+  "block": [
+   11,
+   "b11",
+   "",
+   1100,
+   1
+  ],
+  "parentTime": 1000,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 1000,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     13,
+     "b13",
+     "b12",
+     1300,
+     2
+    ]
+   ],
+   "before": [
+    [
+     5,
+     "b5",
+     "b4",
+     500,
+     0
+    ],
+    [
+     6,
+     "b6",
+     "b5",
+     600,
+     1
+    ]
+   ]
+  },
+  "want": "epoch_edges"
+ },
+ {
+  "name": "Adiri: written to an epoch long left, D is the first block after T",
+  "block": [
+   6,
+   "b6",
+   "",
+   600,
+   1
+  ],
+  "parentTime": 500,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 2,
+  "notAfter": 1000,
+  "time": 550,
+  "ends": {
+   "after": [],
+   "before": [
+    [
+     5,
+     "b5",
+     "b4",
+     500,
+     0
+    ],
+    [
+     6,
+     "b6",
+     "b5",
+     600,
+     1
+    ]
+   ]
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: the same, the end of the epoch before is missing",
+  "block": [
+   6,
+   "b6",
+   "",
+   600,
+   1
+  ],
+  "parentTime": 500,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 2,
+  "notAfter": 1000,
+  "time": 550,
+  "ends": null,
+  "want": "epoch_edges_missing"
+ },
+ {
+  "name": "Adiri: the same, with the end of this epoch too",
+  "block": [
+   6,
+   "b6",
+   "",
+   600,
+   1
+  ],
+  "parentTime": 500,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 2,
+  "notAfter": 1000,
+  "time": 550,
+  "ends": {
+   "after": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     13,
+     "b13",
+     "b12",
+     1300,
+     2
+    ]
+   ],
+   "before": [
+    [
+     5,
+     "b5",
+     "b4",
+     500,
+     0
+    ],
+    [
+     6,
+     "b6",
+     "b5",
+     600,
+     1
+    ]
+   ]
+  },
+  "want": "epoch_edges"
+ },
+ {
+  "name": "Adiri: the same, the time falls below T again: the block before that counts",
+  "block": [
+   5,
+   "b5",
+   "",
+   500,
+   0
+  ],
+  "parentTime": 400,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 2,
+  "notAfter": 1000,
+  "time": 500,
+  "ends": null,
+  "want": ""
+ },
+ {
+  "name": "Adiri: and not the one after it",
+  "block": [
+   7,
+   "b7",
+   "",
+   700,
+   1
+  ],
+  "parentTime": 450,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 2,
+  "notAfter": 1000,
+  "time": 500,
+  "ends": {
+   "after": [],
+   "before": [
+    [
+     5,
+     "b5",
+     "b4",
+     500,
+     0
+    ],
+    [
+     6,
+     "b6",
+     "b5",
+     450,
+     1
+    ]
+   ]
+  },
+  "want": "canonical_choice"
+ },
+ {
+  "name": "Adiri: the kernel left the epoch in the block before, across the end of an epoch of the chain",
+  "block": [
+   7,
+   "b7",
+   "",
+   700,
+   1
+  ],
+  "parentTime": 600,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 6,
+  "notAfter": 1000,
+  "time": 650,
+  "ends": {
+   "after": [],
+   "before": [
+    [
+     5,
+     "b5",
+     "b4",
+     500,
+     0
+    ],
+    [
+     6,
+     "b6",
+     "b5",
+     600,
+     1
+    ]
+   ]
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: the kernel left it only after that end",
+  "block": [
+   7,
+   "b7",
+   "",
+   700,
+   1
+  ],
+  "parentTime": 450,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 6,
+  "notAfter": 1000,
+  "time": 500,
+  "ends": {
+   "after": [],
+   "before": [
+    [
+     5,
+     "b5",
+     "b4",
+     500,
+     0
+    ],
+    [
+     6,
+     "b6",
+     "b5",
+     450,
+     1
+    ]
+   ]
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: D in epoch 0 with an epoch before it",
+  "block": [
+   4,
+   "b4",
+   "",
+   400,
+   0
+  ],
+  "parentTime": 300,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 300,
+  "time": 100,
+  "ends": {
+   "after": [
+    [
+     5,
+     "b5",
+     "b4",
+     500,
+     0
+    ],
+    [
+     6,
+     "b6",
+     "b5",
+     600,
+     1
+    ]
+   ],
+   "before": [
+    [
+     5,
+     "b5",
+     "b4",
+     500,
+     0
+    ],
+    [
+     6,
+     "b6",
+     "b5",
+     600,
+     1
+    ]
+   ]
+  },
+  "want": "epoch_edges"
+ },
+ {
+  "name": "Adiri: the same, an earlier block shown as the last of the epoch before",
+  "block": [
+   6,
+   "b6",
+   "",
+   600,
+   1
+  ],
+  "parentTime": 500,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 2,
+  "notAfter": 1000,
+  "time": 550,
+  "ends": {
+   "after": [],
+   "before": [
+    [
+     4,
+     "b4",
+     "b4",
+     400,
+     0
+    ],
+    [
+     6,
+     "b6",
+     "b5",
+     600,
+     1
+    ]
+   ]
+  },
+  "want": "epoch_edges"
+ },
+ {
+  "name": "Adiri: the same, the end of this epoch shown as the end of the one before",
+  "block": [
+   6,
+   "b6",
+   "",
+   600,
+   1
+  ],
+  "parentTime": 500,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 2,
+  "notAfter": 1000,
+  "time": 550,
+  "ends": {
+   "after": [],
+   "before": [
+    [
+     12,
+     "b12",
+     "b11",
+     1200,
+     1
+    ],
+    [
+     13,
+     "b13",
+     "b12",
+     1300,
+     2
+    ]
+   ]
+  },
+  "want": "epoch_edges"
+ },
+ {
+  "name": "Adiri: the window passed, opened again, and passed for good",
+  "block": [
+   7,
+   "b7",
+   "",
+   68,
+   1
+  ],
+  "parentTime": 14,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 14,
+  "time": 14,
+  "ends": {
+   "after": [
+    [
+     8,
+     "b8",
+     "b7",
+     70,
+     1
+    ],
+    [
+     9,
+     "b9",
+     "b8",
+     168,
+     2
+    ]
+   ],
+   "before": []
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: and the first passing is not the answer",
+  "block": [
+   3,
+   "b3",
+   "",
+   15,
+   0
+  ],
+  "parentTime": 12,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 14,
+  "time": 14,
+  "ends": {
+   "after": [
+    [
+     4,
+     "b4",
+     "b3",
+     16,
+     0
+    ],
+    [
+     5,
+     "b5",
+     "b4",
+     12,
+     1
+    ]
+   ],
+   "before": []
+  },
+  "want": "block_time_invalid"
+ },
+ {
+  "name": "Adiri: the kernel leaves the epoch in the first block, which is earlier than its parent",
+  "block": [
+   5,
+   "b5",
+   "",
+   14,
+   1
+  ],
+  "parentTime": 16,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 5,
+  "notAfter": 14,
+  "time": 14,
+  "ends": {
+   "after": [],
+   "before": [
+    [
+     4,
+     "b4",
+     "b3",
+     16,
+     0
+    ],
+    [
+     5,
+     "b5",
+     "b4",
+     14,
+     1
+    ]
+   ]
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: the same, nothing shows that it is the first block",
+  "block": [
+   5,
+   "b5",
+   "",
+   14,
+   1
+  ],
+  "parentTime": 16,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 5,
+  "notAfter": 14,
+  "time": 14,
+  "ends": null,
+  "want": "epoch_edges_missing"
+ },
+ {
+  "name": "Adiri: the same in epoch 0, which has no such block",
+  "block": [
+   5,
+   "b5",
+   "",
+   14,
+   0
+  ],
+  "parentTime": 16,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 5,
+  "notAfter": 14,
+  "time": 14,
+  "ends": null,
+  "want": "block_time_invalid"
+ },
+ {
+  "name": "Adiri: a block inside an epoch that is earlier than its parent",
+  "block": [
+   7,
+   "b7",
+   "",
+   15,
+   1
+  ],
+  "parentTime": 16,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 7,
+  "notAfter": 14,
+  "time": 14,
+  "ends": {
+   "after": [
+    [
+     8,
+     "b8",
+     "b7",
+     70,
+     1
+    ],
+    [
+     9,
+     "b9",
+     "b8",
+     168,
+     2
+    ]
+   ],
+   "before": [
+    [
+     4,
+     "b4",
+     "b3",
+     13,
+     0
+    ],
+    [
+     5,
+     "b5",
+     "b4",
+     13,
+     1
+    ]
+   ]
+  },
+  "want": "block_time_invalid"
+ },
+ {
+  "name": "Adiri: the window passed, the leg could still run in the next epoch, then the kernel leaves the epoch",
+  "block": [
+   4,
+   "b4",
+   "",
+   16,
+   0
+  ],
+  "parentTime": 15,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 4,
+  "notAfter": 14,
+  "time": 14,
+  "ends": {
+   "after": [
+    [
+     4,
+     "b4",
+     "b3",
+     16,
+     0
+    ],
+    [
+     5,
+     "b5",
+     "b4",
+     12,
+     1
+    ]
+   ],
+   "before": []
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: the same, the start of the next epoch is missing",
+  "block": [
+   4,
+   "b4",
+   "",
+   16,
+   0
+  ],
+  "parentTime": 15,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 4,
+  "notAfter": 14,
+  "time": 14,
+  "ends": null,
+  "want": "epoch_edges_missing"
+ },
+ {
+  "name": "Adiri: the kernel leaves the epoch after the leg was dead for good: not the answer",
+  "block": [
+   7,
+   "b7",
+   "",
+   16,
+   1
+  ],
+  "parentTime": 15,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 7,
+  "notAfter": 14,
+  "time": 14,
+  "ends": {
+   "after": [
+    [
+     8,
+     "b8",
+     "b7",
+     17,
+     1
+    ],
+    [
+     9,
+     "b9",
+     "b8",
+     168,
+     2
+    ]
+   ],
+   "before": [
+    [
+     4,
+     "b4",
+     "b3",
+     13,
+     0
+    ],
+    [
+     5,
+     "b5",
+     "b4",
+     14,
+     1
+    ]
+   ]
+  },
+  "want": "canonical_choice"
+ },
+ {
+  "name": "Adiri: the kernel leaves the epoch in the first block, and the leg was dead before: not the answer",
+  "block": [
+   5,
+   "b5",
+   "",
+   16,
+   1
+  ],
+  "parentTime": 16,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 5,
+  "notAfter": 14,
+  "time": 14,
+  "ends": {
+   "after": [],
+   "before": [
+    [
+     4,
+     "b4",
+     "b3",
+     16,
+     0
+    ],
+    [
+     5,
+     "b5",
+     "b4",
+     16,
+     1
+    ]
+   ]
+  },
+  "want": "canonical_choice"
+ },
+ {
+  "name": "Adiri: older than T, then younger, and the kernel leaves the epoch",
+  "block": [
+   6,
+   "b6",
+   "",
+   68,
+   1
+  ],
+  "parentTime": 15,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 6,
+  "notAfter": 10,
+  "time": 18,
+  "ends": null,
+  "want": ""
+ },
+ {
+  "name": "Adiri: and the last block of the epoch before is not the answer",
+  "block": [
+   4,
+   "b4",
+   "",
+   18,
+   0
+  ],
+  "parentTime": 16,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 10,
+  "time": 18,
+  "ends": {
+   "after": [
+    [
+     4,
+     "b4",
+     "b3",
+     18,
+     0
+    ],
+    [
+     5,
+     "b5",
+     "b4",
+     15,
+     1
+    ]
+   ],
+   "before": []
+  },
+  "want": "block_time_invalid"
+ },
+ {
+  "name": "Adiri: the next epoch starts at T",
+  "block": [
+   4,
+   "b4",
+   "",
+   18,
+   0
+  ],
+  "parentTime": 16,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 10,
+  "time": 18,
+  "ends": {
+   "after": [
+    [
+     4,
+     "b4",
+     "b3",
+     18,
+     0
+    ],
+    [
+     5,
+     "b5",
+     "b4",
+     18,
+     1
+    ]
+   ],
+   "before": []
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: the kernel is made in a first block that is earlier than its parent, and leaves the epoch there",
+  "block": [
+   5,
+   "b5",
+   "",
+   12,
+   1
+  ],
+  "parentTime": 16,
+  "reason": "epoch_moved",
+  "created": 5,
+  "leftAt": 5,
+  "notAfter": 14,
+  "time": 10,
+  "ends": {
+   "after": [],
+   "before": [
+    [
+     4,
+     "b4",
+     "b3",
+     16,
+     0
+    ],
+    [
+     5,
+     "b5",
+     "b4",
+     12,
+     1
+    ]
+   ]
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: a block after the one that is dead for good",
+  "block": [
+   8,
+   "b8",
+   "",
+   70,
+   1
+  ],
+  "parentTime": 68,
+  "reason": "window_passed",
+  "created": 1,
+  "leftAt": 0,
+  "notAfter": 14,
+  "time": 14,
+  "ends": {
+   "after": [
+    [
+     8,
+     "b8",
+     "b7",
+     70,
+     1
+    ],
+    [
+     9,
+     "b9",
+     "b8",
+     168,
+     2
+    ]
+   ],
+   "before": []
+  },
+  "want": "canonical_choice"
+ },
+ {
+  "name": "Adiri: a block inside an epoch that is earlier than its parent, and the parent was not past the window",
+  "block": [
+   7,
+   "b7",
+   "",
+   12,
+   1
+  ],
+  "parentTime": 13,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 7,
+  "notAfter": 14,
+  "time": 10,
+  "ends": {
+   "after": [],
+   "before": [
+    [
+     4,
+     "b4",
+     "b3",
+     13,
+     0
+    ],
+    [
+     5,
+     "b5",
+     "b4",
+     10,
+     1
+    ]
+   ]
+  },
+  "want": "block_time_invalid"
+ },
+ {
+  "name": "Adiri: the kernel is made after the window and leaves the epoch in the same block",
+  "block": [
+   6,
+   "b6",
+   "",
+   16,
+   1
+  ],
+  "parentTime": 15,
+  "reason": "epoch_moved",
+  "created": 6,
+  "leftAt": 6,
+  "notAfter": 14,
+  "time": 10,
+  "ends": null,
+  "want": ""
+ },
+ {
+  "name": "Adiri: the kernel is made after the window in a first block and leaves the epoch there",
+  "block": [
+   5,
+   "b5",
+   "",
+   17,
+   1
+  ],
+  "parentTime": 16,
+  "reason": "epoch_moved",
+  "created": 5,
+  "leftAt": 5,
+  "notAfter": 14,
+  "time": 10,
+  "ends": null,
+  "want": ""
+ },
+ {
+  "name": "Adiri: the same, and that first block is earlier than its parent",
+  "block": [
+   5,
+   "b5",
+   "",
+   16,
+   1
+  ],
+  "parentTime": 20,
+  "reason": "epoch_moved",
+  "created": 5,
+  "leftAt": 5,
+  "notAfter": 14,
+  "time": 10,
+  "ends": {
+   "after": [],
+   "before": [
+    [
+     4,
+     "b4",
+     "b3",
+     20,
+     0
+    ],
+    [
+     5,
+     "b5",
+     "b4",
+     16,
+     1
+    ]
+   ]
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: the kernel is made after the window in a first block that is earlier than its parent",
+  "block": [
+   5,
+   "b5",
+   "",
+   16,
+   1
+  ],
+  "parentTime": 20,
+  "reason": "window_passed",
+  "created": 5,
+  "leftAt": 0,
+  "notAfter": 14,
+  "time": 10,
+  "ends": {
+   "after": [
+    [
+     7,
+     "b7",
+     "b6",
+     70,
+     1
+    ],
+    [
+     8,
+     "b8",
+     "b7",
+     168,
+     2
+    ]
+   ],
+   "before": [
+    [
+     4,
+     "b4",
+     "b3",
+     20,
+     0
+    ],
+    [
+     5,
+     "b5",
+     "b4",
+     16,
+     1
+    ]
+   ]
+  },
+  "want": ""
+ },
+ {
+  "name": "Adiri: the kernel leaves the epoch in the last block of a chain epoch, and the time falls below T again: a later block",
+  "block": [
+   6,
+   "b6",
+   "",
+   17,
+   1
+  ],
+  "parentTime": 15,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 4,
+  "notAfter": 11,
+  "time": 16,
+  "ends": {
+   "after": [],
+   "before": [
+    [
+     4,
+     "b4",
+     "b3",
+     16,
+     0
+    ],
+    [
+     5,
+     "b5",
+     "b4",
+     15,
+     1
+    ]
+   ]
+  },
+  "want": "canonical_choice"
+ },
+ {
+  "name": "Adiri: an epoch long left, the window passed, D is the first block of its chain epoch and the first after T",
+  "block": [
+   5,
+   "b5",
+   "",
+   16,
+   1
+  ],
+  "parentTime": 14,
+  "reason": "epoch_moved",
+  "created": 1,
+  "leftAt": 2,
+  "notAfter": 11,
+  "time": 16,
+  "ends": {
+   "after": [],
+   "before": [
+    [
+     4,
+     "b4",
+     "b3",
+     14,
+     0
+    ],
+    [
+     5,
+     "b5",
+     "b4",
+     16,
+     1
+    ]
+   ]
+  },
+  "want": ""
+ }
+]

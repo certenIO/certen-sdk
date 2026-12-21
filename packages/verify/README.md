@@ -104,6 +104,20 @@ mutations of the vote evidence, 4,898 mutations and 73 more texts of a certifica
 1,408 routes and 112 `judgeProofV2` scenarios - from the programs in `test/fixtures/s3/gen`; this package must agree with Go on every one. `test/fixtures/s3-dax1g` holds the 22
 documents of the validator's `xpartition7` suite (the initiating-signature member: 4 verified, 18 refused by name) byte for byte, pinned by hash.
 
+## Evidence of a kernel account: `zkev/1`
+
+```ts
+import { verifyZkevFile } from '@certen.io/proof-verify';
+const r = await verifyZkevFile(bytes, { require: ['proven'] });
+```
+
+or `certen-verify FILE`. Both work without any network. `r.verdict` is `verified`, `refused` or `unverifiable`, with a named `reason`. `r.summary` says in
+plain sentences what is proven, what is not shown, and what is still trusted. Ask for `proven` before you pay or ship on the strength of an intent:
+`verified` alone is about what happened on the target chain, not about who signed.
+
+A block counts when the file proves it final, or when you name it (`trustedBlocks`, `--trusted-block CHAIN:HASH`) from a source of your own.
+The format is in `spec/ZKEV1.md` of the repository.
+
 ## Agent-payment evidence packs
 
 ```js

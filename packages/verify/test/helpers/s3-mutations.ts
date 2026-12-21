@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { evidenceJson } from '../../src/s3/budget.js';
 import { importEvidence } from '../../src/s3/evidence.js';
 import { judgeDocument, readS3, readS3Json, sha256hex, type Judged, type ReportSummary, type StateView } from './s3.js';
+import { quickOf } from './quick.js';
 
 /**
  * The Go-written mutation corpus of the evidence 2.1 vectors (cmd/xtsgen mutations; the program is test/fixtures/s3/gen/xtsgen.go.txt).
@@ -151,7 +152,7 @@ export function differences(want: Expect, got: Judged, doc: unknown): string[] {
 export function defineShard(index: number, total: number, hash: string, chunk = 25): void {
   const raw = readS3('go-written/mutations.json');
   const file = JSON.parse(raw.toString('utf8')) as MutationFile;
-  const mine = file.mutations.filter((_, i) => i % total === index);
+  const mine = quickOf(file.mutations).filter((_, i) => i % total === index);
   describe(`mutations of the evidence 2.1 vectors, against Go (shard ${index + 1} of ${total})`, () => {
     it('is the file the Go program wrote', () => {
       expect(sha256hex(raw)).toBe(hash);
