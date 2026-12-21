@@ -6,7 +6,7 @@
   "first-midnight-payment/": "runbooks/2026-12-validator-retirement/state/vr/evidence/C12/first-midnight-payment, unchanged (files named by SHA-256)"
  },
  "sha256": {
-  "zkevmn-xvec.json": "578ba3cc3722827419823e124c880f2244b1612fd316edd4fb3dba4befb18b03",
+  "zkevmn-xvec.json": "99ef9ec0790605d4637eaf950d52c4dc1f03a932220b7717bce73171dbc50840",
   "mnjubjub-vectors.json": "18d6ea2e7dcfc216a851f80ccd13e85e0f4eade7d54399884431320cad7f4636",
   "first-midnight-payment/files/12a5e26f5de6598e16debbeeea8e0a841cb7af74671ce685811d9e22b1d41ca8": "12a5e26f5de6598e16debbeeea8e0a841cb7af74671ce685811d9e22b1d41ca8",
   "first-midnight-payment/files/2b24308e870f54d4de962007d24b0d47e59495d234a39c41139f3d177f4699b5": "2b24308e870f54d4de962007d24b0d47e59495d234a39c41139f3d177f4699b5",

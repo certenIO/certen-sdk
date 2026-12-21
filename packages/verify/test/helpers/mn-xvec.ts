@@ -23,7 +23,7 @@ export interface XVec {
 
 const fixtures = new URL('../fixtures/mn/', import.meta.url);
 export const XVEC_RAW = readFileSync(new URL('zkevmn-xvec.json', fixtures));
-export const XVEC = JSON.parse(XVEC_RAW.toString('utf8')) as { format: string; source: string; names: string[]; vectors: XVec[]; blobs: Record<string, string> };
+export const XVEC = JSON.parse(XVEC_RAW.toString('utf8')) as { format: string; source: string; names: string[]; vectors: XVec[]; canon: { bytes: string; ok: boolean }[]; blobs: Record<string, string> };
 export const fixture = (name: string): Buffer => readFileSync(new URL(name, fixtures));
 
 const blobCache = new Map<string, Uint8Array>();
