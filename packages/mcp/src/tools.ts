@@ -2,7 +2,7 @@ import { EXPOSURE_WINDOW_STATEMENT, openRejectVote } from '@certen.io/sdk';
 import { CertenError, CertenSigningDataError, intentOutcome, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
 import type { CertenClient, WebhookDeliveryStatus } from '@certen.io/sdk';
 import { assertChainUsable, assertIntentChains, enabledChainReport } from './chains.js';
-import { runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
+import { runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
 import { withDestinationNote, withDestinationNotes } from './destination.js';
 import {
   runChainBalanceTool, runCreditsTopupTool, runGasDripTool, runIdentityReadinessTool, runIntentQuoteTool,
@@ -889,6 +889,33 @@ const READ_TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
     run: (c, a, env = process.env) => runReadinessTool(c, a, env),
+  },
+  {
+    name: 'certen_kernel_setup_plan',
+    tier: 'read',
+    mutates: false,
+    endpoint: 'GET /v1/chains',
+    description:
+      'What setting up a kernel account will have signed, in order and by which key page, checked against Accumulate before anybody signs. A kernel account needs TWO key books: the '
+      + 'identity\'s own pays, and a second one, with other keys, holds the control account. Whoever can pay must not be able to take the account, and nobody can rescue it when its '
+      + 'control keys are lost. So this refuses by name: no control keys (`KERNEL_CONTROL_KEYS_MISSING`; there is no default, ask the person), fewer than threshold + 1 '
+      + '(`KERNEL_CONTROL_KEYS_TOO_FEW`), a key or book that also pays (`KERNEL_CONTROL_KEY_SHARED`, `KERNEL_CONTROL_BOOK_SHARED`), a key of CERTEN\'s sponsor (`KERNEL_SPONSOR_KEY`). '
+      + 'Takes PUBLIC keys only. Creates and signs nothing: the holder of the keys runs `certen kernel create` or openKernelAccounts().',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        identity: str('The identity, e.g. acc://harbor.acme'),
+        keyPage: str('The key page that pays, e.g. acc://harbor.acme/book/1'),
+        controlKeys: { type: 'array', items: { type: 'string' }, description: 'PUBLIC keys (64 hex digits) for the control key book: at least one more than must sign, kept in different places, none of them on the paying book. Ask the person for them.' },
+        controlThreshold: num('How many control keys must sign (default 1)'),
+        controlBook: str('Name of the control key book (default control-book)'),
+        account: str('Name of the data account for payments (default kernel)'),
+        control: str('Name of the data account for control (default control)'),
+      },
+      required: ['identity', 'keyPage'],
+      additionalProperties: false,
+    },
+    run: (c, a, env = process.env) => runKernelSetupPlan(c, a, env),
   },
   {
     name: 'certen_receipt',

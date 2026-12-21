@@ -180,6 +180,9 @@ every tool that changes something needs `confirm: true`. Two read tools answer t
 The Accumulate endpoint for the key page read is the gateway's own advertisement, or the operator's `CERTEN_ACCUMULATE_RPC`; neither tool has an `rpc` argument. **No tool lets a caller choose a host the server connects to:**
 a proof share link given to `certen_proof_verify` is opened only on the server's own gateway or an origin its operator listed in `CERTEN_SHARE_ORIGINS`. Read `certen://docs/llms.txt` first.
 
+A kernel account is set up by the holder of its keys, not by this server. `certen_kernel_setup_plan { identity, keyPage, controlKeys, controlThreshold? }` shows beforehand what will be signed and by which key page,
+and refuses by name what no kernel account may have: control keys nobody named, too few of them, or a key or key book that can also pay. Public keys only.
+
 Three more read tools look before you act, and two write tools spend the **platform's** funds (CERTEN's sponsor account, never the organization's balance):
 - `certen_chain_balance { chain, address }` — the native balance of ANY EVM address on a chain the server enables. `balance` is a decimal string and `"0"` is a real read; a balance that could not be read is the
   error `BALANCE_UNREADABLE`, never a zero.
