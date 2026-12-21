@@ -83,7 +83,10 @@ function unknownOption(opt: object): string | symbol | undefined {
   // the tests' seam is no option; an inherited, non-enumerable one is seen here only
   if ('checker' in opt) return 'checker';
   for (const k of Reflect.ownKeys(opt)) if (!OPTIONS.has(k)) return k;
-  for (const k in opt) if (!OPTIONS.has(k)) return k;
+  // every key of every prototype too, hidden or not, symbols included (M4 review 2 E2: a class getter `skipProofs`)
+  for (let p = Object.getPrototypeOf(opt); p !== null && p !== Object.prototype; p = Object.getPrototypeOf(p)) {
+    for (const k of Reflect.ownKeys(p)) if (!OPTIONS.has(k) && k !== 'constructor') return k;
+  }
   return undefined;
 }
 

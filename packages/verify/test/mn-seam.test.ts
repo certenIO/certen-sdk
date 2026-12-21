@@ -51,6 +51,26 @@ describe('the proof check of verifyMidnightEntry', () => {
     refusedOption(Object.defineProperty({ ...good }, 'trust', { value: 1, enumerable: false }), 'trust');
   });
 
+  it('is not dropped when it is inherited and hidden: a class getter, a hidden key or a symbol on a prototype (M4 review 2 E2)', () => {
+    class WithGetter {
+      releaseSha256 = good.releaseSha256;
+      bundles = good.bundles;
+      get skipProofs(): boolean {
+        return true;
+      }
+    }
+    refusedOption(new WithGetter(), 'skipProofs');
+    const hidden = Object.defineProperty({}, 'trust', { value: 1, enumerable: false });
+    refusedOption(Object.assign(Object.create(hidden), good), 'trust');
+    const sym = Symbol('proofs');
+    refusedOption(Object.assign(Object.create({ [sym]: 1 }), good), 'proofs');
+    class Plain {
+      releaseSha256 = good.releaseSha256;
+      bundles = good.bundles;
+    }
+    expect(call(new Plain()).authorization.reason).not.toBe('options:unknown');
+  });
+
   it('is not reachable from the entry point or a published subpath', () => {
     const internal = new Set<unknown>([mn.verifyEntryWithChecker, mn.groth16Checker]);
     expect([...internal].every((x) => x !== undefined)).toBe(true);
