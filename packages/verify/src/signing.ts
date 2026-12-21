@@ -99,6 +99,8 @@ export type ExpectedOperation =
   /** AGT-3: disable an authority of an account (UpdateAccountAuth `disable`) */
   | { type: 'disable_authority'; authority_url: string }
   | { type: 'create_key_page'; public_key_hash: string }
+  /** A key book of its own under the ADI: page 1 holds exactly this one key, and nobody but the book itself governs it */
+  | { type: 'create_key_book'; book_url: string; public_key_hash: string }
   /** AGT-2: the identity's own data account, whose authority set must be exactly `authorities` (the identity's own book) */
   | { type: 'create_data_account'; account_url: string; authorities: string[] }
   /** AGT-2: ONE data entry whose elements must be exactly these bytes (hex) */
@@ -305,7 +307,11 @@ export function verifySigningData(signingData: unknown, expect: Expectation = {}
 
   let summary: Omit<SigningSummary, 'text'>;
   const dataOp = expect.governance?.find((o) => o.type === 'create_data_account' || o.type === 'write_data');
-  if (dataOp !== undefined) {
+  const bookOp = expect.governance?.find((o) => o.type === 'create_key_book');
+  if (bookOp !== undefined) {
+    if (expect.governance!.length !== 1) throw new SigningDataMismatch('governance', 'one create_key_book', `${expect.governance!.length} operations`);
+    summary = { kind: 'key book creation', ...base, intentId: undefined, legs: [], ...checkKeyBookCreation(principal, header, body, bookOp as KeyBookOperation), pinnedAuthorities: [] };
+  } else if (dataOp !== undefined) {
     if (expect.governance!.length !== 1) throw new SigningDataMismatch('governance', 'one data operation', `${expect.governance!.length} operations`);
     summary = { kind: dataOp.type === 'create_data_account' ? 'data account creation' : 'data entry', ...base, intentId: undefined, legs: [], ...checkDataOperation(principal, header, body, dataOp as DataOperation), pinnedAuthorities: [] };
   } else if (body.type === 'writeData') {
@@ -345,6 +351,26 @@ function checkDataOperation(principal: string, header: Rec, body: Rec, op: DataO
   const want = op.entries.map((h) => lc(h.replace(/^0x/, '')));
   if (JSON.stringify(got) !== JSON.stringify(want)) throw new SigningDataMismatch('transaction.body.entry.data', want, got, 'the entry is not the bytes asked for');
   return { operations: [{ type: 'writeData', account, elements: got.length, bytes: got.reduce((n, h) => n + h.length / 2, 0) }] };
+}
+
+type KeyBookOperation = Extract<ExpectedOperation, { type: 'create_key_book' }>;
+
+/**
+ * A createKeyBook must make exactly the book asked for under its own ADI, with exactly the key asked for on its first page. Accumulate then makes
+ * the book its own authority; a body that names authorities would let somebody else change its keys, so any is refused, and so is any other field.
+ */
+function checkKeyBookCreation(principal: string, header: Rec, body: Rec, op: KeyBookOperation): { operations: unknown[] } {
+  const book = lc(op.book_url.replace(/\/+$/, ''));
+  if (optList(header.authorities, 'transaction.header.authorities').length !== 0) throw new SigningDataMismatch('transaction.header.authorities', [], header.authorities, 'a new key book adds no authority to the transaction');
+  mustEqual('transaction.body.type', 'createKeyBook', body.type);
+  if (!sameUrl(principal, adiOf(book))) throw new SigningDataMismatch('transaction.header.principal', adiOf(book), principal, 'a key book is created by its own ADI');
+  if (!sameUrl(str(body.url, 'transaction.body.url'), book)) throw new SigningDataMismatch('transaction.body.url', book, body.url);
+  mustEqual('transaction.body.publicKeyHash', norm(op.public_key_hash), norm(str(body.publicKeyHash, 'transaction.body.publicKeyHash')));
+  const authorities = optList(body.authorities, 'transaction.body.authorities');
+  if (authorities.length !== 0) throw new SigningDataMismatch('transaction.body.authorities', [], authorities, 'the new book would be governed by others than its own keys');
+  const other = Object.keys(body).filter((k) => !['type', 'url', 'publicKeyHash', 'authorities'].includes(k));
+  if (other.length !== 0) throw new SigningDataMismatch('transaction.body', ['type', 'url', 'publicKeyHash'], other, 'fields that were not asked for');
+  return { operations: [{ type: 'createKeyBook', url: book, publicKeyHash: norm(op.public_key_hash) }] };
 }
 
 // ── a CERTEN intent: writeData with four JSON blobs ─────────────────────────────────────────────────

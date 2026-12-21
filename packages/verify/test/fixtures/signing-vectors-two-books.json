@@ -1,0 +1,69 @@
+{
+  "source": "Accumulate Kermit testnet (https://kermit.accumulatenetwork.io/v3), queried 2026-12-21: the main chain of acc://certen-kernel-t1.acme, whose control account obeys a key book of its own (book-control); each transaction with every signature on it",
+  "vectors": [
+    {
+      "label": "create-key-book-control-certen-kernel-t1",
+      "kind": "createKeyBook",
+      "txid": "acc://6560a0a38e98899ce7a00883478e451ef4c6e5a1a956a946f569f7c7e87662e2@certen-kernel-t1.acme",
+      "network": "kermit",
+      "transaction": {
+        "header": {
+          "principal": "acc://certen-kernel-t1.acme",
+          "initiator": "ec3165a9489b895e56b650744dbfc8d6c98dd5c3fc0ad2902f9611b1b47825ec"
+        },
+        "body": {
+          "type": "createKeyBook",
+          "url": "acc://certen-kernel-t1.acme/book-control",
+          "publicKeyHash": "6f845e1a32a0d8e60f7ab9977d20a21ee506cd527902f4ad24dc3cef49abb634"
+        }
+      },
+      "signatures": [
+        {
+          "type": "ed25519",
+          "publicKey": "1aa7ea9144ec2f185291fe1f7d9cc0705ed64f0c5eb438cb6884897fad761c34",
+          "signature": "5ca9126db8d93ca0c8aba2dac66cdb3e150ed10c0d9fef732aab78d0dbfde7f9e4341e7b81d52f7ca07570661c0bb69bd38fc4ac440a2c579aa434678895df08",
+          "signer": "acc://certen-kernel-t1.acme/book/1",
+          "signerVersion": 1,
+          "timestamp": 1796434618565568
+        }
+      ]
+    },
+    {
+      "label": "create-data-account-under-control-book-certen-kernel-t1",
+      "kind": "createDataAccount",
+      "txid": "acc://2fa4174b1a99916287b571a17d1285eada4ec21c68eff19add59747c954095c0@certen-kernel-t1.acme",
+      "network": "kermit",
+      "transaction": {
+        "header": {
+          "principal": "acc://certen-kernel-t1.acme",
+          "initiator": "fd22fa5ec9b9a51e4a6013f3cb32111dc75c520185639d5c611d33cf2c8a3c76"
+        },
+        "body": {
+          "type": "createDataAccount",
+          "url": "acc://certen-kernel-t1.acme/control",
+          "authorities": [
+            "acc://certen-kernel-t1.acme/book-control"
+          ]
+        }
+      },
+      "signatures": [
+        {
+          "type": "ed25519",
+          "publicKey": "bce4422dd4e1c68df6dacb87dce29004ac515625747749f15f2cce5a1dd08d2f",
+          "signature": "fd017aab9aa363d30f4476b9def1dc3d66561daa1119f6fe5c401a5f753e87ef89662c71636c74f166456cc8a4aa6dba92819fe978fd4765739615d5eb5bee06",
+          "signer": "acc://certen-kernel-t1.acme/book-control/1",
+          "signerVersion": 1,
+          "timestamp": 1796434632923445
+        },
+        {
+          "type": "ed25519",
+          "publicKey": "1aa7ea9144ec2f185291fe1f7d9cc0705ed64f0c5eb438cb6884897fad761c34",
+          "signature": "4937c78dc1f85f1110220e5ab846d281a263d3981fe3c301ed3be00743924f4f25b4e60063447af7d3df00c3e595137180919300b3b70ee886f3fd5d89bc210d",
+          "signer": "acc://certen-kernel-t1.acme/book/1",
+          "signerVersion": 1,
+          "timestamp": 1796434632923444
+        }
+      ]
+    }
+  ]
+}
