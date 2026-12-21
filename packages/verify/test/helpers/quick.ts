@@ -17,13 +17,19 @@ interface Case {
 
 /** All of them, or in the quick set the cases that bring a new pair of kind and verdict, or of verdict and code. */
 export function quickOf<T extends Case>(all: readonly T[]): T[] {
-  if (!QUICK) return [...all];
+  return QUICK ? sampleOf(all) : [...all];
+}
+
+/** The pairs a case brings: its kind of change with its verdict, and its verdict with its state or code. */
+export const pairsOf = (t: Case): string[] => [`kind ${kindOf(t.op)} ${t.expect.v}`, `code ${t.expect.v} ${t.expect.code ?? t.expect.state?.code ?? ''}`];
+
+/** The cases that bring a pair not seen before, in the order of the corpus. */
+export function sampleOf<T extends Case>(all: readonly T[]): T[] {
   const seen = new Set<string>();
   return all.filter((t) => {
-    const a = `kind ${kindOf(t.op)} ${t.expect.v}`;
-    const b = `code ${t.expect.v} ${t.expect.code ?? t.expect.state?.code ?? ''}`;
-    const fresh = !seen.has(a) || !seen.has(b);
-    seen.add(a).add(b);
+    const pairs = pairsOf(t);
+    const fresh = pairs.some((p) => !seen.has(p));
+    for (const p of pairs) seen.add(p);
     return fresh;
   });
 }
