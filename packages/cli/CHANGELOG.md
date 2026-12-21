@@ -1,5 +1,15 @@
 # Changelog — @certen.io/cli
 
+## Unreleased: `kernel create` and `setup` make a second key book; `kernel separate-control`
+
+### Changed
+- `certen kernel create` and, where it opens a kernel account, `certen setup` need keys for the control account's own key book: `--control-sign-with <key>`
+  (signs now) and `--control-key <key>` (a further one), with `--control-threshold` and `--control-book`. Without them they stop with
+  `KERNEL_CONTROL_KEYS_MISSING` before anything is signed. `certen setup` does not take a key named there for the one that pays.
+### Added
+- `certen kernel separate-control <identity>` gives the control account of an account set up earlier a key book of its own.
+- `--also-sign-with <key>` for a key page that needs several signatures.
+
 ## 0.19.0 — requires `@certen.io/sdk` `^0.18.0` and `@certen.io/proof-verify` `^0.6.0` (unreleased; tag cli-v0.19.0 publishes it)
 
 No command changes. With these releases, `certen proof verify` verifies a shielded Midnight transfer's execution proof (a version 2

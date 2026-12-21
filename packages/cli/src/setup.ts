@@ -19,6 +19,7 @@ import { finishReadiness, signingKeyCheck } from './readiness-render.js';
 import { suggestedName, type Prompter } from './prompt.js';
 import { gasGapIsFundable, waitForGas, waitForIdentity, sleepUnlessAborted, type WaitBudget } from './wait.js';
 import type { Interrupt } from './interrupt.js';
+import { controlParams, type ControlFlags } from './control-keys.js';
 
 /**
  * `certen setup`: from nothing to an identity that can act on a chain, in one resumable command.
@@ -33,7 +34,8 @@ import type { Interrupt } from './interrupt.js';
  *   3. sign-in      an account that already works is kept; otherwise a registration token, a new account made with the key (no browser), or the
  *                   device flow for an account that already exists
  *   4. identity     the one already recorded here, or a new one, waited on until it can sign
- *   5. context      identity, key and chain written down, so the next command needs none of them typed
+ *   5. context      identity, key and chain written down, so the next command needs none of them typed. Where payments leave from a kernel account it
+ *                   is opened here; its control key book needs keys that only the person can name, and without them this step stops and says so
  *   6. readiness    `client.readiness()`: key page (read from Accumulate), credits, gateway balance and gas. The SDK's judgement, not a copy
  *   7. funds        gas is the one thing setup can wait for; credits and the gateway balance are money, so they end the run with their fix
  *
@@ -72,6 +74,8 @@ export interface SetupOptions {
   payer?: string;
   /** Set up a kernel account. Undefined: where the gateway admits nothing else. */
   execution?: 'kernel';
+  /** The keys of the kernel account's control key book, unlocked when that step comes. */
+  control?: ControlFlags;
   /** Explicit wish; undefined takes the default (wait when a person is at a terminal). */
   waitForFunds?: boolean;
   amount?: string;
@@ -244,7 +248,7 @@ export async function runSetup(opts: SetupOptions, io: SetupIo): Promise<SetupOu
       const passphrase = key.passphrase !== undefined ? key.passphrase : await resolvePassphrase(isEncrypted(key.name), key.name);
       const signer = { ...getKeyInfo(key.name), ...unlockKey(key.name, passphrase) };
       const [k] = await openKernelAccounts(client, {
-        identityId: identity.id, chains: [chain], signer, accumulateRpc: opts.accumulateRpc ?? registry.accumulate?.api, timeoutMs: Math.max(opts.provisioning.timeoutMs, 30 * 60_000), pollMs: opts.provisioning.intervalMs,
+        identityId: identity.id, chains: [chain], signer, ...(opts.control ? await controlParams(opts.control) : {}), accumulateRpc: opts.accumulateRpc ?? registry.accumulate?.api, timeoutMs: Math.max(opts.provisioning.timeoutMs, 30 * 60_000), pollMs: opts.provisioning.intervalMs,
         onStep: (t) => io.say(`                  ${t}`),
       });
       if (k?.state !== 'deployed') {
@@ -360,18 +364,22 @@ interface KeyOutcome {
 
 async function keyStep(opts: SetupOptions, io: SetupIo, steps: StepResult[]): Promise<KeyOutcome> {
   const ctx = resolveContext({ key: opts.key }, { fields: ['key'] });
-  let name = ctx.key?.value;
+  // The keys named for the control key book are never the one that pays, so they are not a choice here.
+  const forControl = new Set([...(opts.control?.controlSignWith ?? []), ...(opts.control?.controlKey ?? [])]);
+  const candidates = ctx.candidates.key.filter((k) => !forControl.has(k));
+  let name = ctx.key?.source === 'single' && forControl.has(ctx.key.value) ? undefined : ctx.key?.value;
+  if (name === undefined && candidates.length === 1) name = candidates[0];
 
   if (name === undefined) {
-    if (ctx.candidates.key.length > 1) {
+    if (candidates.length > 1) {
       if (!io.interactive || opts.yes) {
         throw new UsageError(
-          `Which signing key? Several are on this machine and none is chosen: ${ctx.candidates.key.join(', ')}. `
+          `Which signing key? Several are on this machine and none is chosen: ${candidates.join(', ')}. `
           + 'Pass --key <name>, set CERTEN_KEY, or choose one once with: certen use key <name>',
           'AMBIGUOUS_KEY',
         );
       }
-      name = await io.prompter.ask('  2. Signing key  which one to use', ctx.candidates.key[0]!);
+      name = await io.prompter.ask('  2. Signing key  which one to use', candidates[0]!);
     } else {
       // Nothing on this machine: a new one. Asked about only when a person can answer; otherwise the conventional name.
       name = io.interactive && !opts.yes ? await io.prompter.ask('  2. Signing key  name for the new key', 'dev') : 'dev';

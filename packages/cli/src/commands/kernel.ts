@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { Command } from 'commander';
 import {
-  CertenClient, CertenError, chainInfo, openKernelAccounts, buildKernelIntent, kernelEvmReaderFromRpc, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
+  CertenClient, CertenError, chainInfo, openKernelAccounts, separateKernelControl, buildKernelIntent, kernelEvmReaderFromRpc, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
   type BuildKernelIntentParams, type KernelReleaseList, type KernelReviewContext, type KernelReviewFinding,
 } from '@certen.io/sdk';
 import { printOutput, human, isJsonMode } from '../output.js';
@@ -10,6 +10,7 @@ import { getApiKey, getApiUrl } from '../config.js';
 import { assertChain } from '../chains.js';
 import { resolveSigner } from '../signer.js';
 import { commandPrompter } from '../prompt.js';
+import { controlParams, withControlOptions, type ControlFlags } from '../control-keys.js';
 
 /**
  * `certen kernel`: kernel intents, version 1 (certen-contracts kernel-spec, launch/INTENT_WIRE.md).
@@ -18,13 +19,21 @@ import { commandPrompter } from '../prompt.js';
  *   kernel review <intent.json>                            review an intent (as `build` wrote it, or {account, items, header})
  *
  *   kernel accounts                                        the kernel accounts this organization pays for
- *   kernel create <identity> --chain --sign-with            data accounts, contract, first entries and payer, in one command
+ *   kernel create <identity> --chain --sign-with --control-sign-with --control-key
+ *                                                          control key book, data accounts, first entries, contract and payer, in one command
+ *   kernel separate-control <identity> --sign-with ...     give the control account of an account set up earlier a key book of its own
  *   kernel register --chain --kernel --key-page --sign-with    start paying for one: signs the gateway's text after checking it word for word
  *
  * `build` and `review` neither sign nor send. `build` reads each kernel's code and `epoch()` from the node named for its chain (the only network it touches);
  * `review` reads nothing. Both exit 1 when any finding refuses, and `build` then writes no intent. No release list is published yet:
  * pass one with --release (kernel-spec release/LAUNCH_SETS.md shape), or a control intent is refused and a payment warned.
  */
+
+function minutesOf(text: string): number {
+  const minutes = Number(text);
+  if (!(minutes > 0 && minutes <= 1440)) throw new UsageError('--timeout takes minutes, at most 1440', 'INVALID_ARGUMENT');
+  return minutes;
+}
 
 function readJson(path: string, what: string): unknown {
   let text: string;
@@ -71,24 +80,24 @@ export function registerKernelCommands(program: Command): void {
     .description('The kernel accounts your organization pays for')
     .action(async () => { printOutput((await (await getClient()).kernelAccounts.list()) as unknown as Record<string, unknown>); });
 
-  kernel
+  withControlOptions(kernel
     .command('create')
-    .description('Create kernel accounts for an identity: its data accounts, the contract on each chain, and who pays. Repeat it after a stop')
+    .description('Create kernel accounts for an identity: its two key books and data accounts, the contract on each chain, and who pays. Repeat it after a stop')
     .argument('<identity>', 'The identity id')
     .requiredOption('--chain <chain>', 'A chain, e.g. base-sepolia; repeat for more', collect, [])
     .requiredOption('--sign-with <key>', 'Local key on the identity\'s key page')
     .option('--account <name>', 'Data account for payments', 'kernel')
     .option('--control <name>', 'Data account for changes of verifiers', 'control')
+    .option('--also-sign-with <key>', 'A further local key of the identity\'s key page, when that needs more than one; repeat for more', collect, [])
     .option('--no-register', 'Do not ask that your organization pays for them')
-    .option('--timeout <minutes>', 'How long to wait for the contracts', '30')
-    .action(async (id: string, opts: { chain: string[]; signWith: string; account: string; control: string; register: boolean; timeout: string }) => {
+    .option('--timeout <minutes>', 'How long to wait for each block and for the contracts', '30'))
+    .action(async (id: string, opts: ControlFlags & { chain: string[]; signWith: string; account: string; control: string; register: boolean; timeout: string }) => {
       const chains = opts.chain.map((c) => assertChain(c, '--chain'));
-      const minutes = Number(opts.timeout);
-      if (!(minutes > 0 && minutes <= 1440)) throw new UsageError('--timeout takes minutes, at most 1440', 'INVALID_ARGUMENT');
+      const minutes = minutesOf(opts.timeout);
       const client = await getClient();
       const signer = await resolveSigner(opts.signWith);
       const done = await openKernelAccounts(client, {
-        identityId: id, chains, signer, account: opts.account, control: opts.control, register: opts.register, timeoutMs: minutes * 60_000,
+        identityId: id, chains, signer, ...await controlParams(opts), account: opts.account, control: opts.control, register: opts.register, timeoutMs: minutes * 60_000,
         onStep: (t) => { if (!isJsonMode()) human(`  ${t}`); },
       });
       const open = done.filter((k) => k.state !== 'deployed');
@@ -97,6 +106,27 @@ export function registerKernelCommands(program: Command): void {
           'KERNELS_INCOMPLETE', EXIT.FAILED, false, { identity_id: id, kernels: done });
       }
       printOutput({ kernels: done });
+    });
+
+  withControlOptions(kernel
+    .command('separate-control')
+    .description('Give the control account of a kernel account a key book of its own, when it still obeys the one that pays. Repeat it after a stop')
+    .argument('<identity>', 'The identity id')
+    .requiredOption('--sign-with <key>', 'Local key on the identity\'s key page')
+    .option('--also-sign-with <key>', 'A further local key of that page, when it needs more than one; repeat for more', collect, [])
+    .option('--account <name>', 'Data account for payments', 'kernel')
+    .option('--control <name>', 'Data account for changes of verifiers', 'control')
+    .option('--timeout <minutes>', 'How long to wait for the blocks', '30'))
+    .action(async (id: string, opts: ControlFlags & { signWith: string; account: string; control: string; timeout: string }) => {
+      const minutes = minutesOf(opts.timeout);
+      const client = await getClient();
+      const identity = await client.identity.get(id, { include: [] });
+      if (!identity.key_page_url) throw new CliError(`${identity.adi_url} has no key page yet`, 'IDENTITY_CANNOT_SIGN', EXIT.FAILED);
+      const done = await separateKernelControl(client, {
+        identity: identity.adi_url.toLowerCase(), page: identity.key_page_url.toLowerCase(), principal: opts.account, control: opts.control,
+        signer: await resolveSigner(opts.signWith), ...await controlParams(opts), timeoutMs: minutes * 60_000, onStep: (t) => { if (!isJsonMode()) human(`  ${t}`); },
+      });
+      printOutput(done as unknown as Record<string, unknown>);
     });
 
   kernel

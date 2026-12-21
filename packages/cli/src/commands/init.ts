@@ -327,7 +327,7 @@ export function registerInitCommands(program: Command): void {
       // `init` stays exactly as it was (it exits 0 once its steps are done, ready or not), so the way on is the command that finishes the job: `setup`
       // skips everything already satisfied, saves the identity, key and chain as your defaults, and says plainly whether you can send yet. After it,
       // `send` needs only an amount, an asset and a recipient.
-      if (link.length < chains.length) human('  This gateway takes payments from kernel accounts only. `certen setup` opens yours.');
+      if (link.length < chains.length) human('  This gateway takes payments from kernel accounts only. `certen setup` opens yours. It needs a second key book: make two keys first (`certen keys generate --name control-1`).');
       human('  Done. Your next command:');
       human('');
       human('    certen setup                                   # checks the rest, saves your defaults, says when you are ready');

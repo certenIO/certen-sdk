@@ -11,6 +11,7 @@ import { parseSpanMs } from '../duration.js';
 import { renderReadiness } from '../readiness-render.js';
 import { runSetup, renderFunding, fundingJson, type SetupOutcome } from '../setup.js';
 import { verdictError } from './status.js';
+import { withControlOptions, type ControlFlags } from '../control-keys.js';
 
 /**
  * `certen setup`: the whole onboarding path as one command, resumable, that exits 0 only when you can act.
@@ -24,7 +25,7 @@ import { verdictError } from './status.js';
  * `init` is unchanged and stays: it exits 0 once its own steps are done, whether or not the account can act yet. `setup` is the strict one.
  */
 
-interface SetupFlags {
+interface SetupFlags extends ControlFlags {
   name?: string; identity?: string; key?: string; chain?: string; chains?: string; yes?: boolean;
   existingAccount?: boolean; newAccount?: boolean; token?: string; orgName?: string;
   passphrase: boolean; keyring: boolean; browser: boolean; payer?: string;
@@ -36,7 +37,7 @@ interface SetupFlags {
 const nextCommand = (o: SetupOutcome): string => `certen tx create --to 0xRecipient --amount 0.0001 ${o.readiness.context.kernel_account ? '--execution kernel ' : ''}--sign-with ${o.context.key} --wait`;
 
 export function registerSetupCommands(program: Command): void {
-  program
+  withControlOptions(program
     .command('setup')
     .description('Get ready to transact: key, account, identity, on-chain checks and gas, in one resumable command that exits 0 only when ready')
     .option('--name <name>', 'Name for a new identity (when one by this name is already recorded here, it is reused)')
@@ -53,7 +54,7 @@ export function registerSetupCommands(program: Command): void {
     .option('--no-keyring', 'Store a new API key in ~/.certen/config.json instead of the OS keyring')
     .option('--no-browser', 'Do not try to open a browser during sign-in; just print the link')
     .option('--payer <address>', 'Wallet you will pay from. Deposits from it credit you automatically, with no payment intent')
-    .addOption(new Option('--execution <how>', 'kernel: set up a kernel account (default: where the gateway takes nothing else)').choices(['kernel']))
+    .addOption(new Option('--execution <how>', 'kernel: set up a kernel account (default: where the gateway takes nothing else)').choices(['kernel'])))
     .option('--wait-for-funds', 'When gas is the only thing missing, wait for it to arrive (the default at a terminal)')
     .option('--no-wait-for-funds', 'Never wait for funds: stop and say what to send (the default when piped or with --json)')
     .option('--amount <amount>', 'The amount you mean to send first, in whole units, so the gas asked for covers it as well')
@@ -89,7 +90,7 @@ export function registerSetupCommands(program: Command): void {
         token: flags.token, orgName: flags.orgName,
         noPassphrase: flags.passphrase === false, keyring: flags.keyring !== false, browser: flags.browser !== false,
         payer: flags.payer, waitForFunds: flags.waitForFunds, amount: flags.amount, gasReserve, accumulateRpc,
-        execution: flags.execution, provisioning, pollIntervalGiven: flags.pollInterval !== undefined, funds,
+        execution: flags.execution, control: flags, provisioning, pollIntervalGiven: flags.pollInterval !== undefined, funds,
       }, {
         interactive,
         prompter: terminalPrompter(undefined, undefined, () => interactive),
