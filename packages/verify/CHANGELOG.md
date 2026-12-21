@@ -7,6 +7,8 @@
   kernel's address and release, the run on the target chain or the proof that the leg can never run, and the finality of the blocks. No network.
 - `certen-verify FILE` does the same on a command line, for these files and for proof v2 documents and bundles. Exit 0 verified, 1 refused,
   2 not established, 3 no answer, 4 outcome verified but nobody showed that the intent was signed.
+  A proof v2 document whose walk throws a named state (a signature, a role, a fold that does not hold) is refused with that state, as in Go; a document
+  without its bundle's execution, or with page chains not captured, is not established (exit 2). Only a bundle with its document and execution verifies.
 - `isZkev` tells the two kinds of file apart.
 
 Known limits: the file does not show who approved (`approvers` is `not_shown`). An effect declaration cannot be read yet and gives `effects_format`.
