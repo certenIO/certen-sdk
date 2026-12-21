@@ -70,7 +70,7 @@ describe('certen-verify', () => {
     globalThis.WebSocket = class { constructor() { stop('websocket')(); } };
     syncBuiltinESMExports();
   `);
-  const node = (...args: string[]) => spawnSync(process.execPath, ['--import', pathToFileURL(trap).href, ...args], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  const node = (...args: string[]) => spawnSync(process.execPath, ['--import', pathToFileURL(trap).href, ...args], { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 1_200_000 });
   const run = (...args: string[]) => node(join(out, 'src', 'bin', 'certen-verify.js'), ...args);
   const file = (name: string, raw: Uint8Array | string): string => {
     writeFileSync(join(out, name), raw);
@@ -162,5 +162,5 @@ describe('certen-verify', () => {
     expect(forged.slice(0, 2)).toEqual([1, 'REFUSED']);
     expect(forged[2]).toContain('g1_signature_invalid');
     // eight runs of the whole program, one after the other: on a loaded machine they take minutes, so no clock of the runner decides this test
-  }, 0);
+  }, 1_800_000);   // long under load (212 s seen), never endless: a hung child fails here, not after the runner's 6 hours
 });

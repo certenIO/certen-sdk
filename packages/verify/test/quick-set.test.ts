@@ -40,6 +40,6 @@ describe('the quick set', () => {
       const words = (xs: typeof all): string[] => [...new Set(xs.map((x) => `${x.op.split(/[@ -]/)[0]} ${x.expect.v}`))].sort();
       expect(words(kept)).toEqual(words(all));
       expect(kept.length).toBeLessThanOrEqual(all.length);
-    }, 0);
+    }, 1_800_000);
   }
 });
