@@ -30,6 +30,14 @@ describe('certen_kernel_setup_plan', () => {
     world.oneBook();
     expect(await code({})).toBe('KERNEL_CONTROL_BOOK_SHARED');
   });
+  it('judges a control book that is there already, as the set-up does (review 1 of C03)', async () => {
+    world.book('acc://harbor.acme/control-book', 2, payer.publicKey, c2.publicKey, c3.publicKey);
+    expect(await code({})).toBe('KERNEL_CONTROL_BOOK_DIFFERS');
+    world.book('acc://harbor.acme/control-book', 2, c1.publicKey, c2.publicKey, c3.publicKey);
+    expect(await code({})).toBe('done');
+    world.accounts['acc://harbor.acme/control-book/1'].transactionBlacklist = ['updateAccountAuth'];
+    expect(await code({})).toBe('KERNEL_CONTROL_BOOK_DIFFERS');
+  });
   it('takes no private key and no node, and does not repeat what looked like a key', async () => {
     const e = await call({ ...ASK, controlKeys: ['ab'.repeat(64)] }).catch((x) => x);
     expect([e.code, String(e.message).includes('abab')]).toEqual(['PRIVATE_KEY_REFUSED', false]);
