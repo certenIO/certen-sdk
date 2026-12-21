@@ -38,6 +38,10 @@ export const WEBHOOK_EVENTS = {
   BillingAccountSuspended: 'billing.account_suspended',
   BillingAccountReinstated: 'billing.account_reinstated',
   BillingTrialExpiring: 'billing.trial_expiring',
+  /** A kernel account broke a rule that keeps it from being frozen or lost. Nobody can rescue one afterwards: act on `problems`. */
+  KernelAccountAtRisk: 'kernel_account.at_risk',
+  /** Every rule is kept again. */
+  KernelAccountWell: 'kernel_account.well',
 } as const;
 
 export type WebhookEventName = typeof WEBHOOK_EVENTS[keyof typeof WEBHOOK_EVENTS];
@@ -53,6 +57,19 @@ export function isKnownWebhookEvent(name: string | null | undefined): name is We
 export interface WebhookIntentHeader {
   additional_authorities?: string[] | null;
   expires_at?: string | null;
+}
+
+/** The whole list as it is now, not only what is new. */
+export interface WebhookKernelAccount {
+  chain: string;
+  chain_id: number;
+  kernel: string;
+  /** The payment account and the control account on Accumulate. */
+  account: string;
+  control: string;
+  /** Each broken rule by its name, with what to do. `about`: which of the two accounts, where each must keep the rule. Empty when it is well. */
+  problems: Array<{ rule: string; about?: string; message: string }>;
+  checked_at: string;
 }
 
 export interface WebhookEventPayloads {
@@ -183,6 +200,8 @@ export interface WebhookEventPayloads {
     remaining_usd: string;
     how_to_continue: string;
   };
+  'kernel_account.at_risk': WebhookKernelAccount;
+  'kernel_account.well': WebhookKernelAccount;
 }
 
 /**

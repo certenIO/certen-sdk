@@ -228,7 +228,10 @@ accept a forgery. It fails loudly, on every delivery, so that you notice.
 `transaction.completed` · `transaction.failed` · `transaction.executed` · `transaction.proof_unavailable` ·
 `governance.completed` · `inbox.action_pending` · `inbox.action_signed` · `webhook.verify` · `billing.payment_received` ·
 `billing.charged` · `billing.balance_low` · `billing.deposit_unattributed` · `billing.credit_warning` ·
-`billing.account_suspended` · `billing.account_reinstated` · `billing.trial_expiring`.
+`billing.account_suspended` · `billing.account_reinstated` · `billing.trial_expiring` · `kernel_account.at_risk` · `kernel_account.well`.
+
+`kernel_account.at_risk` says that a kernel account broke a rule that keeps it from being frozen or lost: its `problems` name each rule and what to
+do. Nobody can rescue a frozen account, so act on it the same day. `kernel_account.well` follows when every rule is kept again.
 
 These types are transcribed from the gateway's event registry, since events are pushed rather than served and
 are not in the OpenAPI document. A gateway newer than your SDK may send an event or a field this SDK has no
