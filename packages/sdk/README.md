@@ -345,7 +345,10 @@ each endpoint's verification as `verified_at`, not `verified` (only `register` a
 per leg, memo `CERTEN_KERNEL_V1`), reading each kernel's `epoch()` through an EVM reader you supply and refusing an undeployed kernel,
 a forbidden header field or a window that is over. `reviewKernelIntent` applies the signing-tool rules (refuse or warn) and
 `writeKernelIntent` signs through the governance write_data route after the review. No release list is published yet: the SDK ships
-no verifier addresses and takes the list as an argument. See [Kernel intents](https://github.com/certenIO/certen-sdk/blob/main/docs/guides/kernel-intents.md).
+no verifier addresses and takes the list as an argument.
+
+`openKernelAccounts` sets a kernel account up. It needs `controlKeys`, public keys that you name for a second key book: whoever can pay must not be
+able to take the account. `separateKernelControl` gives an account set up earlier such a book. See [Kernel intents](https://github.com/certenIO/certen-sdk/blob/main/docs/guides/kernel-intents.md).
 
 ## Guides
 

@@ -1,0 +1,88 @@
+{
+  "identity": "acc://harbor.acme",
+  "page": "acc://harbor.acme/book/1",
+  "payment_keys": [
+    "fe812c12f3ab4ce6ac5db69ac352f906cb1b11ef43fb33e252ef7ff552263889"
+  ],
+  "sponsor_key_hashes": [
+    "8a47cf56c4b420a737fea607f98b0dce750730beb7c4df614eb739393521f044"
+  ],
+  "transactions": [
+    {
+      "principal": "acc://harbor.acme",
+      "body": {
+        "type": "createKeyBook",
+        "url": "acc://harbor.acme/control-book",
+        "publicKeyHash": "48cca97f8993ffaebcac9728d7f94f7144f18090d329d9370a7dfc42db38d14d"
+      }
+    },
+    {
+      "principal": "acc://harbor.acme/control-book/1",
+      "body": {
+        "type": "updateKeyPage",
+        "operation": [
+          {
+            "type": "add",
+            "entry": {
+              "keyHash": "1325b850c2871916eae203f0efc3c8987f64e5e3cdb27679e6d1fa97808357e6"
+            }
+          },
+          {
+            "type": "add",
+            "entry": {
+              "keyHash": "8a382c2a33e42c4f39c93a210ff0cbab5c33ea480f28be614b9da208ae63f634"
+            }
+          },
+          {
+            "type": "setThreshold",
+            "threshold": 2
+          }
+        ]
+      }
+    },
+    {
+      "principal": "acc://harbor.acme",
+      "body": {
+        "type": "createDataAccount",
+        "url": "acc://harbor.acme/kernel",
+        "authorities": [
+          "acc://harbor.acme/book"
+        ]
+      }
+    },
+    {
+      "principal": "acc://harbor.acme",
+      "body": {
+        "type": "createDataAccount",
+        "url": "acc://harbor.acme/control",
+        "authorities": [
+          "acc://harbor.acme/control-book"
+        ]
+      }
+    },
+    {
+      "principal": "acc://harbor.acme/kernel",
+      "body": {
+        "type": "writeData",
+        "entry": {
+          "type": "doubleHash",
+          "data": [
+            "43455254454e206b65726e656c206163636f756e74207761726d2d7570"
+          ]
+        }
+      }
+    },
+    {
+      "principal": "acc://harbor.acme/control",
+      "body": {
+        "type": "writeData",
+        "entry": {
+          "type": "doubleHash",
+          "data": [
+            "43455254454e206b65726e656c206163636f756e74207761726d2d7570"
+          ]
+        }
+      }
+    }
+  ]
+}

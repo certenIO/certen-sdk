@@ -615,7 +615,8 @@ export interface ListTransactionsParams {
  * `operations` is an array so several changes are authorized together — removing a compromised seat and
  * adding its replacement is one quorum, not two. Three KINDS exist and cannot be mixed in one request:
  * key-page (`add_key`, `remove_key`, `set_threshold`, `add_delegate`, `remove_delegate`), authority
- * (`add_authority`, `remove_authority`), and `create_key_page`.
+ * (`add_authority`, `remove_authority`), and `create_key_page`. `create_key_book` (`book_url`, `public_key_hash`) comes alone, as do
+ * `create_data_account` (`account_url`, and `authority_url` for another book of the identity) and `write_data`.
  */
 export interface GovernanceParams {
   /** The ADI, e.g. `acc://panel.acme` — NOT a uuid. */
@@ -1637,7 +1638,11 @@ export interface ChainEntry {
 export interface ChainsListResponse {
   version: string;
   last_updated: string;
-  accumulate: { network: string; environment: string; api: string; explorer: string };
+  accumulate: {
+    network: string; environment: string; api: string; explorer: string;
+    /** SHA-256 of the keys CERTEN makes new identities with. No kernel account may be signed for by one of them. */
+    sponsor_key_hashes?: string[];
+  };
   count: number;
   chains: ChainEntry[];
 }

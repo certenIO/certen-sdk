@@ -1,5 +1,23 @@
 # Changelog — @certen.io/sdk
 
+## Unreleased: the control account of a kernel account gets a key book of its own
+
+Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_hashes`; with an older one the set-up stops by name.
+
+### Changed
+- `setupKernelAccounts` and `openKernelAccounts` make a second key book for the control account and need `controlKeys` (public keys, at least
+  threshold + 1) and `controlSigners` for it. There is no default: without them they stop with `KERNEL_CONTROL_KEYS_MISSING`. Before, both data
+  accounts obeyed the identity's one key book, so whoever could pay could also take the kernel account.
+- One key book, a common key, a sponsor key or a book without a spare key is refused by name before anything is signed.
+- `openKernelAccounts` writes the first entry of both accounts before it orders the contract, as the gateway asks.
+- An account that exists and inherits is refused as before; one whose control account obeys the paying book is refused with `KERNEL_CONTROL_BOOK_SHARED`.
+
+### Added
+- `separateKernelControl` gives the control account of an account set up earlier its own key book, and `warmUpKernelAccounts` writes the first entries
+  that are missing. `kernelSetupSteps` says beforehand what will be signed, and by which key page.
+- `moreSigners` for a payment page that needs several signatures.
+- The webhook events `kernel_account.at_risk` and `kernel_account.well`.
+
 ## 0.18.0 — shielded Midnight transfers: shielded addresses, and the pre-sign check of a shielded or token leg (unreleased; tag sdk-v0.18.0 publishes it)
 
 Needs `@certen.io/proof-verify` `^0.6.0`.

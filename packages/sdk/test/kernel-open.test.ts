@@ -1,75 +1,16 @@
-import { createServer, type Server } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CertenClient, ed25519Signer, openKernelAccounts } from '../src/index.js';
-import { honestGovernance } from './helpers/honest-gateway.js';
+import { CertenClient, openKernelAccounts } from '../src/index.js';
+import { AT, World, c1, c2, payer } from './helpers/kernel-world.js';
 
-/** From an identity to kernel accounts, against a gateway that keeps state as the real one does. */
-const ADI = 'acc://harbor.acme';
-const AT = `0x${'ab'.repeat(20)}`;
-const key = ed25519Signer('07'.repeat(32));
-let server: Server;
+/** From an identity to kernel accounts, against an Accumulate and a gateway that keep state as the real ones do. */
 let client: CertenClient;
-let world: { accounts: Set<string>; due: Set<string>; kernels: any[]; paid: any[]; log: string[]; stopAt?: string; fail?: boolean; principal?: string; never?: boolean };
+let world: World;
+beforeEach(async () => { world = new World(); client = await world.start(); });
+afterEach(() => world.stop());
 
-const answer = (method: string, path: string, body: any): { status: number; body: any } => {
-  const w = world;
-  if (w.stopAt && `${method} ${path}`.includes(w.stopAt)) return { status: 503, body: { error: 'down', code: 'DOWN' } };
-  if (method === 'GET' && path.startsWith('/v1/identity/')) {
-    const out = w.kernels.map((k) => ({ ...k }));
-    if (!w.never) for (const k of w.kernels) { // it moves on between two looks
-      if (k.state === 'confirming') Object.assign(k, { state: 'deployed', address: AT });
-      if (k.state === 'ordered') Object.assign(k, w.fail ? { state: 'failed', reason: 'reverted' } : { state: 'confirming' });
-    }
-    return { status: 200, body: { id: 'i1', adi_url: ADI, key_page_url: `${ADI}/book/1`, status: 'active', kernels: out } };
-  }
-  if (path === '/v1/governance') {
-    const op = body.operations[0];
-    if (op.type === 'create_data_account') {
-      if (w.accounts.has(op.account_url) || w.due.has(op.account_url)) return { status: 409, body: { error: 'there', code: 'DATA_ACCOUNT_EXISTS' } };
-      w.due.add(op.account_url);
-    } else if (!w.accounts.has(op.account_url)) return { status: 404, body: { error: 'no such account', code: 'NOT_FOUND' } };
-    w.log.push(`${op.type} ${op.account_url.slice(ADI.length + 1)}`);
-    return honestGovernance(op, ADI, { publicKey: key.publicKey });
-  }
-  if (path.startsWith('/v1/governance/')) return { status: 200, body: { status: 'submitted', tx_hash: 'cd'.repeat(32) } };
-  if (path === '/v1/identity/i1/kernels') {
-    if (w.due.size) { w.due.forEach((a) => w.accounts.add(a)); w.due.clear(); return { status: 502, body: { error: 'not yet', code: 'ACCOUNT_UNREADABLE' } }; }
-    const chain_id = body.chain === 'base-sepolia' ? 84532 : 2017;
-    let k = w.kernels.find((x) => x.chain_id === chain_id);
-    if (!k || k.state === 'failed') {
-      w.kernels = w.kernels.filter((x) => x !== k);
-      w.kernels.push(k = { chain: body.chain, chain_id, state: 'ordered', account: body.account, control: body.control });
-      w.log.push(`order ${body.chain}`);
-    }
-    return { status: 202, body: k };
-  }
-  if (path === '/v1/kernel-accounts' && method === 'GET') return { status: 200, body: { data: w.paid } };
-  if (path === '/v1/kernel-accounts/challenge') {
-    const message = ['CERTEN: pay for this kernel account', `organisation: ${'1'.repeat(36)}`, `chain: ${body.chain_id}`, `kernel: ${body.kernel}`, `principal: ${w.principal ?? `${ADI}/kernel`}`,
-      `key page: ${body.key_page}`, 'challenge: c1', 'valid until: 2026-12-20T10:00:00.000Z'].join('\n');
-    return { status: 200, body: { id: `c1`, message, chain: body.chain_id } };
-  }
-  if (path === '/v1/kernel-accounts') { w.log.push('register'); w.paid.push({ chain_id: w.kernels[w.paid.length].chain_id, kernel: AT, principal: `${ADI}/kernel` }); return { status: 201, body: w.paid.at(-1) }; }
-  return { status: 404, body: { error: path, code: 'NOT_FOUND' } };
-};
-
-beforeEach(async () => {
-  world = { accounts: new Set(), due: new Set(), kernels: [], paid: [], log: [] };
-  server = createServer((req, res) => {
-    let raw = '';
-    req.on('data', (d) => { raw += d; }).on('end', () => {
-      let r: { status: number; body: any };
-      try { r = answer(req.method!, req.url!.split('?')[0]!, raw ? JSON.parse(raw) : undefined); } catch (e) { r = { status: 500, body: { error: String(e), code: 'TEST' } }; }
-      res.writeHead(r.status, { 'content-type': 'application/json' }).end(JSON.stringify(r.body));
-    });
-  });
-  await new Promise<void>((r) => { server.listen(0, '127.0.0.1', r); });
-  client = new CertenClient({ apiKey: 'k', baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}`, maxRetries: 0 } as never);
-});
-afterEach(() => { server.closeAllConnections(); server.close(); });
-
-const open = (more = {}) => openKernelAccounts(client, { identityId: 'i1', chains: ['base-sepolia', 'telcoin-adiri'], signer: key, pollMs: 5, ...more });
-const ALL = ['create_data_account kernel', 'create_data_account control', 'order base-sepolia', 'order telcoin-adiri', 'write_data kernel', 'write_data control', 'register', 'register'];
+const open = (more = {}) => openKernelAccounts(client, { identityId: 'i1', chains: ['base-sepolia', 'telcoin-adiri'], signer: payer, controlKeys: [c1.publicKey, c2.publicKey], controlSigners: [c1], pollMs: 5, ...more });
+const ACCOUNTS = ['createKeyBook control-book', 'updateKeyPage control-book/1', 'createDataAccount kernel', 'createDataAccount control', 'writeData kernel', 'writeData control'];
+const ALL = [...ACCOUNTS, 'order base-sepolia', 'order telcoin-adiri', 'register', 'register'];
 
 describe('openKernelAccounts', () => {
   it('goes the whole way, and the second time does nothing', async () => {
@@ -84,11 +25,8 @@ describe('openKernelAccounts', () => {
     world.stopAt = stopAt;
     await expect(open()).rejects.toMatchObject({ code: 'DOWN' });
     world.stopAt = undefined;
-    world.due.forEach((a) => world.accounts.add(a));
-    world.due.clear();
     expect((await open()).every((k) => k.state === 'deployed' && k.registered)).toBe(true);
-    expect(world.log.filter((l) => /^create|^order|^register/.test(l))).toEqual(ALL.filter((l) => !l.startsWith('write')));
-    expect(world.log).toContain('write_data control');
+    expect(world.log).toEqual(ALL);
   });
 
   it('says which one failed, and orders it again the next time', async () => {
@@ -100,12 +38,12 @@ describe('openKernelAccounts', () => {
 
   it('stops waiting at its time and says how far it is, without an address', async () => {
     world.never = true;
-    const [k] = await open({ chains: ['base-sepolia'], timeoutMs: 400 });
+    const [k] = await open({ chains: ['base-sepolia'], timeoutMs: 1500 });
     expect([k!.state, k!.address, k!.registered]).toEqual(['ordered', undefined, false]);
   });
 
   it('does not sign for an account that belongs to somebody else', async () => {
-    world.principal = 'acc://evil.acme/kernel';
+    world.otherPrincipal = 'acc://evil.acme/kernel';
     await expect(open({ chains: ['base-sepolia'] })).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH' });
     expect(world.log).not.toContain('register');
   });
@@ -113,6 +51,11 @@ describe('openKernelAccounts', () => {
   it('asks nobody to pay when told so', async () => {
     const done = await open({ register: false });
     expect([done.map((k) => k.registered), world.log.includes('register')]).toEqual([[false, false], false]);
+  });
+
+  it('asks nobody to sign and orders nothing when the control keys are missing', async () => {
+    await expect(open({ controlKeys: undefined })).rejects.toMatchObject({ code: 'KERNEL_CONTROL_KEYS_MISSING' });
+    expect([world.log, world.signatures]).toEqual([[], 0]);
   });
 
   it('needs a chain', async () => {

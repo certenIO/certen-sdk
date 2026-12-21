@@ -1,23 +1,23 @@
 /**
- * From an identity to kernel accounts that can pay, in one call: the two data accounts with their own authority, the contract on each
- * chain, the warm-up entries, and who pays. Every step looks first at what is there, so the same call after any stop goes on from it.
+ * From an identity to kernel accounts that can pay, in one call: the control account's own key book, the two data accounts, the first entry of each,
+ * the contract on each chain, and who pays. Every step looks first at what is there, so the same call after any stop goes on from it.
  */
 import type { CertenClient } from '../client.js';
 import { CertenError } from '../errors.js';
-import type { PrincipalSigner } from '../principal-entries.js';
 import type { IdentityKernel } from '../types.js';
-import { setupKernelAccounts, warmUpKernelAccount } from './setup.js';
+import type { KernelSigner } from './control.js';
+import { setupKernelAccounts, warmUpKernelAccounts, type KernelSetupParams } from './setup.js';
 
-export interface OpenKernelAccountsParams {
+export interface OpenKernelAccountsParams extends Pick<KernelSetupParams, 'controlKeys' | 'controlThreshold' | 'controlBook' | 'controlSigners' | 'moreSigners' | 'sponsorKeyHashes' | 'fetch'> {
   identityId: string;
   /** Chain names, e.g. `['base-sepolia']`. */
   chains: string[];
   /** A key on the identity's key page. Not needed for an identity whose key CERTEN keeps, except to register. */
-  signer: PrincipalSigner;
+  signer: KernelSigner;
   /** Data account names under the identity. Default `kernel` and `control`. */
   account?: string;
   control?: string;
-  /** Reads data accounts that are there already, to see that they have their own authority. */
+  /** The Accumulate node that says what is there. Default: the one GET /v1/chains names. */
   accumulateRpc?: string;
   /** Ask that this organization pays for the accounts. Default true; needs `billing:read` and `billing:write`. */
   register?: boolean;
@@ -49,12 +49,15 @@ export async function openKernelAccounts(client: CertenClient, p: OpenKernelAcco
   const identity = await look();
   const page = identity.key_page_url;
   if (identity.status !== 'active' || !page) throw new CertenError(`certen: the identity is ${identity.status}; kernel accounts come after it is active`, 0, 'IDENTITY_NOT_ACTIVE');
-  const names = { identity: identity.adi_url.toLowerCase(), page: page.toLowerCase(), principal: p.account ?? 'kernel', control: p.control ?? 'control' };
+  const { identityId: _id, chains: _chains, account: _account, register: _register, ...rest } = p;
+  const setup = { ...rest, identity: identity.adi_url.toLowerCase(), page: page.toLowerCase(), principal: p.account ?? 'kernel', control: p.control ?? 'control' };
 
-  const accounts = await setupKernelAccounts(client, { ...names, signer: p.signer, ...(p.accumulateRpc ? { accumulateRpc: p.accumulateRpc } : {}) });
-  for (const a of accounts) step(`${a.url}: ${a.state}`);
+  const accounts = await setupKernelAccounts(client, setup);
+  for (const a of accounts) if (a.state === 'exists') step(`${a.url}: there already`);
   const [account, control] = accounts.map((a) => a.url) as [string, string];
-  const fresh = accounts.some((a) => a.state === 'created');
+  // Before the order: the gateway makes no contract for accounts without an entry, because the first entry of an account cannot be proven.
+  const wrote = await warmUpKernelAccounts(client, { ...setup, timeoutMs: Math.max(0, until - Date.now()) });
+  const fresh = wrote.length > 0 || accounts.some((a) => a.state === 'created');
 
   const ordered: IdentityKernel[] = [];
   for (const chain of p.chains) {
@@ -74,13 +77,6 @@ export async function openKernelAccounts(client: CertenClient, p: OpenKernelAcco
   const payer = async () => (p.register === false ? [] : (await client.kernelAccounts.list()).data);
   const paid = await payer();
   const registered = (k: IdentityKernel, list: typeof paid) => kernelAccountPaid(list, k);
-  // An account needs an entry in a block before that of its first payment. Once an account is registered that is behind it.
-  if (!paid.some((x) => x.principal.toLowerCase() === account)) {
-    for (const url of [account, control]) {
-      await warmUpKernelAccount(client, { ...names, principal: url, signer: p.signer });
-      step(`${url}: first entry written`);
-    }
-  }
 
   const mine = (all: IdentityKernel[] | undefined) => ordered.map((o) => all?.find((k) => k.chain_id === o.chain_id && k.account === account && k.control === control) ?? o);
   let now = mine((await look()).kernels);

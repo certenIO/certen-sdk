@@ -105,16 +105,20 @@ Verifier A (accumulate-zk-lightclient, `docs/INTEGRATION.md`) certifies a leaf o
 accounts with their own authority:
 
 ```ts
-import { setupKernelAccounts, warmUpKernelAccount, readKernelAccountAuthorities } from '@certen.io/sdk';
+import { setupKernelAccounts, warmUpKernelAccounts } from '@certen.io/sdk';
 
-await setupKernelAccounts(client, { identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', principal: 'kernel', control: 'kernel-control', signer });
-// once the creation has executed, and never in the same block as an intent:
-await warmUpKernelAccount(client, { identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', principal: 'kernel', signer });
+const setup = {
+  identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', principal: 'kernel', control: 'control', signer,
+  controlKeys: [control1.publicKey, control2.publicKey, control3.publicKey], controlThreshold: 2, controlSigners: [control1, control2],
+};
+await setupKernelAccounts(client, setup);     // the control key book, then both data accounts
+await warmUpKernelAccounts(client, setup);    // the first entry of each, in a block of its own
 ```
 
-Each `create_data_account` goes through the governance route; the transaction the gateway returns must carry exactly the authority list
-`[<identity>/<book>]` in its body, so a `CreateDataAccount` that would inherit is never signed. An account that already exists is read
-(`accumulateRpc`) and refused if it inherits, with the remedy (`add_authority` with `account_url` the data account). The warm-up gives the
+Each step goes through the governance route, and nothing is signed before the transaction the gateway returned was rebuilt and is the one
+asked for: the new book's URL, its first key and no other authority; the control page's exact keys and threshold; for each data account
+exactly one authority, so one that would inherit is never signed. An account that already exists is read from Accumulate and refused if it
+inherits, with the remedy (`add_authority` with `account_url` the data account). The warm-up gives the
 account a main-chain entry in an earlier block than the first intent, as the Kermit driver does. `planKernelAccounts` returns the same
 operations without sending anything. `checkKernelAuthorityOperations(account, currentList, ops)` refuses any later `remove_authority` or
 `disable_authority` that would leave the account without an enabled authority of its own.
@@ -139,9 +143,8 @@ The SDK rebuilds the four-leg Kermit intent `0e9c1ab5…0c3c` byte for byte (`te
 
 What a signing tool cannot decide alone: that no other write to the account lands in the same block (send one intent at a time; the review
 warns with `account_busy` when it knows of another), that a capture is taken within the node's state retention (minutes on Kermit), and
-that someone proves and relays before `notAfter`. The kernel's rule that the control account's authorities differ from the principal's
-cannot be met through the gateway, which names the identity's own book on every account it creates; the review warns
-(`control_authorities_equal`) on control intents.
+that someone proves and relays before `notAfter`. That the control account's authorities differ from the principal's is kept by the set-up
+([two key books](#two-key-books)); for an account from before, the review warns (`control_authorities_equal`) on control intents.
 
 ## No release list is published yet
 
@@ -170,18 +173,60 @@ Neither signs nor sends. Both exit 1 when any finding refuses; `build` then prin
 ## Kernel accounts for an identity
 
 ```bash
-certen kernel create <identity id> --chain base-sepolia --chain arbitrum-sepolia --sign-with me
+certen keys generate --name control-1
+certen keys generate --name control-2          # keep this one somewhere else
+certen kernel create <identity id> --chain base-sepolia --chain arbitrum-sepolia --sign-with me --control-sign-with control-1 --control-key control-2
 ```
 
-or `openKernelAccounts(client, { identityId, chains, signer })` in the SDK. Both create the data accounts `<identity>/kernel` (payments) and
-`<identity>/control` (changes of verifiers) with their own authority, order the contract on each chain, write the first entry into each
-account, and register your organization as the payer. After a stop, run the same thing again: it goes on from where it is.
+or `openKernelAccounts(client, { identityId, chains, signer, controlKeys, controlSigners })` in the SDK. Both make the control key book
+`<identity>/control-book`, create the data accounts `<identity>/kernel` (payments, under your own key book) and `<identity>/control` (changes of
+verifiers, under the control key book), write the first entry into each, order the contract on each chain, and register your organization as
+the payer. After a stop, run the same thing again: it goes on from where it is.
+
+### Two key books
+
+Whoever can write the control account can change the verifiers of the kernel account, and so take it. Nobody can rescue the account when its
+control keys are lost. So the control account obeys a key book of its own, and there is no default for its keys: you make them, and you name
+their public keys. `certen keys generate` or `ed25519Signer()` makes one on your machine; neither sends or prints a private key. A key held in
+an HSM or elsewhere works too: `controlSigners` takes any `{ publicKey, sign }`, and `sign` may be asynchronous.
+
+What stops the set-up before anything is signed:
+
+| Code | What is wrong |
+|---|---|
+| `KERNEL_CONTROL_KEYS_MISSING` | no control keys were named, or one is no public key |
+| `KERNEL_CONTROL_KEYS_TOO_FEW` | fewer than threshold + 1: one lost key would lose the account for good |
+| `KERNEL_CONTROL_KEY_SHARED`, `KERNEL_CONTROL_BOOK_SHARED` | a key, or a key book, can sign for payments and for control, also through a delegate |
+| `KERNEL_SPONSOR_KEY` | a key of CERTEN's sponsor is on a page that can sign for one of the accounts |
+| `KERNEL_SPONSOR_KEYS_UNKNOWN` | the gateway does not name its sponsor's keys (`accumulate.sponsor_key_hashes` of `GET /v1/chains`), so that cannot be checked |
+| `KERNEL_CONTROL_SIGNERS_MISSING` | fewer control keys can sign now than the threshold; the control book signs its own set-up |
+| `KERNEL_CONTROL_BOOK_DIFFERS` | a book of that name is there with other keys, another threshold, a second page, a delegate or a further authority |
+
+`KERNEL_SETUP_WAITING` is no refusal: a step was signed and is not in a block yet, or waits for further signatures. The same call goes on.
+
+The order of the steps keeps the account yours at every point. The control book is made with one of your keys and gets the others, with its
+threshold, in one transaction. The control account is created only afterwards, and Accumulate runs that transaction only when the control book
+has signed it too, so there is never a control account that its book cannot sign for. `kernelSetupSteps` (SDK) and `certen_kernel_setup_plan`
+(MCP) show beforehand what will be signed and by which key page.
+
+### An account set up under one key book
+
+An account made before this has its control account under the key book that pays. It works, and whoever can pay can take it. Give the control
+account a book of its own; its URL, the kernel account and the address stay as they are:
+
+```bash
+certen kernel separate-control <identity id> --sign-with me --control-sign-with control-1 --control-key control-2
+```
+
+or `separateKernelControl(client, { identity, page, control: 'control', signer, controlKeys, controlSigners })`. It makes the control book, adds
+it as a second authority, and only then removes the one that pays. Accumulate needs the new book's signature for the addition and both books'
+for the removal, so the old one never goes before the new one has shown that it can sign. After a stop, run it again.
 
 The address is shown when the contract is there and CERTEN's own reading of the chain has confirmed its code, its two accounts and its
 verifier. Until then the state is `ordered` or `confirming` and there is no address, because money sent to an address without its contract
 cannot be moved. A contract that could not be deployed is `failed`, costs nothing, and can be ordered again.
 
-`certen setup --execution kernel` does it as part of setting a machine up, and where the gateway takes new payments only from kernel accounts
+`certen setup --execution kernel`, with the same `--control-...` options, does it as part of setting a machine up, and where the gateway takes new payments only from kernel accounts
 (`kernel.required` of the chain in `GET /v1/chains`) `certen setup` does it without being asked. `certen status` and `certen send` use the
 kernel account where it is the only one that can pay, or with `--execution kernel`. They compare the amount with what the account holds and
 ask for no gas: CERTEN pays it. In the SDK this is `client.readiness({ identityId, chain, execution: 'auto' })`.

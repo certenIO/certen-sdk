@@ -466,7 +466,7 @@ function chainCheck(
 
 /** Is there a kernel account on the chain, and does this organization pay for its payments? */
 async function kernelCheck(client: CertenClient, chain: string, kernel: IdentityKernel | undefined): Promise<ReadinessCheck> {
-  const open: ReadinessFix = { text: 'Create the kernel account: its data accounts, its contract on the chain, and who pays. The same command goes on after a stop.' };
+  const open: ReadinessFix = { text: 'Create the kernel account: its control key book (with keys that you name and that cannot pay), its data accounts, its contract on the chain, and who pays. The same command goes on after a stop.' };
   const data = { chain, kernel_account: kernel?.address ?? null, account: kernel?.account ?? null, state: kernel?.state ?? null };
   if (!kernel) return check(NAMES.chain, 'fail', `${chain} is served, but this identity has no kernel account there.`, { code: 'KERNEL_ACCOUNT_MISSING', fix: open, data });
   if (kernel.state !== 'deployed' || !kernel.address) {
