@@ -118,6 +118,19 @@ plain sentences what is proven, what is not shown, and what is still trusted. As
 A block counts when the file proves it final, or when you name it (`trustedBlocks`, `--trusted-block CHAIN:HASH`) from a source of your own.
 The format is in `spec/ZKEV1.md` of the repository.
 
+## The write-back entry of a Midnight payment: `certen-exec-result/1`, module `mn`
+
+```ts
+import { verifyMidnightEntry } from '@certen.io/proof-verify';
+const v = verifyMidnightEntry(entry, releaseFile, { releaseSha256, bundles });
+```
+
+No network. `releaseSha256` comes from the release notes, not from the file. There are two separate answers. `v.authorization` is `verified` when both
+zero-knowledge proofs, the header bundles and the entry's items show that the intent was authorized on Accumulate; its label `headers:bundle` says the
+headers came from bundles, and `kernel_state` stays listed in `unverifiable`, because no file can show the state of the kernel on Midnight.
+`v.execution` is `attested`, never `verified`: a threshold of the release's attestors signed the outcome. A refusal carries a name from
+`MIDNIGHT_ENTRY_REFUSALS` or a `header:` rule of the light client. Without a bundle the entry needs, the authorization is `unverifiable` with `missing` `headers`.
+
 ## Agent-payment evidence packs
 
 ```js
