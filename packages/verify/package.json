@@ -32,7 +32,7 @@
     "test": "vitest run",
     "test:quick": "vitest run --config vitest.quick.config.ts",
     "typecheck": "tsc --noEmit",
-    "pins:extend-sepolia": "npm run build && node tools/finality-pins/extend-sepolia.mjs",
+    "pins:extend-sepolia": "npm run build && node tools/finality-pins/extend-sepolia.mjs --publication-rule lodestar+one",
     "pins:check": "npm run build && node tools/finality-pins/extend-sepolia.mjs --check",
     "prepack": "npm run build"
   },

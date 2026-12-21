@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error a plain ES module of the tool, without type declarations
-import { anchorEntry, appendAnchors, derivedByOf, family, linksEmbeddedTs, pinsEmbeddedTs, renderPins, withPinsSha256 } from '../../../tools/finality-pins/lib.mjs';
+import { anchorEntry, appendAnchors, derivedByOf, family, linksEmbeddedTs, pinsEmbeddedTs, publicationRule, renderPins, withPinsSha256 } from '../../../tools/finality-pins/lib.mjs';
 import { PINS_SHA256 } from '../../../src/proof-v2/finality/pins.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -71,7 +71,23 @@ describe('the generated TypeScript is the generator output for the committed fil
 
 describe('DERIVATION.json is the record of every appended entry', () => {
   const d = JSON.parse(rd('pins-links', 'DERIVATION.json').toString('utf8')) as {
-    runs: { min_clients: number; base_sha256: string; new_sha256: string; link_source: string; periods: { period: number; committee_root: string; link_sha256: string; agreed_families: string[]; checks: { method: string; impl: string; host: string; result: string }[] }[] }[];
+    runs: {
+      min_clients: number;
+      publication_rule: string;
+      base_sha256: string;
+      new_sha256: string;
+      link_source: string;
+      periods: {
+        period: number;
+        committee_root: string;
+        link_sha256: string;
+        agreed_families: string[];
+        beacon_api_families: string[];
+        rule_4_3b_met: boolean;
+        accepted_under: string;
+        checks: { method: string; impl: string; host: string; endpoint: string; registry_endpoint?: string; result: string }[];
+      }[];
+    }[];
   };
   it('the runs chain from 9f4fc10f to the committed sha256 and every appended period is recorded once', () => {
     expect(d.runs[0]!.base_sha256).toBe('9f4fc10feca95909272c9f6eaef1a38d7a06110cfead0a88cb79e8ffd7a3d1cf');
@@ -95,7 +111,36 @@ describe('DERIVATION.json is the record of every appended entry', () => {
         expect(apiFamilies.length).toBeGreaterThanOrEqual(r.min_clients);
         expect(a.derived_by.filter((x) => x.startsWith('beacon_api:')).length).toBeGreaterThanOrEqual(2);
         expect(new Set(p.checks.filter((c) => c.result === 'agree').map((c) => family(c.impl))).size).toBe(families.length);
+        // review VR-F50-1 D1: the rule each period met is recorded, never claimed beyond the beacon_api families that agreed
+        expect(p.beacon_api_families).toEqual(apiFamilies);
+        const rule = publicationRule(apiFamilies);
+        expect(p.rule_4_3b_met).toBe(rule.spec);
+        expect(p.accepted_under).toBe(rule.spec ? '4.3(b)' : 'OQ-VR29 default: Lodestar + one other named implementation');
+        expect(r.publication_rule === 'spec' ? rule.spec : rule.lodestarPlusOne).toBe(true);
+        for (const c of p.checks.filter((x) => x.result === 'agree')) {
+          // the implementation is the body of /eth/v1/node/version from the node that answered (named by endpoint behind a balancer), and a
+          // beacon_api check took its registry from that same node
+          expect(c.impl).toMatch(/^[A-Za-z]+\/v?\d/);
+          if (c.method === 'beacon_api') expect(c.registry_endpoint).toBe(c.endpoint);
+        }
       }
     }
+  });
+});
+
+describe('publicationRule: 4.3(b) as written, and the OQ-VR29 default beside it', () => {
+  it('4.3(b) is met by Lighthouse and Lodestar only; Lodestar + Prysm meets only the OQ-VR29 default; neither is met without Lodestar', () => {
+    expect(publicationRule(['Lighthouse', 'Lodestar'])).toEqual({ spec: true, lodestarPlusOne: true });
+    expect(publicationRule(['Lodestar', 'Prysm'])).toEqual({ spec: false, lodestarPlusOne: true });
+    expect(publicationRule(['Lighthouse', 'Prysm'])).toEqual({ spec: false, lodestarPlusOne: false });
+    expect(publicationRule(['Lodestar'])).toEqual({ spec: false, lodestarPlusOne: false });
+    expect(publicationRule(['Nimbus', 'Prysm', 'Teku'])).toEqual({ spec: false, lodestarPlusOne: false });
+  });
+  it('an unattributed answer counts for no family', () => {
+    const { apiFamilies } = derivedByOf('h', [
+      { method: 'beacon_api', impl: 'unattributed', host: 'h', endpoint: 'x', result: 'unattributed' },
+      { method: 'beacon_api', impl: 'Lodestar/v2.1.0', host: 'h', endpoint: '', result: 'agree' },
+    ]);
+    expect(apiFamilies).toEqual(['Lodestar']);
   });
 });

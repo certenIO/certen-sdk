@@ -32,7 +32,7 @@ import { readFileSync, writeFileSync, readdirSync, mkdirSync, existsSync } from 
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { bls12_381 } from '@noble/curves/bls12-381';
-import { anchorEntry, appendAnchors, derivedByOf, family, host, linksEmbeddedTs, pinsEmbeddedTs, sha256Hex, withPinsSha256, SLOTS_PER_PERIOD } from './lib.mjs';
+import { anchorEntry, appendAnchors, derivedByOf, family, host, linksEmbeddedTs, pinsEmbeddedTs, publicationRule, sha256Hex, withPinsSha256, SLOTS_PER_PERIOD } from './lib.mjs';
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const fin = join(pkg, 'src', 'proof-v2', 'finality');
@@ -54,6 +54,10 @@ const LC = flag('--lc', 'https://lodestar-sepolia.chainsafe.io').replace(/\/$/, 
 const CROSS = flag('--cross', 'https://ethereum-sepolia-beacon-api.publicnode.com,https://beacon.sepolia.ethpandaops.io,https://lodestar-sepolia.chainsafe.io')
   .split(',').map((s) => s.replace(/\/$/, '')).filter(Boolean);
 const MIN_CLIENTS = Number(flag('--min-clients', '2'));
+// spec: V2_SPEC_S7 4.3(b) as written, the plain Beacon API recomputation agreed by Lighthouse AND Lodestar. lodestar+one: Lodestar and at least one
+// other named implementation (OQ-VR29 default until the owner answers); each period records which rule it met.
+const RULE = flag('--publication-rule', 'spec');
+if (RULE !== 'spec' && RULE !== 'lodestar+one') throw new Error(`--publication-rule is spec or lodestar+one, not ${RULE}`);
 const TO_PERIOD = flag('--to-period', '');
 const DRY = args.includes('--dry-run');
 const CHECK = args.includes('--check');
@@ -66,8 +70,10 @@ async function get(url, accept = 'application/json', tries = 6) {
     try {
       const r = await fetch(url, { headers: { accept }, signal: AbortSignal.timeout(120_000) });
       const body = new Uint8Array(await r.arrayBuffer());
-      // a load balancer (dugtrio, beacon.sepolia.ethpandaops.io) names the backend that served THIS response: the implementation is per answer
-      last = { status: r.status, body, backend: r.headers.get('x-dugtrio-endpoint-version') ?? '' };
+      // a load balancer (dugtrio, beacon.sepolia.ethpandaops.io) names the node that served THIS response (x-dugtrio-endpoint-name). Its
+      // x-dugtrio-endpoint-version header is stale (review VR-F50-1: v7.3.1 in the header, v7.4.0 in the body), so the version is never taken
+      // from it: it is read from /eth/v1/node/version answered by the same node (versionAt)
+      last = { status: r.status, body, endpoint: r.headers.get('x-dugtrio-endpoint-name') ?? '' };
       if (r.status === 429 || r.status === 502 || r.status === 503 || r.status === 504) {
         await sleep(2500 * (i + 1));
         continue;
@@ -178,18 +184,6 @@ async function main() {
     for (const o of objs) ups.push(Uint8Array.from(o));
   }
 
-  // the validator registry for the plain Beacon API recomputation (indices never change their key), per client that serves it
-  const registry = new Map();
-  for (const c of cross) {
-    const r = await get(`${c.base}/eth/v1/beacon/states/finalized/validators`);
-    if (r.status !== 200) {
-      console.log(`${c.impl}: validator registry unavailable (http ${r.status})`);
-      continue;
-    }
-    const m = new Map();
-    for (const d of json(r).data) m.set(d.index, d.validator.pubkey);
-    registry.set(c, m);
-  }
   const fp = Number(BigInt(json(await get(`${LC}/eth/v1/beacon/states/finalized/finality_checkpoints`)).data.finalized.epoch) / 256n);
 
   // 2. derive and cross-check every new period
@@ -208,20 +202,23 @@ async function main() {
     for (const c of cross) {
       // behind a load balancer each try may reach another implementation: up to 4 tries until one adds a family not yet agreed
       for (let t = 0; t < 4; t++) {
-        const got = await crossCheck(c, q, body, lcssz, registry.get(c), fp);
+        const got = await crossCheck(c, q, body, lcssz, fp);
         checks.push(...got);
         const dis = got.find((x) => x.result === 'disagree');
         if (dis) throw new Error(`period ${q}: ${dis.impl} @ ${c.host} serves another committee (${dis.method}): refusing, nothing written`);
         const before = new Set(checks.slice(0, checks.length - got.length).filter((x) => x.result === 'agree').map((x) => family(x.impl)));
-        const lb = got.length > 0 && got[0].impl !== c.impl;
-        if (!lb || got.some((x) => !before.has(family(x.impl)))) break;
+        const lb = got.some((x) => x.endpoint !== '');
+        if (!lb || got.some((x) => x.result === 'agree' && !before.has(family(x.impl)))) break;
       }
     }
     const { derivedBy, families, apiFamilies } = derivedByOf(src.host, checks);
-    derivation.push({ period: q, committee_root: root, link_sha256: sha256Hex(link), link_attested_slot: Number(att), agreed_families: families, checks });
-    console.log(`period ${q}: committee root ${root} agreed: [${families.join(', ')}] (beacon_api: [${apiFamilies.join(', ')}])`);
-    // 4.3(b): the plain Beacon API recomputation on at least --min-clients implementations; lc_update and bootstrap agreement is recorded beside it
-    if (apiFamilies.length < MIN_CLIENTS) incomplete.push(`finality_ledger_incomplete{missing_period:${q}}: ${apiFamilies.length} distinct implementation(s) recomputed the committee root by the Beacon API, --min-clients is ${MIN_CLIENTS}`);
+    const rule = publicationRule(apiFamilies);
+    derivation.push({ period: q, committee_root: root, link_sha256: sha256Hex(link), link_attested_slot: Number(att), agreed_families: families, beacon_api_families: apiFamilies, rule_4_3b_met: rule.spec, accepted_under: rule.spec ? '4.3(b)' : rule.lodestarPlusOne ? 'OQ-VR29 default: Lodestar + one other named implementation' : 'none', checks });
+    console.log(`period ${q}: committee root ${root} agreed: [${families.join(', ')}] (beacon_api: [${apiFamilies.join(', ')}]; 4.3(b) ${rule.spec ? 'met' : 'NOT met'})`);
+    // the plain Beacon API recomputation; lc_update and bootstrap agreement is recorded beside it, never counted for the rule
+    if (apiFamilies.length < MIN_CLIENTS || !(RULE === 'spec' ? rule.spec : rule.lodestarPlusOne)) {
+      incomplete.push(`finality_ledger_incomplete{missing_period:${q}}: beacon_api agreed by [${apiFamilies.join(', ')}], --publication-rule ${RULE}, --min-clients ${MIN_CLIENTS}`);
+    }
     entries.push({ period: q, committeeRoot: root, link, derivedBy });
   }
   if (incomplete.length) throw new Error(`${incomplete.length} of ${entries.length} periods lack the cross-check, nothing written:\n  ${incomplete.join('\n  ')}`);
@@ -249,7 +246,7 @@ async function main() {
   for (const e of entries) writeFileSync(join(FILES.linksDir, `${e.period}.ssz`), e.link);
   const dpath = join(FILES.linksDir, 'DERIVATION.json');
   const prior = existsSync(dpath) ? JSON.parse(readFileSync(dpath, 'utf8')) : { format: 'certen-finality-pins-derivation/1', runs: [] };
-  prior.runs.push({ utc: new Date().toISOString(), head_slot: Number(head), link_source: `${src.impl}@${src.host}`, min_clients: MIN_CLIENTS, base_sha256: sha256Hex(baseRaw), new_sha256: sum, wsp_epochs: wsp, periods: derivation });
+  prior.runs.push({ utc: new Date().toISOString(), head_slot: Number(head), link_source: `${src.impl}@${src.host}`, min_clients: MIN_CLIENTS, publication_rule: RULE, base_sha256: sha256Hex(baseRaw), new_sha256: sum, wsp_epochs: wsp, periods: derivation });
   writeFileSync(dpath, `${JSON.stringify(prior, null, 2)}\n`);
   writeFileSync(FILES.pins, out);
   writeFileSync(FILES.pinsEmbedded, pinsEmbeddedTs(readFileSync(FILES.pinsEmbedded, 'utf8'), out.toString('utf8')));
@@ -261,29 +258,60 @@ async function main() {
   console.log('certen-contracts evm/deployments/finality-pins.json + finality-pins.sha256 + finality-pins-links/.');
 }
 
-/** Every way client c can state the committee of period q; stops at the first that answers (agree or disagree). */
-async function crossCheck(c, q, body, lcssz, reg, fp) {
-  const out = [];
-  // beacon_api: sync_committees of a state holding the committee of q, keys from the registry, aggregate by G1 summation
-  if (reg) {
-    // states that hold the committee of q: any state of period q (current) or of period q-1 (next); an archive may hold only some of them
-    const inQ = [0, 32, 128, 512, 2048, 4096, 8160].map((d) => q * SLOTS_PER_PERIOD + d);
-    const inPrev = [8160, 4096].map((d) => (q - 1) * SLOTS_PER_PERIOD + d);
-    const states = (q === fp || q === fp + 1 ? ['finalized'] : []).concat([...inQ, ...inPrev].filter((s) => s <= fp * SLOTS_PER_PERIOD + SLOTS_PER_PERIOD).map(String));
-    for (const st of states) {
-      const r = await get(`${c.base}/eth/v1/beacon/states/${st}/sync_committees?epoch=${q * 256}`, 'application/json', 3);
-      if (r.status !== 200) continue;
-      const v = json(r).data?.validators;
-      if (!Array.isArray(v) || v.length !== 512 || v.some((i) => !reg.has(i))) continue;
-      const keys = v.map((i) => Buffer.from(reg.get(i).replace(/^0x/, ''), 'hex'));
-      let agg = bls12_381.G1.ProjectivePoint.ZERO;
-      for (const k of keys) agg = agg.add(bls12_381.G1.ProjectivePoint.fromHex(k));
-      const mine = Buffer.concat([...keys, Buffer.from(agg.toRawBytes(true))]);
-      out.push({ method: 'beacon_api', impl: r.backend || c.impl, host: c.host, state: st, result: eq(mine, body) ? 'agree' : 'disagree' });
-      return out;
-    }
+/**
+ * The implementation of the node that answered r: its own /eth/v1/node/version body. Behind a balancer the request is repeated until the
+ * same node (endpoint name) answers; '' when it never does (the check is then recorded as unattributed and counts for nothing).
+ */
+async function versionAt(c, endpoint) {
+  for (let i = 0; i < (endpoint === '' ? 1 : 16); i++) {
+    const r = await get(`${c.base}/eth/v1/node/version`, 'application/json', 3);
+    if (r.status === 200 && r.endpoint === endpoint) return json(r).data?.version ?? '';
   }
-  if (c.base === LC) return out; // the link source's own update and bootstraps are not a second statement of it (its beacon_api is)
+  return '';
+}
+
+/** The validator registry (index -> pubkey) served by the same node that served the committee indices, cached per node. */
+const registries = new Map();
+async function registryAt(c, endpoint) {
+  const key = `${c.base}|${endpoint}`;
+  if (registries.has(key)) return registries.get(key);
+  for (let i = 0; i < (endpoint === '' ? 1 : 16); i++) {
+    const r = await get(`${c.base}/eth/v1/beacon/states/finalized/validators`, 'application/json', 3);
+    if (r.status !== 200 || r.endpoint !== endpoint) continue;
+    const m = new Map();
+    for (const d of json(r).data) m.set(d.index, d.validator.pubkey);
+    registries.set(key, m);
+    return m;
+  }
+  return null;
+}
+
+/** A check of client c answered by response r: the implementation and node that answered it, from that node itself. */
+async function answered(c, r, fields) {
+  const impl = await versionAt(c, r.endpoint);
+  return { ...fields, impl: impl || 'unattributed', host: c.host, endpoint: r.endpoint, result: impl ? fields.result : 'unattributed' };
+}
+
+/** Every way client c can state the committee of period q; stops at the first that answers (agree or disagree). */
+async function crossCheck(c, q, body, lcssz, fp) {
+  // beacon_api: sync_committees of a state holding the committee of q, keys from the registry of the SAME node, aggregate by G1 summation
+  const inQ = [0, 32, 128, 512, 2048, 4096, 8160].map((d) => q * SLOTS_PER_PERIOD + d);
+  const inPrev = [8160, 4096].map((d) => (q - 1) * SLOTS_PER_PERIOD + d);
+  const states = (q === fp || q === fp + 1 ? ['finalized'] : []).concat([...inQ, ...inPrev].filter((s) => s <= fp * SLOTS_PER_PERIOD + SLOTS_PER_PERIOD).map(String));
+  for (const st of states) {
+    const r = await get(`${c.base}/eth/v1/beacon/states/${st}/sync_committees?epoch=${q * 256}`, 'application/json', 3);
+    if (r.status !== 200) continue;
+    const v = json(r).data?.validators;
+    if (!Array.isArray(v) || v.length !== 512) continue;
+    const reg = await registryAt(c, r.endpoint);
+    if (reg === null || v.some((i) => !reg.has(i))) continue;
+    const keys = v.map((i) => Buffer.from(reg.get(i).replace(/^0x/, ''), 'hex'));
+    let agg = bls12_381.G1.ProjectivePoint.ZERO;
+    for (const k of keys) agg = agg.add(bls12_381.G1.ProjectivePoint.fromHex(k));
+    const mine = Buffer.concat([...keys, Buffer.from(agg.toRawBytes(true))]);
+    return [await answered(c, r, { method: 'beacon_api', state: st, registry_endpoint: r.endpoint, result: eq(mine, body) ? 'agree' : 'disagree' })];
+  }
+  if (c.base === LC) return []; // the link source's own update and bootstraps are not a second statement of it (its beacon_api is)
   // lc_update: the client's own update attested in q-1
   const r = await get(`${c.base}/eth/v1/beacon/light_client/updates?start_period=${q - 1}&count=1`, 'application/octet-stream', 3);
   if (r.status === 200 && r.body.length > 12) {
@@ -291,9 +319,9 @@ async function crossCheck(c, q, body, lcssz, reg, fp) {
     if (objs.length === 1) {
       const u = objs[0];
       const l = lcssz.layoutOfUpdate(u);
-      if (Number(lcssz.updateSlots(l, u).attested / BigInt(SLOTS_PER_PERIOD)) === q - 1) {
-        out.push({ method: 'lc_update', impl: r.backend || c.impl, host: c.host, attested_slot: Number(lcssz.updateSlots(l, u).attested), result: eq(lcssz.nextCommittee(l, u), body) ? 'agree' : 'disagree' });
-        return out;
+      const att = lcssz.updateSlots(l, u).attested;
+      if (Number(att / BigInt(SLOTS_PER_PERIOD)) === q - 1) {
+        return [await answered(c, r, { method: 'lc_update', attested_slot: Number(att), result: eq(lcssz.nextCommittee(l, u), body) ? 'agree' : 'disagree' })];
       }
     }
   }
@@ -307,10 +335,9 @@ async function crossCheck(c, q, body, lcssz, reg, fp) {
     const b = await get(`${c.base}/eth/v1/beacon/light_client/bootstrap/${hd.root}`, 'application/octet-stream', 3);
     if (b.status !== 200 || b.body.length < 24_000) continue;
     const l = lcssz.layoutOfBootstrap(b.body);
-    out.push({ method: 'bootstrap', impl: b.backend || c.impl, host: c.host, block_root: hd.root, slot: Number(hd.header.message.slot), result: eq(lcssz.bootstrapCommittee(l, b.body), body) ? 'agree' : 'disagree' });
-    return out;
+    return [await answered(c, b, { method: 'bootstrap', block_root: hd.root, slot: Number(hd.header.message.slot), result: eq(lcssz.bootstrapCommittee(l, b.body), body) ? 'agree' : 'disagree' })];
   }
-  return out;
+  return [];
 }
 
 /** cmd/finalitypins computeWSP: the Gloas weak-subjectivity period from the active validators' effective balance. */

@@ -108,9 +108,18 @@ export function derivedByOf(linkHost, checks) {
   const apiFamilies = new Set();
   for (const c of checks) {
     if (c.result !== 'agree') continue;
-    by.push(c.method === 'beacon_api' ? `beacon_api:${c.impl}` : `${c.method}:${c.impl}@${c.host}`);
+    by.push(`${c.method}:${c.impl}@${c.host}${c.endpoint ? `/${c.endpoint}` : ''}`);
     families.add(family(c.impl));
     if (c.method === 'beacon_api') apiFamilies.add(family(c.impl));
   }
   return { derivedBy: by, families: [...families].sort(), apiFamilies: [...apiFamilies].sort() };
+}
+
+/**
+ * Which publication rule the beacon_api families of one period meet: V2_SPEC_S7 4.3(b) as written (Lighthouse and Lodestar), or the OQ-VR29
+ * default (Lodestar and at least one other named implementation).
+ */
+export function publicationRule(apiFamilies) {
+  const f = new Set(apiFamilies);
+  return { spec: f.has('Lighthouse') && f.has('Lodestar'), lodestarPlusOne: f.has('Lodestar') && f.size >= 2 };
 }

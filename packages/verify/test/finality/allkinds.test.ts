@@ -26,7 +26,7 @@ const finalityDir = join(here, '..', '..', 'src', 'proof-v2', 'finality');
 /** Validator origin/main (e9aefbf5, with Train 3 and PR 167) pkg/finality/testdata/finality/states.json, and PinsSHA256 of pkg/finality/pins/finality-pins.json (unchanged since cbb6373). */
 const VALIDATOR_STATES_SHA256 = 'aec95426bbfaae838fcf395f2645f4140ff70a2359f30ae91983d9422e29695e';
 /** VR-F50: 9f4fc10f... with the Sepolia ledger extended to period 1445 (the sync target of pkg/finality PinsSHA256). */
-const VALIDATOR_PINS_SHA256 = '07e70b53951e785f1a928bd3d21efe7b4521c7e17e35541b88f9bdfad712c2ff';
+const VALIDATOR_PINS_SHA256 = 'ffa70d97d383fb5833a6d4e16d8534bb2635720c1fd6230e4c7595e4d130e976';
 /** The registry finality_chain2's manifest pins; it moved to finality_chain2_registry/ when the current registry replaced it. */
 const CHAIN2_STATES_SHA256 = 'd0e2d25048ba1dfe40e910538e6870675b2fbe3a4b0b47cdb9b1e0ffb084b73a';
 

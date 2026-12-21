@@ -2,12 +2,13 @@
   "format": "certen-finality-pins-derivation/1",
   "runs": [
     {
-      "utc": "2026-12-21T03:00:32.238Z",
-      "head_slot": 11840598,
+      "utc": "2026-12-21T05:19:32.710Z",
+      "head_slot": 11841292,
       "link_source": "Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io",
       "min_clients": 2,
+      "publication_rule": "lodestar+one",
       "base_sha256": "9f4fc10feca95909272c9f6eaef1a38d7a06110cfead0a88cb79e8ffd7a3d1cf",
-      "new_sha256": "07e70b53951e785f1a928bd3d21efe7b4521c7e17e35541b88f9bdfad712c2ff",
+      "new_sha256": "ffa70d97d383fb5833a6d4e16d8534bb2635720c1fd6230e4c7595e4d130e976",
       "wsp_epochs": 279,
       "periods": [
         {
@@ -20,27 +21,38 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "lc_update",
+              "attested_slot": 11290176,
+              "result": "agree",
               "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
               "host": "ethereum-sepolia-beacon-api.publicnode.com",
-              "attested_slot": 11290176,
-              "result": "agree"
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11296768",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11296768",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11296768",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -53,20 +65,30 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11304992",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11305088",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11307008",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11307008",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -79,20 +101,30 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11313152",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11313152",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11313152",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -105,20 +137,30 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11321472",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11321344",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11321344",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11321344",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -131,20 +173,30 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11329568",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11329536",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11329536",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11329536",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -157,20 +209,30 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11337760",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11337856",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11337728",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11337728",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -183,20 +245,30 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11345952",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11345920",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11345920",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -209,20 +281,30 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11354112",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11354624",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11354112",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11354112",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -235,20 +317,30 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11362336",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11362304",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11362304",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11362304",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -261,20 +353,30 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11370496",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11370528",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11370496",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11370496",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -287,20 +389,30 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11379200",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11378688",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11378688",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11378688",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -313,20 +425,30 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11386880",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11386880",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11386880",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -339,20 +461,30 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11395104",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11395200",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11395072",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11395072",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -366,28 +498,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x7fc51dd8493b12405663467cee4a767b56bdc92b97519f464de417255c049903",
               "slot": 11410432,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11403776",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11403264",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11403264",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11403264",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -401,28 +544,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x48580dd7d19bbb6b3feccc273f997865b3f44f16dd7d2c4313ddbe49c421dd96",
               "slot": 11411456,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11413504",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11411456",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11411456",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11411456",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -436,28 +590,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x48451fd94dfce08abf72eefba29200d6263166fed3872bd0c15ebe3fc699b598",
               "slot": 11419648,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11420160",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11419648",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11419648",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11419648",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -471,28 +636,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x7edac0f36c0775a29be2224af6d2d39ab41f323aadde6988a2a467ff7b0aad39",
               "slot": 11427840,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11427840",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11427872",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11427840",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11427840",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -506,28 +682,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x68ef1a98e2545e64a1cea0b23c53d5be8a813a3b7dc39388ad3810871f489e46",
               "slot": 11436064,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11436064",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11436032",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11436064",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11436064",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -541,28 +728,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x2af004267482398e6a9273a9b5c869f8059fff9cd178b76922662cc4fe3a3cc6",
               "slot": 11444224,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11444224",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11444224",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11444224",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -576,28 +774,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0xbe25c2658e4b83d3f45a0e3168bc9308f322a0eaaf1ee736a2ef5546ad36310c",
               "slot": 11452416,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11452544",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11452448",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11452416",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11452416",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -611,28 +820,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0xaf1b9493d871ee0ea9f1211e448dd2bcf8969977e7853b303d20e2fd9a16d73a",
               "slot": 11460608,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11460608",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11460640",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11460608",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11460608",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -646,28 +866,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x03c3972baa6f595ae195ca2c2ca3c1ba41fffd0001ff07b8c62ac4479c36577a",
               "slot": 11468800,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11468832",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11468800",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11468800",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -681,28 +912,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0xa6d9310aefcd507c12df5a0b8238d2356902058d24ce3580d93a0321c4befd22",
               "slot": 11476992,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11477504",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11476992",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11476992",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11476992",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -716,28 +958,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0xca120a74ed71cc585defc692292b3cd1473cbbc5ab125fa7b2ede82c910927ea",
               "slot": 11485184,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11485312",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11485216",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11485184",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11485184",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -751,28 +1004,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x82509c1e2d103ae42f26acd012f3dcafa7cdbcffe5f8affb4f5fc16a8a7ac179",
               "slot": 11493376,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11493408",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11493376",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11493376",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11493376",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -786,28 +1050,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x77979e8f8e4774b177113d2520e0ff3854d0185a72145f470ca852b5568fd2c8",
               "slot": 11501600,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11501568",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11501600",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11501600",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -821,28 +1096,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0xe44d3c568d9cf37e06102bedaea0be6d822b5508e6578524b02e44f0cafe3695",
               "slot": 11509792,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11513856",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11509888",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11509792",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11509792",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -856,28 +1142,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x72875c0d1215d5d1de45c37f289bc9a21d8244ba8ef17f71484a873b0a43fe27",
               "slot": 11517952,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11517984",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11522048",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11517952",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11517952",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -891,28 +1188,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0xcc8d58388f682d760bdf0f8c95572af71ee7fa8f1497cd2de184d2bff5bb809e",
               "slot": 11526144,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11528192",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11526144",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11526144",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11526144",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -926,28 +1234,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x49b97dbf2b156ee006a1f6c062a6d2fca02a5614406abd2f982ff36ac88aae13",
               "slot": 11534336,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11536384",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11534336",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11534336",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -961,28 +1280,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0xdd13fc9fdddd639ce9aa6c8e16316eb718a1d8046047f69ffc3c0ceac0dde419",
               "slot": 11542528,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11542560",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11542528",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11542528",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11542528",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -996,28 +1326,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x9129503439dc5ff72b63ae9093c0e4dee4f7130614be88c7ab837244208a8f78",
               "slot": 11550720,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11550720",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11550752",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11550720",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11550720",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1031,28 +1372,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0xf54bd3575c05c7d83ee53dcef9bbfd98720b39e0be93aa9707a22dce8f2225d3",
               "slot": 11558912,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11558912",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11558944",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11558912",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11558912",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1066,28 +1418,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0xf665af3947a89ec955df954ae605120921d6fa49fdf6b9aedcd4b9564d11a945",
               "slot": 11567104,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11567104",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11567136",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11567104",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11567104",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1101,28 +1464,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x2ca5e6854a13cd4d0907d4f9fd8a5c894f66c979d41f85fc76fddb054b192532",
               "slot": 11575296,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11575328",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11575296",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11575296",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11575296",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1136,28 +1510,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0xac43b432b640de6d2f4c0bda74b4e459dcb12be53e802882adecc42238f3d70f",
               "slot": 11583488,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11583616",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11583488",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11583488",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1171,28 +1556,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x67d09a1f506d701c300e70bad92510f6528702e49978322d7b2df8a62677ba51",
               "slot": 11591680,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11591680",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11593728",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11591680",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11591680",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1206,28 +1602,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x3256972bbbec2328a3ef603bde6ffa247e8d1f68fbb1635cc1dc42513ac87ebd",
               "slot": 11599872,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11599872",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11599904",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11599872",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11599872",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1241,28 +1648,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x70674bbcf36bd332b22b4aa4d58b27cbd5c42c80937aa662e193c12ee25bc5e0",
               "slot": 11608064,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11610112",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11608064",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11608064",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11608064",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1276,28 +1694,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x79f6bd1891402973b3cb5a9db21c8b3f4c630b1b0cb09e90945011a2a479f6fc",
               "slot": 11616256,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11616288",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11616256",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11616256",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1311,28 +1740,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x1f0ca8641fdd097c2547274d8fc7e1e1d43eaa67b404023a92ff0233172addc5",
               "slot": 11624512,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11624448",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11624960",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11624576",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11624576",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1346,28 +1786,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0xff6256335e096a3032d214a6e2c784c6ba99b6685e85090b46d5de30111ac463",
               "slot": 11632640,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11632768",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11634688",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11632640",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11632640",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1381,28 +1832,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x49cd05dd2796f3e0539e53797dfd2a9f76c4887b5124eb9bbbf2b7fe8b3efaec",
               "slot": 11640832,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11640832",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11640832",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11640832",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1416,28 +1878,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0xa5f802a576c15165dbf01b65bfe2b97a2327ea8638dd3a366f880aca1b20d006",
               "slot": 11649024,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11649024",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11653120",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11649024",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11649024",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1451,28 +1924,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x8ea5ac222286f2b0e62333e01899ba00a1e92b4e4647e94967dedc679ec58259",
               "slot": 11657216,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11657216",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11657216",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11657216",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1486,28 +1970,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x3f64c38c608a80dd275abba26d7888af2886ae9934567661cc977b493e31c2de",
               "slot": 11665408,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11665408",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11665408",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11665408",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1521,28 +2016,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x065d112a62a2b7d5249762cdbce437c2155425a8dc232c9b9b7c289af1ac5bb1",
               "slot": 11673600,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11675648",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11673728",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11673600",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11673600",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1556,28 +2062,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x9b2b8d49af4febeb0934b0810cd0ad364acb7cbe5fa6dcbc4c328eea6f33fade",
               "slot": 11681792,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11681792",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11681792",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11681792",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1591,28 +2108,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0xbf2b46b239424bf09b652fda326723e9a3b82b4677b5e67d37ea1c0717aef38a",
               "slot": 11690016,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11689984",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11690016",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11690016",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1626,28 +2154,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0xc6ddb75d66280d88bf147a3558a2118fd438c728df52692175ba572262bc804f",
               "slot": 11698208,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11698304",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11698176",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11698208",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11698208",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1661,28 +2200,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x661c55436a04c7fcf44c51887afe0a246540b5d7045af7edf7804f84841f58ea",
               "slot": 11706368,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11706400",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11706368",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11706368",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1696,28 +2246,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0xaab608735db6fd27ace6993c4fea9c4e3987b4ff5ebaf6aafcc9d3dbc29d417d",
               "slot": 11714560,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11714560",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11714688",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11714560",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11714560",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1731,28 +2292,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x78570162b12146e3ae681b822aa91e4af7d0d9aedc6cd1dfc63baccf2963f43e",
               "slot": 11722752,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11722752",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11722752",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11722752",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1766,28 +2338,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x318aef52e7b98cd0a0fc133574af4aa99c45d8ce73e45b4c8664b1e5bdb4046b",
               "slot": 11730976,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11730944",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11730976",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11730976",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1801,28 +2384,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x3439044ebd6b3b93dbf5cfa1ee008a633648e95b614fae108de5a1136f1754f0",
               "slot": 11739136,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11739136",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11739136",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11739136",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1836,28 +2430,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0xff6a1d42bc7163893a52694346c63821bd3e4cc06d9003a8165f58a30cf91107",
               "slot": 11747328,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11747328",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11747360",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11747328",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11747328",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1871,28 +2476,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x03ed0133480d6e13a216ee1c4d2339ea7f28592af2c4316d526699ee6f52e571",
               "slot": 11755520,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11755520",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11756032",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11755520",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11755520",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1906,28 +2522,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x05a272bf3bd4121346ddbe7daebb7822cf28cd0ddb3deba2fbb272307353050d",
               "slot": 11763712,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11763712",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11763712",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11763712",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1941,28 +2568,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0xcb039f9f97e8da8b189d6640c936936c81e97c5d69f0adff6a3045664c646990",
               "slot": 11771904,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11771904",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11771936",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11771904",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11771904",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -1976,28 +2614,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0xdcc7abecc2a482371f05eb48370994a85ef8d8053f1789e6bbd676d2d7554b81",
               "slot": 11780096,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11780608",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11780128",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11780096",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11780096",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -2011,28 +2660,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x9f43aa96c6e04cfb51cf5292de6d0ffd82d3b0bb7728504713cbc55bbabd6210",
               "slot": 11788288,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11788288",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11788320",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11788288",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11788288",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -2046,28 +2706,39 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "bootstrap",
-              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
-              "host": "ethereum-sepolia-beacon-api.publicnode.com",
               "block_root": "0x2be55a2263c53e3dfbe0778e8cabf02f1aa67ce03c83cb673799a82ae1b2ed69",
               "slot": 11796480,
-              "result": "agree"
+              "result": "agree",
+              "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
+              "host": "ethereum-sepolia-beacon-api.publicnode.com",
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
-              "host": "beacon.sepolia.ethpandaops.io",
               "state": "11796480",
-              "result": "agree"
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
+              "host": "beacon.sepolia.ethpandaops.io",
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11796480",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11796480",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -2081,27 +2752,38 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "lc_update",
+              "attested_slot": 11801764,
+              "result": "agree",
               "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
               "host": "ethereum-sepolia-beacon-api.publicnode.com",
-              "attested_slot": 11801764,
-              "result": "agree"
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11805184",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11804672",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11804672",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11804672",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -2115,27 +2797,38 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "lc_update",
+              "attested_slot": 11804739,
+              "result": "agree",
               "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
               "host": "ethereum-sepolia-beacon-api.publicnode.com",
-              "attested_slot": 11804739,
-              "result": "agree"
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11812896",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11816960",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11812896",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11812896",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -2149,27 +2842,38 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "lc_update",
+              "attested_slot": 11814625,
+              "result": "agree",
               "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
               "host": "ethereum-sepolia-beacon-api.publicnode.com",
-              "attested_slot": 11814625,
-              "result": "agree"
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11821056",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11821568",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11821056",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11821056",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -2183,27 +2887,38 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": false,
+          "accepted_under": "OQ-VR29 default: Lodestar + one other named implementation",
           "checks": [
             {
               "method": "lc_update",
+              "attested_slot": 11821120,
+              "result": "agree",
               "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
               "host": "ethereum-sepolia-beacon-api.publicnode.com",
-              "attested_slot": 11821120,
-              "result": "agree"
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "11829280",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "11829248",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "11829248",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "11829248",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         },
@@ -2217,27 +2932,40 @@
             "Lodestar",
             "Prysm"
           ],
+          "beacon_api_families": [
+            "Lighthouse",
+            "Lodestar",
+            "Prysm"
+          ],
+          "rule_4_3b_met": true,
+          "accepted_under": "4.3(b)",
           "checks": [
             {
               "method": "beacon_api",
+              "state": "finalized",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux",
               "host": "ethereum-sepolia-beacon-api.publicnode.com",
-              "state": "finalized",
-              "result": "agree"
+              "endpoint": ""
             },
             {
               "method": "beacon_api",
-              "impl": "Prysm/v7.3.1-96d418c (linux amd64)",
+              "state": "finalized",
+              "registry_endpoint": "utility-prysm-reth-001",
+              "result": "agree",
+              "impl": "Prysm/v7.4.0-6272efe (linux amd64)",
               "host": "beacon.sepolia.ethpandaops.io",
-              "state": "finalized",
-              "result": "agree"
+              "endpoint": "utility-prysm-reth-001"
             },
             {
               "method": "beacon_api",
+              "state": "finalized",
+              "registry_endpoint": "",
+              "result": "agree",
               "impl": "Lodestar/v2.1.0/8c18e10",
               "host": "lodestar-sepolia.chainsafe.io",
-              "state": "finalized",
-              "result": "agree"
+              "endpoint": ""
             }
           ]
         }
