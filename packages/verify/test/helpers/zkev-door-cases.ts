@@ -81,7 +81,13 @@ export async function doorCases(read: (path: string) => string, bytes: ReadBytes
   add('a later version, for another chain or level than the file says', ['false finality_evidence_malformed', 'false finality_evidence_malformed'],
     () => [container('base-sepolia/finalized/v2', 421614n), container('base-sepolia/finalized/v2', 84532n, 2)].map((b) => short(embedded(b, 84532n, none, 3))));
   add("another chain's kind", 'false finality_evidence_malformed', () => short(embedded(container('adiri/finalized/v1'), 84532n, none, 3)));
-  add('a committee of Sepolia that is later than the ledger in here', 'null l1_finality_unproven', () => short(embedded(real[1]!.evidence, real[1]!.chain, real[1]!, 2)));
+  // VR-F50: the built-in ledger now reaches this proof's committee, so "later than the ledger" is shown under the pins it extends (9f4fc10f, root pin only)
+  const rootOnly = finalityOf(registry, parsePinsOverride(bytes('test/fixtures/finality/pins_published_9f4fc10f/finality-pins.json')));
+  add('a committee of Sepolia that is later than the ledger it is judged under', 'null l1_finality_unproven', () => short(rootOnly(real[1]!.evidence, real[1]!.chain, real[1]!, 2)));
+  add('the same proof under the built-in ledger, which reaches its committee', RESTS_ON['base-sepolia/l1_posted/v1'], () => {
+    const s = embedded(real[1]!.evidence, real[1]!.chain, real[1]!, 2);
+    return s.holds === true ? s.restsOn : short(s);
+  });
   add('a fault that is none of the modules', 'TypeError', () => {
     try {
       return finalityOf(null as unknown as Registry, embeddedPins())(adiri, 2017n, none, 3);
