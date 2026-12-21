@@ -11,7 +11,8 @@
  *     release says the attestors' Midnight nodes are not independent.
  *
  * Every failure is a named refusal (MIDNIGHT_ENTRY_REFUSALS, the Go module's Names); nothing is verified or attested by default or after an
- * unexpected error (both verdicts then refused internal).
+ * unexpected error (both verdicts then refused internal). An option verifyMidnightEntry does not know is refused options:unknown, a name
+ * only this package has: Go's Options is a struct.
  */
 import { canonEncode, canonParse, JsonError, type JValue } from './canon.js';
 import { decode, GoDecodeError, RAW, S, slice, struct, U8 } from './gojson.js';
@@ -32,7 +33,11 @@ export const LABEL_SHARED_NODE = 'sharedNode';
 export const MISSING_HEADERS = 'headers';
 export const PART_KERNEL_STATE = 'kernel_state';
 
-/** Every refusal name the module answers: the Go module's Names, in its order. */
+/**
+ * The Go module's Names, in its order. Both languages also answer names that list does not hold: thirteen more `header:` rules of the light
+ * client (AlreadyStored, BadPublicValuesLength, HeaderFromTheFuture, NotBeforeHead, NotBelowHead, NotForward, NotFromAStoredHeader, NotOneHop,
+ * TimeWentBack, ValidatorSetChanged, ValueOutOfRange, WrongGuestVersion, WrongStatement). verifyMidnightEntry adds options:unknown.
+ */
 export const MIDNIGHT_ENTRY_REFUSALS: readonly string[] = Object.freeze([
   'release:parse', 'release:sha256', 'release:proof_lengths', 'release:record_id', 'release:partition', 'entry', 'outcome',
   'evidence', 'internal',
@@ -70,15 +75,23 @@ export interface MnVerifyOptions {
   releaseSha256: Uint8Array;
   /** The data of the header bundle entries the entry names, in any order. */
   bundles?: readonly Uint8Array[];
-  /** Both stacks' proof check; the default is this package's Groth16 verifiers of SP1 v6.1.0 and RISC Zero v3.1.0. */
-  checker?: ProofChecker;
+}
+const OPTIONS: ReadonlySet<string | symbol> = new Set(['releaseSha256', 'bundles']);
+
+/** The first option, own, hidden or inherited, that MnVerifyOptions does not have. */
+function unknownOption(opt: object): string | symbol | undefined {
+  // the tests' seam is no option; an inherited, non-enumerable one is seen here only
+  if ('checker' in opt) return 'checker';
+  for (const k of Reflect.ownKeys(opt)) if (!OPTIONS.has(k)) return k;
+  for (const k in opt) if (!OPTIONS.has(k)) return k;
+  return undefined;
 }
 
 const ZERO_HEX = '0x' + '0'.repeat(64);
 const hex = (b: Uint8Array): string => '0x' + Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 const MAX_PUBLIC_VALUES = 64 * 1024;
 
-/** The default checker (midnight-attestor wiring.Checker over pkg/zkcheck): stack A whole, then stack B; a wrong length first. */
+/** @internal The checker verifyMidnightEntry always uses (midnight-attestor wiring.Checker over pkg/zkcheck): stack A whole, then stack B; a wrong length first. */
 export const groth16Checker: ProofChecker = {
   checkPair(idA, idB, pv, proofA, proofB): CheckerError | null {
     const stacks: [Uint8Array, Uint8Array, number, (p: Uint8Array, v: Uint8Array, x: Uint8Array) => { holds: boolean; reason?: string }, string][] = [
@@ -269,8 +282,22 @@ function authorization(f: Facts, rel: MnRelease, ck: ProofChecker, bundles: read
   }
 }
 
-/** Verify one `certen-exec-result/1` module `mn` entry against one release file, offline. It never throws. */
+/**
+ * Verify one `certen-exec-result/1` module `mn` entry against one release file, offline. It never throws. The proofs are always checked by
+ * this package's Groth16 verifiers of SP1 v6.1.0 and RISC Zero v3.1.0; an option that is not in MnVerifyOptions is refused.
+ */
 export function verifyMidnightEntry(entry: Uint8Array, releaseFile: Uint8Array, opt: MnVerifyOptions): MnVerdict {
+  try {
+    const k = unknownOption(opt);
+    if (k !== undefined) return both(new MnRefusal('options:unknown', `verifyMidnightEntry has no option ${JSON.stringify(String(k))}`));
+  } catch (e) {
+    return both(new MnRefusal('internal', `recovered: ${e instanceof Error ? e.message : String(e)}`));
+  }
+  return verifyEntryWithChecker(entry, releaseFile, opt, groth16Checker);
+}
+
+/** @internal verifyMidnightEntry with another proof check: the seam of this package's tests (Go Options.Checker). The package does not export it. */
+export function verifyEntryWithChecker(entry: Uint8Array, releaseFile: Uint8Array, opt: MnVerifyOptions, ck: ProofChecker): MnVerdict {
   try {
     let rel: MnRelease;
     let f: Facts;
@@ -281,7 +308,6 @@ export function verifyMidnightEntry(entry: Uint8Array, releaseFile: Uint8Array, 
       if (e instanceof MnRefusal) return both(e);
       throw e;
     }
-    const ck = opt.checker ?? groth16Checker;
     const execution_ = execution(entry, rel, f);
     const authorization_ = authorization(f, rel, ck, opt.bundles ?? []);
     return { authorization: authorization_, execution: execution_ };

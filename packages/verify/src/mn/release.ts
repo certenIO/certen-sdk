@@ -10,6 +10,7 @@ import type { PartitionConfig } from './headers.js';
 import { FIELD, inSubgroup, isIdentity, onCurve, type Point } from './jubjub.js';
 import { checkRecord, emptyRecord, eq, recordIdOf, type Record8 } from './leaf.js';
 import { refuse } from './refusal.js';
+import { decodeGoUtf8 } from '../s3/jsonx.js';
 import { bindingAddress, STATEMENT_ID, validateStatementRelease, type StatementRelease } from './statement.js';
 import { readDec, readHex } from './wire.js';
 
@@ -156,7 +157,8 @@ function readFile(b: Uint8Array): File | string {
   while (i < b.length && (b[i] === 0x20 || b[i] === 0x09 || b[i] === 0x0d || b[i] === 0x0a)) i++;
   if (i >= b.length || b[i] !== 0x7b) return 'the body is not a JSON object';
   try {
-    const text = new TextDecoder('utf-8', { fatal: false, ignoreBOM: true }).decode(b);
+    // as encoding/json reads it: one U+FFFD for each byte of a broken sequence, where TextDecoder gives one for the whole sequence
+    const text = decodeGoUtf8(b);
     return decode<File>(FILE, parseJson(text, { noDuplicates: true }));
   } catch (x) {
     if (x instanceof JsonError || x instanceof GoDecodeError) return x.message;

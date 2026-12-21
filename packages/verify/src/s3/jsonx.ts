@@ -28,7 +28,7 @@ const WS = new Set([0x20, 0x09, 0x0a, 0x0d]);
  * The string Go's unquote makes of raw bytes: a valid UTF-8 sequence is itself, each byte that is not part of one becomes its own U+FFFD
  * (utf8.DecodeRune reports width 1 for it; TextDecoder replaces a whole maximal subpart by one).
  */
-export function decodeGoUtf8(b: readonly number[]): string {
+export function decodeGoUtf8(b: ArrayLike<number>): string {
   let out = '';
   for (let i = 0; i < b.length; ) {
     const c = b[i]!;

@@ -3,7 +3,8 @@
  "sources": {
   "zkevmn-xvec.json": "written by Go: midnight-attestor 1cc1943 pkg/zkevmn, `go test ./pkg/zkevmn/` with a recorder around Verify and xvec_export_test.go (throwaway worktree, not committed there), ZKEVMN_XVEC_OUT",
   "mnjubjub-vectors.json": "independant_validator e9256841 pkg/crypto/mnjubjub/testdata/vectors.json (@midnight-ntwrk/compact-runtime 0.21.0), unchanged",
-  "first-midnight-payment/": "runbooks/2026-12-validator-retirement/state/vr/evidence/C12/first-midnight-payment, unchanged (files named by SHA-256)"
+  "first-midnight-payment/": "runbooks/2026-12-validator-retirement/state/vr/evidence/C12/first-midnight-payment, unchanged (files named by SHA-256)",
+  "zkevmn-xvec-review1.json": "written by Go the same way, `go test ./pkg/zkevmn/ -run TestXvecReview1` with tools/mn/xvec_review1_test.go.txt beside xvec_export_test.go: the vectors review 1 of M4 asked for"
  },
  "sha256": {
   "zkevmn-xvec.json": "99ef9ec0790605d4637eaf950d52c4dc1f03a932220b7717bce73171dbc50840",
@@ -17,6 +18,7 @@
   "first-midnight-payment/files/d934c6ad756db434d362a6fee5a2ccb64cf4a93217335a16b0c04c16400c1d68": "d934c6ad756db434d362a6fee5a2ccb64cf4a93217335a16b0c04c16400c1d68",
   "first-midnight-payment/files/d9c24e78bae6bdca8657081864c3ee5497a6d79c5ed6df2f8a9dc26ae3a1d3c0": "d9c24e78bae6bdca8657081864c3ee5497a6d79c5ed6df2f8a9dc26ae3a1d3c0",
   "first-midnight-payment/files/eb1a6607ad6fccc9dfbb3280a29836e7c32f006a0752c4aa9d125a8c2d0dd403": "eb1a6607ad6fccc9dfbb3280a29836e7c32f006a0752c4aa9d125a8c2d0dd403",
-  "first-midnight-payment/sets/eb1a6607ad6fccc9dfbb3280a29836e7c32f006a0752c4aa9d125a8c2d0dd403.json": "dba07961198b7c5dd46cdd702ebe3c6616b72f0f2310a07b86e6b646b0f0268e"
+  "first-midnight-payment/sets/eb1a6607ad6fccc9dfbb3280a29836e7c32f006a0752c4aa9d125a8c2d0dd403.json": "dba07961198b7c5dd46cdd702ebe3c6616b72f0f2310a07b86e6b646b0f0268e",
+  "zkevmn-xvec-review1.json": "77b8cf78eab85d92619209d03d6260fb59cd45d906fd008c5ec9034ce799bd4c"
  }
 }

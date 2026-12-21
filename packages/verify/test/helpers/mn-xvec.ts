@@ -6,7 +6,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { groth16Checker, verifyMidnightEntry, type CheckerError, type MnVerdict, type ProofChecker } from '../../src/mn/verify.js';
+import { groth16Checker, verifyEntryWithChecker, type CheckerError, type MnVerdict, type ProofChecker } from '../../src/mn/verify.js';
 
 export interface XChecker { kind: string; base?: string; id?: string; err?: string; name?: string; panic?: boolean }
 export interface XVec {
@@ -24,13 +24,15 @@ export interface XVec {
 const fixtures = new URL('../fixtures/mn/', import.meta.url);
 export const XVEC_RAW = readFileSync(new URL('zkevmn-xvec.json', fixtures));
 export const XVEC = JSON.parse(XVEC_RAW.toString('utf8')) as { format: string; source: string; names: string[]; vectors: XVec[]; canon: { bytes: string; ok: boolean }[]; blobs: Record<string, string> };
+/** The vectors review 1 asked for, Go-written the same way (xvec_review1_test.go.txt). */
+export const XVEC_REVIEW1 = JSON.parse(readFileSync(new URL('zkevmn-xvec-review1.json', fixtures), 'utf8')) as { format: string; vectors: XVec[]; blobs: Record<string, string> };
 export const fixture = (name: string): Buffer => readFileSync(new URL(name, fixtures));
 
 const blobCache = new Map<string, Uint8Array>();
 export function blob(k: string): Uint8Array {
   let b = blobCache.get(k);
   if (b === undefined) {
-    b = new Uint8Array(Buffer.from(XVEC.blobs[k]!, 'base64'));
+    b = new Uint8Array(Buffer.from((XVEC.blobs[k] ?? XVEC_REVIEW1.blobs[k])!, 'base64'));
     blobCache.set(k, b);
   }
   return b;
@@ -67,7 +69,7 @@ export const acceptAll: ProofChecker = { checkPair: () => null };
 
 const eqb = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
-export function checkerOf(c: XChecker): ProofChecker | undefined {
+export function checkerOf(c: XChecker): ProofChecker {
   switch (c.kind) {
     case 'real':
       return realMemo;
@@ -100,7 +102,7 @@ export function checkerOf(c: XChecker): ProofChecker | undefined {
 }
 
 export const runVector = (v: XVec): MnVerdict =>
-  verifyMidnightEntry(blob(v.entry), blob(v.release), { releaseSha256: unhex(v.releaseSha256), bundles: v.bundles.map(blob), checker: checkerOf(v.checker) });
+  verifyEntryWithChecker(blob(v.entry), blob(v.release), { releaseSha256: unhex(v.releaseSha256), bundles: v.bundles.map(blob) }, checkerOf(v.checker));
 
 /** The comparable part of a verdict (Detail texts are not compared: they are prose). */
 export function comparable(v: MnVerdict): Omit<XVec, 'name' | 'entry' | 'release' | 'releaseSha256' | 'bundles' | 'checker' | 'tempDirIsFile'> {
@@ -120,6 +122,13 @@ export const goAnswer = (v: XVec): ReturnType<typeof comparable> => ({ authoriza
  * that is the vector recorded just before it, and the test holds TypeScript to it.
  */
 export const NAMED_DIFFERENCE_SCRATCH_DIR = 'scratch-dir';
+
+/**
+ * Named difference: JSON nested thousands of levels deep. Go reads up to 10,000 levels without its stack mattering; the TypeScript reader
+ * is recursive, and where the JavaScript stack ends (some thousands of levels, it depends on the runtime) both verdicts are `internal`.
+ * TypeScript is only ever weaker there.
+ */
+export const NAMED_DIFFERENCE_DEEP_NESTING = 'deep-nesting';
 
 /** The vectors of part i of n (the suite runs in parallel parts). */
 export const part = (i: number, n: number): XVec[] => XVEC.vectors.filter((_, k) => k % n === i);

@@ -128,8 +128,19 @@ const v = verifyMidnightEntry(entry, releaseFile, { releaseSha256, bundles });
 No network. `releaseSha256` comes from the release notes, not from the file. There are two separate answers. `v.authorization` is `verified` when both
 zero-knowledge proofs, the header bundles and the entry's items show that the intent was authorized on Accumulate; its label `headers:bundle` says the
 headers came from bundles, and `kernel_state` stays listed in `unverifiable`, because no file can show the state of the kernel on Midnight.
-`v.execution` is `attested`, never `verified`: a threshold of the release's attestors signed the outcome. A refusal carries a name from
-`MIDNIGHT_ENTRY_REFUSALS` or a `header:` rule of the light client. Without a bundle the entry needs, the authorization is `unverifiable` with `missing` `headers`.
+`v.execution` is `attested`, never `verified`: a threshold of the release's attestors signed the outcome. Without a bundle the entry needs, the
+authorization is `unverifiable` with `missing` `headers`.
+
+**The label `sharedNode` on an attested outcome** means that the release does not claim independent Midnight nodes for its attestors: they may all have
+read the same node. The first real payment carries this label.
+- You may conclude that enough attestors signed exactly this outcome, and that it belongs to this intent. The authorization does not depend on it.
+- You may not conclude that several independent parties saw the payment on Midnight. Four signatures can rest on what one node said, and if that node lied,
+  the outcome is false although every signature is good. Before you rely on the payment, look up `core.outcome.settlingTx` of the entry on a Midnight node you trust.
+- No label means only that the release states a different operator for each node. This function cannot check that statement.
+
+A refusal carries a name: one from `MIDNIGHT_ENTRY_REFUSALS`, one of thirteen more `header:` rules of the light client that this list does not hold (such as
+`header:NotForward` or `header:WrongStatement`), or `options:unknown` for an option the function does not have. The proof check cannot be replaced by an option.
+Handle a name you do not know as a refusal. JSON nested thousands of levels deep may be refused as `internal`, where the Go verifier gives another name.
 
 ## Agent-payment evidence packs
 
