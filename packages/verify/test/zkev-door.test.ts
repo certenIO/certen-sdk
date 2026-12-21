@@ -157,5 +157,10 @@ describe('certen-verify', () => {
     expect(tell(changed).slice(0, 2)).toEqual([1, 'REFUSED']);
     expect(run(file('old.json', doc), '--require', 'proven').status).toBe(3);
     expect(JSON.parse(tell({ ...bundle, proof_v2: JSON.parse(doc) }, '--json')[2]).overall).toBe('verified');
-  }, 120_000);
+    // a state that the walk throws refuses the document, by name, as Go does: here a signature that does not sign what its entry holds
+    const forged = tell(read('test/fixtures/s3/xpartition3b/roles-initiator-signature-altered.json'));
+    expect(forged.slice(0, 2)).toEqual([1, 'REFUSED']);
+    expect(forged[2]).toContain('g1_signature_invalid');
+    // eight runs of the whole program, one after the other: on a loaded machine they take minutes, so no clock of the runner decides this test
+  }, 0);
 });
