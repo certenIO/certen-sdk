@@ -190,13 +190,23 @@ describe('the asynchronous entries judge with every ported kind', () => {
     expect(r.finality?.class).toBe('verified');
   }, 300_000);
 
-  it('the same leg under the embedded pins is the named summary-only finality_ledger_behind (the embedded Sepolia ledger ends at the root pin)', async () => {
+  it('the same leg under the embedded pins it was recorded with is the named summary-only finality_ledger_behind (that Sepolia ledger ends at the root pin)', async () => {
     const c = cases().find((x) => x.id === 'e2e/base_posted_a/embedded_pins')!;
+    expect(c.pins).toBe('embedded');
     const doc = withMember(JSON.parse(baseText), JSON.parse(docOf(c)).finality);
-    const v = await finality.verifyProofDocumentWithKinds(doc, { finality: { settlement: legSettlement(c.settlement, BigInt(c.chain)) } });
+    const v = await finality.verifyProofDocumentWithKinds(doc, { finality: { settlement: legSettlement(c.settlement, BigInt(c.chain)), pins: pinsNamed(c.pins) } });
     expect(layer(v, 'S7').verdict).toBe('not_checked');
     expect(layer(v, 'S7').reason).toContain('not known to this verifier');
     expect(v.overall).toBe('partial');
+  }, 300_000);
+
+  it('the same leg under the built-in pins, whose Sepolia ledger now reaches its committee (VR-F50), verifies', async () => {
+    const c = cases().find((x) => x.id === 'e2e/base_posted_a/embedded_pins')!;
+    const doc = withMember(JSON.parse(baseText), JSON.parse(docOf(c)).finality);
+    const v = await finality.verifyProofDocumentWithKinds(doc, { finality: { settlement: legSettlement(c.settlement, BigInt(c.chain)) } });
+    expect(layer(v, 'S7').verdict).toBe('verified');
+    expect(layer(v, 'S7').evidence.headline).toBe('l1_posted');
+    expect(v.overall).toBe(verifyProofDocument(JSON.parse(baseText)).overall);
   }, 300_000);
 
   it('with no Settlement nothing is wired and the section judges nothing', async () => {
