@@ -67,7 +67,7 @@ it('S4 a disabled paying authority on the control account is refused, as the gat
 // The cases the gateway's judge holds too (api-gateway test/fixtures/kernel/control-loss.json, the same bytes).
 const LOSS = readFileSync(new URL('./fixtures/kernel/control-loss.json', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 it('the shared loss cases are the bytes the gateway has', () => {
-  expect(createHash('sha256').update(LOSS).digest('hex')).toBe('e62f769a32fef04ff095e6821521f796aa73b230abe06c50c57ecd7b3eb67386');
+  expect(createHash('sha256').update(LOSS).digest('hex')).toBe('bcd812b97d7379a922dfce72b8f37f2fe122a62c0fa4eeb316ed824a2cc90d46');
 });
 type Case = { name: string; own: string[]; books: Record<string, { authorities: string[]; pages: { need: number; barred?: boolean; entries: { key?: string; delegate?: string }[] }[] }>; lost: boolean };
 for (const c of (JSON.parse(LOSS) as { cases: Case[] }).cases) {
@@ -145,7 +145,8 @@ it('kernelSetupSteps plans no step for a control book that is whole, and the fil
   expect(await kernelSetupSteps(client, ask).then(() => 'done', (e) => e.code)).toBe('KERNEL_CONTROL_BOOK_DIFFERS');
 });
 
-// Review S9: two books that pay hold the control account; while the first is removed, somebody disables the new book there. The second must stay.
+// Review S9: two books that pay hold the control account, with a third that does not pay. While the first is removed, somebody disables the new book
+// there. Something enabled would still hold the account (the third book), so only the guard sees that the new book would not: the second must stay.
 it('separate-control removes no book that pays when the new book would not hold the account after it', async () => {
   world = new World();
   client = await world.start();
@@ -153,7 +154,9 @@ it('separate-control removes no book that pays when the new book would not hold 
   world.accounts[`${ADI}/book`].authorities.push({ url: `${ADI}/book2` });
   world.others.add(`${ADI}/book2`);
   world.oneBook();
-  world.accounts[`${ADI}/control`].authorities.push({ url: `${ADI}/book2` });
+  world.book(`${ADI}/book3`, 1, seed(0x46).publicKey, seed(0x47).publicKey);
+  world.others.add(`${ADI}/book3`);
+  world.accounts[`${ADI}/control`].authorities.push({ url: `${ADI}/book2` }, { url: `${ADI}/book3` });
   world.tamper = (principal, body) => {
     if (body.type === 'updateAccountAuth' && body.operations.some((x: any) => x.type === 'removeAuthority')) {
       for (const a of world.accounts[`${ADI}/control`].authorities) if (a.url === `${ADI}/control-book`) a.disabled = true;

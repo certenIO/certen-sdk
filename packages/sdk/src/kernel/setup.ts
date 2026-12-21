@@ -310,9 +310,9 @@ async function judged(client: CertenClient, a: Judged) {
   const plan = planKernelAccounts(a);
   const c = plan.control!;
   insist(kernelControlProblem(payers, plannedSigners(c), [c.book], sponsors));
-  // A control book that is there already is held to the rules as it is, not as it was planned.
+  // A control book that is there already is held to the rules as it is: lookControlBook refuses it unless it holds the named keys alone, with the named
+  // threshold, governed by itself, with no delegate and no blacklist. Such a book is the planned one, which was just judged.
   const book = await lookControlBook(node, c);
-  if (book?.whole) insist(kernelControlProblem(payers, await node.signers([c.book]), [c.book], sponsors));
   return { ...found, plan, book };
 }
 

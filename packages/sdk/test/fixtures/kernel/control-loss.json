@@ -439,6 +439,45 @@
     }
    },
    "lost": true
+  },
+  {
+   "name": "1 of a key and a book whose only page is barred",
+   "own": [
+    "acc://a.acme/control-book"
+   ],
+   "books": {
+    "acc://a.acme/control-book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 1,
+       "entries": [
+        {
+         "key": "2121212121212121212121212121212121212121212121212121212121212121"
+        },
+        {
+         "delegate": "acc://x.acme/book"
+        }
+       ]
+      }
+     ]
+    },
+    "acc://x.acme/book": {
+     "authorities": [],
+     "pages": [
+      {
+       "need": 1,
+       "entries": [
+        {
+         "key": "2222222222222222222222222222222222222222222222222222222222222222"
+        }
+       ],
+       "barred": true
+      }
+     ]
+    }
+   },
+   "lost": true
   }
  ]
 }
