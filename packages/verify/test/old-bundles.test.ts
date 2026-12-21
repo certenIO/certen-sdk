@@ -27,9 +27,15 @@ const files = ['verify', 'sdk', 'cli', 'mcp'].flatMap((p) => {
   return readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((f) => /\.json(\.gz)?$/.test(f)).map((f) => join(folder, f));
 }).filter((f) => isOld(open(f)));
 const wanted = new Map<string, string>();
+/** the state a corpus names for a refused file */
+const wantState = new Map<string, string>();
 for (const f of files) {
-  const manifest = open(join(dirname(f), 'manifest.json')) as { cases?: { file?: string; expect: string }[] } | undefined;
-  for (const c of manifest?.cases ?? []) if (c.file) wanted.set(join(dirname(f), c.file), c.expect);
+  const manifest = open(join(dirname(f), 'manifest.json')) as { cases?: { file?: string; expect: string; state?: string }[] } | undefined;
+  for (const c of manifest?.cases ?? []) {
+    if (!c.file) continue;
+    wanted.set(join(dirname(f), c.file), c.expect);
+    if (c.state) wantState.set(join(dirname(f), c.file), c.state);
+  }
 }
 
 /** The files that no corpus speaks of, by what they are. Their own tests say more (layers.test.ts, rb9-f6-duplicate-blacklist.test.ts, the finality tests, the SDK's). */
@@ -51,8 +57,11 @@ describe('the files of before the kernels', () => {
       const { exit, lines } = await judgeOld(open(f));
       const row = `${want}: ${exit}`;
       count[row] = (count[row] ?? 0) + 1;
-      // a page of signers, or its partition, that does not hold leaves the document not established, by name: the layers before it hold (exit 2). It is never verified
-      const right = { verified: exit !== 1 && !lines.some((l) => /^\w+: failed/.test(l)), refused: exit === 1 || (exit === 2 && lines.some((l) => /^(L2|G1): not checked\..*\(.*g1_/.test(l))), 'no document': exit === 2 }[want!];
+      // a state that the walk throws (a signature, a role, a fold that does not hold) is a refusal, as in Go and in the walk of 2.1: exit 1, and the state by name.
+      // NOT ESTABLISHED (2) is left to what the walk only reports (a page chain not captured, a set of validators asserted); a document that verifies is never refused
+      const right = { verified: exit === 2 && !lines.some((l) => /^\w+: failed/.test(l)), refused: exit === 1, 'no document': exit === 2 }[want!];
+      const state = (wantState.get(f) ?? '').replace(/\{.*$/, '');
+      if (state) expect(lines.join('\n'), `${name} names ${state}`).toContain(state);
       const doc = open(f);
       // the walk that the layers are read from: it goes through the whole document and finds nothing wrong
       if (want === 'verified') expect(doc.evidence.version === '2.1' ? judgeDocument(doc).verdict : verifyPortable(doc).certifiedRoot.length).toBe(doc.evidence.version === '2.1' ? 'verified' : 64);
@@ -63,5 +72,5 @@ describe('the files of before the kernels', () => {
     const live = join(packages, 'verify/test/fixtures/live21-base-sepolia');
     expect((await judgeOld({ ...open(join(live, 'bundle.json')), proof_v2: open(join(live, 'portable.json.gz')) })).exit).toBe(0);
   }, 120_000);
-  it('the count', () => expect([files.length, count]).toEqual([298, { 'verified: 2': 59, 'refused: 1': 144, 'refused: 2': 92, 'no document: 2': 3 }]));
+  it('the count', () => expect([files.length, count]).toEqual([298, { 'verified: 2': 59, 'refused: 1': 236, 'no document: 2': 3 }]));
 });
