@@ -107,6 +107,13 @@ describe('the proof check of verifyMidnightEntry', () => {
     const rootNames = Object.assign(Object.create(Object.assign(Object.create(null), { toString: 1 })), good);
     expect(call(rootNames).authorization.reason).not.toBe('options:unknown');
     refusedOption(Object.assign(Object.create(Object.create({ toString: 1 })), good), 'toString');     // not on another prototype
+    for (const k of ['toJSON', 'then', 'skipProofs']) {          // only the language's names on a root: the list is pinned
+      refusedOption(Object.assign(Object.create(Object.assign(Object.create(null), { [k]: 1 })), good), k);
+    }
+    refusedOption(Object.defineProperty(Object.create(Object.create(null), {}), Symbol.toPrimitive, { value: () => 1 }), 'toPrimitive');
+    // options are own keys: one inherited is refused, not read (M4 review 5)
+    refusedOption(Object.assign(Object.create({ releaseSha256: good.releaseSha256 }), { bundles: good.bundles }), 'releaseSha256');
+    refusedOption(Object.assign(Object.create({ bundles: good.bundles }), { releaseSha256: good.releaseSha256 }), 'bundles');
     const loop: object = new Proxy({}, { getPrototypeOf: () => loop });
     expect(call(Object.assign(Object.create(loop), good)).authorization.reason).toBe('options:unknown');
   });
