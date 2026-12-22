@@ -64,3 +64,5 @@ export * as finality from './proof-v2/finality/index.js';
 export * as identity from './proof-v2/identity/index.js';
 export { verifyZkevFile, isZkev } from './zk/index.js';
 export type { ZkevAnswer, ZkevOptions } from './zk/index.js';
+export { verifyMidnightEntry, MIDNIGHT_ENTRY_REFUSALS } from './mn/verify.js';
+export type { MnVerdict, MnAuthorization, MnExecution, MnVerifyOptions } from './mn/verify.js';

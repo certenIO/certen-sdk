@@ -10,6 +10,10 @@
   A proof v2 document whose walk throws a named state (a signature, a role, a fold that does not hold) is refused with that state, as in Go; a document
   without its bundle's execution, or with page chains not captured, is not established (exit 2). Only a bundle with its document and execution verifies.
 - `isZkev` tells the two kinds of file apart.
+- `verifyMidnightEntry(entry, releaseFile, options)` judges the write-back entry of a Midnight payment (`certen-exec-result/1`, module `mn`) offline, with
+  the verdicts and refusal names of the Go reference (midnight-attestor `pkg/zkevmn`): the authorization from both proofs and header bundles, the
+  execution as attested by a threshold of the release's attestors. `MIDNIGHT_ENTRY_REFUSALS` lists the names of the
+  Go module's own list; the README says which others occur. An option the function does not have is refused as `options:unknown`.
 
 Known limits: the file does not show who approved (`approvers` is `not_shown`). An effect declaration cannot be read yet and gives `effects_format`.
 
