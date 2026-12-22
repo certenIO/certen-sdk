@@ -24,7 +24,7 @@ describe('Midnight entry cross-vectors of review 1', () => {
     const groups = new Map<string, number>();
     for (const v of V) groups.set(v.name, (groups.get(v.name) ?? 0) + 1);
     expect(Object.fromEntries(groups)).toEqual({
-      TestXvecReview1Operators: 105, TestXvecReview1Names: 82, TestXvecReview1Power: 8, TestXvecReview1DuplicateKeys: 7, TestXvecReview1TwoLegs: 6,
+      TestXvecReview1Operators: 136, TestXvecReview1Names: 96, TestXvecReview1Power: 8, TestXvecReview1DuplicateKeys: 7, TestXvecReview1TwoLegs: 6,
       TestXvecReview1Agg: 4, TestXvecReview1Depth: 12,
     });
   });

@@ -4,6 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import * as entryPoint from '../src/index.js';
 import * as mn from '../src/mn/verify.js';
@@ -69,6 +70,22 @@ describe('the proof check of verifyMidnightEntry', () => {
       bundles = good.bundles;
     }
     expect(call(new Plain()).authorization.reason).not.toBe('options:unknown');
+  });
+
+  it('refuses a key made enumerable on Object.prototype, and takes a plain object of another realm (M4 review 3 F2, F3)', () => {
+    const proto = Object.prototype as unknown as Record<string, unknown>;
+    proto.skipProofs = true;
+    try {
+      refusedOption({ ...good }, 'skipProofs');
+    } finally {
+      delete proto.skipProofs;
+    }
+    const foreign = runInNewContext('({})') as Record<string, unknown>;
+    expect(Object.getPrototypeOf(foreign)).not.toBe(Object.prototype);
+    Object.assign(foreign, good);
+    expect(call(foreign).authorization.reason).not.toBe('options:unknown');
+    const foreignPolluted = runInNewContext('Object.prototype.trust = 1; ({})') as Record<string, unknown>;
+    refusedOption(Object.assign(foreignPolluted, good), 'trust');
   });
 
   it('is not reachable from the entry point or a published subpath', () => {
