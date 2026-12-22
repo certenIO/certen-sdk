@@ -8,6 +8,7 @@ import type {
   CreditTopUpResponse,
   Identity,
   IdentityKernel,
+  KernelOrderCheck,
   IdentityReadinessResponse,
   IdentityResponse,
   UpdateIdentityParams,
@@ -310,6 +311,16 @@ export class IdentityResource {
    */
   async createKernel(id: string, p: { chain: string; account?: string; control?: string }): Promise<IdentityKernel> {
     const { data } = await this.http.post(apiPath`/v1/identity/${id}/kernels`, omitUndefined({ chain: p.chain, account: p.account, control: p.control }));
+    return data;
+  }
+
+  /**
+   * Would `createKernel` take this order now? The gateway answers every refusal of the order that does not rest on the two data accounts (the chain,
+   * the partition, the verifier and its light client, the contracts of the release, the daily limit, the price against the balance) with the order's
+   * own code. It holds, writes and charges nothing. `openKernelAccounts` asks it before anything is signed.
+   */
+  async checkKernel(id: string, p: { chain: string; account?: string; control?: string }): Promise<KernelOrderCheck> {
+    const { data } = await this.http.post(apiPath`/v1/identity/${id}/kernels/check`, omitUndefined({ chain: p.chain, account: p.account, control: p.control }));
     return data;
   }
 

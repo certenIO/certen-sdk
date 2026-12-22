@@ -2147,7 +2147,7 @@
         "tags": [
           "Identity"
         ],
-        "description": "Orders the contract that executes what this identity writes into a data account. The identity must be active, and both data accounts must exist with their own authority (`acc://<identity>/kernel` and `acc://<identity>/control` unless named). The answer has no address: GET /v1/identity/{id} shows it under `kernels` when the contract is there and has been checked. Money sent to a contract that is not there cannot be moved. On a Midnight network nobody can know the address before, `deposit` then says how to fill the account (CERTEN does not do it), and the outcome of each payment is attested by 3 of CERTEN's 4 Midnight attestors, one operator. The same request again changes nothing and costs nothing. Requires identity:write.",
+        "description": "Orders the contract that executes what this identity writes into a data account. The identity must be active, and both data accounts must exist with their own authority (`acc://<identity>/kernel` and `acc://<identity>/control` unless named) and one entry each. The two need different key books without a common key, and the control page at least one key more than it needs: nobody can rescue an account whose keys are lost. The answer has no address: GET /v1/identity/{id} shows it under `kernels` when the contract is there and has been checked. Money sent to a contract that is not there cannot be moved. On a Midnight network nobody can know the address before, `deposit` then says how to fill the account (CERTEN does not do it), and the outcome of each payment is attested by 3 of CERTEN's 4 Midnight attestors, one operator. The same request again changes nothing and costs nothing. Requires identity:write.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2526,7 +2526,7 @@
             }
           },
           "409": {
-            "description": "KERNEL_ACCOUNTS_NOT_READY, SPONSOR_KEY_PRESENT or IDENTITY_NOT_ACTIVE: what is missing is in the text.",
+            "description": "KERNEL_ACCOUNTS_NOT_READY, KERNEL_ACCOUNT_UNSAFE, SPONSOR_KEY_PRESENT or IDENTITY_NOT_ACTIVE: what is missing is in the text, and `rules` names every rule that is broken.",
             "headers": {
               "x-ratelimit-limit": {
                 "schema": {
@@ -2547,7 +2547,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "KERNEL_ACCOUNTS_NOT_READY, SPONSOR_KEY_PRESENT or IDENTITY_NOT_ACTIVE: what is missing is in the text.",
+                  "description": "KERNEL_ACCOUNTS_NOT_READY, KERNEL_ACCOUNT_UNSAFE, SPONSOR_KEY_PRESENT or IDENTITY_NOT_ACTIVE: what is missing is in the text, and `rules` names every rule that is broken.",
                   "type": "object",
                   "additionalProperties": true
                 }
@@ -2647,7 +2647,7 @@
             }
           },
           "503": {
-            "description": "This deployment does not create kernel accounts, or the chain cannot be read reliably.",
+            "description": "This deployment does not create kernel accounts, the chain cannot be read reliably, or its light client is older than 7 days.",
             "headers": {
               "x-ratelimit-limit": {
                 "schema": {
@@ -2668,7 +2668,434 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "This deployment does not create kernel accounts, or the chain cannot be read reliably.",
+                  "description": "This deployment does not create kernel accounts, the chain cannot be read reliably, or its light client is older than 7 days.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/identity/{id}/kernels/check": {
+      "post": {
+        "summary": "Ask whether a kernel account order would be taken now",
+        "tags": [
+          "Identity"
+        ],
+        "description": "Answers, before anything is signed for the two data accounts, whether POST /v1/identity/{id}/kernels would take this order now: the identity, the chain and the partition of the identity, the verifier and the age of its light client, the contracts of the release on the chain, the daily limit of the organisation and the price against the balance. It refuses with the same codes as the order. Nothing is written, held or charged. The two accounts are judged by the order itself, which also checks all of this again: a light client that grows older than 7 days in between, or a balance spent in between, is refused there. Requires identity:write, as the order does.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "chain"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "chain": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "Chain name or numeric id, from GET /v1/chains.",
+                    "example": "base-sepolia"
+                  },
+                  "account": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "pattern": "^acc://[a-z0-9./_-]+$",
+                    "description": "The data account whose entries the kernel executes."
+                  },
+                  "control": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "pattern": "^acc://[a-z0-9./_-]+$",
+                    "description": "The data account whose entries change its verifiers."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "x-required-scopes": [
+          "identity:write"
+        ],
+        "x-scope-mode": "any",
+        "responses": {
+          "200": {
+            "description": "The order would be taken now (`can_order`), or there is one already (its state).",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The order would be taken now (`can_order`), or there is one already (its state).",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "chain",
+                    "chain_id",
+                    "partition",
+                    "state",
+                    "light_client_head",
+                    "light_client_max_age_s"
+                  ],
+                  "properties": {
+                    "chain": {
+                      "type": "string"
+                    },
+                    "chain_id": {
+                      "type": "integer"
+                    },
+                    "partition": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "can_order",
+                        "ordered",
+                        "confirming",
+                        "deployed",
+                        "failed"
+                      ]
+                    },
+                    "light_client_head": {
+                      "type": "integer",
+                      "nullable": true,
+                      "description": "Unix seconds of the newest header of the light client the kernel would trust; null where attestors sign."
+                    },
+                    "light_client_max_age_s": {
+                      "type": "integer",
+                      "description": "The light client must stay younger than this, or the order is refused."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An unknown chain, or account names that a kernel cannot obey.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "An unknown chain, or account names that a kernel cannot obey.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Missing or invalid authentication credentials.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "PAYMENT_REQUIRED: the balance does not cover one kernel account on this chain. Nothing was held.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "PAYMENT_REQUIRED: the balance does not cover one kernel account on this chain. Nothing was held.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated principal lacks the identity:write scope.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Authenticated principal lacks the identity:write scope.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No identity with this id exists for the caller's org.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "No identity with this id exists for the caller's org.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "IDENTITY_NOT_ACTIVE.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "IDENTITY_NOT_ACTIVE.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "KERNEL_PARTITION_UNSUPPORTED, or a rule of the chain broken (`rules`: partition_not_served, verifier_missing).",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "KERNEL_PARTITION_UNSUPPORTED, or a rule of the chain broken (`rules`: partition_not_served, verifier_missing).",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "KERNEL_DEPLOY_LIMIT or PLAN_QUOTA_EXCEEDED.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "retry-after": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "KERNEL_DEPLOY_LIMIT or PLAN_QUOTA_EXCEEDED.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Accumulate could not be read.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Accumulate could not be read.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "KERNEL_LIGHT_CLIENT_OLD, KERNEL_CHAIN_UNREADABLE, KERNEL_DEPLOY_UNAVAILABLE, or no price now.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "KERNEL_LIGHT_CLIENT_OLD, KERNEL_CHAIN_UNREADABLE, KERNEL_DEPLOY_UNAVAILABLE, or no price now.",
                   "type": "object",
                   "additionalProperties": true
                 }
@@ -15555,7 +15982,7 @@
         "tags": [
           "Governance"
         ],
-        "description": "Submit one or more governance operations against an identity's key page, its account authorities, or its key book. Authority operations take an optional account_url (the ADI or an account under it, e.g. its key book acc://<adi>/book) — Accumulate authorizes each account by its own authority set, so an authority on the ADI governs its data and token accounts, while one on the key book also governs changes to the key page. Key-page operations (add_key/remove_key, set_threshold for the M-of-N acceptThreshold, add_delegate/remove_delegate), authority operations (add_authority/remove_authority) and key-page creation (create_key_page) and the identity's own data writes (create_data_account with account_url, a direct child of the ADI whose sole authority is the identity's own book; write_data with account_url and entries, the elements of one entry as hex, written unchanged) are separate kinds and cannot be mixed in a single request; a data operation is one per request and is signed only by the identity's own key page. create_key_page takes public_key_hash and adds a page to the identity's book: a book holds pages at descending priority (lower index is higher priority) and a page may only be modified by one of equal or higher priority, so a new lower-priority page can carry automated seats while the existing page keeps the authority to rewrite it. Accumulate authorizes at BOOK level, so any page can act for the book's accounts with its own threshold — name the page on a transaction using signer_key_page. For external-mode identities the response returns signing_data (including hash_to_sign) and a submit_url for the two-step flow; for provider-mode identities the operation is auto-signed and submitted, returning a completed status with tx_hash. Build a multi-sig identity by adding keys (add_key) then raising the threshold (set_threshold) to reach M-of-N. Requires the governance:write scope and is idempotent via the Idempotency-Key header.",
+        "description": "Submit one or more governance operations against an identity's key page, its account authorities, or its key book. Authority operations take an optional account_url (the ADI or an account under it, e.g. its key book acc://<adi>/book) — Accumulate authorizes each account by its own authority set, so an authority on the ADI governs its data and token accounts, while one on the key book also governs changes to the key page. Key-page operations (add_key/remove_key, set_threshold for the M-of-N acceptThreshold, add_delegate/remove_delegate), authority operations (add_authority/remove_authority) and key-page creation (create_key_page) and the identity's own data writes (create_data_account with account_url, a direct child of the ADI whose sole authority is the identity's own book, or with authority_url another key book of the same ADI, which must then sign the transaction too through POST /v1/sign; write_data with account_url and entries, the elements of one entry as hex, written unchanged) are separate kinds and cannot be mixed in a single request; a data operation is one per request and is signed by the identity's own key page (write_data also by a page of another key book of the ADI, named in signer_key_page). create_key_book takes book_url, a direct child of the ADI, and public_key_hash, its first key, and comes alone: the new book is governed by itself, and its page gets credits. Its other keys and its threshold follow in one request with key_page_url and signer_key_page both that page. A kernel account's control account needs such a book, because whoever can pay must not be able to change it. create_key_page takes public_key_hash and adds a page to the identity's book: a book holds pages at descending priority (lower index is higher priority) and a page may only be modified by one of equal or higher priority, so a new lower-priority page can carry automated seats while the existing page keeps the authority to rewrite it. Accumulate authorizes at BOOK level, so any page can act for the book's accounts with its own threshold — name the page on a transaction using signer_key_page. For external-mode identities the response returns signing_data (including hash_to_sign) and a submit_url for the two-step flow; for provider-mode identities the operation is auto-signed and submitted, returning a completed status with tx_hash. Build a multi-sig identity by adding keys (add_key) then raising the threshold (set_threshold) to reach M-of-N. Requires the governance:write scope and is idempotent via the Idempotency-Key header.",
         "requestBody": {
           "required": true,
           "content": {
@@ -15582,12 +16009,12 @@
                   "key_page_url": {
                     "type": "string",
                     "maxLength": 512,
-                    "description": "Which key page these operations MODIFY, e.g. \"acc://org.acme/book/2\". Optional; defaults to the identity's own page. Combined with signer_key_page, this is how a higher-priority page rewrites a lower-priority one — rotating a compromised automated seat, for instance. Must belong to the same key book, and Accumulate rejects the operation on chain if the signing page is lower priority than the target."
+                    "description": "Which key page these operations MODIFY, e.g. \"acc://org.acme/book/2\". Optional; defaults to the identity's own page. Combined with signer_key_page, this is how a higher-priority page rewrites a lower-priority one — rotating a compromised automated seat, for instance. Must belong to the same key book, and Accumulate rejects the operation on chain if the signing page is lower priority than the target. A page of another key book of the identity is named together with a page of that book as signer_key_page."
                   },
                   "signer_key_page": {
                     "type": "string",
                     "maxLength": 512,
-                    "description": "Which key page SIGNS, e.g. \"acc://org.acme/book/2\". Optional; defaults to the identity's own page. Must belong to the same key book and must currently hold signer_public_key. The gateway does not judge whether the signing page outranks the target: Accumulate enforces that on chain, and an attempt that ought to fail is allowed to fail there, which is where the guarantee actually lives."
+                    "description": "Which key page SIGNS, e.g. \"acc://org.acme/book/2\". Optional; defaults to the identity's own page. Must belong to the same key book, or to another key book of the identity (for changes of that book and for write_data), and must currently hold signer_public_key. The gateway does not judge whether the signing page outranks the target: Accumulate enforces that on chain, and an attempt that ought to fail is allowed to fail there, which is where the guarantee actually lives."
                   },
                   "signer_public_key": {
                     "type": "string",
@@ -27708,7 +28135,7 @@
     "/v1/kernel-accounts": {
       "post": {
         "summary": "Register a kernel account this organization pays for",
-        "description": "Answers a challenge. From then on the legs of this kernel are charged to this organization; an organization that paid for it before pays only for what was admitted before. Nothing else about the account changes. One challenge, one attempt. Requires billing:write.",
+        "description": "Answers a challenge. From then on the legs of this kernel are charged to this organization; an organization that paid for it before pays only for what was admitted before. Nothing else about the account changes. One challenge, one attempt. An account that could be lost or taken over as it is set up is refused, with every reason, because nobody can rescue it later. Requires billing:write.",
         "requestBody": {
           "required": true,
           "content": {
@@ -27896,6 +28323,64 @@
               }
             }
           },
+          "409": {
+            "description": "KERNEL_ACCOUNT_UNSAFE, KERNEL_ACCOUNTS_NOT_READY or SPONSOR_KEY_PRESENT: the account could be lost or taken over. `rules` names every broken rule and what to do. KERNEL_NAME_TAKEN.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "KERNEL_ACCOUNT_UNSAFE, KERNEL_ACCOUNTS_NOT_READY or SPONSOR_KEY_PRESENT: the account could be lost or taken over. `rules` names every broken rule and what to do. KERNEL_NAME_TAKEN.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "KERNEL_PARTITION_UNSUPPORTED: CERTEN has no verifier for its partition on this chain, or the kernel trusts none of them.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "KERNEL_PARTITION_UNSUPPORTED: CERTEN has no verifier for its partition on this chain, or the kernel trusts none of them.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded. Every response — not only this one — carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, so this is avoidable by watching `x-ratelimit-remaining` reach 0. **`x-ratelimit-reset` is SECONDS REMAINING, not a Unix timestamp** — reading it as an epoch yields an instant in 1970 and silently disables any throttle built on it. On this response, wait `retry-after` seconds and prefer that over any local backoff curve.",
             "headers": {
@@ -27961,6 +28446,35 @@
               "application/json": {
                 "schema": {
                   "description": "ACCOUNT_UNREADABLE: Accumulate could not be read; ask for a new challenge.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "KERNEL_CHAIN_UNREADABLE, KERNEL_LIGHT_CLIENT_OLD or KERNEL_DEPLOY_UNAVAILABLE: the account cannot be checked or served now; ask for a new challenge later.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "KERNEL_CHAIN_UNREADABLE, KERNEL_LIGHT_CLIENT_OLD or KERNEL_DEPLOY_UNAVAILABLE: the account cannot be checked or served now; ask for a new challenge later.",
                   "type": "object",
                   "additionalProperties": true
                 }

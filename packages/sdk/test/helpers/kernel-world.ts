@@ -47,6 +47,12 @@ export class World {
   /** A gateway that changes what it was asked for. */
   tamper?: (principal: string, body: any) => { principal: string; body: any };
   sponsors: string[] | undefined = [hashOf(sponsor.publicKey)];
+  /** The gateway refuses the kernel order with this, at the check before the set-up and at the order alike, as the real one judges both the same way. */
+  refuseOrder?: { status: number; code: string };
+  /** Only the order refuses with this: what changed after the check (a light client that grew old). */
+  refuseOrderLater?: { status: number; code: string };
+  /** Kernel order checks asked. */
+  checks = 0;
   /** Books whose holders sign elsewhere and agree to every transaction: their vote is taken as given. */
   others = new Set<string>();
   private prepared = new Map<string, any>();
@@ -144,7 +150,8 @@ export class World {
 
   answer(method: string, path: string, q: any): { status: number; body: any } {
     const no = (status: number, code: string) => ({ status, body: { error: code, code } });
-    if (this.stopAt && `${method} ${path}`.includes(this.stopAt)) return no(503, 'DOWN');
+    // A whole request (`POST /v1/identity/i1/kernels`) or a whole path: the order is not its check (`.../kernels/check`).
+    if (this.stopAt && (`${method} ${path}` === this.stopAt || path === this.stopAt)) return no(503, 'DOWN');
     if (path === '/acc') {
       const { scope, query } = q.params;
       if (query) return { status: 200, body: { result: { recordType: 'range', start: 0, total: this.entries[lower(scope)] ?? 0 } } };
@@ -196,7 +203,15 @@ export class World {
       if (this.cut && this.signatures === this.cut.at) { this.dead = true; return no(503, 'DOWN'); }
       return { status: 200, body: { status: 'submitted', tx_hash: `acc://${this.prepared.get(m[1]!).hash}@${this.adi.slice(6)}` } };
     }
+    if (path === '/v1/identity/i1/kernels/check') {
+      this.checks++;
+      if (this.refuseOrder) return no(this.refuseOrder.status, this.refuseOrder.code);
+      const chain_id = { 'base-sepolia': 84532, 'telcoin-adiri': 2017 }[q.chain as string] ?? Number(q.chain);
+      return { status: 200, body: { chain: q.chain, chain_id, partition: 'bvn1', state: this.kernels.find((x) => x.chain_id === chain_id)?.state ?? 'can_order', light_client_head: Math.floor(Date.now() / 1000) - 3600, light_client_max_age_s: 604800 } };
+    }
     if (path === '/v1/identity/i1/kernels') {
+      if (this.refuseOrder) return no(this.refuseOrder.status, this.refuseOrder.code);
+      if (this.refuseOrderLater) return no(this.refuseOrderLater.status, this.refuseOrderLater.code);
       if (![q.account, q.control].every((a: string) => this.entries[a]! > 0)) return no(409, 'KERNEL_ACCOUNTS_NOT_READY');
       const chain_id = q.chain === 'base-sepolia' ? 84532 : 2017;
       let k = this.kernels.find((x) => x.chain_id === chain_id);

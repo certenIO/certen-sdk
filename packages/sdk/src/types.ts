@@ -1966,6 +1966,18 @@ export interface TransactionEvidence {
   legs: { leg_index: number; chain_id: number; entry: EvidenceFileRef; release: EvidenceFileRef; bundles: (EvidenceFileRef & { name: string })[] }[];
 }
 
+/** `POST /v1/identity/{id}/kernels/check`: the order would be taken now (`can_order`), or there is one (its state). Nothing was held or written. */
+export interface KernelOrderCheck {
+  chain: string;
+  chain_id: number;
+  partition: string;
+  state: 'can_order' | IdentityKernel['state'];
+  /** Unix seconds of the newest header of the light client the kernel would trust; null where attestors sign. */
+  light_client_head: number | null;
+  /** It must stay younger than this, or the order is refused. */
+  light_client_max_age_s: number;
+}
+
 export interface IdentityKernel {
   chain: string;
   chain_id: number;

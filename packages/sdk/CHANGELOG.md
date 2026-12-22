@@ -13,6 +13,8 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
 - The control rules are the gateway's: each page entry is one vote (a key and a book in one entry count once), every single lost key is tried, a page
   barred by its `transactionBlacklist` from `updateKeyPage` or `updateAccountAuth` is no control, disabled authorities are counted, and a page needs the
   larger of its accept and response thresholds. `kernelSetupSteps` holds a control book that is there to the same checks as the set-up.
+- `client.identity.checkKernel()` (`POST /v1/identity/{id}/kernels/check`) asks whether a kernel order would be taken now; `openKernelAccounts`
+  asks it for every chain before anything is signed and refuses by the gateway's code. Needs a gateway with that route.
 - Every refusal comes before the first signature: `separateKernelControl` judges the books that will stay on the control account before it signs,
   and the warm-up (also in `openKernelAccounts`, before the set-up) settles who writes each first entry before it writes one.
 - An account that exists and inherits is refused as before; one whose control account obeys the paying book is refused with `KERNEL_CONTROL_BOOK_SHARED`.

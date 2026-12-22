@@ -343,6 +343,13 @@ export async function kernelSetupSteps(client: CertenClient, a: Judged): Promise
   return { identity: a.identity, account: principal.url, control, steps };
 }
 
+/** The URLs of the two accounts as the set-up names them, without any key. */
+export function kernelAccountUrls(a: Pick<KernelSetupParams, 'identity' | 'page' | 'principal'> & { control: string }): { account: string; control: string } {
+  const plan = planKernelAccounts({ ...a, control: null } as KernelAccountPlanParams);
+  const account = plan.accounts[0]!.url;
+  return { account, control: controlUrlOf({ ...plan, principal: account }, a.control) };
+}
+
 const giveOwn = (book: string, account: string) => `Give it its own: governance add_authority with authority_url ${book} and account_url ${account}`;
 function refuseInherited(url: string, has: OwnBooks | null, remedy: string): void {
   const p = has && kernelOwnAuthorityProblem(has);

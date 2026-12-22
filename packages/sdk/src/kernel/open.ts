@@ -4,9 +4,9 @@
  */
 import type { CertenClient } from '../client.js';
 import { CertenError } from '../errors.js';
-import type { IdentityKernel } from '../types.js';
+import type { IdentityKernel, KernelOrderCheck } from '../types.js';
 import type { KernelSigner } from './control.js';
-import { checkKernelWarmUpSigners, setupKernelAccounts, warmUpKernelAccounts, type KernelSetupParams } from './setup.js';
+import { checkKernelWarmUpSigners, kernelAccountUrls, setupKernelAccounts, warmUpKernelAccounts, type KernelSetupParams } from './setup.js';
 
 export interface OpenKernelAccountsParams extends Pick<KernelSetupParams, 'controlKeys' | 'controlThreshold' | 'controlBook' | 'controlSigners' | 'moreSigners' | 'sponsorKeyHashes' | 'fetch'> {
   identityId: string;
@@ -52,6 +52,16 @@ export async function openKernelAccounts(client: CertenClient, p: OpenKernelAcco
   const { identityId: _id, chains: _chains, account: _account, register: _register, ...rest } = p;
   const setup = { ...rest, identity: identity.adi_url.toLowerCase(), page: page.toLowerCase(), principal: p.account ?? 'kernel', control: p.control ?? 'control' };
 
+  // Before anything is signed: would the gateway take the order of each chain? It answers the order's own refusals that do not rest on the two
+  // accounts, by their codes, and holds nothing. The accounts themselves are held to the gateway's rules by the set-up, before its first signature.
+  const urls = kernelAccountUrls(setup);
+  const checked = new Map<string, KernelOrderCheck>();
+  for (const chain of p.chains) {
+    try { checked.set(chain, await client.identity.checkKernel(p.identityId, { chain, ...urls })); } catch (e) {
+      if (e instanceof CertenError) throw new CertenError(`certen: the kernel account on ${chain} would not be ordered, so nothing was signed: ${e.message}`, e.status, e.code, { ...(e.requestId ? { requestId: e.requestId } : {}), details: e.details, body: e.body });
+      throw e;
+    }
+  }
   await checkKernelWarmUpSigners(client, setup);
   const accounts = await setupKernelAccounts(client, setup);
   for (const a of accounts) if (a.state === 'exists') step(`${a.url}: there already`);
@@ -64,7 +74,17 @@ export async function openKernelAccounts(client: CertenClient, p: OpenKernelAcco
   for (const chain of p.chains) {
     for (;;) {
       try {
-        const k = await client.identity.createKernel(p.identityId, { chain, account, control });
+        let k: IdentityKernel;
+        try { k = await client.identity.createKernel(p.identityId, { chain, account, control }); } catch (e) {
+          // It was asked before the set-up. A light client can grow older than allowed while the accounts are set up; that is said in these words.
+          if (e instanceof CertenError && e.code === 'KERNEL_LIGHT_CLIENT_OLD') {
+            const head = checked.get(chain)?.light_client_head;
+            throw new CertenError(`certen: the light client on ${chain} was ${head ? `${Math.floor((Date.now() / 1000 - head) / 3600)} hours` : 'too'} old at the order, `
+              + `though it was young enough when it was asked before the set-up. Your two accounts are set up and stay under your keys; order again once CERTEN has `
+              + `brought the light client up to date (openKernelAccounts again does only what is left). ${e.message}`, e.status, e.code, { ...(e.requestId ? { requestId: e.requestId } : {}), details: e.details, body: e.body });
+          }
+          throw e;
+        }
         step(`${chain}: ${k.state}`);
         ordered.push(k);
         break;
