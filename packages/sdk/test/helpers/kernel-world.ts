@@ -48,7 +48,7 @@ export class World {
   tamper?: (principal: string, body: any) => { principal: string; body: any };
   sponsors: string[] | undefined = [hashOf(sponsor.publicKey)];
   /** The gateway refuses the kernel order with this, at the check before the set-up and at the order alike, as the real one judges both the same way. */
-  refuseOrder?: { status: number; code: string };
+  refuseOrder?: { status: number; code: string; not_checked?: { rule: string; message: string }[] };
   /** Only the order refuses with this: what changed after the check (a light client that grew old). */
   refuseOrderLater?: { status: number; code: string };
   /** Kernel order checks asked. */
@@ -205,7 +205,7 @@ export class World {
     }
     if (path === '/v1/identity/i1/kernels/check') {
       this.checks++;
-      if (this.refuseOrder) return no(this.refuseOrder.status, this.refuseOrder.code);
+      if (this.refuseOrder) return { status: this.refuseOrder.status, body: { error: this.refuseOrder.code, code: this.refuseOrder.code, ...(this.refuseOrder.not_checked ? { not_checked: this.refuseOrder.not_checked } : {}) } };
       const chain_id = { 'base-sepolia': 84532, 'telcoin-adiri': 2017 }[q.chain as string] ?? Number(q.chain);
       return { status: 200, body: { chain: q.chain, chain_id, partition: 'bvn1', state: this.kernels.find((x) => x.chain_id === chain_id)?.state ?? 'can_order', light_client_head: Math.floor(Date.now() / 1000) - 3600, light_client_max_age_s: 604800 } };
     }

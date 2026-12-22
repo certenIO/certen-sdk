@@ -2684,7 +2684,7 @@
         "tags": [
           "Identity"
         ],
-        "description": "Answers, before anything is signed for the two data accounts, whether POST /v1/identity/{id}/kernels would take this order now: the identity, the chain and the partition of the identity, the verifier and the age of its light client, the contracts of the release on the chain, the daily limit of the organisation and the price against the balance. It refuses with the same codes as the order. Nothing is written, held or charged. The two accounts are judged by the order itself, which also checks all of this again: a light client that grows older than 7 days in between, or a balance spent in between, is refused there. Requires identity:write, as the order does.",
+        "description": "Answers, before anything is signed for the two data accounts, whether POST /v1/identity/{id}/kernels would take this order now: the identity, the chain and the partition of the identity, the verifier and the age of its light client, the contracts of the release on the chain, the daily limit of the organisation and the price against the balance, priced in every billing mode as the order prices it. It refuses with the same codes as the order. It writes no order, quote or hold and charges nothing; like every request it is metered and counts against the daily quota. The two accounts are judged by the order itself, which also checks all of this again: a light client that grows older than 7 days in between, or a balance spent in between, is refused there. Requires identity:write, as the order does.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2735,6 +2735,8 @@
             "apiKey": []
           }
         ],
+        "x-retry-safety": "idempotent",
+        "x-retry-note": "A read: it writes no order, quote or hold, so a repeat only asks again and may answer differently if the chain or the balance moved.",
         "x-required-scopes": [
           "identity:write"
         ],

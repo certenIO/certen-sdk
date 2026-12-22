@@ -111,9 +111,16 @@ const setup = {
   identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', principal: 'kernel', control: 'control', signer,
   controlKeys: [control1.publicKey, control2.publicKey, control3.publicKey], controlThreshold: 2, controlSigners: [control1, control2],
 };
+// Before anything is signed: would the gateway take the order? It refuses by the order's own code and holds nothing.
+await client.identity.checkKernel(identityId, { chain: 'base-sepolia', account: 'acc://harbor.acme/kernel', control: 'acc://harbor.acme/control' });
 await setupKernelAccounts(client, setup);     // the control key book, then both data accounts
 await warmUpKernelAccounts(client, setup);    // the first entry of each, in a block of its own
+await client.identity.createKernel(identityId, { chain: 'base-sepolia', account: 'acc://harbor.acme/kernel', control: 'acc://harbor.acme/control' });
 ```
+
+`openKernelAccounts` does these steps in this order for every chain. Called alone, `setupKernelAccounts` and `warmUpKernelAccounts` order
+nothing, so ask `checkKernel` first, or an order refused afterwards (a partition the chain does not serve, an old light client, no price,
+no money) finds the accounts set up and signed for.
 
 Each step goes through the governance route, and nothing is signed before the transaction the gateway returned was rebuilt and is the one
 asked for: the new book's URL, its first key and no other authority; the control page's exact keys and threshold; for each data account

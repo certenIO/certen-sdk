@@ -60,3 +60,13 @@ it('P4 an existing control book with a second page is refused before any signatu
     .then(() => 'done', (e) => e.code);
   expect({ r, signatures: world.signatures }).toEqual({ r: 'KERNEL_CONTROL_BOOK_DIFFERS', signatures: 0 });
 });
+
+// Review 4: a rule the gateway could not decide is "cannot be ordered yet", by name, before any signature.
+it.each([['KERNEL_CHAIN_UNREADABLE', 503], ['ACCOUNT_UNREADABLE', 502]])('a check that could not decide (%s) says the account cannot be ordered yet, naming the rule, before any signature', async (code, status) => {
+  world = new World();
+  const client = await world.start();
+  world.refuseOrder = { status, code, not_checked: [{ rule: 'light_client_old', message: 'the light client could not be read' }] };
+  const e = await open(client).catch((x) => x);
+  expect([e.code, /cannot be ordered yet: the gateway could not decide light_client_old\. Nothing was signed/.test(e.message)]).toEqual([code, true]);
+  expect({ signatures: world.signatures, log: world.log }).toEqual({ signatures: 0, log: [] });
+});

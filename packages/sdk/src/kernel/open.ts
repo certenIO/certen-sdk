@@ -37,6 +37,8 @@ export interface OpenedKernelAccount extends IdentityKernel {
 }
 
 /** What the gateway answers while an account that was just created is not there yet. */
+/** The order could not be judged: something could not be read. */
+const UNDECIDED = ['KERNEL_CHAIN_UNREADABLE', 'ACCOUNT_UNREADABLE'];
 const NOT_YET = ['ACCOUNT_UNREADABLE', 'KERNEL_ACCOUNTS_NOT_READY'];
 
 export async function openKernelAccounts(client: CertenClient, p: OpenKernelAccountsParams): Promise<OpenedKernelAccount[]> {
@@ -58,7 +60,14 @@ export async function openKernelAccounts(client: CertenClient, p: OpenKernelAcco
   const checked = new Map<string, KernelOrderCheck>();
   for (const chain of p.chains) {
     try { checked.set(chain, await client.identity.checkKernel(p.identityId, { chain, ...urls })); } catch (e) {
-      if (e instanceof CertenError) throw new CertenError(`certen: the kernel account on ${chain} would not be ordered, so nothing was signed: ${e.message}`, e.status, e.code, { ...(e.requestId ? { requestId: e.requestId } : {}), details: e.details, body: e.body });
+      if (e instanceof CertenError) {
+        // A rule the gateway could not decide (a chain or Accumulate it could not read) is no refusal of the order: it cannot be ordered yet.
+        const open = (e.body as { not_checked?: { rule?: unknown }[] } | undefined)?.not_checked?.map((u) => String(u.rule));
+        const said = UNDECIDED.includes(e.code)
+          ? `certen: the kernel account on ${chain} cannot be ordered yet: the gateway could not decide ${open?.length ? open.join(', ') : 'every rule of the order'}. Nothing was signed; ask again later: ${e.message}`
+          : `certen: the kernel account on ${chain} would not be ordered, so nothing was signed: ${e.message}`;
+        throw new CertenError(said, e.status, e.code, { ...(e.requestId ? { requestId: e.requestId } : {}), details: e.details, body: e.body });
+      }
       throw e;
     }
   }
