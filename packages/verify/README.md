@@ -138,8 +138,8 @@ read the same node. The first real payment carries this label.
   the outcome is false although every signature is good. Before you rely on the payment, look up `core.outcome.settlingTx` of the entry on a Midnight node you trust.
 - No label means only that the release states a different operator for each node. This function cannot check that statement.
 
-A refusal carries a name: one from `MIDNIGHT_ENTRY_REFUSALS`, one of thirteen more `header:` rules of the light client that this list does not hold (such as
-`header:NotForward` or `header:WrongStatement`), or `options:unknown` for an option the function does not have. The proof check cannot be replaced by an option.
+A refusal carries a name: one from `MIDNIGHT_ENTRY_REFUSALS` (the light-client `header:` rules such as `header:NotForward` included), or `options:unknown`
+for an option the function does not have. The proof check cannot be replaced by an option.
 Handle a name you do not know as a refusal. JSON nested thousands of levels deep may be refused as `internal`, where the Go verifier gives another name.
 
 ## Agent-payment evidence packs

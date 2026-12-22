@@ -1,7 +1,7 @@
 /**
  * The fixtures of the Midnight entry module are the bytes their sources wrote (test/fixtures/mn/MANIFEST.json), and its refusal names are
- * the Go module's Names: the same list in the same order, each answered by some Go-written vector. Go answers thirteen more `header:` names
- * of the light-client rules than its Names lists; each of those is answered by a vector too.
+ * the Go module's Names: the same list in the same order, each answered by some Go-written vector, and Go answers no name outside it
+ * (the thirteen light-client `header:` rules joined Names in midnight-attestor T-32).
  */
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
@@ -10,18 +10,14 @@ import { MIDNIGHT_ENTRY_REFUSALS } from '../src/mn/verify.js';
 import { blob, fixture, XVEC, XVEC_RAW, XVEC_REVIEW1 } from './helpers/mn-xvec.js';
 
 const manifest = JSON.parse(fixture('MANIFEST.json').toString('utf8')) as { sha256: Record<string, string> };
-const HEADER_RULES_BEYOND_NAMES = [
-  'header:AlreadyStored', 'header:BadPublicValuesLength', 'header:HeaderFromTheFuture', 'header:NotBeforeHead', 'header:NotBelowHead', 'header:NotForward',
-  'header:NotFromAStoredHeader', 'header:NotOneHop', 'header:TimeWentBack', 'header:ValidatorSetChanged', 'header:ValueOutOfRange', 'header:WrongGuestVersion',
-  'header:WrongStatement',
-];
+const HEADER_RULES_BEYOND_NAMES: string[] = [];
 
 describe('Midnight entry fixtures and names', () => {
   it('holds every fixture byte for byte as the manifest names it', () => {
     for (const [name, sum] of Object.entries(manifest.sha256)) expect([name, createHash('sha256').update(fixture(name)).digest('hex')]).toEqual([name, sum]);
     expect(createHash('sha256').update(XVEC_RAW).digest('hex')).toBe(manifest.sha256['zkevmn-xvec.json']);
     expect(XVEC.format).toBe('certen-mn4-xvec/1');
-    expect(XVEC.vectors.length).toBe(480);
+    expect(XVEC.vectors.length).toBe(481);
     expect(XVEC.canon.length).toBe(4);
   });
 

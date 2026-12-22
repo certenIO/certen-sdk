@@ -13,7 +13,7 @@
 - `verifyMidnightEntry(entry, releaseFile, options)` judges the write-back entry of a Midnight payment (`certen-exec-result/1`, module `mn`) offline, with
   the verdicts and refusal names of the Go reference (midnight-attestor `pkg/zkevmn`): the authorization from both proofs and header bundles, the
   execution as attested by a threshold of the release's attestors. `MIDNIGHT_ENTRY_REFUSALS` lists the names of the
-  Go module's own list; the README says which others occur. An option the function does not have is refused as `options:unknown`.
+  Go module's own list, in its order, the thirteen light-client `header:` rules included. An option the function does not have is refused as `options:unknown`.
 - `verifySigningData` matches a `create_key_book` operation: the ADI as principal, exactly the book and the first key asked for, and no authority besides.
 
 Known limits: the file does not show who approved (`approvers` is `not_shown`). An effect declaration cannot be read yet and gives `effects_format`.

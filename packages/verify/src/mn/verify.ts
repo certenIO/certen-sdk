@@ -34,9 +34,8 @@ export const MISSING_HEADERS = 'headers';
 export const PART_KERNEL_STATE = 'kernel_state';
 
 /**
- * The Go module's Names, in its order. Both languages also answer names that list does not hold: thirteen more `header:` rules of the light
- * client (AlreadyStored, BadPublicValuesLength, HeaderFromTheFuture, NotBeforeHead, NotBelowHead, NotForward, NotFromAStoredHeader, NotOneHop,
- * TimeWentBack, ValidatorSetChanged, ValueOutOfRange, WrongGuestVersion, WrongStatement). verifyMidnightEntry adds options:unknown.
+ * The Go module's Names, in its order, the thirteen `header:` rules of the light client included (midnight-attestor T-32).
+ * verifyMidnightEntry adds options:unknown.
  */
 export const MIDNIGHT_ENTRY_REFUSALS: readonly string[] = Object.freeze([
   'release:parse', 'release:sha256', 'release:proof_lengths', 'release:record_id', 'release:partition', 'entry', 'outcome',
@@ -46,6 +45,9 @@ export const MIDNIGHT_ENTRY_REFUSALS: readonly string[] = Object.freeze([
   'binding', 'proof', 'request:proof_length', 'checker_disagreement',
   'header_unknown', 'headers:refs', 'headers:bundle_format', 'header:WrongChain', 'header:NotFromHead', 'header:proof',
   'header:Frozen', 'header:StoredHeaderTooOld',
+  'header:AlreadyStored', 'header:BadPublicValuesLength', 'header:HeaderFromTheFuture', 'header:NotBeforeHead', 'header:NotBelowHead',
+  'header:NotForward', 'header:NotFromAStoredHeader', 'header:NotOneHop', 'header:TimeWentBack', 'header:ValidatorSetChanged',
+  'header:ValueOutOfRange', 'header:WrongGuestVersion', 'header:WrongStatement',
   'commitment', 'derivation:index', 'derivation:count', 'no_midnight_leg', 'derivation:D-8', 'derivation:D-11', 'payload',
   'bad_record', 'foreign_attestor_record',
 ]);
