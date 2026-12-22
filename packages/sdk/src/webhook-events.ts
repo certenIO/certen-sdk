@@ -59,6 +59,25 @@ export interface WebhookIntentHeader {
   expires_at?: string | null;
 }
 
+/**
+ * The rules the gateway's daily check holds a kernel account to (api-gateway src/services/kernel/account-checks.ts `KERNEL_RULES`), and its own
+ * `unreadable`: the account could not be read completely for a day. A problem of `kernel_account.at_risk` names one of them. A newer gateway may name
+ * a rule this SDK does not list yet: the `message` says what to do either way.
+ */
+export const KERNEL_ACCOUNT_RULES = [
+  'sponsor_key', 'not_a_data_account', 'own_authority', 'warm_up_write', 'shared_key_book', 'shared_key', 'too_many_keys', 'spare_control_key',
+  'partition_differs', 'partition_not_served', 'code_not_confirmed', 'verifier_missing', 'light_client_old', 'release_entry_missing', 'unreadable',
+] as const;
+
+export type KernelAccountRule = typeof KERNEL_ACCOUNT_RULES[number];
+
+const RULES: ReadonlySet<string> = new Set<string>(KERNEL_ACCOUNT_RULES);
+
+/** True when `rule` is one this SDK lists. A `false` is not an error: the gateway may be newer than the SDK. */
+export function isKernelAccountRule(rule: string | null | undefined): rule is KernelAccountRule {
+  return typeof rule === 'string' && RULES.has(rule);
+}
+
 /** The whole list as it is now, not only what is new. */
 export interface WebhookKernelAccount {
   chain: string;
@@ -68,7 +87,7 @@ export interface WebhookKernelAccount {
   account: string;
   control: string;
   /** Each broken rule by its name, with what to do. `about`: which of the two accounts, where each must keep the rule. Empty when it is well. */
-  problems: Array<{ rule: string; about?: string; message: string }>;
+  problems: Array<{ rule: KernelAccountRule | (string & {}); about?: string; message: string }>;
   checked_at: string;
 }
 

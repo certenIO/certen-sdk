@@ -233,6 +233,29 @@ accept a forgery. It fails loudly, on every delivery, so that you notice.
 `kernel_account.at_risk` says that a kernel account broke a rule that keeps it from being frozen or lost: its `problems` name each rule and what to
 do. Nobody can rescue a frozen account, so act on it the same day. `kernel_account.well` follows when every rule is kept again.
 
+Both carry `chain`, `chain_id`, `kernel`, `account` (the payment account), `control`, `checked_at` and `problems`: one entry per broken rule, with
+`rule`, `message` (what to do) and, where the rule holds for each account apart, `about` (which one). `problems` is empty in `kernel_account.well`.
+`KERNEL_ACCOUNT_RULES` lists the rules and `isKernelAccountRule(rule)` tells whether this SDK knows one; a newer gateway may name another, and its
+`message` still says what to do.
+
+| Rule | Broken when |
+|---|---|
+| `sponsor_key` | a page still holds CERTEN's sponsor key |
+| `not_a_data_account` | the payment or control account is not a data account |
+| `own_authority` | an account has no authority list of its own, or its authority is disabled |
+| `warm_up_write` | nothing was written to an account yet (`about` names it) |
+| `shared_key_book` | one key book can sign for both the payment and the control account |
+| `shared_key` | one key stands on a payment page and on a control page |
+| `too_many_keys` | more books or keys can sign than can be checked |
+| `spare_control_key` | the control page has fewer than threshold + 1 keys, so one lost key loses the account |
+| `partition_differs` | the two accounts are on different partitions of Accumulate |
+| `partition_not_served` | CERTEN has no verifier for the account's partition on that chain |
+| `code_not_confirmed` | no kernel that CERTEN released is at the address |
+| `verifier_missing` | the kernel trusts none of the verifiers CERTEN serves for its partition |
+| `light_client_old` | the light client of its verifier is older than 7 days |
+| `release_entry_missing` | CERTEN does not know the release the kernel was made from |
+| `unreadable` | the account could not be read completely for a day |
+
 These types are transcribed from the gateway's event registry, since events are pushed rather than served and
 are not in the OpenAPI document. A gateway newer than your SDK may send an event or a field this SDK has no
 type for: `isWebhookEvent` is then `false` and `hook.payload` is `unknown` — a prompt to upgrade, not an error.

@@ -25,6 +25,7 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
   that are missing. `kernelSetupSteps` says beforehand what will be signed, and by which key page.
 - `moreSigners` for a payment page that needs several signatures.
 - The webhook events `kernel_account.at_risk` and `kernel_account.well`.
+- `KERNEL_ACCOUNT_RULES`, `KernelAccountRule` and `isKernelAccountRule`: the rules a problem of `kernel_account.at_risk` names (`problems[].rule`).
 
 ## 0.18.0 — shielded Midnight transfers: shielded addresses, and the pre-sign check of a shielded or token leg (unreleased; tag sdk-v0.18.0 publishes it)
 
