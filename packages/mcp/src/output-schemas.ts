@@ -212,6 +212,25 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
 
   // Readiness (packages/sdk/src/readiness.ts). Closed at the top and in each check, so a field added to the SDK result fails the structured-output
   // test until this says what it is; `data` is open on purpose (the SDK documents it as open: fields are only ever added).
+  // runKernelSetupPlan() in agent-tools.ts, over the SDK's kernelSetupSteps().
+  certen_kernel_setup_plan: {
+    type: 'object',
+    properties: {
+      identity: str, account: str, control: str, state: { type: 'string', enum: ['to_do', 'done'] }, how: str,
+      steps: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { operations: { type: 'array', items: { type: 'object', properties: { type: str }, required: ['type'], additionalProperties: true } }, signed_by: { type: 'array', items: str } },
+          required: ['operations', 'signed_by'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['identity', 'account', 'control', 'state', 'how', 'steps'],
+    additionalProperties: false,
+  },
+
   certen_readiness: {
     type: 'object',
     properties: {

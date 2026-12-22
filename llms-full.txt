@@ -881,13 +881,13 @@ Submit one or more governance operations.
 
 POST /v1/governance — Submit a governance operation
 
-Submit one or more governance operations against an identity's key page, its account authorities, or its key book. Authority operations take an optional account_url (the ADI or an account under it, e.g. its key book acc://<adi>/book) — Accumulate authorizes each account by its own authority set, so an authority on the ADI governs its data and token accounts, while one on the key book also governs changes to the key page. Key-page operations (add_key/remove_key, set_threshold for the M-of-N acceptThreshold, add_delegate/remove_delegate), authority operations (add_authority/remove_authority) and key-page creation (create_key_page) and the identity's own data writes (create_data_account with account_url, a direct child of the ADI whose sole authority is the identity's own book; write_data with account_url and entries, the elements of one entry as hex, written unchanged) are separate kinds and cannot be mixed in a single request; a data operation is one per request and is signed only by the identity's own key page. create_key_page takes public_key_hash and adds a page to the identity's book: a book holds pages at descending priority (lower index is higher priority) and a page may only be modified by one of equal or higher priority, so a new lower-priority page can carry automated seats while the existing page keeps the authority to rewrite it. Accumulate authorizes at BOOK level, so any page can act for the book's accounts with its own threshold — name the page on a transaction using signer_key_page. For external-mode identities the response returns signing_data (including hash_to_sign) and a submit_url for the two-step flow; for provider-mode identities the operation is auto-signed and submitted, returning a completed status with tx_hash. Build a multi-sig identity by adding keys (add_key) then raising the threshold (set_threshold) to reach M-of-N. Requires the governance:write scope and is idempotent via the Idempotency-Key header.
+Submit one or more governance operations against an identity's key page, its account authorities, or its key book. Authority operations take an optional account_url (the ADI or an account under it, e.g. its key book acc://<adi>/book) — Accumulate authorizes each account by its own authority set, so an authority on the ADI governs its data and token accounts, while one on the key book also governs changes to the key page. Key-page operations (add_key/remove_key, set_threshold for the M-of-N acceptThreshold, add_delegate/remove_delegate), authority operations (add_authority/remove_authority) and key-page creation (create_key_page) and the identity's own data writes (create_data_account with account_url, a direct child of the ADI whose sole authority is the identity's own book, or with authority_url another key book of the same ADI, which must then sign the transaction too through POST /v1/sign; write_data with account_url and entries, the elements of one entry as hex, written unchanged) are separate kinds and cannot be mixed in a single request; a data operation is one per request and is signed by the identity's own key page (write_data also by a page of another key book of the ADI, named in signer_key_page). create_key_book takes book_url, a direct child of the ADI, and public_key_hash, its first key, and comes alone: the new book is governed by itself, and its page gets credits. Its other keys and its threshold follow in one request with key_page_url and signer_key_page both that page. A kernel account's control account needs such a book, because whoever can pay must not be able to change it. create_key_page takes public_key_hash and adds a page to the identity's book: a book holds pages at descending priority (lower index is higher priority) and a page may only be modified by one of equal or higher priority, so a new lower-priority page can carry automated seats while the existing page keeps the authority to rewrite it. Accumulate authorizes at BOOK level, so any page can act for the book's accounts with its own threshold — name the page on a transaction using signer_key_page. For external-mode identities the response returns signing_data (including hash_to_sign) and a submit_url for the two-step flow; for provider-mode identities the operation is auto-signed and submitted, returning a completed status with tx_hash. Build a multi-sig identity by adding keys (add_key) then raising the threshold (set_threshold) to reach M-of-N. Requires the governance:write scope and is idempotent via the Idempotency-Key header.
 
 Request body:
   - `identity`: string **required**
   - `operations`: object[] **required**
-  - `key_page_url`: string — Which key page these operations MODIFY, e.g. "acc://org.acme/book/2". Optional; defaults to the identity's own page. Combined with signer_key_page, this is how a higher-priority page rewrites a lower-priority one — rotating a compromised automated seat, for instance. Must belong to the same key book, and Accumulate rejects the operation on chain if the signing page is lower priority than the target.
-  - `signer_key_page`: string — Which key page SIGNS, e.g. "acc://org.acme/book/2". Optional; defaults to the identity's own page. Must belong to the same key book and must currently hold signer_public_key. The gateway does not judge whether the signing page outranks the target: Accumulate enforces that on chain, and an attempt that ought to fail is allowed to fail there, which is where the guarantee actually lives.
+  - `key_page_url`: string — Which key page these operations MODIFY, e.g. "acc://org.acme/book/2". Optional; defaults to the identity's own page. Combined with signer_key_page, this is how a higher-priority page rewrites a lower-priority one — rotating a compromised automated seat, for instance. Must belong to the same key book, and Accumulate rejects the operation on chain if the signing page is lower priority than the target. A page of another key book of the identity is named together with a page of that book as signer_key_page.
+  - `signer_key_page`: string — Which key page SIGNS, e.g. "acc://org.acme/book/2". Optional; defaults to the identity's own page. Must belong to the same key book, or to another key book of the identity (for changes of that book and for write_data), and must currently hold signer_public_key. The gateway does not judge whether the signing page outranks the target: Accumulate enforces that on chain, and an attempt that ought to fail is allowed to fail there, which is where the guarantee actually lives.
   - `signer_public_key`: string — Public key that will sign, as hex. Optional; defaults to the identity's key. Must be a current key on signer_key_page. hash_to_sign commits to this key, so it is fixed at preparation time and a signature from any other key is invalid.
 
 Response 201 — Governance operation created. External mode returns signing_data and submit_url; provider mode returns a completed operation with tx_hash:
@@ -1110,7 +1110,7 @@ Order a kernel account on one chain.
 
 POST /v1/identity/{id}/kernels — Create a kernel account on a chain
 
-Orders the contract that executes what this identity writes into a data account. The identity must be active, and both data accounts must exist with their own authority (`acc://<identity>/kernel` and `acc://<identity>/control` unless named). The answer has no address: GET /v1/identity/{id} shows it under `kernels` when the contract is there and has been checked. Money sent to a contract that is not there cannot be moved. On a Midnight network nobody can know the address before, `deposit` then says how to fill the account (CERTEN does not do it), and the outcome of each payment is attested by 3 of CERTEN's 4 Midnight attestors, one operator. The same request again changes nothing and costs nothing. Requires identity:write.
+Orders the contract that executes what this identity writes into a data account. The identity must be active, and both data accounts must exist with their own authority (`acc://<identity>/kernel` and `acc://<identity>/control` unless named) and one entry each. The two need different key books without a common key, and the control page at least one key more than it needs: nobody can rescue an account whose keys are lost. The answer has no address: GET /v1/identity/{id} shows it under `kernels` when the contract is there and has been checked. Money sent to a contract that is not there cannot be moved. On a Midnight network nobody can know the address before, `deposit` then says how to fill the account (CERTEN does not do it), and the outcome of each payment is attested by 3 of CERTEN's 4 Midnight attestors, one operator. The same request again changes nothing and costs nothing. Requires identity:write.
 
 Path parameters:
   - `id`: string
@@ -1131,6 +1131,30 @@ Response 202 — Ordered, or already there:
   - `tx_hash`: string
   - `attested_by`: string — On a Midnight network: who says what became of a payment. No contract checks a proof of it there.
   - `deposit`: { network, address, circuit, shielded_circuit, how } — On a Midnight network, once the contract is there: how the account is filled. CERTEN does not do it.
+
+#### certen.identity.checkKernel()
+
+Would `createKernel` take this order now?
+
+POST /v1/identity/{id}/kernels/check — Ask whether a kernel account order would be taken now
+
+Answers, before anything is signed for the two data accounts, whether POST /v1/identity/{id}/kernels would take this order now: the identity, the chain and the partition of the identity, the verifier and the age of its light client, the contracts of the release on the chain, the daily limit of the organisation and the price against the balance, priced in every billing mode as the order prices it. It refuses with the same codes as the order. It writes no order, quote or hold and charges nothing; like every request it is metered and counts against the daily quota. The two accounts are judged by the order itself, which also checks all of this again: a light client that grows older than 7 days in between, or a balance spent in between, is refused there. Requires identity:write, as the order does.
+
+Path parameters:
+  - `id`: string
+
+Request body:
+  - `chain`: string **required** — Chain name or numeric id, from GET /v1/chains.
+  - `account`: string — The data account whose entries the kernel executes.
+  - `control`: string — The data account whose entries change its verifiers.
+
+Response 200 — The order would be taken now (`can_order`), or there is one already (its state):
+  - `chain`: string
+  - `chain_id`: integer
+  - `partition`: string
+  - `state`: "can_order" | "ordered" | "confirming" | "deployed" | "failed"
+  - `light_client_head`: integer — Unix seconds of the newest header of the light client the kernel would trust; null where attestors sign.
+  - `light_client_max_age_s`: integer — The light client must stay younger than this, or the order is refused.
 
 #### certen.identity.update()
 
@@ -1238,7 +1262,7 @@ Response 201 — The challenge:
 
 POST /v1/kernel-accounts — Register a kernel account this organization pays for
 
-Answers a challenge. From then on the legs of this kernel are charged to this organization; an organization that paid for it before pays only for what was admitted before. Nothing else about the account changes. One challenge, one attempt. Requires billing:write.
+Answers a challenge. From then on the legs of this kernel are charged to this organization; an organization that paid for it before pays only for what was admitted before. Nothing else about the account changes. One challenge, one attempt. An account that could be lost or taken over as it is set up is refused, with every reason, because nobody can rescue it later. Requires billing:write.
 
 Request body:
   - `challenge_id`: string **required**
@@ -2007,7 +2031,7 @@ Response 200 — Delivery requeued:
 
 ## Gateway endpoints with no SDK method
 
-The SDK wraps 90 of the gateway's 139 operations. The rest are reachable only by
+The SDK wraps 91 of the gateway's 140 operations. The rest are reachable only by
 raw HTTP against the same base URL and `X-API-Key`. **There is no SDK method for these — do not invent one.**
 
 **Admin**

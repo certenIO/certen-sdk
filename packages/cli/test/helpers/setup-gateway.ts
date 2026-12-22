@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
-import { honestGovernance } from '../../../sdk/test/helpers/honest-gateway.js';
+import { World } from '../../../sdk/test/helpers/kernel-world.js';
 import { honestKernel } from '../../../sdk/test/helpers/honest-kernel.js';
 
 /**
@@ -95,6 +95,8 @@ export interface SetupGateway {
     /** Accumulate says of the data accounts that they have no authority of their own. */
     inheriting?: boolean;
     lastCreateBody?: Record<string, unknown>;
+    /** What the kernel account's books and data accounts are, where the gateway takes kernel accounts. */
+    world?: World;
   };
   close(): Promise<void>;
 }
@@ -127,7 +129,8 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
   const kernelMode = o.kernelsAfterReads !== undefined;
   const kernels: Array<Record<string, unknown>> = [];
   const { payers } = state;
-  const dataAccounts = new Set<string>();
+  /** Accumulate, once there is an identity: its books, pages and data accounts. */
+  let world: World | undefined;
   let challenge: { id: string; message: string; kernel: string } | undefined;
   const devices = new Map<string, { polls: number; claimed: boolean }>();
   let counter = 0;
@@ -187,7 +190,7 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
       const entry = (id: string, chainId: number) => ({ id, chainId, family: 'evm', displayName: id, environment: 'testnet', status: 'live', explorer: 'https://x', contracts: {}, enabled: true });
       return send(200, {
         version: '2026-10-15', last_updated: '2026-10-15T00:00:00Z',
-        accumulate: { network: 'kermit', environment: 'testnet', api: `${selfUrl}/acc/v3`, explorer: 'https://explorer.example' },
+        accumulate: { ...(kernelMode ? { sponsor_key_hashes: ['5b'.repeat(32)] } : {}), network: 'kermit', environment: 'testnet', api: `${selfUrl}/acc/v3`, explorer: 'https://explorer.example' },
         count: 3, chains: [entry('ethereum-sepolia', 11155111), { ...entry(FAKE.chain, FAKE.chainId), ...(kernelMode ? { kernel: { partitions: ['bvn1'], required: true } } : {}) }, entry('arbitrum-sepolia', 421614)],
       });
     }
@@ -248,9 +251,10 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
       if (o.accumulateDown) return send(503, { message: 'unavailable' });
       const q = body as { id?: number; params?: { scope?: string } };
       const identity = state.identities.find((i) => `${i.adi}/book/1` === q.params?.scope);
-      if (dataAccounts.has(q.params?.scope ?? '')) {
-        const url = q.params!.scope!;
-        return send(200, { jsonrpc: '2.0', id: q.id ?? 1, result: { recordType: 'account', account: { type: 'dataAccount', url, authorities: state.inheriting ? [] : [{ url: url.replace(/\/[^/]+$/, '/book') }] } } });
+      if (world && identity === undefined) {
+        const r = world.answer('POST', '/acc', body);
+        if (state.inheriting && r.body.result?.account?.type === 'dataAccount') delete r.body.result.account.authorities;
+        return send(r.status, r.body);
       }
       if (!identity || identity.status !== 'active') {
         return send(200, { jsonrpc: '2.0', id: q.id ?? 1, error: { code: -33001, message: `${q.params?.scope ?? 'account'} not found` } });
@@ -282,6 +286,7 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
       const name = String(b.name);
       const record = { id, name, adi: `acc://${name}.acme`, keyHash, status: 'provisioning', reads: 0 };
       state.identities.push(record);
+      if (kernelMode) world = state.world = new World({ adi: record.adi, publicKey: String(b.public_key) });
       return send(202, { ...identityOf(record, false), status: 'provisioning', ...(o.polling ? { polling: o.polling } : {}) });
     }
     const one = /^\/v1\/identity\/([^/]+)$/.exec(path);
@@ -306,13 +311,15 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
     const publicKey = String(state.lastCreateBody?.public_key ?? '');
     if (kernelMode && who) {
       if (method === 'POST' && path === '/v1/governance') {
-        const op = (body as any).operations[0];
-        if (op.type === 'create_data_account' && dataAccounts.has(op.account_url)) return send(409, { message: 'exists', code: 'DATA_ACCOUNT_EXISTS' });
-        if (op.type === 'create_data_account') dataAccounts.add(op.account_url);
-        const r = honestGovernance(op, who.adi, { publicKey });
+        const r = world!.answer(method, path, body);
         return send(r.status, r.body);
       }
-      if (method === 'POST' && path.startsWith('/v1/governance/')) return send(200, { status: 'submitted', tx_hash: 'cd'.repeat(32) });
+      if (method === 'POST' && /^\/v1\/(governance\/|sign)/.test(path)) { const r = world!.answer(method, path, body); return send(r.status, r.body); }
+      if (method === 'POST' && path === `/v1/identity/${who.id}/kernels/check`) { // read only, as the gateway's: it writes nothing here
+        const b = body as Record<string, unknown>;
+        const k = kernels.find((x) => x.chain === b.chain);
+        return send(200, { chain: b.chain, chain_id: FAKE.chainId, partition: 'bvn1', state: k ? k.state : 'can_order', light_client_head: Math.floor(Date.now() / 1000) - 3600, light_client_max_age_s: 604800 });
+      }
       if (method === 'POST' && path === `/v1/identity/${who.id}/kernels`) {
         const b = body as Record<string, unknown>;
         if (!kernels.some((k) => k.chain === b.chain)) {

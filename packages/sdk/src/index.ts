@@ -32,8 +32,14 @@ export type { KernelPaymentChain, KernelPaymentRequest } from './kernel/signing.
 export type { KernelWriteResult } from './kernel/write.js';
 // Kernel data accounts created with their OWN authority (verifier A's OWN_AUTHORITY), signed through the governance route. See kernel/setup.ts.
 export { kernelAccountPaid, openKernelAccounts, type OpenKernelAccountsParams, type OpenedKernelAccount } from './kernel/open.js';
-export { planKernelAccounts, setupKernelAccounts, warmUpKernelAccount, KERNEL_ACCOUNT_PLAN_INVALID, KERNEL_WARM_UP_ITEM } from './kernel/setup.js';
-export type { KernelAccountPlan, KernelAccountPlanParams, KernelAccountPlanned, KernelAccountSetupResult } from './kernel/setup.js';
+export { planKernelAccounts, kernelSetupSteps, setupKernelAccounts, separateKernelControl, warmUpKernelAccount, warmUpKernelAccounts, KERNEL_ACCOUNT_PLAN_INVALID, KERNEL_WARM_UP_ITEM } from './kernel/setup.js';
+export type {
+  KernelAccountPlan, KernelAccountPlanParams, KernelAccountPlanned, KernelAccountSetupResult, KernelBookOperation, KernelControlSeparation, KernelPageOperation, KernelSetupParams, KernelSetupStep,
+} from './kernel/setup.js';
+export {
+  KERNEL_CONTROL_BOOK_DIFFERS, KERNEL_CONTROL_BOOK_NAME, KERNEL_CONTROL_BOOK_SHARED, KERNEL_CONTROL_KEYS_MISSING, KERNEL_CONTROL_KEYS_TOO_FEW, KERNEL_CONTROL_KEY_SHARED,
+  KERNEL_CONTROL_SIGNERS_MISSING, KERNEL_SETUP_WAITING, KERNEL_SPONSOR_KEY, KERNEL_SPONSOR_KEYS_UNKNOWN, type KernelControlPlan, type KernelSigner,
+} from './kernel/control.js';
 export { agentEnrollmentState, agentAuthorityOperation, agentBookDisableOperation, isUnderAdi } from './agent-enrollment.js';
 export { buildPrincipalEntry, canonicalJson, coreVerdict, PRINCIPAL_ENTRY_REFUSED_BY_CORE, entryHash, entryTag, envelopeDigestHex, issueGrant, issueMandate, registerAgent, taggedPreimage, writePrincipalEntry, ENTRY_TAGS, PRINCIPAL_ACCOUNTS, PRINCIPAL_ENTRY_MALFORMED, PRINCIPAL_ENTRY_NOT_PRINCIPALS, PRINCIPAL_PAGE_INVALID, PRINCIPAL_WRITE_UNSIGNED } from './principal-entries.js';
 export type { PrincipalEntry, PrincipalEntryKind, PrincipalSigner, PrincipalWriteResult } from './principal-entries.js';

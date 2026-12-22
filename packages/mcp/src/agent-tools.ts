@@ -1,5 +1,5 @@
 import {
-  CertenError, DEFAULT_BASE_URL, chainInfo, evmAddressProblem, nativeSymbolFor, wholeUnitAmountProblem,
+  CertenError, DEFAULT_BASE_URL, chainInfo, evmAddressProblem, kernelSetupSteps, nativeSymbolFor, wholeUnitAmountProblem,
 } from '@certen.io/sdk';
 import type { CertenClient, Readiness, Receipt, ReceiptRequest } from '@certen.io/sdk';
 import { ALLOW_ANY_CHAIN_ENV_VAR, assertChainUsable, configuredChains, receiptNodeFor } from './chains.js';
@@ -79,6 +79,44 @@ function amountOf(value: unknown, where: string): string {
   const problem = wholeUnitAmountProblem(value);
   if (problem) throw refuse(problem, 'INVALID_AMOUNT');
   return value;
+}
+
+// ── the set-up of a kernel account ─────────────────────────────────────────────────────────────────────
+
+const PRIVATE_LOOKING = /^(0x)?[0-9a-f]{128}$/i;
+
+/**
+ * What the set-up of a kernel account will have signed, judged by the SDK's rules (kernelSetupSteps). It takes public keys only and signs nothing: which
+ * keys can change the account, and where they are kept, is the person's to decide, so without them the SDK's own refusal says why and how to make them.
+ */
+export async function runKernelSetupPlan(client: CertenClient, args: Record<string, unknown>, env: Env): Promise<Record<string, unknown>> {
+  const tool = 'certen_kernel_setup_plan';
+  onlyKnown(tool, 'arguments', args, ['identity', 'keyPage', 'controlKeys', 'controlThreshold', 'controlBook', 'account', 'control'], 'It reads the node that the gateway or the operator names.');
+  const text = (key: string): string | undefined => {
+    const v = args[key];
+    if (!given(v)) return undefined;
+    if (typeof v !== 'string') throw refuse(`${key} must be a string`, 'INVALID_ARGUMENT');
+    return v;
+  };
+  const keys = given(args.controlKeys) ? args.controlKeys : undefined;
+  if (keys !== undefined && !(Array.isArray(keys) && keys.every((k) => typeof k === 'string'))) throw refuse('controlKeys must be a list of public keys (64 hex digits each)', 'INVALID_ARGUMENT');
+  if ((keys as string[] | undefined)?.some((k) => PRIVATE_LOOKING.test(k))) throw refuse('A control key has 128 hex digits, as a private key with its public half has. Send public keys only (64 hex digits), and treat that key as exposed.', 'PRIVATE_KEY_REFUSED');
+  const threshold = args.controlThreshold;
+  if (given(threshold) && !Number.isSafeInteger(threshold)) throw refuse('controlThreshold must be a whole number', 'INVALID_ARGUMENT');
+  const rpc = env[ACCUMULATE_RPC_ENV_VAR]?.trim();
+  const [account, control, book] = [text('account'), text('control'), text('controlBook')];
+  const plan = await kernelSetupSteps(client, {
+    identity: (text('identity') ?? '').toLowerCase(), page: (text('keyPage') ?? '').toLowerCase(), control: control ?? 'control',
+    ...(account !== undefined ? { principal: account } : {}), ...(keys ? { controlKeys: keys as string[] } : {}), ...(given(threshold) ? { controlThreshold: threshold as number } : {}),
+    ...(book !== undefined ? { controlBook: book } : {}), ...(rpc ? { accumulateRpc: rpc } : {}),
+  });
+  return {
+    identity: plan.identity, account: plan.account, control: plan.control, state: plan.steps.length === 0 ? 'done' : 'to_do',
+    steps: plan.steps.map((s) => ({ operations: s.operations, signed_by: s.signedBy })),
+    how: plan.steps.length === 0
+      ? 'Both data accounts are there, each under its own key book, with their first entries. `certen kernel create` orders the contract; no control key is needed.'
+      : 'The holder of the keys runs `certen kernel create <identity id> --chain <chain> --sign-with <key> --control-sign-with <key> --control-key <key>`, or openKernelAccounts() in the SDK. Both check every transaction before they sign it.',
+  };
 }
 
 // ── share links ───────────────────────────────────────────────────────────────────────────────────────

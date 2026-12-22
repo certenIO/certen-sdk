@@ -615,7 +615,8 @@ export interface ListTransactionsParams {
  * `operations` is an array so several changes are authorized together — removing a compromised seat and
  * adding its replacement is one quorum, not two. Three KINDS exist and cannot be mixed in one request:
  * key-page (`add_key`, `remove_key`, `set_threshold`, `add_delegate`, `remove_delegate`), authority
- * (`add_authority`, `remove_authority`), and `create_key_page`.
+ * (`add_authority`, `remove_authority`), and `create_key_page`. `create_key_book` (`book_url`, `public_key_hash`) comes alone, as do
+ * `create_data_account` (`account_url`, and `authority_url` for another book of the identity) and `write_data`.
  */
 export interface GovernanceParams {
   /** The ADI, e.g. `acc://panel.acme` — NOT a uuid. */
@@ -1637,7 +1638,11 @@ export interface ChainEntry {
 export interface ChainsListResponse {
   version: string;
   last_updated: string;
-  accumulate: { network: string; environment: string; api: string; explorer: string };
+  accumulate: {
+    network: string; environment: string; api: string; explorer: string;
+    /** SHA-256 of the keys CERTEN makes new identities with. No kernel account may be signed for by one of them. */
+    sponsor_key_hashes?: string[];
+  };
   count: number;
   chains: ChainEntry[];
 }
@@ -1959,6 +1964,18 @@ export interface EvidenceFileRef { sha256: string; url: string }
 export interface TransactionEvidence {
   intent_id: string;
   legs: { leg_index: number; chain_id: number; entry: EvidenceFileRef; release: EvidenceFileRef; bundles: (EvidenceFileRef & { name: string })[] }[];
+}
+
+/** `POST /v1/identity/{id}/kernels/check`: the order would be taken now (`can_order`), or there is one (its state). Nothing was held or written. */
+export interface KernelOrderCheck {
+  chain: string;
+  chain_id: number;
+  partition: string;
+  state: 'can_order' | IdentityKernel['state'];
+  /** Unix seconds of the newest header of the light client the kernel would trust; null where attestors sign. */
+  light_client_head: number | null;
+  /** It must stay younger than this, or the order is refused. */
+  light_client_max_age_s: number;
 }
 
 export interface IdentityKernel {

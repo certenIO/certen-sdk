@@ -296,6 +296,35 @@
         }
       }
     },
+    "/v1/identity/{id}/kernels/check": {
+      "post": {
+        "required": [
+          "chain"
+        ],
+        "properties": [
+          "chain",
+          "account",
+          "control"
+        ],
+        "propertyTypes": {
+          "chain": "string",
+          "account": "string",
+          "control": "string"
+        },
+        "query": [],
+        "responses": {
+          "200": [
+            "chain",
+            "chain_id",
+            "partition",
+            "state",
+            "light_client_head",
+            "light_client_max_age_s"
+          ]
+        },
+        "responseShapes": {}
+      }
+    },
     "/v1/identity/{id}/mnemonic/{token}": {
       "get": {
         "required": [],

@@ -473,6 +473,8 @@ export async function checkCosigning(signingData: unknown, c: CosignContext): Pr
 
 export interface GovernanceSigningContext {
   adiUrl: string;
+  /** The exact account the change is made to (the key page, or the account whose authorities change), when you know it. Without it, any account of the identity passes. */
+  principal?: string;
   operations: ExpectedOperation[];
   signerPublicKey?: string;
   signerKeyPage?: string;
@@ -483,15 +485,22 @@ export interface GovernanceSigningContext {
   pinnedAuthorities?: string[];
 }
 
-/** Before signing a governance change (`POST /v1/governance`). */
-export async function checkGovernanceSigning(signingData: unknown, c: GovernanceSigningContext): Promise<SigningSummary> {
+/**
+ * Before signing a governance change (`POST /v1/governance`), or before adding a signature to one that is already open (`POST /v1/sign`, with
+ * `existing`): the change itself is matched, not only its hash, so it holds also where the gateway opened it with a key it keeps.
+ */
+export async function checkGovernanceSigning(
+  signingData: unknown, c: GovernanceSigningContext, existing?: { transactionHash: string; vote?: 'approve' },
+): Promise<SigningSummary> {
   return run((v) => v.verifySigningData(signingData, {
+    ...(existing ? { transactionHash: existing.transactionHash, vote: existing.vote ?? 'approve' } : {}),
     adiUrl: c.adiUrl,
     governance: c.operations,
+    ...(c.principal ? { principal: c.principal } : {}),
     ...(c.pinnedAuthorities?.length ? { pinnedAuthorities: c.pinnedAuthorities } : {}),
     ...(c.signerPublicKey ? { signerPublicKey: c.signerPublicKey } : {}),
     ...(c.signerKeyPage ? { signerKeyPage: c.signerKeyPage } : {}),
-  }));
+  }, existing ? { existing: true } : {}));
 }
 
 /**

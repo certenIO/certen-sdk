@@ -12,6 +12,7 @@ import { GENERATED_OUTPUT_SCHEMAS } from '../src/output-schemas.generated.js';
 // @ts-expect-error - plain .mjs generator module, shared so the test and the generator cannot disagree about what is custom
 import { CUSTOM_TOOLS, INTENT_OUTCOME_SCHEMA, toolEndpoints } from '../../../tools/agentgen/emit/mcp-output-schemas.mjs';
 import { startSpecGateway, type SpecGateway } from './spec-gateway.js';
+import { World } from '../../sdk/test/helpers/kernel-world.js';
 
 /**
  * Every tool declares an `outputSchema` and returns `structuredContent` that conforms to it (MCP: "Servers MUST provide structured
@@ -30,8 +31,10 @@ const CAPS = 'io.modelcontextprotocol/clientCapabilities';
 // ── the stand-in gateway ────────────────────────────────────────────────────────────────────────────
 let gateway: SpecGateway;
 let baseUrl = '';
-beforeAll(async () => { gateway = await startSpecGateway(); baseUrl = gateway.url; });
-afterAll(async () => { await gateway.close(); });
+/** The Accumulate node of the operator, for the tool that reads key books. */
+const world = new World();
+beforeAll(async () => { gateway = await startSpecGateway(); baseUrl = gateway.url; await world.start(); });
+afterAll(async () => { world.stop(); await gateway.close(); });
 
 // ── arguments for each tool ────────────────────────────────────────────────────────────────────────
 const UUID = '396f863c-879c-4046-8591-3f0405c5f6bd';
@@ -39,6 +42,7 @@ const HEX64 = 'ab'.repeat(32);
 function argsFor(tool: ToolDef): Record<string, unknown> {
   const props = (tool.inputSchema.properties ?? {}) as Record<string, any>;
   const out: Record<string, unknown> = {};
+  if (tool.name === 'certen_kernel_setup_plan') return { identity: 'acc://harbor.acme', keyPage: 'acc://harbor.acme/book/1', controlKeys: ['21'.repeat(32), '22'.repeat(32)] };
   for (const name of (tool.inputSchema.required ?? []) as string[]) {
     const p = props[name] ?? {};
     if (name === 'confirm') out[name] = true;
@@ -66,11 +70,11 @@ function argsFor(tool: ToolDef): Record<string, unknown> {
 const modernMeta = { [PV]: '2026-07-28', [CAPS]: {} };
 const rpc = async (handlers: ReturnType<typeof createHandlers>, method: string, params: Record<string, unknown>) =>
   (await dispatch({ jsonrpc: '2.0', id: 1, method, params }, handlers))?.result as any;
-const handlersFor = () => createHandlers({ env: { CERTEN_API_KEY: 'k', CERTEN_API_URL: baseUrl, CERTEN_MCP_ALLOW_WRITES: '1' } as NodeJS.ProcessEnv });
+const handlersFor = () => createHandlers({ env: { CERTEN_API_KEY: 'k', CERTEN_API_URL: baseUrl, CERTEN_MCP_ALLOW_WRITES: '1', CERTEN_ACCUMULATE_RPC: `${world.url}/acc` } as NodeJS.ProcessEnv });
 
 describe('every tool declares an outputSchema', () => {
   it('has one for each of the tools, generated for most and written for the rest', () => {
-    expect(ALL_TOOLS.length).toBe(56);
+    expect(ALL_TOOLS.length).toBe(57);
     for (const t of ALL_TOOLS) expect(outputSchemaFor(t.name), t.name).toBeDefined();
     expect(Object.keys(GENERATED_OUTPUT_SCHEMAS).length + Object.keys(CUSTOM_OUTPUT_SCHEMAS).length).toBe(ALL_TOOLS.length);
     expect(Object.keys(CUSTOM_OUTPUT_SCHEMAS).sort()).toEqual([...CUSTOM_TOOLS].sort());

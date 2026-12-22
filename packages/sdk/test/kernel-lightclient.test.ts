@@ -218,10 +218,10 @@ const inheriting = (e: Req) => {
 };
 
 describe('planKernelAccounts', () => {
-  it('names the identity\'s book as each account\'s own authority, and plans a warm-up that is no kernel entry', () => {
-    const p = planKernelAccounts({ identity: ADI, page: PAGE, control: 'kernel-control' });
+  it('names a book of its own as each account\'s authority, and plans a warm-up that is no kernel entry', () => {
+    const p = planKernelAccounts({ identity: ADI, page: PAGE, control: 'kernel-control', controlKeys: ['21'.repeat(32), '22'.repeat(32)] });
     expect(p.book).toBe(`${ADI}/book`);
-    expect(p.accounts.map((a) => [a.role, a.url, a.expected.authorities])).toEqual([['principal', `${ADI}/kernel`, [`${ADI}/book`]], ['control', `${ADI}/kernel-control`, [`${ADI}/book`]]]);
+    expect(p.accounts.map((a) => [a.role, a.url, a.expected.authorities])).toEqual([['principal', `${ADI}/kernel`, [`${ADI}/book`]], ['control', `${ADI}/kernel-control`, [`${ADI}/control-book`]]]);
     expect(Buffer.from(p.accounts[0]!.warmUp!.entries[0], 'hex').toString()).toBe(KERNEL_WARM_UP_ITEM);
     expect(planKernelAccounts({ identity: ADI, page: PAGE, warmUp: false }).accounts[0]!.warmUp).toBeUndefined();
   });
@@ -240,14 +240,13 @@ describe('planKernelAccounts', () => {
 });
 
 describe('setupKernelAccounts: created with their own authority, never inherited', () => {
-  it('creates principal and control, each signed only after its transaction names exactly the book; then the warm-up', async () => {
+  it('creates the payment account, signed only after its transaction names exactly the book; then the warm-up (the control account: kernel-two-books.test.ts)', async () => {
     const key = ed25519Signer();
     const gw = await gateway(honest());
     try {
-      const r = await setupKernelAccounts(clientFor(gw.url), { identity: ADI, page: PAGE, control: 'kernel-control', signer: key });
-      expect(r).toMatchObject([{ role: 'principal', state: 'created', ownAuthority: 'own', signedBy: 'principal', createTx: 'tx-gov-create_data_account-kernel' }, { role: 'control', url: `${ADI}/kernel-control`, state: 'created' }]);
-      expect(gw.seen.filter((e) => e.path === '/v1/governance').map((e) => e.body.operations[0])).toEqual([
-        { type: 'create_data_account', account_url: `${ADI}/kernel` }, { type: 'create_data_account', account_url: `${ADI}/kernel-control` }]);
+      const r = await setupKernelAccounts(clientFor(gw.url), { identity: ADI, page: PAGE, signer: key });
+      expect(r).toMatchObject([{ role: 'principal', state: 'created', ownAuthority: 'own', signedBy: 'principal', createTx: 'tx-gov-create_data_account-kernel' }]);
+      expect(gw.seen.filter((e) => e.path === '/v1/governance').map((e) => e.body.operations[0])).toEqual([{ type: 'create_data_account', account_url: `${ADI}/kernel` }]);
       const w = await warmUpKernelAccount(clientFor(gw.url), { identity: ADI, page: PAGE, signer: key });
       expect(w).toMatchObject({ url: `${ADI}/kernel`, signedBy: 'principal', tx: 'tx-gov-write_data-kernel' });
     } finally { gw.close(); }

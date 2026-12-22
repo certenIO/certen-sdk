@@ -1,0 +1,76 @@
+{
+ "about": "Shared by api-gateway (test/fixtures/webhooks/kernel-account-events.json) and certen-sdk (packages/sdk/test/fixtures/webhooks/kernel-account-events.json), byte for byte: the two events of the daily check of kernel accounts, every rule name a problem can carry, and payloads as the check queued them on Postgres (test/unit/kernel/account-watch-db.test.ts; only checked_at is fixed here).",
+ "events": [
+  "kernel_account.at_risk",
+  "kernel_account.well"
+ ],
+ "rules": [
+  "sponsor_key",
+  "not_a_data_account",
+  "own_authority",
+  "warm_up_write",
+  "shared_key_book",
+  "shared_key",
+  "too_many_keys",
+  "spare_control_key",
+  "partition_differs",
+  "partition_not_served",
+  "code_not_confirmed",
+  "verifier_missing",
+  "light_client_old",
+  "release_entry_missing",
+  "unreadable"
+ ],
+ "deliveries": [
+  {
+   "case": "a control page of 2 of 2",
+   "event_type": "kernel_account.at_risk",
+   "payload": {
+    "chain": "base-sepolia",
+    "chain_id": 84532,
+    "kernel": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+    "account": "acc://zklc-kt-21de1a.acme/kernel",
+    "control": "acc://zklc-kt-21de1a.acme/control",
+    "problems": [
+     {
+      "rule": "spare_control_key",
+      "message": "One lost key is enough to lose acc://zklc-kt-21de1a.acme/control, and with it the kernel account, for good: acc://zklc-kt-21de1a.acme/book-control/1 needs 2 of 2. Put one more key on the page, held somewhere else, or lower its threshold, so that it has at least one key more than it needs."
+     }
+    ],
+    "checked_at": "2026-12-22T00:00:00.000Z"
+   }
+  },
+  {
+   "case": "no entry yet in the control account",
+   "event_type": "kernel_account.at_risk",
+   "payload": {
+    "chain": "base-sepolia",
+    "chain_id": 84532,
+    "kernel": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+    "account": "acc://zklc-kt-21de1a.acme/kernel",
+    "control": "acc://zklc-kt-21de1a.acme/control",
+    "problems": [
+     {
+      "rule": "warm_up_write",
+      "about": "acc://zklc-kt-21de1a.acme/control",
+      "message": "Nothing was written to acc://zklc-kt-21de1a.acme/control yet, and the first entry of an account cannot be proven. Write one entry of any text to it and wait until it is in a block."
+     }
+    ],
+    "checked_at": "2026-12-22T00:00:00.000Z"
+   }
+  },
+  {
+   "case": "repaired",
+   "event_type": "kernel_account.well",
+   "payload": {
+    "chain": "base-sepolia",
+    "chain_id": 84532,
+    "kernel": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+    "account": "acc://zklc-kt-21de1a.acme/kernel",
+    "control": "acc://zklc-kt-21de1a.acme/control",
+    "problems": [],
+    "checked_at": "2026-12-22T00:00:00.000Z"
+   }
+  }
+ ]
+}

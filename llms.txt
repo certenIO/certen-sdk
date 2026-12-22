@@ -180,6 +180,9 @@ every tool that changes something needs `confirm: true`. Two read tools answer t
 The Accumulate endpoint for the key page read is the gateway's own advertisement, or the operator's `CERTEN_ACCUMULATE_RPC`; neither tool has an `rpc` argument. **No tool lets a caller choose a host the server connects to:**
 a proof share link given to `certen_proof_verify` is opened only on the server's own gateway or an origin its operator listed in `CERTEN_SHARE_ORIGINS`. Read `certen://docs/llms.txt` first.
 
+A kernel account is set up by the holder of its keys, not by this server. `certen_kernel_setup_plan { identity, keyPage, controlKeys, controlThreshold? }` shows beforehand what will be signed and by which key page,
+and refuses by name what no kernel account may have: control keys nobody named, too few of them, or a key or key book that can also pay. Public keys only.
+
 Three more read tools look before you act, and two write tools spend the **platform's** funds (CERTEN's sponsor account, never the organization's balance):
 - `certen_chain_balance { chain, address }` — the native balance of ANY EVM address on a chain the server enables. `balance` is a decimal string and `"0"` is a real read; a balance that could not be read is the
   error `BALANCE_UNREADABLE`, never a zero.
@@ -203,7 +206,7 @@ not proof**; `destination_note` says so beside it.
 
 ## Methods
 
-94 methods across 18 resources. Signatures and field-level detail: `llms-full.txt`.
+95 methods across 18 resources. Signatures and field-level detail: `llms-full.txt`.
 
 **certen.admin**
   - `certen.admin.scopes()` — Every permission a key can be granted, and what each one covers.
@@ -264,6 +267,7 @@ not proof**; `destination_note` says so beside it.
   - `certen.identity.topUpCredits()` — Top up the Accumulate credits of this identity's key page, **paid by the platform's sponsor account** (the organisation is not charged).
   - `certen.identity.drip()` — Ask the platform to send this identity's deployed account on `chain` a small amount of native token for gas, **on testnets only**.
   - `certen.identity.createKernel()` — Order a kernel account on one chain.
+  - `certen.identity.checkKernel()` — Would `createKernel` take this order now?
   - `certen.identity.update()` — Link or unlink chains, set a webhook, or supply a `publicKey` to repair an identity created without one.
   - `certen.identity.retire()` — Retire an identity, freeing the slot it occupies against the org quota.
   - `certen.identity.retrieveMnemonic()` — Collect the mnemonic generated for a `signing_mode: "provider"` identity.
@@ -335,6 +339,6 @@ not proof**; `destination_note` says so beside it.
   - `certen.webhooks.delivery()` — One delivery, including the response body the endpoint returned.
   - `certen.webhooks.redeliver()` — Send a delivery again.
 
-The gateway exposes 139 operations; the SDK wraps 90 of them. Anything not listed
+The gateway exposes 140 operations; the SDK wraps 91 of them. Anything not listed
 above has **no SDK method** — see the closing section of `llms-full.txt` for what is reachable only
 by raw HTTP. Do not invent a method name.

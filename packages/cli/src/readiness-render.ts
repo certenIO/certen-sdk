@@ -61,6 +61,8 @@ function commandFor(code: string, env: LocalizeEnv): string | undefined {
     case 'GATEWAY_ACCOUNT_INACTIVE':
       return `certen fund <amount> --chain ${env.chain}`;
     case 'KERNEL_ACCOUNT_MISSING':
+      return `certen kernel create ${env.identityId ?? '<identity>'} --chain ${env.chain} --sign-with ${keyArg(env.keyName ?? '<key>')} --control-sign-with <key> --control-key <key>`;
+    // Its control book is there: nothing of it has to be signed again.
     case 'KERNEL_ACCOUNT_PENDING':
     case 'KERNEL_ACCOUNT_FAILED':
     case 'KERNEL_NOT_REGISTERED':
