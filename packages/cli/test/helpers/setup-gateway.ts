@@ -315,6 +315,11 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
         return send(r.status, r.body);
       }
       if (method === 'POST' && /^\/v1\/(governance\/|sign)/.test(path)) { const r = world!.answer(method, path, body); return send(r.status, r.body); }
+      if (method === 'POST' && path === `/v1/identity/${who.id}/kernels/check`) { // read only, as the gateway's: it writes nothing here
+        const b = body as Record<string, unknown>;
+        const k = kernels.find((x) => x.chain === b.chain);
+        return send(200, { chain: b.chain, chain_id: FAKE.chainId, partition: 'bvn1', state: k ? k.state : 'can_order', light_client_head: Math.floor(Date.now() / 1000) - 3600, light_client_max_age_s: 604800 });
+      }
       if (method === 'POST' && path === `/v1/identity/${who.id}/kernels`) {
         const b = body as Record<string, unknown>;
         if (!kernels.some((k) => k.chain === b.chain)) {
