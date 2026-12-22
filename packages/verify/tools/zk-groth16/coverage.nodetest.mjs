@@ -1,5 +1,7 @@
+// A node:test file, named .nodetest.mjs so that vitest's default discovery (*.test.*) does not collect it (T-3F); run it with
+// `npm run test:zk-coverage` in packages/verify.
 // Line and branch coverage of src/zk by the cases of test/helpers (OV standard V7: lines 95 %, branches 90 %). From packages/verify:
-//   node --enable-source-maps --test --experimental-test-coverage --test-coverage-include='**/.zk-groth16/**/src/zk/**' --test-coverage-lines=95 --test-coverage-branches=90 tools/zk-groth16/coverage.test.mjs
+//   node --enable-source-maps --test --experimental-test-coverage --test-coverage-include='**/.zk-groth16/**/src/zk/**' --test-coverage-lines=95 --test-coverage-branches=90 tools/zk-groth16/coverage.nodetest.mjs
 import { deepEqual } from 'node:assert/strict';
 import { test } from 'node:test';
 import { build, casesOf, zkevCasesOf } from './build.mjs';

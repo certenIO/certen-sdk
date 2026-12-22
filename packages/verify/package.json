@@ -31,6 +31,7 @@
     "build": "node ../../scripts/build-package.mjs",
     "test": "vitest run",
     "test:quick": "vitest run --config vitest.quick.config.ts",
+    "test:zk-coverage": "node --enable-source-maps --test --experimental-test-coverage --test-coverage-include='**/.zk-groth16/**/src/zk/**' --test-coverage-lines=95 --test-coverage-branches=90 tools/zk-groth16/coverage.nodetest.mjs",
     "typecheck": "tsc --noEmit",
     "pins:extend-sepolia": "npm run build && node tools/finality-pins/extend-sepolia.mjs --publication-rule lodestar+one",
     "pins:check": "npm run build && node tools/finality-pins/extend-sepolia.mjs --check",
