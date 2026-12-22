@@ -78,18 +78,29 @@ export interface MnVerifyOptions {
 }
 const OPTIONS: ReadonlySet<string | symbol> = new Set(['releaseSha256', 'bundles']);
 
+/** The own keys a realm's Object.prototype has by the language (ECMAScript and its Annex B); none is an option. */
+const ROOT_KEYS: ReadonlySet<string | symbol> = new Set([
+  'constructor', '__defineGetter__', '__defineSetter__', 'hasOwnProperty', '__lookupGetter__', '__lookupSetter__', 'isPrototypeOf',
+  'propertyIsEnumerable', 'toString', 'valueOf', '__proto__', 'toLocaleString',
+]);
+
 /** The first option, own, hidden or inherited, that MnVerifyOptions does not have. */
 function unknownOption(opt: object): string | symbol | undefined {
   // the tests' seam is no option; an inherited, non-enumerable one is seen here only
   if ('checker' in opt) return 'checker';
   for (const k of Reflect.ownKeys(opt)) if (!OPTIONS.has(k)) return k;
-  // every key of every prototype too, hidden or not, symbols included (M4 review 2 E2: a class getter `skipProofs`), up to the root
-  // object of whichever realm made it (review 3 F3: a plain object from a vm or an iframe has another realm's Object.prototype)
-  for (let p = Object.getPrototypeOf(opt); p !== null && Object.getPrototypeOf(p) !== null; p = Object.getPrototypeOf(p)) {
-    for (const k of Reflect.ownKeys(p)) if (!OPTIONS.has(k) && k !== 'constructor') return k;
+  // every key of every prototype too, hidden or not, getters and symbols included, up to null (M4 review 2 E2, review 4 G1: a
+  // prototype made by Object.create(null) is walked like any other). A prototype may hold `constructor`; the last one, whichever
+  // realm made it (review 3 F3), also the names its Object.prototype has by the language, and no other key: what is planted on
+  // Object.prototype, enumerable or not, is refused (review 3 F2, review 4 G2). Taking any object for a root gains nothing, as
+  // none of those names is an option.
+  let n = 0;
+  for (let p = Object.getPrototypeOf(opt); p !== null; ) {
+    if (++n > 64) return '(a prototype chain longer than 64)';      // a Proxy may give itself as its prototype
+    const up = Object.getPrototypeOf(p);
+    for (const k of Reflect.ownKeys(p)) if (k !== 'constructor' && !(up === null && ROOT_KEYS.has(k))) return k;
+    p = up;
   }
-  // and what was made enumerable on a root object, e.g. Object.prototype polluted (review 3 F2)
-  for (const k in opt) if (!OPTIONS.has(k)) return k;
   return undefined;
 }
 

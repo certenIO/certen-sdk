@@ -88,6 +88,56 @@ describe('the proof check of verifyMidnightEntry', () => {
     refusedOption(Object.assign(foreignPolluted, good), 'trust');
   });
 
+  it('walks a prototype made by Object.create(null) like any other (M4 review 4 G1)', () => {
+    const sym = Symbol('proofs');
+    const roots: [object, string][] = [
+      [Object.defineProperty(Object.create(null), 'skipProofs', { value: true, enumerable: false }), 'skipProofs'],
+      [Object.defineProperty(Object.create(null), 'skipProofs', { get: () => true, enumerable: false }), 'skipProofs'],
+      [Object.defineProperty(Object.create(null), sym, { value: 1, enumerable: false }), 'proofs'],
+    ];
+    for (const [base, key] of roots) {
+      refusedOption(Object.assign(Object.create(base), good), key);
+      refusedOption(Object.assign(Object.create(Object.create(Object.create(base))), good), key);
+      const trap = new Proxy({}, { getPrototypeOf: () => base });
+      refusedOption(Object.assign(Object.create(trap), good), key);
+    }
+    const plainRoot = Object.assign(Object.create(Object.create(null)), good);
+    expect(call(plainRoot).authorization.reason).not.toBe('options:unknown');
+    // a root may hold the names Object.prototype has by the language, whoever made it: none of them is an option
+    const rootNames = Object.assign(Object.create(Object.assign(Object.create(null), { toString: 1 })), good);
+    expect(call(rootNames).authorization.reason).not.toBe('options:unknown');
+    refusedOption(Object.assign(Object.create(Object.create({ toString: 1 })), good), 'toString');     // not on another prototype
+    const loop: object = new Proxy({}, { getPrototypeOf: () => loop });
+    expect(call(Object.assign(Object.create(loop), good)).authorization.reason).toBe('options:unknown');
+  });
+
+  it('refuses a hidden key, a getter or a symbol planted on Object.prototype, of this realm or another (M4 review 4 G2)', () => {
+    const sym = Symbol('proofs');
+    const plants: [PropertyKey, PropertyDescriptor, string][] = [
+      ['skipProofs', { value: true, enumerable: false, configurable: true }, 'skipProofs'],
+      ['skipProofs', { get: () => true, enumerable: false, configurable: true }, 'skipProofs'],
+      [sym, { value: 1, enumerable: false, configurable: true }, 'proofs'],
+      [Symbol.for('trust'), { value: 1, enumerable: true, configurable: true }, 'trust'],
+    ];
+    for (const [k, d, key] of plants) {
+      Object.defineProperty(Object.prototype, k, d);
+      try {
+        refusedOption({ ...good }, key);
+      } finally {
+        delete (Object.prototype as unknown as Record<PropertyKey, unknown>)[k];
+      }
+    }
+    expect(call({ ...good }).authorization.reason).not.toBe('options:unknown');
+    for (const code of [
+      "Object.defineProperty(Object.prototype, 'trust', { value: 1 }); ({})",
+      "Object.defineProperty(Object.prototype, 'trust', { get: () => 1 }); ({})",
+      "Object.prototype[Symbol.for('trust')] = 1; ({})",
+      "Object.defineProperty(Object.prototype, Symbol('trust'), { value: 1 }); ({})",
+    ]) {
+      refusedOption(Object.assign(runInNewContext(code) as object, good), 'trust');
+    }
+  });
+
   it('is not reachable from the entry point or a published subpath', () => {
     const internal = new Set<unknown>([mn.verifyEntryWithChecker, mn.groth16Checker]);
     expect([...internal].every((x) => x !== undefined)).toBe(true);
