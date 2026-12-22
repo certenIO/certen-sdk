@@ -2868,7 +2868,7 @@
             }
           },
           "402": {
-            "description": "PAYMENT_REQUIRED: the balance does not cover one kernel account on this chain. Nothing was held.",
+            "description": "Payment required. NOTHING WAS CHARGED, HELD OR KEPT: this was a check. `quote` is the price now (not held; the order prices again), `balance.shortfall_usd` is how much is missing, and `resolve` is always null here because a check opens no deposit: open one with POST /v1/billing/deposits (`how_to_pay`), pay at least the shortfall, then ask again or order.",
             "headers": {
               "x-ratelimit-limit": {
                 "schema": {
@@ -2889,9 +2889,56 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "PAYMENT_REQUIRED: the balance does not cover one kernel account on this chain. Nothing was held.",
+                  "description": "Payment required. NOTHING WAS CHARGED, HELD OR KEPT: this was a check. `quote` is the price now (not held; the order prices again), `balance.shortfall_usd` is how much is missing, and `resolve` is always null here because a check opens no deposit: open one with POST /v1/billing/deposits (`how_to_pay`), pay at least the shortfall, then ask again or order.",
                   "type": "object",
-                  "additionalProperties": true
+                  "additionalProperties": true,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "Always `PAYMENT_REQUIRED`."
+                    },
+                    "quote": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "description": "The price now: `sku`, `chain`, `total_usd`, and `held: false`. Not binding."
+                    },
+                    "balance": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "properties": {
+                        "available_usd": {
+                          "type": "string"
+                        },
+                        "held_usd": {
+                          "type": "string"
+                        },
+                        "spendable_usd": {
+                          "type": "string"
+                        },
+                        "shortfall_usd": {
+                          "type": "string",
+                          "description": "How much is missing. Send at least this."
+                        }
+                      }
+                    },
+                    "resolve": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "description": "Always null on a check: it opens no deposit.",
+                      "nullable": true
+                    },
+                    "how_to_pay": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "description": "The same steps as endpoints, for a caller not using `resolve`."
+                    },
+                    "quote_expires_at": {
+                      "description": "Retry with the quote before this instant or it must be re-priced."
+                    }
+                  }
                 }
               }
             }
