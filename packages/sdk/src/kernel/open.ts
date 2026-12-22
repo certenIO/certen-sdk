@@ -6,7 +6,7 @@ import type { CertenClient } from '../client.js';
 import { CertenError } from '../errors.js';
 import type { IdentityKernel } from '../types.js';
 import type { KernelSigner } from './control.js';
-import { setupKernelAccounts, warmUpKernelAccounts, type KernelSetupParams } from './setup.js';
+import { checkKernelWarmUpSigners, setupKernelAccounts, warmUpKernelAccounts, type KernelSetupParams } from './setup.js';
 
 export interface OpenKernelAccountsParams extends Pick<KernelSetupParams, 'controlKeys' | 'controlThreshold' | 'controlBook' | 'controlSigners' | 'moreSigners' | 'sponsorKeyHashes' | 'fetch'> {
   identityId: string;
@@ -52,6 +52,7 @@ export async function openKernelAccounts(client: CertenClient, p: OpenKernelAcco
   const { identityId: _id, chains: _chains, account: _account, register: _register, ...rest } = p;
   const setup = { ...rest, identity: identity.adi_url.toLowerCase(), page: page.toLowerCase(), principal: p.account ?? 'kernel', control: p.control ?? 'control' };
 
+  await checkKernelWarmUpSigners(client, setup);
   const accounts = await setupKernelAccounts(client, setup);
   for (const a of accounts) if (a.state === 'exists') step(`${a.url}: there already`);
   const [account, control] = accounts.map((a) => a.url) as [string, string];

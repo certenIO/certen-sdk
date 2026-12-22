@@ -239,6 +239,9 @@ async function controlBook(r: Run, node: AccumulateNode, c: KernelControlPlan, b
     now = await there(r, `The control key book ${c.book}`, tx, look);
     r.step(`${c.book}: created with one of your control keys`);
   }
+  // Only the key the book was made with can add the others: is it here, before anything more is signed (credits included)?
+  const key = now.whole ? undefined : by.signers.find((k) => keyHashOf(k.publicKey) === now!.only);
+  if (!now.whole && !key) return kernelFail(KERNEL_CONTROL_SIGNERS_MISSING, `${c.page} holds one key so far (hash ${now.only!.slice(0, 12)}...), and only that one can add the others. Sign with it first. Nothing more was signed.`);
   // A page without credits cannot sign. The gateway buys them once the book is there; asked again, it does only that.
   for (let n = 1; now.page.credits <= 0; n++) {
     if (Date.now() >= r.until) kernelFail(KERNEL_SETUP_WAITING, `${c.page} has no credits yet, so it cannot sign. The same call goes on from here.`);
@@ -246,11 +249,8 @@ async function controlBook(r: Run, node: AccumulateNode, c: KernelControlPlan, b
     await pause(r.poll);
     now = await there(r, c.book, undefined, look);
   }
-  if (now.whole) return;
-  const first = now.only!;
-  const key = by.signers.find((k) => keyHashOf(k.publicKey) === first);
-  if (!key) return kernelFail(KERNEL_CONTROL_SIGNERS_MISSING, `${c.page} holds one key so far (hash ${first.slice(0, 12)}...), and only that one can add the others. Sign with it first.`);
-  const ops = fillOperations(c, first);
+  if (now.whole || !key) return;
+  const ops = fillOperations(c, now.only!);
   const { tx } = await act(r, { operations: ops, expected: ops, principal: c.page, by: { page: c.page, signers: [key] }, pageUrl: c.page });
   await there(r, `The keys of ${c.page}`, tx, async () => ((await look())?.whole ? true : null));
   r.step(`${c.page}: ${c.keyHashes.length} control keys, ${c.threshold} must sign`);
@@ -384,15 +384,30 @@ export async function warmUpKernelAccounts(client: CertenClient, a: KernelSetupP
   const { node } = await network(client, a);
   const r = run(client, plan.identity, plan.page, a);
   const written: string[] = [];
+  // Who writes each first entry is settled for both before the first is signed.
+  const todo: [string, Party][] = [];
   for (const url of [principal, control]) {
     if (await node.entries(url) > 0) continue;
-    const by = url === control ? await writersOf(node, url, a.controlSigners ?? []) : r.pay;
+    todo.push([url, url === control ? await writersOf(node, url, a.controlSigners ?? []) : r.pay]);
+  }
+  for (const [url, by] of todo) {
     const w = await warmUpKernelAccount(client, { identity: plan.identity, page: by.page, principal: url, signer: by.signers[0]!, moreSigners: by.signers.slice(1), pollMs: r.poll, timeoutMs: Math.max(0, r.until - Date.now()) });
     await there(r, `The first entry of ${url}`, w.tx, async () => (await node.entries(url) > 0 ? true : null));
     r.step(`${url}: first entry written`);
     written.push(url);
   }
   return written;
+}
+
+/**
+ * Refuses, before anything is signed, a control account that is there without its first entry when the named control signers cannot write it.
+ * openKernelAccounts asks this before the set-up, whose signatures would otherwise come before the refusal of the warm-up.
+ */
+export async function checkKernelWarmUpSigners(client: CertenClient, a: KernelSetupParams & { control: string }): Promise<void> {
+  const plan = planKernelAccounts({ ...a, control: null });
+  const control = controlUrlOf({ ...plan, principal: plan.accounts[0]!.url }, a.control);
+  const { node } = await network(client, a);
+  if (await ownBooks(node, control) !== null && await node.entries(control) === 0) await writersOf(node, control, a.controlSigners ?? []);
 }
 
 /** The page of the account's own book on which enough of these keys stand. */
@@ -444,6 +459,15 @@ export async function separateKernelControl(client: CertenClient, a: KernelSetup
   const c = planKernelAccounts(a).control!;
   insist(kernelControlProblem(payers, plannedSigners(c), [c.book], sponsors));
   if (own.some((b) => b.url === c.book && b.disabled)) kernelFail(KERNEL_CONTROL_BOOK_DIFFERS, `${c.book} is an authority of ${url} and is disabled there. Enable it, then go on. Nothing was signed.`);
+  // The account as it will be: the books that do not pay stay (disabled ones too), the new book comes, those that pay go. Judged now, before the first
+  // signature; the same check runs again at the end, against what Accumulate then shows.
+  const staying = own.filter((b) => b.url !== c.book && !payers.books.has(b.url));
+  if (staying.length > 0) {
+    const kept = await node.signers(every(staying));
+    const planned = plannedSigners(c);
+    const after = { books: new Set([...kept.books, ...planned.books]), pages: [...kept.pages, ...planned.pages] };
+    insist(kernelControlProblem(payers, after, [c.book, ...enabled(staying)], sponsors), ` ${staying.map((b) => b.url).join(', ')} would stay on ${url}.`);
+  }
   const by = controlParty(c, a.controlSigners);
   const r = run(client, pays.identity, pays.page, a);
   await controlBook(r, node, c, by);
