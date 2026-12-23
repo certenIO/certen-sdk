@@ -2,7 +2,7 @@
  * The live golden: the first real Midnight payment's write-back entry, its release and its seven header bundles
  * (files named by SHA-256), checked offline with this package's own Groth16 checkers and nothing else. Go's
  * pkg/zkevmn.Verify answers authorization verified (headers:bundle, kernel_state unverifiable) and execution attested with power 4 of
- * threshold 3 (zkevmn-check.go.txt); a one-byte flip in the middle of the entry is refused `entry`.
+ * threshold 3 (seen when this fixture was made; the Go run is not kept here); a one-byte flip in the middle of the entry is refused `entry`.
  */
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
