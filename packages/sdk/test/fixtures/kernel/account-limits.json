@@ -1,0 +1,12 @@
+{
+  "about": "T-40: the gateway's limits on what can sign for a kernel account's two accounts together (api-gateway account-facts.ts MAX_BOOKS 32, MAX_PAGES 100, MAX_KEYS 1000: distinct keys plus distinct delegates of each page). The same file is in both repositories; each case gives the books of each side as [pages, keysPerPage] and what both must say.",
+  "cases": [
+    { "name": "16 + 16 books: the limit", "pays": [16, 1, 1], "control": [16, 1, 1], "within": true },
+    { "name": "17 + 16 books", "pays": [17, 1, 1], "control": [16, 1, 1], "within": false },
+    { "name": "20 + 20 books: each under the old per-account cap", "pays": [20, 1, 1], "control": [20, 1, 1], "within": false },
+    { "name": "100 pages", "pays": [10, 5, 1], "control": [10, 5, 1], "within": true },
+    { "name": "101 pages", "pays": [10, 5, 1], "control": [1, 51, 1], "within": false },
+    { "name": "1000 keys", "pays": [1, 1, 500], "control": [1, 1, 500], "within": true },
+    { "name": "1001 keys", "pays": [1, 1, 500], "control": [1, 1, 501], "within": false }
+  ]
+}

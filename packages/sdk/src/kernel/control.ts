@@ -32,6 +32,15 @@ export const KERNEL_CONTROL_BOOK_DIFFERS = 'KERNEL_CONTROL_BOOK_DIFFERS';
 /** A step was signed and is not in a block yet, or waits for further signatures. The same call goes on from there. */
 export const KERNEL_SETUP_WAITING = 'KERNEL_SETUP_WAITING';
 
+/** More key books, pages or keys can sign for the two accounts together than the gateway checks: it would refuse the order (too_many_keys). */
+export const KERNEL_TOO_MANY_KEYS = 'KERNEL_TOO_MANY_KEYS';
+/**
+ * The gateway's limits (api-gateway src/services/kernel/account-facts.ts MAX_BOOKS, MAX_PAGES, MAX_KEYS), counted as it counts them:
+ * the books that can sign for the payment account and for the control account together, their pages, and on each page its distinct
+ * keys plus its distinct delegates (T-40). The shared cases are test/fixtures/kernel/account-limits.json, in both repositories.
+ */
+export const KERNEL_ACCOUNT_LIMITS = { books: 32, pages: 100, keys: 1000 } as const;
+
 export const KERNEL_CONTROL_BOOK_NAME = 'control-book';
 
 export interface KernelControlPlan {
@@ -91,6 +100,8 @@ export interface Signers { books: Set<string>; pages: ControlPage[] }
 
 /** The rules between the two sides, for books that are there and for books that are only planned. Null: all are kept. `own`: the books the control account names itself. */
 export function kernelControlProblem(pays: Signers, controls: Signers, own: readonly string[], sponsorKeyHashes: readonly string[]): { code: string; message: string } | null {
+  const tooMany = kernelLimitProblem(pays, controls);
+  if (tooMany) return tooMany;
   const sponsored = [...pays.pages, ...controls.pages].find((p) => p.keys.some((k) => sponsorKeyHashes.includes(k)));
   if (sponsored) {
     return { code: KERNEL_SPONSOR_KEY, message: `${sponsored.url} holds a sponsor key of CERTEN, which could move what the kernel account holds. Wait until the identity is active, or put a key of your own there and remove that one.` };
@@ -139,3 +150,17 @@ export function lostWithOneKey(s: Signers, own: readonly string[]): string[] {
 }
 
 export const plannedSigners = (c: KernelControlPlan): Signers => ({ books: new Set([c.book]), pages: [{ url: c.page, need: c.threshold, keys: c.keyHashes, delegates: [], credits: 0 }] });
+
+/** Whether the two accounts together are within what the gateway checks; null when they are. Before anything is signed: past them the order is refused after signing. */
+export function kernelLimitProblem(pays: Signers, controls: Signers): { code: string; message: string } | null {
+  const books = new Set([...pays.books, ...controls.books]);
+  const pages = new Map([...pays.pages, ...controls.pages].map((p) => [p.url, p]));
+  const keys = [...pages.values()].reduce((n, p) => n + p.keys.length + p.delegates.length, 0);
+  const over = books.size > KERNEL_ACCOUNT_LIMITS.books ? `${books.size} key books (at most ${KERNEL_ACCOUNT_LIMITS.books})`
+    : pages.size > KERNEL_ACCOUNT_LIMITS.pages ? `${pages.size} key pages (at most ${KERNEL_ACCOUNT_LIMITS.pages})`
+      : keys > KERNEL_ACCOUNT_LIMITS.keys ? `${keys} keys and delegates (at most ${KERNEL_ACCOUNT_LIMITS.keys})` : null;
+  return over === null ? null : {
+    code: KERNEL_TOO_MANY_KEYS,
+    message: `The payment account and the control account can together be signed for by ${over}, more than CERTEN checks, so the kernel order would be refused (too_many_keys). Use fewer books, pages or keys.`,
+  };
+}

@@ -38,7 +38,7 @@ export type {
 } from './kernel/setup.js';
 export {
   KERNEL_CONTROL_BOOK_DIFFERS, KERNEL_CONTROL_BOOK_NAME, KERNEL_CONTROL_BOOK_SHARED, KERNEL_CONTROL_KEYS_MISSING, KERNEL_CONTROL_KEYS_TOO_FEW, KERNEL_CONTROL_KEY_SHARED,
-  KERNEL_CONTROL_SIGNERS_MISSING, KERNEL_SETUP_WAITING, KERNEL_SPONSOR_KEY, KERNEL_SPONSOR_KEYS_UNKNOWN, type KernelControlPlan, type KernelSigner,
+  KERNEL_ACCOUNT_LIMITS, KERNEL_CONTROL_SIGNERS_MISSING, KERNEL_SETUP_WAITING, KERNEL_SPONSOR_KEY, KERNEL_SPONSOR_KEYS_UNKNOWN, KERNEL_TOO_MANY_KEYS, kernelLimitProblem, type KernelControlPlan, type KernelSigner,
 } from './kernel/control.js';
 export { agentEnrollmentState, agentAuthorityOperation, agentBookDisableOperation, isUnderAdi } from './agent-enrollment.js';
 export { buildPrincipalEntry, canonicalJson, coreVerdict, PRINCIPAL_ENTRY_REFUSED_BY_CORE, entryHash, entryTag, envelopeDigestHex, issueGrant, issueMandate, registerAgent, taggedPreimage, writePrincipalEntry, ENTRY_TAGS, PRINCIPAL_ACCOUNTS, PRINCIPAL_ENTRY_MALFORMED, PRINCIPAL_ENTRY_NOT_PRINCIPALS, PRINCIPAL_PAGE_INVALID, PRINCIPAL_WRITE_UNSIGNED } from './principal-entries.js';
