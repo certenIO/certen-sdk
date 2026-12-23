@@ -29,7 +29,7 @@ describe('one side past the limits', () => {
     delegating('acc://wide.acme/book', 32);
     const e = await refusal('acc://wide.acme/book');
     expect(e?.code).toBe(KERNEL_TOO_MANY_KEYS);
-    expect(e?.message).toMatch(/more than 32 key books.*too_many_keys/);
+    expect(e?.message).toMatch(/more than 32 key books.*too_many_keys.*Nothing was signed\./);
   });
   it('32 key books on one side is read whole and left to the check of both sides together', async () => {
     delegating('acc://full.acme/book', 31);

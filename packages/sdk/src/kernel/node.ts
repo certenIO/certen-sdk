@@ -100,7 +100,7 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
       // One side alone past the limits the gateway checks for both accounts together: the same refusal as kernelLimitProblem, before anything is signed.
       if (out.books.size > KERNEL_ACCOUNT_LIMITS.books || out.pages.length + count > KERNEL_ACCOUNT_LIMITS.pages) {
         const over = out.books.size > KERNEL_ACCOUNT_LIMITS.books ? `more than ${KERNEL_ACCOUNT_LIMITS.books} key books` : `more than ${KERNEL_ACCOUNT_LIMITS.pages} key pages`;
-        return kernelFail(KERNEL_TOO_MANY_KEYS, `The account can be signed for by ${over} (reached at ${url}), more than CERTEN checks, so the kernel order would be refused (too_many_keys). Use fewer books, pages or keys.`);
+        return kernelFail(KERNEL_TOO_MANY_KEYS, `The account can be signed for by ${over} (reached at ${url}), more than CERTEN checks, so the kernel order would be refused (too_many_keys). Use fewer books, pages or keys. Nothing was signed.`);
       }
       todo.push(...(book.authorities ?? []).map((a) => lower(a.url)).filter((u) => u !== ''));
       for (let n = 1; n <= count; n++) {
