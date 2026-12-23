@@ -5,6 +5,10 @@
 Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_hashes`; with an older one the set-up stops by name.
 
 ### Changed
+- What can sign for the payment account and the control account together is limited as the gateway limits it: 32 key books, 100 key pages and
+  1000 keys and delegates (`KERNEL_ACCOUNT_LIMITS`, `kernelLimitProblem`). Past them the set-up stops before anything is signed with
+  `KERNEL_TOO_MANY_KEYS`, where the kernel order was refused after signing. One account alone past 32 books or 100 pages now also stops with
+  `KERNEL_TOO_MANY_KEYS`; before, it stopped with `KERNEL_ACCOUNT_UNREADABLE`.
 - `setupKernelAccounts` and `openKernelAccounts` make a second key book for the control account and need `controlKeys` (public keys, at least
   threshold + 1) and `controlSigners` for it. There is no default: without them they stop with `KERNEL_CONTROL_KEYS_MISSING`. Before, both data
   accounts obeyed the identity's one key book, so whoever could pay could also take the kernel account.

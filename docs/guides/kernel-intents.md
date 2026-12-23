@@ -209,6 +209,8 @@ What stops the set-up before anything is signed:
 | `KERNEL_CONTROL_KEYS_MISSING` | no control keys were named, or one is no public key |
 | `KERNEL_CONTROL_KEYS_TOO_FEW` | one lost key would lose the account for good: fewer than threshold + 1 entries, an entry that is a key and a book counted once, a book that holds only a key already on the page, or every page barred by its `transactionBlacklist` |
 | `KERNEL_CONTROL_KEY_SHARED`, `KERNEL_CONTROL_BOOK_SHARED` | a key, or a key book, can sign for payments and for control, also through a delegate |
+| `KERNEL_TOO_MANY_KEYS` | the payment account and the control account together can be signed for by more than 32 key books, 100 key pages or 1000 keys and delegates (`KERNEL_ACCOUNT_LIMITS`), or one of them alone by more than 32 books or 100 pages: the gateway would refuse the kernel order |
+| `KERNEL_ACCOUNT_UNREADABLE` | an account, key book or key page cannot be read from the Accumulate node, or is not what it should be |
 | `KERNEL_SPONSOR_KEY` | a key of CERTEN's sponsor is on a page that can sign for one of the accounts |
 | `KERNEL_SPONSOR_KEYS_UNKNOWN` | the gateway does not name its sponsor's keys (`accumulate.sponsor_key_hashes` of `GET /v1/chains`), so that cannot be checked |
 | `KERNEL_CONTROL_SIGNERS_MISSING` | fewer control keys can sign now than the threshold; the control book signs its own set-up |
