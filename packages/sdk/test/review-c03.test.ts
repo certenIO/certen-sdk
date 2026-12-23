@@ -1,4 +1,4 @@
-// Review 1 of C03 (state/vr/evidence/C03/REVIEW-1.md): the reviewer's probes S0-S4, kept as they were written, and the cases of the fixes.
+// Review 1 of C03: the reviewer's probes S0-S4, kept as they were written, and the cases of the fixes.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterEach, expect, it } from 'vitest';

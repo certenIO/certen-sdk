@@ -1,10 +1,10 @@
 {
  "format": "certen-mn4-fixtures/1",
  "sources": {
-  "zkevmn-xvec.json": "written by Go: midnight-attestor 83ab446 (vr/t32-names, T-32) pkg/zkevmn, `go test ./pkg/zkevmn/` with a recorder around Verify and xvec_export_test.go (throwaway worktree, not committed there), ZKEVMN_XVEC_OUT; the 480 vectors of the 1cc1943 recording are unchanged (12 now carry the name of TestHeaderRuleNames, the first test to call them), one more (header:WrongStatement) and 13 names",
+  "zkevmn-xvec.json": "written by Go: midnight-attestor 83ab446 pkg/zkevmn, `go test ./pkg/zkevmn/` with a recorder around Verify and an export test (both kept in the midnight-attestor repository), ZKEVMN_XVEC_OUT; the 480 vectors of the 1cc1943 recording are unchanged (12 now carry the name of TestHeaderRuleNames, the first test to call them), one more (header:WrongStatement) and 13 names",
   "mnjubjub-vectors.json": "independant_validator e9256841 pkg/crypto/mnjubjub/testdata/vectors.json (@midnight-ntwrk/compact-runtime 0.21.0), unchanged",
-  "first-midnight-payment/": "runbooks/2026-12-validator-retirement/state/vr/evidence/C12/first-midnight-payment, unchanged (files named by SHA-256)",
-  "zkevmn-xvec-review1.json": "written by Go the same way, `go test ./pkg/zkevmn/ -run TestXvecReview1` with tools/mn/xvec_review1_test.go.txt beside xvec_export_test.go: the vectors review 1 of M4 asked for"
+  "first-midnight-payment/": "the first Midnight payment (public chain data), unchanged (files named by SHA-256)",
+  "zkevmn-xvec-review1.json": "written by Go the same way, `go test ./pkg/zkevmn/ -run TestXvecReview1` with the review-1 export test (kept in the midnight-attestor repository): the vectors review 1 of M4 asked for"
  },
  "sha256": {
   "zkevmn-xvec.json": "38512c40bd858690270a9dd12342f1e5174d65fde838664385128cf6a7d70f8d",

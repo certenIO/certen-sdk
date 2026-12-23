@@ -1,6 +1,6 @@
 /**
  * The Go-written cross-vectors of the Midnight entry module (test/fixtures/mn/zkevmn-xvec.json, written by midnight-attestor pkg/zkevmn at
- * 1cc1943 with a recorder around Verify: every Verify call of its own tests, plus the vectors of xvec_export_test.go) and the checker
+ * 1cc1943 with a recorder around Verify: every Verify call of its own tests, plus the vectors of an export test kept in the midnight-attestor repository) and the checker
  * seams they name, ported from the Go tests: the rebinding hook (hook_test.go), intentOnly and acceptAll (names_test.go), and the real
  * checkers. The Go hook and the real checker are memoised by input, as Go's memo is: the checkers are deterministic.
  */
@@ -24,7 +24,7 @@ export interface XVec {
 const fixtures = new URL('../fixtures/mn/', import.meta.url);
 export const XVEC_RAW = readFileSync(new URL('zkevmn-xvec.json', fixtures));
 export const XVEC = JSON.parse(XVEC_RAW.toString('utf8')) as { format: string; source: string; names: string[]; vectors: XVec[]; canon: { bytes: string; ok: boolean }[]; blobs: Record<string, string> };
-/** The vectors review 1 asked for, Go-written the same way (xvec_review1_test.go.txt). */
+/** The vectors review 1 asked for, Go-written the same way (by a test kept in the midnight-attestor repository). */
 export const XVEC_REVIEW1 = JSON.parse(readFileSync(new URL('zkevmn-xvec-review1.json', fixtures), 'utf8')) as { format: string; vectors: XVec[]; blobs: Record<string, string> };
 export const fixture = (name: string): Buffer => readFileSync(new URL(name, fixtures));
 

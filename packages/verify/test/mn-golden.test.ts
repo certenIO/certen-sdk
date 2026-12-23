@@ -1,6 +1,6 @@
 /**
- * The live golden: the first real Midnight payment's write-back entry, its release and its seven header bundles (state/vr/evidence/C12/
- * first-midnight-payment, files named by SHA-256), checked offline with this package's own Groth16 checkers and nothing else. Go's
+ * The live golden: the first real Midnight payment's write-back entry, its release and its seven header bundles
+ * (files named by SHA-256), checked offline with this package's own Groth16 checkers and nothing else. Go's
  * pkg/zkevmn.Verify answers authorization verified (headers:bundle, kernel_state unverifiable) and execution attested with power 4 of
  * threshold 3 (zkevmn-check.go.txt); a one-byte flip in the middle of the entry is refused `entry`.
  */

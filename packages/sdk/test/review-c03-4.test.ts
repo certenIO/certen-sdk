@@ -1,4 +1,4 @@
-// Review 3 of C03 (state/vr/evidence/C03/REVIEW-3.md): an order the gateway would refuse is known before anything is signed, and a control book with
+// Review 3 of C03: an order the gateway would refuse is known before anything is signed, and a control book with
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // a second page is not taken (fault F9).
 import { afterEach, expect, it } from 'vitest';

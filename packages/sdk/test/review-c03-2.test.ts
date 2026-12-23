@@ -1,4 +1,4 @@
-// Review 2 of C03 (state/vr/evidence/C03/REVIEW-2.md): the reviewer's probes P2 and P3, and tests for the planted faults M13 and M5 that survived.
+// Review 2 of C03: the reviewer's probes P2 and P3, and tests for the planted faults M13 and M5 that survived.
 import { afterEach, expect, it } from 'vitest';
 import { separateKernelControl, setupKernelAccounts, type CertenClient } from '../src/index.js';
 import { pageOf } from '../src/kernel/node.js';
