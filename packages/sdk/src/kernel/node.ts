@@ -1,11 +1,9 @@
 /** Reads accounts, key books and key pages from an Accumulate node, not from the gateway: what is signed next depends on them. */
 import { keyHashesOf } from '../key-page.js';
-import type { ControlPage, Signers } from './control.js';
+import { KERNEL_ACCOUNT_LIMITS, KERNEL_TOO_MANY_KEYS, type ControlPage, type Signers } from './control.js';
 import { kernelFail } from './wire.js';
 
 export const KERNEL_ACCOUNT_UNREADABLE = 'KERNEL_ACCOUNT_UNREADABLE';
-const MAX_BOOKS = 32;
-const MAX_PAGES = 100;
 const lower = (u: unknown): string => String(u ?? '').toLowerCase().replace(/\/+$/, '');
 
 export interface AccumulateAccount {
@@ -99,7 +97,11 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
       if (book?.type !== 'keyBook') return bad(`${url} is not a key book that can be read`);
       const count = Number(book.pageCount);
       if (!Number.isInteger(count) || count < 1) return bad(`${url} does not say how many pages it has`);
-      if (out.books.size > MAX_BOOKS || out.pages.length + count > MAX_PAGES) return bad(`more key books or pages can sign than can be checked (${url})`);
+      // One side alone past the limits the gateway checks for both accounts together: the same refusal as kernelLimitProblem, before anything is signed.
+      if (out.books.size > KERNEL_ACCOUNT_LIMITS.books || out.pages.length + count > KERNEL_ACCOUNT_LIMITS.pages) {
+        const over = out.books.size > KERNEL_ACCOUNT_LIMITS.books ? `more than ${KERNEL_ACCOUNT_LIMITS.books} key books` : `more than ${KERNEL_ACCOUNT_LIMITS.pages} key pages`;
+        return kernelFail(KERNEL_TOO_MANY_KEYS, `The account can be signed for by ${over} (reached at ${url}), more than CERTEN checks, so the kernel order would be refused (too_many_keys). Use fewer books, pages or keys.`);
+      }
       todo.push(...(book.authorities ?? []).map((a) => lower(a.url)).filter((u) => u !== ''));
       for (let n = 1; n <= count; n++) {
         const p = await account(`${url}/${n}`);
