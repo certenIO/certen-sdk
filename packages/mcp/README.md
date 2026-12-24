@@ -121,7 +121,7 @@ answer for an opt-in chain is told apart: not listed at all is `unknown_chain`, 
 | `certen_execute_wait` | Poll to a terminal state — **takes minutes**. |
 | `certen_readiness` | **Can this identity, on this chain, act right now?** One call: ordered checks, a `fix` in words for each, never `ready` over an `unknown`. |
 | `certen_kernel_setup_plan` | **What a kernel account's set-up will have signed**, by which key page, and whether its two key books keep the rules. Public keys only. |
-| `certen_payment_evidence_verify` | **Whether the evidence of a payment from a kernel account holds**, checked here, leg by leg, and whether each leg ran. |
+| `certen_payment_evidence_verify` | **Whether the evidence of a payment from a kernel account holds**, checked here, leg by leg, and whether each leg ran. With `file`, one downloaded evidence file, offline. |
 | `certen_receipt` | **What happened to this intent?** One call: the ids to keep, the proof verified here layer by layer, and what of the effect is established. |
 | `certen_chain_balance` | **The native balance of ANY EVM address** on a chain, through the gateway's own node. `"0"` is a real read; an unreadable balance is an error, never a zero. |
 | `certen_identity_readiness` | **Facts about an identity in one read**: key on its key page, credits, optionally one chain's account and balance, the organization's spendable balance. Facts only, never "ready". |

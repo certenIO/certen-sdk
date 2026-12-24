@@ -1,3 +1,4 @@
+import { readFileSync, statSync } from 'node:fs';
 import { EXPOSURE_WINDOW_STATEMENT, openRejectVote } from '@certen.io/sdk';
 import { CertenError, CertenSigningDataError, intentOutcome, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
 import type { CertenClient, WebhookDeliveryStatus } from '@certen.io/sdk';
@@ -120,6 +121,17 @@ function s(args: Record<string, unknown>, key: string): string {
   const v = args[key];
   if (typeof v !== 'string' || v.length === 0) throw new Error(`missing required string: ${key}`);
   return v;
+}
+
+const MAX_EVIDENCE_FILE = 64 * 1024 * 1024;
+/** The bytes of a plain file on this machine. A path to another machine is refused before it is opened, as every address is that a model could name; no error says what a file holds. */
+function localFile(path: string): Uint8Array {
+  const unreadable = (why: string) => new CertenError(`The evidence file cannot be read: ${why}.`, 0, 'EVIDENCE_FILE_UNREADABLE');
+  if (/^[\\/]{2}/.test(path) || /^[a-z][a-z0-9+.-]+:/i.test(path)) throw unreadable('it has to be a path on the machine of this server');
+  const at = statSync(path, { throwIfNoEntry: false });
+  if (!at?.isFile()) throw unreadable('there is no such file');
+  if (at.size > MAX_EVIDENCE_FILE) throw unreadable('it is larger than any evidence file');
+  try { return readFileSync(path); } catch { throw unreadable('this server may not open it'); }
 }
 
 function optS(args: Record<string, unknown>, key: string): string | undefined {
@@ -798,7 +810,7 @@ const READ_TOOLS: ToolDef[] = [
       + 'asking the gateway is not independent verification. To close the outcome layer, fetch the block header of the execution chain '
       + 'yourself and pass it as header. A proof SHARE link is opened only if it is on this server\'s own gateway or on an origin its operator '
       + 'listed in CERTEN_SHARE_ORIGINS; a link anywhere else is refused (SHARE_ORIGIN_NOT_ALLOWED) before any request, and a bare cps_ token '
-      + 'is this gateway\'s.',
+      + 'is this gateway\'s. A downloaded evidence file of a payment from a kernel account goes to certen_payment_evidence_verify.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -872,11 +884,13 @@ const READ_TOOLS: ToolDef[] = [
       + 'no_evidence: none is there yet. outcome is null whenever a leg is not established: never report such a leg as paid. An EVM leg rests on the blocks that its evidence names: a block '
       + 'the file does not prove final counts only when you pass its hash in trustedBlocks, read from a node of your own. This server asks no node you name. On Midnight the outcome is the signed word '
       + 'of CERTEN\'s attestors (basis `attestors`), and counts only against the release you name in midnightRelease. Compare tx_hash with your own record of what was agreed. '
-      + 'A share link is opened only on this server\'s gateway or an origin its operator allows.',
+      + 'A share link is opened only on this server\'s gateway or an origin its operator allows. An evidence file that the person downloaded (from the web app, a link or the gateway) is checked with '
+      + '`file`, its path on the machine of this server: nobody is asked then, the answer is about the one leg of the file, and a file about another transaction than `target` is failed.',
     inputSchema: {
       type: 'object',
       properties: {
-        target: str('An intent id, an Accumulate transaction hash (64 hex), or a share link to the evidence of a payment'),
+        target: str('An intent id, an Accumulate transaction hash (64 hex), or a share link to the evidence of a payment. With `file`: the transaction hash of the payment you ask about'),
+        file: str('The path of one downloaded evidence file on the machine of this server. It is checked offline, from its own bytes'),
         trustedBlocks: {
           type: 'array',
           description: 'Blocks you vouch for, with hashes from a node of your own, never from the evidence itself',
@@ -888,12 +902,17 @@ const READ_TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
     run: async (c, a, env = process.env) => {
-      const { kernelPaymentOf, loadPaymentEvidence, sharedEvidenceOf, verifyPaymentEvidence } = await import('@certen.io/sdk/verify');
+      const { kernelPaymentOf, loadPaymentEvidence, paymentVerdictOfFile, sharedEvidenceOf, verifyEvidenceFile, verifyPaymentEvidence } = await import('@certen.io/sdk/verify');
       const target = s(a, 'target');
       const none = () => new CertenError('This is no payment of yours from a kernel account. For a proof, use certen_proof_verify.', 0, 'NOT_A_KERNEL_PAYMENT');
       const blocks = (a.trustedBlocks ?? []) as { chainId: string; hash: `0x${string}` }[];
       if (!Array.isArray(blocks) || blocks.some((b) => !/^[1-9]\d*$/.test(String(b?.chainId)) || !/^0x[0-9a-f]{64}$/.test(String(b?.hash)))) {
         throw new CertenError('trustedBlocks takes { chainId, hash }: a decimal chain id and 0x with 64 small hex digits.', 0, 'INVALID_ARGUMENT');
+      }
+      if (a.file !== undefined) {
+        if (!/^(0x)?[0-9a-f]{64}$/i.test(target)) throw new CertenError('With file, target is the Accumulate transaction hash of the payment you ask about (64 hex).', 0, 'INVALID_ARGUMENT');
+        if (a.midnightRelease !== undefined) throw new CertenError('midnightRelease is not for a file: the evidence of a leg on Midnight is several files. Use its share link.', 0, 'INVALID_ARGUMENT');
+        return paymentVerdictOfFile(await verifyEvidenceFile(localFile(s(a, 'file')), { payment: target, trustedBlocks: blocks }));
       }
       let src;
       if (/^https?:\/\//i.test(target) || /^cps_/.test(target)) {

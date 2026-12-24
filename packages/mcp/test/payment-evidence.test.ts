@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { startWorld, type AgentWorld } from './agent-world.js';
 import { serve } from './agent-world.js';
@@ -50,5 +51,32 @@ describe('certen_payment_evidence_verify', () => {
     const w = await startWorld();
     worlds.push(w);
     expect((await w.call('certen_payment_evidence_verify', { target: 'x' })).body.error.code).toBe('NOT_A_KERNEL_PAYMENT');
+  });
+
+  describe('with a downloaded file', () => {
+    const path = fileURLToPath(new URL('../../verify/test/fixtures/zk/bases/executed-7c69d584.json', import.meta.url));
+    /** A gateway that must not be asked. */
+    const nobody = { url: 'http://127.0.0.1:1', client: new Proxy({}, { get: () => { throw new Error('the gateway was asked'); } }) as CertenClient };
+    it('checks it here, for the payment asked about only', async () => {
+      expect(await call(nobody, { target: TX, file: path, trustedBlocks })).toMatchObject({ overall: 'verified', tx_hash: TX, legs: [{ outcome: 'executed', state: 'verified' }] });
+      expect(await call(nobody, { target: TX, file: path })).toMatchObject({ overall: 'partial', legs: [{ outcome: null }] });
+      const other = await call(nobody, { target: 'ab'.repeat(32), file: path, trustedBlocks });
+      expect(other).toMatchObject({ overall: 'failed', legs: [{ outcome: null, state: 'failed', reason: expect.stringContaining('other_payment') }] });
+      expect(other.legs[0].target_tx).toBeNull();
+    });
+    it('needs the payment, a file of this machine, and a file of this kind', async () => {
+      const not = (args: object, code: string) => expect(call(nobody, { target: TX, file: path, ...args }), JSON.stringify(args)).rejects.toMatchObject({ code });
+      await not({ target: ID }, 'INVALID_ARGUMENT');
+      await not({ midnightRelease: 'ab'.repeat(32) }, 'INVALID_ARGUMENT');
+      for (const file of ['//host/share/x.json', String.raw`\\host\share\x.json`, 'https://host.example/x.json', 'file:///x.json']) await expect(call(nobody, { target: TX, file })).rejects.toMatchObject({ code: 'EVIDENCE_FILE_UNREADABLE', message: expect.stringContaining('machine of this server') });
+      await not({ file: `${path}.nothing` }, 'EVIDENCE_FILE_UNREADABLE');
+      await not({ file: fileURLToPath(new URL('../package.json', import.meta.url)) }, 'EVIDENCE_FILE_UNKNOWN');
+    });
+    it('is served with its output schema', async () => {
+      const w = await startWorld();
+      worlds.push(w);
+      const r = await w.call('certen_payment_evidence_verify', { target: TX, file: path, trustedBlocks });
+      expect(JSON.stringify(r)).toContain('"overall":"verified"');
+    });
   });
 });
