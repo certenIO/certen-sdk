@@ -116,6 +116,10 @@ export function registerInitCommands(program: Command): void {
       }
 
       const client = new CertenClient({ apiKey, baseUrl: apiUrl });
+      // Where only a kernel account can pay there is nothing to link, and asking to would be refused: `setup` opens the account. A registry that
+      // cannot be read changes nothing here; the gateway answers for itself below.
+      const served = await client.chains.list().then((r) => r.chains, () => []);
+      const link = chains.filter((c) => served.find((x) => x.id === c)?.kernel?.required !== true);
 
       // ── 2. Signing key ────────────────────────────────────────────────────────────────────────
       const existing = listKeys();
@@ -179,12 +183,12 @@ export function registerInitCommands(program: Command): void {
         const name = opts.name ?? (opts.yes ? suggestedName() : await askLine('  3. Identity     name', suggestedName()));
         const signer = await resolveSigner(keyName);
 
-        say(`  3. Identity     creating "${name}" on ${chains.join(', ')}...`);
+        say(`  3. Identity     creating "${name}" on ${link.length > 0 ? link.join(', ') : 'Accumulate'}...`);
         const created = await client.identity.create({
           name,
           publicKey: signer.publicKey,
           publicKeyHash: signer.publicKeyHash,
-          chains,
+          chains: link,
         });
 
         const id = created.id;
@@ -323,6 +327,7 @@ export function registerInitCommands(program: Command): void {
       // `init` stays exactly as it was (it exits 0 once its steps are done, ready or not), so the way on is the command that finishes the job: `setup`
       // skips everything already satisfied, saves the identity, key and chain as your defaults, and says plainly whether you can send yet. After it,
       // `send` needs only an amount, an asset and a recipient.
+      if (link.length < chains.length) human('  This gateway takes payments from kernel accounts only. `certen setup` opens yours. It needs a second key book: make two keys first (`certen keys generate --name control-1`).');
       human('  Done. Your next command:');
       human('');
       human('    certen setup                                   # checks the rest, saves your defaults, says when you are ready');

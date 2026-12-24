@@ -1,0 +1,99 @@
+/**
+ * The door to src/zk: the verdict on one evidence file of zkev/1 (spec/ZKEV1.md). It needs no network, no server and no key of CERTEN. What the caller has to
+ * know for himself is in the options: which blocks he trusts, when the file has no finality proof for them.
+ */
+import { hex, sha256, type Hex } from './bytes.js';
+import { RISC0_KEY_DIGEST, SP1_VERIFIER_HASH } from './groth16/index.js';
+import { builtInFinality } from './finality.js';
+import { canonical } from './json.js';
+import { checkReleaseList } from './release.js';
+import { RELEASE_LIST_TEXT } from './release-list.js';
+import { verifyZkev, type Options, type Verdict } from './run.js';
+
+export interface ZkevOptions {
+  /** Blocks that you vouch for, with hashes from a source of your own. A block that the file proves final needs none. */
+  trustedBlocks?: Options['trustedBlocks'];
+  /** What has to hold for `verified`, beyond the outcome. Ask for `proven` before you pay, ship or book on the strength of an intent. */
+  require?: Options['require'];
+  /** Segment files beside the evidence. */
+  segments?: readonly Uint8Array[];
+  /** Another release list than the one in this verifier. Throws a RangeError if it is none. */
+  releaseList?: unknown;
+}
+export interface ZkevAnswer extends Verdict {
+  release: { id: string; sha256: Hex; source: 'embedded' | 'caller' } | null;
+  releaseList: { readAt: string; sha256: Hex };
+  verifyingKeys: { risc0: Hex; sp1: Hex };
+  /** The file cannot show yet who approved. */
+  approvers: 'not_shown';
+  /** Sentences for people. The first says what is proven, and no more. */
+  summary: string[];
+}
+
+const KEYS = { risc0: hex(RISC0_KEY_DIGEST), sp1: SP1_VERIFIER_HASH as Hex };
+
+/** Who that consensus is today, where it is not many. */
+export const CONSENSUS: Readonly<Record<string, string>> = {
+  2017: ' Adiri is a test network that one operator runs, so it is the word of that operator.',
+  84532: ' For Base Sepolia that is the word of its one sequencer, until Ethereum Sepolia has the block (levels 2 and 3).',
+  421614: ' For Arbitrum Sepolia that is the word of its one sequencer, until Ethereum Sepolia has the block (levels 2 and 3).',
+};
+
+/** The words for the consensus of this chain, if it is not many. */
+export const consensusOf = (chain: string | undefined): string => CONSENSUS[String(chain)] ?? '';
+
+/** Whether a parsed file says that it is one of ours. It may still be refused. */
+export const isZkev = (v: unknown): boolean => {
+  const format = (v as { format?: unknown } | null | undefined)?.format;
+  return typeof format === 'string' && format.startsWith('zkev');
+};
+
+/** The first sentence. It claims no more than what is proven. */
+function headline({ actionKey: k, outcome: o }: Verdict): string {
+  const where = `account ${k!.kernel}, chain ${k!.chainId}`;
+  const end = o!.status === 'executed' ? `ran on ${where}.` : `did not run on ${where}, and can no longer run (${o!.reason}).`;
+  if (o!.authorization === 'proven_on_chain') return `Leg ${k!.legIndex} of Accumulate transaction ${k!.txHash} ${end}`;
+  return `NOT SHOWN: that anyone signed transaction ${k!.txHash}, or that Accumulate holds it. Leg ${k!.legIndex} of the file's transaction with this hash ${end}`;
+}
+
+export function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseList']): string[] {
+  if (v.verdict === 'refused') return [`Refused: ${v.reason}. ${v.detail}`];
+  const notShown: Record<string, string> = {
+    accumulate_not_proven: 'That Accumulate holds this transaction, or that anyone signed it. What the account did does not depend on it.',
+    finality_not_judged: 'Whether a finality proof in the file holds: this verifier has no module, no rule or no pins for it. It was not counted.',
+    leg_time_unproven: 'The time at which Accumulate took the leg. It is only stated.',
+    release_list_older_than_block: `Whether a newer release list refuses this. The one used here was read at ${list.readAt}, before the deciding block.`,
+    verifier_not_in_release: 'Who let this leg pass, or could have. A verifier of the account is not in the release list.',
+  };
+  const trust: Record<string, string> = {
+    accumulate_consensus: "Accumulate's own validators, for what is on Accumulate.",
+    release_list: `The release list ${own ? 'in this verifier' : 'that you gave'}, ${list.sha256}, read at ${list.readAt}: the addresses, programs and checkpoints ${own ? 'in it' : 'in it are only as good as your source for them'}. A newer list may refuse what this one accepts.`,
+    target_chain_consensus: `The target chain's consensus.${consensusOf(v.actionKey?.chainId)}`,
+    proof_systems: `That nobody can forge a proof of both SP1 and RISC Zero: their Groth16 circuits, the setups behind them and the curve BN254. That the two programs in the release list do what their specification says. That the two verifying keys built into this verifier are the right ones: SP1 ${KEYS.sp1}, RISC Zero ${KEYS.risc0}. Both proofs are checked here with the same curve code and the same SHA-256, so a mistake there would count for both.`,
+    block_from_caller: 'You gave the hash of one or more blocks. This answer is only as good as your source for them.',
+    checked_by_contract: "What the contracts checked when the leg ran is not checked again here: that the leg ran once only, and that the account's verifier accepted it. Which other verifiers the account accepts is not shown.",
+    kernel_other_verifiers: 'The account also accepts a verifier that is not in the release list. That party can move it too.',
+    proof_checked_by_contract: 'The zero-knowledge proof of the intent is not in a form that can be checked here. The anchor contract checked it.',
+  };
+  const said = v.verdict === 'verified' ? [headline(v), `Deciding block: ${v.outcome!.block.number}.`] : [`Not established: ${v.reason}. ${v.detail}`];
+  if (v.effects?.verdict === 'no_effect_declared') said.push('The leg declares no effect, so none was checked: what its calls did inside other contracts is not shown.');
+  return [
+    ...said,
+    'Not shown: who approved. The file carries no signature of a key holder.',
+    ...v.notShown.map((x) => `Not shown: ${notShown[x]}`),
+    ...v.trust.map((x) => `Trusted: ${trust[x]}`),
+    ...v.finality.map((x) => `Trusted: for block ${v.blocks.find((b) => b.hash === x.block)!.number} being final (level ${x.level}): ${x.restsOn}.`),
+  ];
+}
+
+/** Judges one file of zkev/1. Throws only when there is no answer: a release list that is none, an unknown requirement, or a fault in this program. */
+export async function verifyZkevFile(raw: Uint8Array, options: ZkevOptions = {}): Promise<ZkevAnswer> {
+  const own = options.releaseList === undefined;
+  const list = checkReleaseList(own ? JSON.parse(RELEASE_LIST_TEXT) : options.releaseList);
+  const { trustedBlocks, require, segments = [] } = options;
+  const v = verifyZkev(raw, list, { trustedBlocks, require, segments: new Map(segments.map((b) => [sha256(b), b])), finality: await builtInFinality() });
+  const releaseList = { readAt: list.readAt, sha256: sha256(canonical(list)) };
+  return {
+    ...v, release: v.release && { ...v.release, source: own ? 'embedded' : 'caller' }, releaseList, verifyingKeys: KEYS, approvers: 'not_shown', summary: summaryOf(v, own, releaseList),
+  };
+}

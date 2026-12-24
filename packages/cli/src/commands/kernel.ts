@@ -1,11 +1,16 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { Command } from 'commander';
 import {
-  CertenError, buildKernelIntent, kernelEvmReaderFromRpc, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
+  CertenClient, CertenError, chainInfo, openKernelAccounts, separateKernelControl, buildKernelIntent, kernelEvmReaderFromRpc, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
   type BuildKernelIntentParams, type KernelReleaseList, type KernelReviewContext, type KernelReviewFinding,
 } from '@certen.io/sdk';
 import { printOutput, human, isJsonMode } from '../output.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
+import { getApiKey, getApiUrl } from '../config.js';
+import { assertChain } from '../chains.js';
+import { resolveSigner } from '../signer.js';
+import { commandPrompter } from '../prompt.js';
+import { controlParams, withControlOptions, type ControlFlags } from '../control-keys.js';
 
 /**
  * `certen kernel`: kernel intents, version 1 (certen-contracts kernel-spec, launch/INTENT_WIRE.md).
@@ -13,10 +18,22 @@ import { CliError, UsageError, EXIT } from '../errors.js';
  *   kernel build --spec <file> --rpc <chainId>=<url> ...   build the WriteData from calls or verifier ops, review it, print both
  *   kernel review <intent.json>                            review an intent (as `build` wrote it, or {account, items, header})
  *
- * Neither signs nor sends. `build` reads each kernel's code and `epoch()` from the node named for its chain (the only network it touches);
+ *   kernel accounts                                        the kernel accounts this organization pays for
+ *   kernel create <identity> --chain --sign-with --control-sign-with --control-key
+ *                                                          control key book, data accounts, first entries, contract and payer, in one command
+ *   kernel separate-control <identity> --sign-with ...     give the control account of an account set up earlier a key book of its own
+ *   kernel register --chain --kernel --key-page --sign-with    start paying for one: signs the gateway's text after checking it word for word
+ *
+ * `build` and `review` neither sign nor send. `build` reads each kernel's code and `epoch()` from the node named for its chain (the only network it touches);
  * `review` reads nothing. Both exit 1 when any finding refuses, and `build` then writes no intent. No release list is published yet:
  * pass one with --release (kernel-spec release/LAUNCH_SETS.md shape), or a control intent is refused and a payment warned.
  */
+
+function minutesOf(text: string): number {
+  const minutes = Number(text);
+  if (!(minutes > 0 && minutes <= 1440)) throw new UsageError('--timeout takes minutes, at most 1440', 'INVALID_ARGUMENT');
+  return minutes;
+}
 
 function readJson(path: string, what: string): unknown {
   let text: string;
@@ -49,30 +66,120 @@ function collect(value: string, previous: string[] = []): string[] {
   return [...previous, value];
 }
 
+async function getClient(): Promise<CertenClient> {
+  return new CertenClient({ apiKey: await getApiKey(), baseUrl: getApiUrl() });
+}
+
 export function registerKernelCommands(program: Command): void {
   const kernel = program
     .command('kernel')
-    .description('Kernel intents (V1): build and review the WriteData a kernel account receives. Signs and sends nothing.');
+    .description('Kernel intents (V1): build and review the WriteData a kernel account receives, and the accounts your organization pays for.');
+
+  kernel
+    .command('accounts')
+    .description('The kernel accounts your organization pays for')
+    .action(async () => { printOutput((await (await getClient()).kernelAccounts.list()) as unknown as Record<string, unknown>); });
+
+  withControlOptions(kernel
+    .command('create')
+    .description('Create kernel accounts for an identity: its two key books and data accounts, the contract on each chain, and who pays. Repeat it after a stop')
+    .argument('<identity>', 'The identity id')
+    .requiredOption('--chain <chain>', 'A chain, e.g. base-sepolia; repeat for more', collect, [])
+    .requiredOption('--sign-with <key>', 'Local key on the identity\'s key page')
+    .option('--account <name>', 'Data account for payments', 'kernel')
+    .option('--control <name>', 'Data account for changes of verifiers', 'control')
+    .option('--also-sign-with <key>', 'A further local key of the identity\'s key page, when that needs more than one; repeat for more', collect, [])
+    .option('--no-register', 'Do not ask that your organization pays for them')
+    .option('--timeout <minutes>', 'How long to wait for each block and for the contracts', '30'))
+    .action(async (id: string, opts: ControlFlags & { chain: string[]; signWith: string; account: string; control: string; register: boolean; timeout: string }) => {
+      const chains = opts.chain.map((c) => assertChain(c, '--chain'));
+      const minutes = minutesOf(opts.timeout);
+      const client = await getClient();
+      const signer = await resolveSigner(opts.signWith);
+      const done = await openKernelAccounts(client, {
+        identityId: id, chains, signer, ...await controlParams(opts), account: opts.account, control: opts.control, register: opts.register, timeoutMs: minutes * 60_000,
+        onStep: (t) => { if (!isJsonMode()) human(`  ${t}`); },
+      });
+      const open = done.filter((k) => k.state !== 'deployed');
+      if (open.length > 0) {
+        throw new CliError(`not deployed yet: ${open.map((k) => `${k.chain} (${k.reason ?? k.state})`).join(', ')}. The same command goes on from here.`,
+          'KERNELS_INCOMPLETE', EXIT.FAILED, false, { identity_id: id, kernels: done });
+      }
+      printOutput({ kernels: done });
+    });
+
+  withControlOptions(kernel
+    .command('separate-control')
+    .description('Give the control account of a kernel account a key book of its own, when it still obeys the one that pays. Repeat it after a stop')
+    .argument('<identity>', 'The identity id')
+    .requiredOption('--sign-with <key>', 'Local key on the identity\'s key page')
+    .option('--also-sign-with <key>', 'A further local key of that page, when it needs more than one; repeat for more', collect, [])
+    .option('--account <name>', 'Data account for payments', 'kernel')
+    .option('--control <name>', 'Data account for changes of verifiers', 'control')
+    .option('--timeout <minutes>', 'How long to wait for the blocks', '30'))
+    .action(async (id: string, opts: ControlFlags & { signWith: string; account: string; control: string; timeout: string }) => {
+      const minutes = minutesOf(opts.timeout);
+      const client = await getClient();
+      const identity = await client.identity.get(id, { include: [] });
+      if (!identity.key_page_url) throw new CliError(`${identity.adi_url} has no key page yet`, 'IDENTITY_CANNOT_SIGN', EXIT.FAILED);
+      const done = await separateKernelControl(client, {
+        identity: identity.adi_url.toLowerCase(), page: identity.key_page_url.toLowerCase(), principal: opts.account, control: opts.control,
+        signer: await resolveSigner(opts.signWith), ...await controlParams(opts), timeoutMs: minutes * 60_000, onStep: (t) => { if (!isJsonMode()) human(`  ${t}`); },
+      });
+      printOutput(done as unknown as Record<string, unknown>);
+    });
+
+  kernel
+    .command('register')
+    .description('Start paying for a kernel account: proofs and gas of its payments are then charged to your organization')
+    .requiredOption('--chain <chain>', 'The chain the account is on, e.g. base-sepolia')
+    .requiredOption('--kernel <address>', 'The kernel account')
+    .option('--principal <url>', 'Its data account for payments; needed on a Midnight network')
+    .option('--control <url>', 'Its data account for changes of attestors; needed on a Midnight network')
+    .requiredOption('--key-page <url>', 'The page your key is on, e.g. acc://org.acme/book/1')
+    .requiredOption('--sign-with <key>', 'Local key that may write the account\'s data account')
+    .option('--yes', 'Say yes to the question in advance (asked at a terminal). The check of the text is never skipped')
+    .action(async (opts: { chain: string; kernel: string; keyPage: string; signWith: string; principal?: string; control?: string; yes?: boolean }) => {
+      const { chainId, family } = chainInfo(assertChain(opts.chain, '--chain'))!;
+      const digits = family === 'midnight' ? 64 : 40;
+      if (!new RegExp(`^0x[0-9a-fA-F]{${digits}}$`).test(opts.kernel)) throw new UsageError(`--kernel takes an address: 0x and ${digits} hex digits`, 'INVALID_ARGUMENT');
+      if (family === 'midnight' && !(opts.principal && opts.control)) throw new UsageError('On a Midnight network --principal and --control are needed: a kernel there holds only the hashes of its data accounts', 'INVALID_ARGUMENT');
+      const client = await getClient();
+      const signer = await resolveSigner(opts.signWith);
+      const prompter = commandPrompter();
+      const done = await client.kernelAccounts.register({
+        chainId, kernel: opts.kernel, keyPage: opts.keyPage, ...(opts.principal ? { principal: opts.principal } : {}), ...(opts.control ? { control: opts.control } : {}), publicKey: signer.publicKey, sign: (h) => signer.sign(h),
+        beforeSign: async (text) => {
+          human(text.split('\n').map((l) => `  ${l}`).join('\n'));
+          return opts.yes || isJsonMode() || !prompter.interactive ? true : prompter.confirm('Sign this?', false);
+        },
+      });
+      printOutput(done as unknown as Record<string, unknown>);
+    });
 
   kernel
     .command('build')
     .description('Build a kernel intent from a spec file, review it, and print the findings and the intent')
-    .requiredOption('--spec <file>', 'JSON: { principalOrControlUrl, legs: [{ chainId, kernel, calls | ops, ... }], writeToState?, notBefore?, notAfter? }')
+    .requiredOption('--spec <file>', 'JSON: { principalOrControlUrl, legs: [{ chainId, kernel, calls | ops | payment | change, ... }], writeToState?, notBefore?, notAfter? }')
     .option('--rpc <chainId=url>', 'A node you trust for one chain, read for each kernel\'s code and epoch(); repeat per chain', collect, [])
+    .option('--midnight-indexer <chainId=url>', 'A Midnight indexer you trust for one network, read for each kernel\'s state; repeat per network', collect, [])
+    .option('--midnight-node <chainId=url>', 'A Midnight node you trust: the indexer must have the node\'s blocks', collect, [])
     .option('--release <file>', 'The release list (per chain: verifiers {address, codeHash, name}; kernelCreationHash)')
     .option('--context <file>', 'Review context JSON (currentVerifiers, pendingControlIntents, authorities, kernelHasCode)')
     .option('--out <file>', 'Also write the intent JSON to this file')
-    .action(async (opts: { spec: string; rpc: string[]; release?: string; context?: string; out?: string }) => {
-      const spec = readJson(opts.spec, 'spec') as Omit<BuildKernelIntentParams, 'evm'>;
-      const rpcs: Record<string, string> = {};
-      for (const r of opts.rpc) {
+    .action(async (opts: { spec: string; rpc: string[]; midnightIndexer: string[]; midnightNode: string[]; release?: string; context?: string; out?: string }) => {
+      const spec = readJson(opts.spec, 'spec') as Omit<BuildKernelIntentParams, 'evm' | 'midnight'>;
+      const urls = (given: string[], flag: string): Record<string, string> => Object.fromEntries(given.map((r) => {
         const m = /^(\d+)=(.+)$/.exec(r);
-        if (!m) throw new UsageError('--rpc takes <chainId>=<url>', 'INVALID_ARGUMENT');
-        rpcs[String(BigInt(m[1]!))] = m[2]!;
-      }
+        if (!m) throw new UsageError(`${flag} takes <chainId>=<url>`, 'INVALID_ARGUMENT');
+        return [String(BigInt(m[1]!)), m[2]!];
+      }));
+      const rpcs = urls(opts.rpc, '--rpc');
+      const nodes = urls(opts.midnightNode, '--midnight-node');
+      const midnight = Object.fromEntries(Object.entries(urls(opts.midnightIndexer, '--midnight-indexer')).map(([id, indexer]) => [id, { indexer, ...(nodes[id] ? { node: nodes[id] } : {}) }]));
       let intent;
       try {
-        intent = await buildKernelIntent({ ...spec, evm: kernelEvmReaderFromRpc(rpcs) });
+        intent = await buildKernelIntent({ ...spec, evm: kernelEvmReaderFromRpc(rpcs), midnight: kernelMidnightReader(midnight) });
       } catch (e) {
         if (e instanceof CertenError) throw new CliError(e.message, e.code, EXIT.FAILED, false, e.details as Record<string, unknown> | undefined);
         throw e;

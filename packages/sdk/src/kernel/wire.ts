@@ -80,6 +80,7 @@ export const KERNEL_ERROR_CODES = {
   payload: 'KERNEL_PAYLOAD_INVALID',
   header: 'KERNEL_HEADER_FORBIDDEN',
   notDeployed: 'KERNEL_NOT_DEPLOYED',
+  notGenuine: 'KERNEL_NOT_GENUINE',
   window: 'KERNEL_WINDOW_INVALID',
   epoch: 'KERNEL_EPOCH_UNREADABLE',
   build: 'KERNEL_BUILD_INVALID',

@@ -56,7 +56,7 @@ export async function runIdentityReadinessTool(client: CertenClient, args: Recor
 
 /** An estimate of what an intent would cost and whether it would be admitted. Creates, charges and signs nothing. */
 export async function runIntentQuoteTool(client: CertenClient, args: Record<string, unknown>, env: Env): Promise<TransactionQuoteResponse> {
-  onlyKnown('certen_intent_quote', 'arguments', args, ['intent', 'proof_class'], 'The estimate is the gateway\'s; there is no node to name.');
+  onlyKnown('certen_intent_quote', 'arguments', args, ['intent', 'proof_class', 'execution'], 'The estimate is the gateway\'s; there is no node to name.');
   if (!isRecord(args.intent)) {
     throw refuse(`intent must be the object you would pass to certen_transaction_open ({fromChain,toChain,amount,...} or {adiUrl,legs:[...]}), got ${show(args.intent)}. Nothing was sent.`, 'INVALID_INTENT');
   }
@@ -67,9 +67,10 @@ export async function runIntentQuoteTool(client: CertenClient, args: Record<stri
     }
     proofClass = args.proof_class;
   }
+  if (given(args.execution) && args.execution !== 'kernel') throw refuse(`execution must be "kernel" or left out, got ${show(args.execution)}. Nothing was sent.`, 'INVALID_EXECUTION');
   // The same rule as certen_transaction_open: an estimate for a chain this server would refuse to open on is an estimate of something that cannot happen here.
   await assertIntentChains(client, args.intent, env);
-  return client.transaction.quote({ intent: args.intent as unknown as TransactionQuoteParams['intent'], proofClass });
+  return client.transaction.quote({ intent: args.intent as unknown as TransactionQuoteParams['intent'], proofClass, ...(args.execution === 'kernel' ? { execution: 'kernel' as const } : {}) });
 }
 
 // ── the two that spend the platform's funds ───────────────────────────────────────────────────────────────────

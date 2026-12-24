@@ -164,6 +164,7 @@ async function contextChecks(args: {
   let configuredChains: string[] | undefined;
   try { configuredChains = enabledChains(); } catch { configuredChains = undefined; }
   const r = await client.readiness({
+    execution: 'auto',
     identityId, chain: ctx.chain.value, keyHash: key.keyHash, scope: 'context', configuredChains, registry,
   });
   return localizeReadiness(r.checks, { chain: ctx.chain.value, identityId, portalUrl: getPortalUrl(), keyName: ctx.key?.value }).map(asDoctorCheck);

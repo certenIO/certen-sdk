@@ -1,5 +1,30 @@
 # Changelog — @certen.io/proof-verify
 
+## Unreleased — evidence files of kernel accounts (`zkev/1`), and the program `certen-verify`
+
+### Added
+- `verifyZkevFile(bytes, options)` judges an evidence file of format `zkev/1` (`spec/ZKEV1.md`): both zero-knowledge proofs (SP1 and RISC Zero), the
+  kernel's address and release, the run on the target chain or the proof that the leg can never run, and the finality of the blocks. No network.
+- `certen-verify FILE` does the same on a command line, for these files and for proof v2 documents and bundles. Exit 0 verified, 1 refused,
+  2 not established, 3 no answer, 4 outcome verified but nobody showed that the intent was signed.
+  A proof v2 document whose walk throws a named state (a signature, a role, a fold that does not hold) is refused with that state, as in Go; a document
+  without its bundle's execution, or with page chains not captured, is not established (exit 2). Only a bundle with its document and execution verifies.
+- `isZkev` tells the two kinds of file apart.
+- `verifyMidnightEntry(entry, releaseFile, options)` judges the write-back entry of a Midnight payment (`certen-exec-result/1`, module `mn`) offline, with
+  the verdicts and refusal names of the Go reference (midnight-attestor `pkg/zkevmn`): the authorization from both proofs and header bundles, the
+  execution as attested by a threshold of the release's attestors. `MIDNIGHT_ENTRY_REFUSALS` lists the names of the
+  Go module's own list, in its order, the thirteen light-client `header:` rules included. An option the function does not have is refused as `options:unknown`.
+- `verifySigningData` matches a `create_key_book` operation: the ADI as principal, exactly the book and the first key asked for, and no authority besides.
+
+Known limits: the file does not show who approved (`approvers` is `not_shown`). An effect declaration cannot be read yet and gives `effects_format`.
+
+### Changed
+- The built-in finality pins extend the Sepolia sync-committee ledger from the root pin (period 1378) to period 1445, one entry per period, each
+  committee proven by the signatures of the one before it (VR-F50). Sepolia finality, and the L1 finality under Base Sepolia and Arbitrum
+  Sepolia, is judged again for blocks after 2026-12-18T09:31Z (until the end of period 1509, 2027-03-04T15:04Z, without a further extension). `PINS_SHA256`
+  is now `ffa70d97...e976` (was `9f4fc10f...d1cf`, which this file extends: the root and every other value are unchanged). Upkeep is one command,
+  `npm run pins:extend-sepolia` (`tools/finality-pins/README.md`).
+
 ## 0.6.0 — shielded Midnight transfers: component 5 verified, and a shielded leg checked before signing (unreleased; tag verify-v0.6.0 publishes it)
 
 New exported API, so a minor release. Phase B of the Midnight executor: a version 2 CERTEN account pays a shielded coin of a shielded token to

@@ -1,0 +1,29 @@
+{
+  "set": "eth_sepolia_f50",
+  "recorded_utc": "2026-12-21T03:01:36.279Z",
+  "recorded_by": "tools/finality-pins/record-young-block.mjs",
+  "sources": {
+    "beacon": "lodestar-sepolia.chainsafe.io",
+    "rpc": "ethereum-sepolia-rpc.publicnode.com"
+  },
+  "pins_sha256": "07e70b53951e785f1a928bd3d21efe7b4521c7e17e35541b88f9bdfad712c2ff",
+  "anchor_period": 1445,
+  "links": 0,
+  "final_update": {
+    "attested_slot": 11840704,
+    "finalized_slot": 11840639,
+    "signature_slot": 11840705,
+    "signature_period": 1445,
+    "participants": 485
+  },
+  "leg": {
+    "number": "12380241",
+    "hash": "0x63424d8d3adfb14296ed86e35046e7afca1e0f9708454c1062e7b278aaf1dca5",
+    "timestamp_utc": "2026-12-21T02:47:36.000Z"
+  },
+  "files": {
+    "evidence.bin": "2cfc0a31142c87370671efc0a8453953df3686f19bb1bd923a7aaca6c4e5c732",
+    "final_update.ssz": "a05e5aa7b97cf7d02682b2fdfb9bebad939258c1d8d935d1c78da84fa72f6aa7",
+    "leg.json": "7e140805941b1ff831f6af2868cc433716912e0644f9b9b6f45a2597a0152961"
+  }
+}

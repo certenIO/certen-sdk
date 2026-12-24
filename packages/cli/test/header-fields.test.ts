@@ -11,6 +11,7 @@ import { collect, parseAuthorityFlags, parseExpiresIn, withOutcomeFields } from 
 import { UsageError, EXIT } from '../src/errors.js';
 import { emitFailure, resetOutput, setJsonMode } from '../src/output.js';
 import { honestIntent } from '../../sdk/test/helpers/honest-gateway.js';
+import { honestKernel } from '../../sdk/test/helpers/honest-kernel.js';
 import { CertenError } from '@certen.io/sdk';
 
 /**
@@ -217,6 +218,43 @@ describe('certen call --authority / --expires-in', () => {
     expect(r.stdout).toContain('--authority <acc-url>');
     expect(r.stdout).toContain('--expires-in <duration>');
     expect(r.stdout).toContain('HEADER_AUTHORITY_NOT_EXECUTABLE');
+  });
+});
+
+describe('certen tx create --sign-with', () => {
+  const TX = ['--json', 'tx', 'create', '--identity', ID, '--to-chain', 'ethereum-sepolia', '--to', `0x${'22'.repeat(20)}`, '--amount', '0.001', '--sign-with', 'dev', '--no-wait', '--force'];
+
+  it('--expires-in: one deadline, also when the gateway takes more than a second to answer', async () => {
+    const stub = await stubGateway({ 'POST /v1/transaction': (res) => void setTimeout(async () => { const b = opens(stub)[0].body; const h = await honestIntent({ ...b, intent: { adiUrl: 'acc://fictional-customer.acme', ...b.intent } }); json(res, h.status, h.body); }, 1500) });
+    try {
+      const r = await certen([...TX, '--expires-in', '1h'], stub.url, { withKey: 'dev' });
+      expect(r.code, r.stdout + r.stderr).toBe(0);
+      expect(stub.seen.filter((e) => e.path.endsWith('/signature'))).toHaveLength(1);
+    } finally { await stub.close(); }
+  });
+
+  it('--execution kernel: a leg in whole units, no abstract account asked for, checked and signed', async () => {
+    const stub = await stubGateway({ 'POST /v1/transaction': async (res) => { const h = await honestKernel(opens(stub)[0].body, { adi: 'acc://fictional-customer.acme' }); json(res, h.status, h.body); } });
+    try {
+      const r = await certen([...TX, '--execution', 'kernel'], stub.url, { withKey: 'dev' });
+      expect(r.code, r.stdout + r.stderr).toBe(0);
+      expect(opens(stub)[0].body).toMatchObject({ execution: 'kernel', intent: { legs: [{ chain: 'ethereum-sepolia', amount: '0.001' }] } });
+      expect(opens(stub)[0].body.intent.legs[0]).not.toHaveProperty('fromAddress');
+      expect(stub.seen.filter((e) => e.path.endsWith('/signature'))).toHaveLength(1);
+    } finally { await stub.close(); }
+  });
+
+  it('--execution kernel: another recipient in the entry is not signed', async () => {
+    const stub = await stubGateway({ 'POST /v1/transaction': async (res) => {
+      const h = await honestKernel(opens(stub)[0].body, { adi: 'acc://fictional-customer.acme', change: (p) => { p.legs[0]!.calls![0]!.target = `0x${'dd'.repeat(20)}`; } });
+      json(res, h.status, h.body);
+    } });
+    try {
+      const r = await certen([...TX, '--execution', 'kernel'], stub.url, { withKey: 'dev' });
+      expect(r.code).not.toBe(0);
+      expect(envelope(r.stdout).error.code).toBe('SIGNING_DATA_MISMATCH');
+      expect(stub.seen.filter((e) => e.path.endsWith('/signature'))).toHaveLength(0);
+    } finally { await stub.close(); }
   });
 });
 

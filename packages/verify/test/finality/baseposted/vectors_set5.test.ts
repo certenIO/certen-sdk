@@ -9,7 +9,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { BasePostedKind } from '../../../src/proof-v2/finality/baseposted/index.js';
-import { PINS_SHA256, embeddedPinsBytes, parsePinsOverride } from '../../../src/proof-v2/finality/pins.js';
+import { PINS_SHA256, embeddedPins, embeddedPinsBytes, loadPins, parsePinsOverride } from '../../../src/proof-v2/finality/pins.js';
+import { embeddedLedgerLinks, extendPins, nonLedgerEqual } from '../../../src/proof-v2/finality/ledger.js';
 import { applySplice, bytesOfHex, canonicalOutcome, expectedOf, readPins, read as readSet1, loadCase as loadSet1Case, sha256Hex, type Case } from './vectorset.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -54,9 +55,14 @@ describe('finality_base_posted5 identity', () => {
     walk(DIR, '');
     expect(onDisk.sort()).toEqual([...Object.keys(manifest.files), '.gitattributes', 'MANIFEST.sha256', 'manifest.json'].sort());
   });
-  it('was judged under the pins this verifier embeds, and pins/main.json carries its base_sepolia section in value', () => {
+  it('was judged under the pins this verifier embeds before VR-F50, which the embedded pins only extend, and pins/main.json carries its base_sepolia section in value', () => {
     expect(manifest.pins_sha256_embedded).toBe(GO_PINS_SHA256);
-    expect(PINS_SHA256).toBe(GO_PINS_SHA256);
+    // VR-F50 appended Sepolia ledger entries (1379..1445) to those pins and changed nothing else: the embedded file extends the recorded one
+    const recorded = readFileSync(join(here, '..', '..', 'fixtures', 'finality', 'pins_published_9f4fc10f', 'finality-pins.json'));
+    const base = loadPins(recorded, Uint8Array.from(Buffer.from(GO_PINS_SHA256, 'hex')));
+    expect(PINS_SHA256).not.toBe(GO_PINS_SHA256);
+    expect(nonLedgerEqual(recorded, embeddedPinsBytes())).toBe(true);
+    expect(extendPins(base, embeddedPinsBytes(), embeddedLedgerLinks()).ethSepolia!.anchors.length).toBe(embeddedPins().ethSepolia!.anchors.length);
     const emb = JSON.parse(Buffer.from(embeddedPinsBytes()).toString('utf8')) as { base_sepolia: Record<string, unknown> };
     const set = JSON.parse(rd('pins/main.json').toString('utf8')) as { base_sepolia: Record<string, unknown> };
     expect(set.base_sepolia).toEqual(emb.base_sepolia);

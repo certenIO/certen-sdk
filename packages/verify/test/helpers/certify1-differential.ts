@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { applyPatches, numberText, type Patch } from './s3-mutations.js';
 import { judgeCertify, judgeCertifyText, PINS, read, sha256hex, type CertJudged } from './certify1.js';
 import type { ReportSummary } from './s3.js';
+import { quickOf } from './quick.js';
 
 /**
  * The Go-judged differential of the anchored certify form (RB9-F5-5): mutations of the 46 certify1 vectors, each a list of patches applied to a
@@ -197,7 +198,7 @@ export function defineDifferential(index: number, total: number): void {
 
   }
   describe('certify1 differential: every mutation reaches the verdict Go gave it', () => {
-    const mine = corpus.mutations.filter((_, i) => i % total === index);
+    const mine = quickOf(corpus.mutations).filter((_, i) => i % total === index);
     for (let c = 0; c < mine.length; ) {
       let chars = 0;
       let end = c;

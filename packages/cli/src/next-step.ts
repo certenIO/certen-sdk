@@ -131,6 +131,8 @@ const USAGE_CODES = [
   // index, URL, payload or window, a kernel the --rpc node says has no code or whose epoch it cannot read), and the review refusing the intent
   // (its findings are printed with it). Each is fixed in the files or flags the command took, and its help says what they hold.
   'KERNEL_FILE_UNREADABLE', ...Object.values(KERNEL_ERROR_CODES),
+  // `kernel create | separate-control`: signers that are not control keys or too few of them, a control book that holds other keys, a sponsor key.
+  'KERNEL_CONTROL_SIGNERS_MISSING', 'KERNEL_CONTROL_BOOK_DIFFERS', 'KERNEL_SPONSOR_KEY', 'KERNEL_SPONSOR_KEYS_UNKNOWN', 'KERNEL_SETUP_WAITING',
 ] as const;
 
 const STEPS: Record<string, Step> = {
@@ -197,6 +199,11 @@ const STEPS: Record<string, Step> = {
   NOT_READY: 'certen status',
   NOT_CONFIRMED: 'certen status',
   DOCTOR_CHECKS_FAILED: 'certen status',
+  KERNEL_CONTROL_KEYS_MISSING: 'certen keys generate --name control-1',
+  KERNEL_CONTROL_KEYS_TOO_FEW: 'certen keys generate --name control-2',
+  KERNEL_CONTROL_KEY_SHARED: 'certen keys generate --name control-1',
+  KERNEL_CONTROL_BOOK_SHARED: 'certen kernel separate-control --help',
+  KERNELS_INCOMPLETE: (c) => `certen kernel create ${uuidArg(c.details.identity_id)} --chain <chain> --sign-with <key> --control-sign-with <key> --control-key <key>`,
   NO_ABSTRACT_ACCOUNT: 'certen identity link-chain <id> --chain <chain>',
   CHAIN_NOT_LINKED: 'certen identity link-chain <id> --chain <chain>',
   ABSTRACT_ACCOUNT_UNFUNDED: (c) => `certen gas --chain ${chainOf(c.details)} --wait`,

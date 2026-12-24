@@ -2,7 +2,7 @@ import { EXPOSURE_WINDOW_STATEMENT, openRejectVote } from '@certen.io/sdk';
 import { CertenError, CertenSigningDataError, intentOutcome, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
 import type { CertenClient, WebhookDeliveryStatus } from '@certen.io/sdk';
 import { assertChainUsable, assertIntentChains, enabledChainReport } from './chains.js';
-import { runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
+import { runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
 import { withDestinationNote, withDestinationNotes } from './destination.js';
 import {
   runChainBalanceTool, runCreditsTopupTool, runGasDripTool, runIdentityReadinessTool, runIntentQuoteTool,
@@ -891,6 +891,33 @@ const READ_TOOLS: ToolDef[] = [
     run: (c, a, env = process.env) => runReadinessTool(c, a, env),
   },
   {
+    name: 'certen_kernel_setup_plan',
+    tier: 'read',
+    mutates: false,
+    endpoint: 'GET /v1/chains',
+    description:
+      'What setting up a kernel account will have signed, in order and by which key page, checked against Accumulate before anybody signs. A kernel account needs TWO key books: the '
+      + 'identity\'s own pays, and a second one, with other keys, holds the control account. Whoever can pay must not be able to take the account, and nobody can rescue it when its '
+      + 'control keys are lost. So this refuses by name: no control keys (`KERNEL_CONTROL_KEYS_MISSING`; there is no default, ask the person), fewer than threshold + 1 '
+      + '(`KERNEL_CONTROL_KEYS_TOO_FEW`), a key or book that also pays (`KERNEL_CONTROL_KEY_SHARED`, `KERNEL_CONTROL_BOOK_SHARED`), a key of CERTEN\'s sponsor (`KERNEL_SPONSOR_KEY`). '
+      + 'Takes PUBLIC keys only. Creates and signs nothing: the holder of the keys runs `certen kernel create` or openKernelAccounts().',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        identity: str('The identity, e.g. acc://harbor.acme'),
+        keyPage: str('The key page that pays, e.g. acc://harbor.acme/book/1'),
+        controlKeys: { type: 'array', items: { type: 'string' }, description: 'PUBLIC keys (64 hex digits) for the control key book: at least one more than must sign, kept in different places, none of them on the paying book. Ask the person for them.' },
+        controlThreshold: num('How many control keys must sign (default 1)'),
+        controlBook: str('Name of the control key book (default control-book)'),
+        account: str('Name of the data account for payments (default kernel)'),
+        control: str('Name of the data account for control (default control)'),
+      },
+      required: ['identity', 'keyPage'],
+      additionalProperties: false,
+    },
+    run: (c, a, env = process.env) => runKernelSetupPlan(c, a, env),
+  },
+  {
     name: 'certen_receipt',
     tier: 'read',
     mutates: false,
@@ -1021,6 +1048,13 @@ const READ_TOOLS: ToolDef[] = [
           description:
             'The intent you would pass to certen_transaction_open: either a native transfer ({fromChain,toChain,amount,fromAddress,toAddress,tokenSymbol}) '
             + 'or a multi-leg/contract-call intent ({adiUrl,legs:[...]}). Amounts are base units as STRINGS. Every chain it names must be one this server enables.',
+        },
+        execution: {
+          type: 'string',
+          enum: ['kernel'],
+          description:
+            'OPTIONAL. `kernel`: price a payment that runs from the identity\'s kernel account. State it as `legs` (amounts in WHOLE units, e.g. "0.5"; a call\'s value in wei); '
+            + 'the legs of one chain run together or not at all, each chain on its own. Omit for the usual way.',
         },
         proof_class: {
           type: 'string',
@@ -1335,6 +1369,16 @@ const WRITE_TOOLS: ToolDef[] = [
           + '(the gateway minimum is 60 s; 90 s leaves room for request latency). If signatures '
           + 'are still missing when it passes, the intent ends failed with reason_code "expired" and nothing executes.',
         ),
+        execution: {
+          type: 'string',
+          enum: ['kernel'],
+          description:
+            'OPTIONAL. `kernel`: the payment runs from the identity\'s kernel account. State it as `legs` (amounts in WHOLE units, e.g. "0.5"; a call\'s value in wei); '
+            + 'the legs of one chain run together or not at all, each chain on its own unless the intent asks for an order: `executionMode` `sequential` '
+            + '(or `rollbackPolicy` `stop`) runs the chains one after the other in the order of the legs, held back after one that cannot run; with '
+            + '`rollbackPolicy` `continue_on_failure` the later ones run all the same. The order is signed (the header\'s metadata) and is SERVICED, not '
+            + 'enforced: a third party who proves a later leg himself can run it early. The signing check names it in words. Omit for the usual way.',
+        },
         idempotencyKey: str('Idempotency key. One is generated if omitted — do not omit it on a retry.'),
         confirm: CONFIRM,
       },
@@ -1345,6 +1389,7 @@ const WRITE_TOOLS: ToolDef[] = [
       await assertIntentChains(c, a.intent);
       const created = await c.transaction.create({
         identityId: s(a, 'identityId'),
+        execution: optS(a, 'execution'),
         intent: a.intent as never,
         // Pass through only when it is the object the endpoint expects; an array here is the caller
         // misreading the field, and forwarding it just produces a confusing 400.
@@ -1370,6 +1415,7 @@ const WRITE_TOOLS: ToolDef[] = [
           signerKeyPage: optS(a, 'signerKeyPage'),
           additionalAuthorities: a.additionalAuthorities as string[] | undefined,
           expiresAt: optS(a, 'expiresAt'),
+          ...(a.execution === 'kernel' ? { execution: 'kernel' as const } : {}),
         });
       });
       return { ...withDestinationNote(created as unknown as Record<string, unknown>), ...signing };

@@ -1,0 +1,18 @@
+{
+  "about": "T-40: the gateway's limits on what can sign for a kernel account's two accounts together (api-gateway account-facts.ts MAX_BOOKS 32, MAX_PAGES 100, MAX_KEYS 1000: distinct keys plus distinct delegates of each page). The same file is in both repositories; each case gives the books of each side as [pages, keysPerPage] and what both must say. Optional: a fourth number per side, delegates on each page, each to one of that side's own books (so no book is added); 'shared', books that both accounts reach, counted once.",
+  "cases": [
+    { "name": "16 + 16 books: the limit", "pays": [16, 1, 1], "control": [16, 1, 1], "within": true },
+    { "name": "17 + 16 books", "pays": [17, 1, 1], "control": [16, 1, 1], "within": false },
+    { "name": "20 + 20 books: each under the old per-account cap", "pays": [20, 1, 1], "control": [20, 1, 1], "within": false },
+    { "name": "100 pages", "pays": [10, 5, 1], "control": [10, 5, 1], "within": true },
+    { "name": "101 pages", "pays": [10, 5, 1], "control": [1, 51, 1], "within": false },
+    { "name": "1000 keys", "pays": [1, 1, 500], "control": [1, 1, 500], "within": true },
+    { "name": "1001 keys", "pays": [1, 1, 500], "control": [1, 1, 501], "within": false },
+    { "name": "1000 keys with delegates", "pays": [4, 1, 247, 2], "control": [1, 1, 4], "within": true },
+    { "name": "1001 keys with delegates", "pays": [4, 1, 247, 2], "control": [1, 1, 5], "within": false },
+    { "name": "32 books, ten of them reached by both", "shared": [10, 1, 1], "pays": [11, 1, 1], "control": [11, 1, 1], "within": true },
+    { "name": "33 books, ten of them reached by both", "shared": [10, 1, 1], "pays": [11, 1, 1], "control": [12, 1, 1], "within": false },
+    { "name": "100 pages, sixty of them reached by both", "shared": [1, 60, 1], "pays": [1, 20, 1], "control": [1, 20, 1], "within": true },
+    { "name": "101 pages, sixty of them reached by both", "shared": [1, 60, 1], "pays": [1, 20, 1], "control": [1, 21, 1], "within": false }
+  ]
+}

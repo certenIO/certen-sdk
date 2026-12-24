@@ -66,7 +66,8 @@ export function nativeAssetFor(chain: string, asset: string, amount: string, to:
  * has none), so neither does this. The test that pins it runs a real send against the fake gateway and compares the intent it submitted with the one
  * quoted (everything but the per-call id and time), so a change in one cannot leave the other behind.
  */
-export function transferIntent(p: { adiUrl: string; chain: string; fromAddress: string; toAddress: string; amount: string }): TransactionIntent {
+export function transferIntent(p: { adiUrl: string; chain: string; fromAddress: string; toAddress: string; amount: string; execution?: 'kernel' }): TransactionIntent {
+  if (p.execution === 'kernel') return { legs: [{ chain: p.chain, fromAddress: p.fromAddress, toAddress: p.toAddress, amount: p.amount }] };
   return {
     adiUrl: p.adiUrl,
     id: randomUUID(),
@@ -86,9 +87,9 @@ export function estimateClient(apiKey: string, baseUrl: string): CertenClient {
 }
 
 /** Ask for the estimate. Never throws: whatever goes wrong is "unavailable", with a reason a person can read. */
-export async function fetchEstimate(client: CertenClient, intent: TransactionIntent, proofClass?: 'on_demand' | 'on_cadence'): Promise<Estimate> {
+export async function fetchEstimate(client: CertenClient, intent: TransactionIntent, proofClass?: 'on_demand' | 'on_cadence', execution?: 'kernel'): Promise<Estimate> {
   try {
-    const quote = await client.transaction.quote({ intent, ...(proofClass ? { proofClass } : {}) });
+    const quote = await client.transaction.quote({ intent, ...(proofClass ? { proofClass } : {}), ...(execution ? { execution } : {}) });
     // Only the gateway's own statement that this is an estimate is taken as one: a body that does not say so is not shown as a figure.
     if (!quote || typeof quote !== 'object' || quote.estimate !== true) {
       return { state: 'unavailable', code: 'ESTIMATE_UNREADABLE', reason: 'the gateway answered, but not with an estimate' };

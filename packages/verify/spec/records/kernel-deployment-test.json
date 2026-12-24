@@ -1,0 +1,8 @@
+{
+ "kernel": "0xe20a4be293248f0348871e2da4fe8dcacc6074f9",
+ "principal": "acc://zklc-kt-79009d.acme/kernel",
+ "control": "acc://zklc-kt-79009d.acme/control",
+ "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+ "salt": "0x7258fb9fac159f816ef043e833642f119262517aa0b00f18c0ea1cc347496194",
+ "chains": {"84532": {"tx": "0x4b2f9a7e8132a1fa33a2954395c46e2ac6bd954904cfee6f60ed1005652a687b", "runtimeHash": "0x2bcca7f4fd32e2cf1f2c7103a9e53a22c97b894e1df7c38bbce97ab5f64fa005", "providers": ["base-sepolia-rpc.publicnode.com", "base-sepolia.gateway.tenderly.co"]}}
+}

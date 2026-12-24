@@ -1,0 +1,53 @@
+{
+ "name": "testnet-v4-bvn2",
+ "statementVersion": 4,
+ "stepStatementVersion": 3,
+ "create2Proxy": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
+ "addresses": {
+  "SP1Verifier": "0xc537f988C62816e27d4c5D7e058CAb7446BA3d5d",
+  "RiscZeroGroth16Verifier": "0x9f22B21D826308b5e2dC23226f2917a3b7e9D268",
+  "AccumulateLightClient": "0xf0FE40fbD75E7A5dCE1e15a92c64Cc77C6d8c6fe",
+  "CertenAnchorZK": "0x6AeE8303cd3041dBE8Ed04453ae9F8f6b87c9122",
+  "KernelAdapter": "0x19422a523fc37D5e95bfDEc21909959981414A7F"
+ },
+ "allowedExecutorVersions": [
+  9
+ ],
+ "requiredFlags": 17,
+ "programIds": {
+  "stepA": "0x004f0f882726500933f1703c40457506dd20a809d1f930f0eb0f53a41ef253d5",
+  "stepB": "0x8ee8d395229e13d8c66a57556ef6a4dc1caffef5168e545aa4179927887de8ba",
+  "intentA": "0x00ca8d6a0c4a55c6b7c84f810f65fd00602cf50b9cc6d02812c26b49f6edd2d1",
+  "intentB": "0xb822ead1f0f46d02a0764b09b1168e36c76e2c97e6b9bd445bdabc57a850e244"
+ },
+ "chains": {
+  "84532": {
+   "deployTx": {
+    "CertenAnchorZK": "0x5f8a13d2be2cac014ae8cff8f0daeb9553cce1fcf0228b242db4cf172bda7e0f",
+    "KernelAdapter": "0x57c069558b5d9fc7e83837c849b74f295091de084216a4e6ad3dc5fa7082a076"
+   },
+   "name": "Base Sepolia"
+  },
+  "421614": {
+   "deployTx": {
+    "CertenAnchorZK": "0x9881b4123f018c789477624aeb991d36544ce26e2ad7405c25273befc702dd72",
+    "KernelAdapter": "0x5720be823c2244cadbee50053b6f24970bb16fb506a6375fe7b09255583b9b18"
+   },
+   "name": "Arbitrum Sepolia"
+  },
+  "11155111": {
+   "deployTx": {
+    "CertenAnchorZK": "0x6d152663ec6628eab4841b05ec7e91f098c5346f36d997126a60468c0426bbb2",
+    "KernelAdapter": "0xc6b4503cd14dab3198d39a15cfccc79610f86944d470d60d2026fb79b39554b9"
+   },
+   "name": "Ethereum Sepolia"
+  },
+  "2017": {
+   "deployTx": {
+    "CertenAnchorZK": "0xb77bb49241c9ef48ae1c2f65c239e151c2db370ff296862fc5c915a1115f5c8d",
+    "KernelAdapter": "0x4ed05093ccbff34967489dfebda228ca3dd5396b71a8bc0f9f57a7dde201dfe1"
+   },
+   "name": "Telcoin Adiri"
+  }
+ }
+}

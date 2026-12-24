@@ -115,6 +115,8 @@ export interface Identity {
   error_message?: string | null;
   credit_balance: number;
   chain_accounts: ChainAccount[];
+  /** Kernel accounts ordered for this identity. No address before a contract is there and checked. */
+  kernels?: IdentityKernel[];
   created_at: string;
 }
 
@@ -265,7 +267,18 @@ export interface TransactionLeg {
   [k: string]: unknown;
 }
 
+/**
+ * How an intent runs. `kernel`: as one entry in the data account of a kernel account, which your key signs. A chain's legs run together or not
+ * at all, each chain on its own. The accounts must be deployed, and registered with `POST /v1/kernel-accounts` for CERTEN to run the payment.
+ */
+export type TransactionExecution = 'kernel';
+
+/** What a kernel payment says about itself beside the signing data. A warning never stops it. */
+export interface KernelPaymentWarning { code: string; message: string }
+
 export interface CreateTransactionParams {
+  /** Omit for the usual way. A kernel payment states its transfers as `legs`, in whole units. */
+  execution?: TransactionExecution;
   identityId: string;
   /** REQUIRED by the API. */
   intent: TransactionIntent;
@@ -497,6 +510,14 @@ export interface CreateTransactionResponse {
   proof_id?: string | null;
   /** True when this is an idempotent replay echoing the original intent. */
   idempotent?: boolean;
+  /** `kernel` for a kernel payment; the members below come with it. */
+  execution?: TransactionExecution | (string & {});
+  /** Kernel payment: the data account that is written. */
+  account?: string;
+  /** Kernel payment: one entry for each chain. For showing only; what is signed is read from the entry itself. */
+  kernel_legs?: Array<Record<string, unknown>>;
+  warnings?: KernelPaymentWarning[];
+  expires_at?: string | null;
 }
 
 /**
@@ -568,8 +589,12 @@ export interface ListTransactionsResponse {
 /** Response to `POST /v1/transaction/{id}/signature`. */
 export interface SubmitSignatureResponse {
   intent_id: string;
+  /** Kernel payment: `queued` when other writes to the same account go first. It is sent by itself; do not open it again. */
   status: string;
   tx_hash?: string;
+  /** With `queued`: how many writes go first. */
+  writes_before?: number;
+  reason?: string;
 }
 
 export interface SubmitSignatureParams {
@@ -590,7 +615,8 @@ export interface ListTransactionsParams {
  * `operations` is an array so several changes are authorized together — removing a compromised seat and
  * adding its replacement is one quorum, not two. Three KINDS exist and cannot be mixed in one request:
  * key-page (`add_key`, `remove_key`, `set_threshold`, `add_delegate`, `remove_delegate`), authority
- * (`add_authority`, `remove_authority`), and `create_key_page`.
+ * (`add_authority`, `remove_authority`), and `create_key_page`. `create_key_book` (`book_url`, `public_key_hash`) comes alone, as do
+ * `create_data_account` (`account_url`, and `authority_url` for another book of the identity) and `write_data`.
  */
 export interface GovernanceParams {
   /** The ADI, e.g. `acc://panel.acme` — NOT a uuid. */
@@ -1604,13 +1630,19 @@ export interface ChainEntry {
   nativeDecimals?: number;
   /** Typical seconds per block, when the gateway publishes it. */
   blockSeconds?: number;
+  /** Kernel accounts on this chain: for identities on which partitions, and whether a new payment must come from one. */
+  kernel?: { partitions: string[]; required?: boolean };
   [key: string]: unknown;
 }
 
 export interface ChainsListResponse {
   version: string;
   last_updated: string;
-  accumulate: { network: string; environment: string; api: string; explorer: string };
+  accumulate: {
+    network: string; environment: string; api: string; explorer: string;
+    /** SHA-256 of the keys CERTEN makes new identities with. No kernel account may be signed for by one of them. */
+    sponsor_key_hashes?: string[];
+  };
   count: number;
   chains: ChainEntry[];
 }
@@ -1809,6 +1841,8 @@ export interface TransactionQuoteParams {
   intent: TransactionIntent;
   /** `on_demand` or `on_cadence`. Omitted, it is priced as unclassified, as admission does. */
   proofClass?: 'on_demand' | 'on_cadence';
+  /** `kernel`: the price of a kernel payment, one charge for each chain. */
+  execution?: TransactionExecution;
 }
 
 /**
@@ -1921,4 +1955,44 @@ export interface ChainDripResponse {
   symbol: string | null;
   explorer_url: string | null;
   note: string;
+}
+
+/** A kernel account of an identity on one chain. */
+/** A file of a Midnight kernel payment's evidence: its SHA-256 and where it is served. */
+export interface EvidenceFileRef { sha256: string; url: string }
+/** `GET /v1/transaction/{id}/evidence`: for each Midnight leg with evidence, the files its check needs. */
+export interface TransactionEvidence {
+  intent_id: string;
+  legs: { leg_index: number; chain_id: number; entry: EvidenceFileRef; release: EvidenceFileRef; bundles: (EvidenceFileRef & { name: string })[] }[];
+}
+
+/** `POST /v1/identity/{id}/kernels/check`: the order would be taken now (`can_order`), or there is one (its state). Nothing was held or written. */
+export interface KernelOrderCheck {
+  chain: string;
+  chain_id: number;
+  partition: string;
+  state: 'can_order' | IdentityKernel['state'];
+  /** Unix seconds of the newest header of the light client the kernel would trust; null where attestors sign. */
+  light_client_head: number | null;
+  /** It must stay younger than this, or the order is refused. */
+  light_client_max_age_s: number;
+}
+
+export interface IdentityKernel {
+  chain: string;
+  chain_id: number;
+  /** `ordered`: to be deployed. `confirming`: deployed, not yet checked. `failed`: order it again. */
+  state: 'ordered' | 'confirming' | 'deployed' | 'failed';
+  /** The data account whose entries the kernel executes. */
+  account: string;
+  /** The data account whose entries change its verifiers. */
+  control: string;
+  /** Only when `deployed`. */
+  address?: string;
+  reason?: string;
+  tx_hash?: string;
+  /** On a Midnight network: who says what became of a payment ("3 of CERTEN's 4 Midnight attestors, one operator"). No contract checks a proof there. */
+  attested_by?: string;
+  /** On a Midnight network, once `deployed`: how the owner fills the account from their own wallet. CERTEN does not deposit for anybody. */
+  deposit?: { network: string; address: string; circuit: string; shielded_circuit: string; how: string };
 }

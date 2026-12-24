@@ -1,5 +1,36 @@
 # Changelog — @certen.io/sdk
 
+## Unreleased: the control account of a kernel account gets a key book of its own
+
+Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_hashes`; with an older one the set-up stops by name.
+
+### Changed
+- What can sign for the payment account and the control account together is limited as the gateway limits it: 32 key books, 100 key pages and
+  1000 keys and delegates (`KERNEL_ACCOUNT_LIMITS`, `kernelLimitProblem`). Past them the set-up stops before anything is signed with
+  `KERNEL_TOO_MANY_KEYS`, where the kernel order was refused after signing. One account alone past 32 books or 100 pages now also stops with
+  `KERNEL_TOO_MANY_KEYS`; before, it stopped with `KERNEL_ACCOUNT_UNREADABLE`.
+- `setupKernelAccounts` and `openKernelAccounts` make a second key book for the control account and need `controlKeys` (public keys, at least
+  threshold + 1) and `controlSigners` for it. There is no default: without them they stop with `KERNEL_CONTROL_KEYS_MISSING`. Before, both data
+  accounts obeyed the identity's one key book, so whoever could pay could also take the kernel account.
+- One key book, a common key, a sponsor key or a book without a spare key is refused by name before anything is signed.
+- `openKernelAccounts` writes the first entry of both accounts before it orders the contract, as the gateway asks.
+- The control rules are the gateway's: each page entry is one vote (a key and a book in one entry count once), every single lost key is tried, a page
+  barred by its `transactionBlacklist` from `updateKeyPage` or `updateAccountAuth` is no control, disabled authorities are counted, and a page needs the
+  larger of its accept and response thresholds. `kernelSetupSteps` holds a control book that is there to the same checks as the set-up.
+- `client.identity.checkKernel()` (`POST /v1/identity/{id}/kernels/check`) asks whether a kernel order would be taken now; `openKernelAccounts`
+  asks it for every chain before anything is signed and refuses by the gateway's code. Needs a gateway with that route. A check that could not
+  decide a rule (KERNEL_CHAIN_UNREADABLE, ACCOUNT_UNREADABLE) is said as "cannot be ordered yet", naming the rules.
+- Every refusal comes before the first signature: `separateKernelControl` judges the books that will stay on the control account before it signs,
+  and the warm-up (also in `openKernelAccounts`, before the set-up) settles who writes each first entry before it writes one.
+- An account that exists and inherits is refused as before; one whose control account obeys the paying book is refused with `KERNEL_CONTROL_BOOK_SHARED`.
+
+### Added
+- `separateKernelControl` gives the control account of an account set up earlier its own key book, and `warmUpKernelAccounts` writes the first entries
+  that are missing. `kernelSetupSteps` says beforehand what will be signed, and by which key page.
+- `moreSigners` for a payment page that needs several signatures.
+- The webhook events `kernel_account.at_risk` and `kernel_account.well`.
+- `KERNEL_ACCOUNT_RULES`, `KernelAccountRule` and `isKernelAccountRule`: the rules a problem of `kernel_account.at_risk` names (`problems[].rule`).
+
 ## 0.18.0 — shielded Midnight transfers: shielded addresses, and the pre-sign check of a shielded or token leg (unreleased; tag sdk-v0.18.0 publishes it)
 
 Needs `@certen.io/proof-verify` `^0.6.0`.

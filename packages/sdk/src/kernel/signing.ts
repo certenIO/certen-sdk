@@ -1,0 +1,148 @@
+/**
+ * Kernel payments opened with `POST /v1/transaction` and `execution: "kernel"`: what must hold before one is signed.
+ *
+ * The gateway builds the entry, so the entry is read back here from its bytes and compared, call by call, with what the request asks for.
+ * Nothing the gateway says about the entry is used. `checkKernelSigningData` then ties the entry to the transaction hash.
+ */
+import { KERNEL_ERROR_CODES, KERNEL_KIND_EXECUTE, encodeKernelHeader, isZero32, kernelFail, kernelTxHash, type Hex } from './wire.js';
+import { KERNEL_DEFAULT_CHECK_RETURN, KERNEL_DEFAULT_MIN_GAS, decodeKernelIntent, type KernelIntent } from './build.js';
+
+import type { KernelMidnightPayment } from './midnight.js';
+import { KERNEL_ORDER_TEXT, kernelOrderOf, kernelOrderProblem, type KernelLegOrder } from './order.js';
+
+type Rec = Record<string, unknown>;
+const HEADER_FIELDS = new Set(['principal', 'initiator', 'memo', 'metadata']);
+const isRec = (v: unknown): v is Rec => v !== null && typeof v === 'object' && !Array.isArray(v);
+const lc = (v: unknown): string => String(v ?? '').toLowerCase();
+
+/**
+ * Check the gateway's signing data for a kernel intent beyond the generic data-write check: the header names only fields 1 to 4, the body
+ * is a non-scratch WriteData, and the transaction hash recomputed from those bytes equals `expectedTxHash`.
+ */
+export function checkKernelSigningData(signingData: unknown, intent: KernelIntent, expectedTxHash: string): { memo?: string; writeToState: boolean; txHash: Hex } {
+  const sd = isRec(signingData) ? signingData : {};
+  const tx = isRec(sd.transaction) ? sd.transaction : kernelFail(KERNEL_ERROR_CODES.signing, 'signing data has no transaction');
+  const header = isRec(tx.header) ? tx.header : kernelFail(KERNEL_ERROR_CODES.signing, 'transaction has no header');
+  const body = isRec(tx.body) ? tx.body : kernelFail(KERNEL_ERROR_CODES.signing, 'transaction has no body');
+  const extra = Object.keys(header).filter((k) => !HEADER_FIELDS.has(k) && header[k] !== undefined && header[k] !== null);
+  if (extra.length) kernelFail(KERNEL_ERROR_CODES.header, `the gateway's transaction header carries ${extra.join(', ')}; a kernel intent carries none (D-2)`, { rule: 'D-2', fields: extra });
+  if (body.type !== 'writeData') kernelFail(KERNEL_ERROR_CODES.signing, `the transaction is ${String(body.type)}, not writeData (D-1)`);
+  if (body.scratch === true) kernelFail(KERNEL_ERROR_CODES.signing, 'the transaction writes a scratch entry (D-1)');
+  const writeToState = body.writeToState === true;
+  const memo = typeof header.memo === 'string' && header.memo ? header.memo : undefined;
+  const metadata = typeof header.metadata === 'string' && header.metadata ? header.metadata : undefined;
+  const initiator = typeof header.initiator === 'string' ? header.initiator : undefined;
+  const headerBytes = encodeKernelHeader({
+    principal: String(header.principal ?? ''),
+    ...(initiator ? { initiator: initiator.startsWith('0x') ? initiator : '0x' + initiator } : {}),
+    ...(memo ? { memo } : {}),
+    ...(metadata ? { metadata: metadata.startsWith('0x') ? metadata : '0x' + metadata } : {}),
+  });
+  const txHash = kernelTxHash(headerBytes, intent.entryHash, writeToState);
+  if (txHash.slice(2) !== String(expectedTxHash).toLowerCase().replace(/^0x/, '')) {
+    kernelFail(KERNEL_ERROR_CODES.signing, 'the transaction does not hash, from a kernel header and the entry built here, to the hash returned: it carries something a kernel intent does not');
+  }
+  return { ...(memo ? { memo } : {}), writeToState, txHash };
+}
+
+/** One chain of a kernel payment as the request asks for it: its calls run together, in this order. */
+export interface KernelPaymentChain {
+  chainId: number;
+  /** The kernel named by the request (`fromAddress`), if it names one. */
+  from?: string;
+  afterTx?: string;
+  calls: { target: string; value: string; data: string }[];
+  /** On a Midnight network, where `calls` is empty: the one payment, as the entry must carry it. `from` is then the kernel's 32-byte address. */
+  payment?: KernelMidnightPayment;
+}
+
+export interface KernelPaymentRequest {
+  adiUrl: string;
+  /** The data account named by the request (`intent.account`), if it names one. */
+  account?: string;
+  chains: KernelPaymentChain[];
+  /** The end the request sets; without one, no later than 24 hours from now. */
+  expiresAt?: Date | string;
+  /**
+   * The order the request asks for between its chains (kernel/order.ts). Then the header's metadata must be exactly its text, the last leg ends
+   * at the request's end and each other leg before the one after it. Without one, the header carries no order.
+   */
+  order?: KernelLegOrder;
+  /** Unix seconds; default the local clock. */
+  now?: number;
+}
+
+const DAY_S = 86_400;
+const CLOCK_S = 900;
+
+/**
+ * The payment in `signingData.kernel.items`, read from its bytes, or a refusal (`KERNEL_SIGNING_MISMATCH` with `field`, `expected`, `actual`)
+ * when it is not exactly the payment that was asked for.
+ *
+ * When the request names no kernel, the gateway chose it. That cannot move anything of somebody else's: a kernel obeys only its own data account,
+ * and the account is checked to belong to `adiUrl`. The chosen address is in the result, for a person to read.
+ */
+export function matchKernelPayment(signingData: unknown, r: KernelPaymentRequest): KernelIntent {
+  const sd = isRec(signingData) ? signingData : {};
+  const tx = isRec(sd.transaction) ? sd.transaction : {};
+  const header = isRec(tx.header) ? tx.header : {};
+  const items = isRec(sd.kernel) ? sd.kernel.items : undefined;
+  const differs = (field: string, expected: unknown, actual: unknown): never =>
+    kernelFail(KERNEL_ERROR_CODES.signing, `refusing to sign: ${field} is ${String(actual)}, and the request says ${String(expected)}`, { field, expected: String(expected), actual: String(actual) });
+  if (!Array.isArray(items) || !items.every((i) => typeof i === 'string')) return kernelFail(KERNEL_ERROR_CODES.signing, 'refusing to sign: the signing data does not hold the items of a kernel payment');
+
+  const account = String(header.principal ?? '');
+  const adi = lc(r.adiUrl).replace(/\/+$/, '');
+  if (!adi || !lc(account).startsWith(`${adi}/`)) differs('the account', `an account of ${adi}`, account);
+  if (r.account !== undefined && lc(account) !== lc(r.account).replace(/\/+$/, '')) differs('the account', r.account, account);
+
+  const intent = decodeKernelIntent({ account, items: items as string[] });
+  const metadata = typeof header.metadata === 'string' && header.metadata ? header.metadata : undefined;
+  let order: KernelLegOrder | null;
+  try { order = kernelOrderOf(metadata); } catch (e) { return differs('the order of the legs', r.order ?? 'none', e instanceof Error ? e.message : String(e)); }
+  if (metadata) intent.header = { ...intent.header, metadata: (metadata.startsWith('0x') ? metadata : `0x${metadata}`) as Hex };
+  if ((r.order ?? null) !== order) differs('the order of the legs', r.order ? KERNEL_ORDER_TEXT[r.order] : 'none', order ? KERNEL_ORDER_TEXT[order] : 'none');
+  if (order && intent.legs.length > 1) {
+    const problem = kernelOrderProblem(intent.legs);
+    if (problem) differs('the windows of the legs', 'each leg ending after the one before it, on chains of their own', problem);
+  }
+  if (intent.legs.length !== r.chains.length) differs('the number of chains', r.chains.length, intent.legs.length);
+  const now = r.now ?? Math.floor(Date.now() / 1000);
+  const end = r.expiresAt === undefined ? null : Math.floor(new Date(r.expiresAt).getTime() / 1000);
+  for (const [i, leg] of intent.legs.entries()) {
+    const want = r.chains[i]!;
+    const at = `chain ${want.chainId}: `;
+    if (leg.kind !== KERNEL_KIND_EXECUTE) differs(`${at}the kind`, 'a payment', 'a change of verifiers');
+    if (leg.chainId !== BigInt(want.chainId)) differs(`leg ${i + 1}: the chain`, want.chainId, leg.chainId);
+    const paysFrom = leg.midnight?.address ?? leg.kernel;
+    if (want.from !== undefined && paysFrom !== lc(want.from)) differs(`${at}the paying account`, want.from, paysFrom);
+    const after = want.afterTx ? `0x${lc(want.afterTx).replace(/^0x/, '')}` : null;
+    if (after ? leg.afterTx !== after : !isZero32(leg.afterTx)) differs(`${at}afterTx`, after ?? 'none', leg.afterTx);
+    // In an order every leg but the last ends earlier (its turn leaves time for those after it); none ends after the request's end.
+    const last = !order || i === intent.legs.length - 1;
+    if (end !== null ? (last ? leg.notAfter !== BigInt(end) : leg.notAfter >= BigInt(end) || leg.notAfter <= BigInt(now)) : leg.notAfter > BigInt(now + DAY_S + CLOCK_S)) {
+      differs(`${at}the end of the window`, end === null ? 'within 24 hours' : last ? end : `before ${end}`, leg.notAfter);
+    }
+    if (leg.notBefore > BigInt(now + CLOCK_S)) differs(`${at}the start of the window`, 'now', leg.notBefore);
+    if (want.payment || leg.midnight) {
+      const got = leg.midnight?.kind === KERNEL_KIND_EXECUTE ? leg.midnight.payment : undefined;
+      for (const f of ['kind', 'token', 'amount', 'recipient', 'coinKey', 'encKey'] as const) {
+        if (want.payment?.[f] !== got?.[f]) differs(`${at}the payment's ${f}`, want.payment?.[f], got?.[f]);
+      }
+      continue;
+    }
+    const calls = leg.calls ?? [];
+    if (calls.length !== want.calls.length) differs(`${at}the number of calls`, want.calls.length, calls.length);
+    for (const [k, call] of calls.entries()) {
+      const w = want.calls[k]!;
+      const c = `${at}call ${k + 1}: `;
+      if (call.target !== lc(w.target)) differs(`${c}the target`, w.target, call.target);
+      if (call.value !== BigInt(w.value)) differs(`${c}the value`, w.value, call.value);
+      if (call.data !== lc(w.data)) differs(`${c}the call data`, w.data, call.data);
+      // Another value here can make a call fail for ever, or hide that a token refused it.
+      if (call.minGas !== KERNEL_DEFAULT_MIN_GAS) differs(`${c}minGas`, KERNEL_DEFAULT_MIN_GAS, call.minGas);
+      if (call.checkReturn !== KERNEL_DEFAULT_CHECK_RETURN) differs(`${c}checkReturn`, KERNEL_DEFAULT_CHECK_RETURN, call.checkReturn);
+    }
+  }
+  return intent;
+}

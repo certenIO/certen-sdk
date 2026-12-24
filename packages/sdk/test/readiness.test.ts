@@ -24,6 +24,7 @@ const ID = '396f863c-879c-4046-8591-3f0405c5f6bd';
 const ADI = 'acc://probe.acme';
 const PAGE = `${ADI}/book/1`;
 const ACCOUNT = '0xe293e95Ec1471155d977448B99B0922C2828cAcB';
+const KERNEL = `0x${'ab'.repeat(20)}`;
 const KEY = 'a'.repeat(64);
 const OTHER_KEY = 'b'.repeat(64);
 
@@ -61,6 +62,8 @@ interface World {
   /** Status and body for GET /v1/identity/:id. */
   identity?: [number, unknown];
   portfolio?: [number, unknown];
+  payers?: [number, unknown];
+  kernelBalance?: [number, unknown];
   /** How the Accumulate node answers; a function so a case can answer differently or not at all. */
   accumulate?: (res: http.ServerResponse) => void;
 }
@@ -92,6 +95,8 @@ async function world(w: World = {}): Promise<{ client: CertenClient; gateway: St
     if (url === '/v1/billing/balance') return send(res, ...(w.balance ?? [200, goodBalance]));
     if (url === `/v1/identity/${ID}`) return send(res, ...(w.identity ?? [200, goodIdentity()]));
     if (url === '/v1/portfolio') return send(res, ...(w.portfolio ?? [200, { identities: [], total_chains: 0 }]));
+    if (url === '/v1/kernel-accounts') return send(res, ...(w.payers ?? [200, { data: [{ chain_id: 84532, kernel: KERNEL }] }]));
+    if (url === `/v1/chains/base-sepolia/addresses/${KERNEL}/balance`) return send(res, ...(w.kernelBalance ?? [200, { balance: '0.001' }]));
     return send(res, 404, { message: `no route ${url}` });
   });
   const client = new CertenClient({ apiKey: 'test-key', baseUrl: gateway.url, maxRetries: 0 });
@@ -480,5 +485,68 @@ describe('client.readiness(): a registry the caller already holds', () => {
       await x.client.readiness({ ...base, scope: 'full', registry });
       expect(x.gateway.hits.filter((h) => h === 'GET /v1/chains').length).toBe(before + 1);
     } finally { await x.close(); }
+  });
+});
+
+describe('kernel accounts', () => {
+  const K = { chain: 'base-sepolia', chain_id: 84532, state: 'deployed', account: `${ADI}/kernel`, control: `${ADI}/control`, address: KERNEL };
+  const who = (kernels: unknown[], over: Record<string, unknown> = {}): World => ({ identity: [200, goodIdentity({ chain_accounts: [], balances: [], kernels, ...over })] });
+  const only = (accumulateUrl: string) => ({
+    version: 'x', last_updated: 'x', count: 1, accumulate: { network: 'kermit', environment: 'testnet', api: accumulateUrl, explorer: 'https://e' },
+    chains: [chainEntry('base-sepolia', 84532, { kernel: { partitions: ['bvn1'], required: true } })],
+  });
+  const seen = async (w: World, p: Partial<ReadinessParams> = {}) => {
+    const { r, gateway } = await readiness(w, { execution: 'auto', ...p });
+    return { ready: r.ready, chain: byName(r, 'chain'), gas: byName(r, 'gas'), account: r.context.kernel_account, hits: gateway.hits };
+  };
+
+  it('a deployed account that is paid for is ready, with no gas, and no balance is asked for without an amount', async () => {
+    const s = await seen(who([K]));
+    expect([s.ready, s.account, s.chain.status, s.gas.status]).toEqual([true, KERNEL, 'ok', 'ok']);
+    expect(s.hits.some((h) => h.includes('/addresses/'))).toBe(false);
+  });
+  it.each([
+    ['none', [], {}, 'KERNEL_ACCOUNT_MISSING'],
+    ['ordered', [{ ...K, state: 'ordered', address: undefined }], {}, 'KERNEL_ACCOUNT_PENDING'],
+    ['failed', [{ ...K, state: 'failed', address: undefined }], {}, 'KERNEL_ACCOUNT_FAILED'],
+    ['paid for by nobody', [K], { payers: [200, { data: [] }] }, 'KERNEL_NOT_REGISTERED'],
+    ['paid for on another chain', [K], { payers: [200, { data: [{ chain_id: 2017, kernel: KERNEL }] }] }, 'KERNEL_NOT_REGISTERED'],
+  ])('%s is not ready', async (_n, kernels, more, code) => {
+    const s = await seen({ ...who(kernels), ...(more as World) }, { execution: 'kernel' });
+    expect([s.ready, s.chain.status, s.chain.code]).toEqual([false, 'fail', code]);
+  });
+  it('who pays cannot be read: said, and not called a refusal', async () => {
+    const s = await seen({ ...who([K]), payers: [403, { message: 'no' }] });
+    expect([s.ready, s.chain.status, s.chain.code]).toEqual([true, 'warn', 'KERNEL_PAYER_UNCONFIRMED']);
+  });
+  it('the amount is compared with what the kernel holds, and nothing is added for gas', async () => {
+    expect((await seen(who([K]), { amount: '0.001' })).gas.status).toBe('ok');
+    expect((await seen(who([K]), { amount: '0.0010001' })).gas).toMatchObject({ status: 'fail', code: 'KERNEL_ACCOUNT_UNDERFUNDED', data: { shortfall: '0.0000001' } });
+    expect((await seen({ ...who([K]), kernelBalance: [502, { code: 'BALANCE_UNREADABLE' }] }, { amount: '0.001' })).gas).toMatchObject({ status: 'unknown', code: 'GAS_UNREADABLE' });
+    expect((await seen({ ...who([K]), kernelBalance: [200, { balance: 'n/a' }] }, { amount: '0.001' })).gas.status).toBe('unknown');
+  });
+  it('on Midnight the account is known by its whole address, and is filled by its own circuit', async () => {
+    const address = `0x${'a1'.repeat(32)}`;
+    const w = {
+      ...who([{ ...K, chain: 'midnight-preview', chain_id: 6436001, address }]), payers: [200, { data: [{ chain_id: 6436001, kernel: `0x${'a1'.repeat(20)}`, address }] }],
+      registry: (url: string) => ({ ...only(url), chains: [chainEntry('midnight-preview', 6436001, { family: 'midnight', kernel: { partitions: ['bvn1'], required: true } })] }),
+    } as World;
+    const s = await seen(w, { chain: 'midnight-preview', amount: '1.5', configuredChains: ['midnight-preview'] });
+    expect([s.account, s.chain.status]).toEqual([address, 'ok']);
+    expect(s.gas).toMatchObject({ status: 'unknown', code: 'GAS_UNREADABLE', fix: { text: expect.stringMatching(/calling the circuit "deposit" of the contract 0xa1.*plain transfer to it is refused.*CERTEN does not deposit/) } });
+    expect((await seen({ ...w, payers: [200, { data: [{ chain_id: 6436001, kernel: `0x${'a1'.repeat(20)}`, address: `0x${'a2'.repeat(32)}` }] }] }, { chain: 'midnight-preview', configuredChains: ['midnight-preview'] })).chain.code).toBe('KERNEL_NOT_REGISTERED');
+  });
+  it('auto keeps to the abstract account where there is one, unless the gateway takes nothing else', async () => {
+    const both = who([K], { chain_accounts: goodIdentity().chain_accounts, balances: goodIdentity().balances });
+    expect((await seen(both)).account).toBeUndefined();
+    expect((await seen({ ...both, registry: only })).account).toBe(KERNEL);
+    expect((await seen(both, { execution: 'kernel' })).account).toBe(KERNEL);
+    expect((await seen(both, { execution: undefined })).account).toBeUndefined();
+    // Omitted means what it always meant, also where only a kernel account is there.
+    expect((await seen(who([K]), { execution: undefined })).chain.code).toBe('CHAIN_NOT_LINKED');
+  });
+  it('a chain the gateway does not serve is refused before the account is looked at', async () => {
+    const s = await seen(who([{ ...K, chain: 'optimism-sepolia' }]), { chain: 'optimism-sepolia', execution: 'kernel' });
+    expect([s.chain.status, s.chain.code, s.hits.some((h) => h.includes('kernel-accounts'))]).toEqual(['fail', 'CHAIN_RETIRED', false]);
   });
 });

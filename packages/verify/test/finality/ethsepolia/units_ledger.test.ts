@@ -47,14 +47,17 @@ const vectorLedger = (): { pins: Pins; links: Map<bigint, Uint8Array> } => {
 const bogusBlockRoot = '0x00000000000000000000000000000000000000000000000000000000000000ab';
 
 describe('the embedded ledger', () => {
-  it('holds the root bootstrap only, byte-identical to the fixture, and the root anchor names it', () => {
+  it('starts at the root bootstrap, byte-identical to the fixture, and the root anchor names it; one link per period after it (VR-F50)', () => {
     const links = embeddedLedgerLinks();
-    expect([...links.keys()]).toEqual([1378n]);
-    expect(Object.keys(EMBEDDED_LINKS_BASE64)).toEqual(['1378']);
+    const periods = [...links.keys()];
+    expect(periods[0]).toBe(1378n);
+    periods.forEach((p, i) => expect(p).toBe(1378n + BigInt(i)));
+    expect(periods.length).toBeGreaterThan(65);
+    expect(Object.keys(EMBEDDED_LINKS_BASE64)).toEqual(periods.map(String));
     expect(Buffer.from(links.get(1378n)!).equals(read('eth_sepolia1', 'raw/links/1378.ssz'))).toBe(true);
     expect(sha256Hex(links.get(1378n)!)).toBe('e55bc5ef6ede9cf7b1f09ba302d1723001bd03268672f2dd4875c8c38889c81d');
     const a = embeddedPins().ethSepolia!.anchors;
-    expect(a.length).toBe(1);
+    expect(a.length).toBe(periods.length);
     expect([a[0]!.period, a[0]!.linkSha256]).toEqual([1378n, sha256Hex(links.get(1378n)!)]);
     expect(a[0]!.blockRoot).not.toBe('');
   });

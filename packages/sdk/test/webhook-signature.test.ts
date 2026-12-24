@@ -558,7 +558,7 @@ describe('the event registry', () => {
     expect(Object.values(WEBHOOK_EVENTS).sort()).toEqual([
       'billing.account_reinstated', 'billing.account_suspended', 'billing.balance_low', 'billing.charged', 'billing.credit_warning',
       'billing.deposit_unattributed', 'billing.payment_received', 'billing.trial_expiring', 'governance.completed', 'inbox.action_pending',
-      'inbox.action_signed', 'transaction.completed', 'transaction.executed', 'transaction.failed', 'transaction.proof_unavailable',
+      'inbox.action_signed', 'kernel_account.at_risk', 'kernel_account.well', 'transaction.completed', 'transaction.executed', 'transaction.failed', 'transaction.proof_unavailable',
       'webhook.verify',
     ]);
   });

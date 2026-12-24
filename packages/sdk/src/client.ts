@@ -10,6 +10,7 @@ import { GovernanceResource } from './resources/governance.js';
 import { PendingResource } from './resources/pending.js';
 import { SignResource } from './resources/sign.js';
 import { PortfolioResource } from './resources/portfolio.js';
+import { KernelAccountsResource } from './resources/kernel-accounts.js';
 import { BillingResource } from './resources/billing.js';
 import { AdminResource } from './resources/admin.js';
 import { ExecuteResource } from './resources/execute.js';
@@ -144,6 +145,8 @@ export class CertenClient {
   public pending: PendingResource;
   public sign: SignResource;
   public portfolio: PortfolioResource;
+  /** The kernel accounts this organization pays for. */
+  public kernelAccounts: KernelAccountsResource;
   public admin: AdminResource;
   /** Balance, commitments, and adding funds. See resources/billing.ts. */
   public billing: BillingResource;
@@ -456,7 +459,15 @@ export class CertenClient {
         const status = error.response?.status ?? 0;
         // A non-JSON error body (an edge 502, an HTML error page) leaves `data` as a string, so
         // `data?.code` is undefined — fall back to the status map rather than to UNKNOWN_ERROR.
-        const body = error.response?.data;
+        // A request for bytes (`responseType: 'arraybuffer'`) gets its error body as bytes too: read them as the JSON they are, or the gateway's
+        // code and an older gateway's unmatched route would be lost.
+        const raw: unknown = error.response?.data;
+        let body = error.response?.data as { error?: string; code?: string } | string | undefined;
+        if (raw instanceof ArrayBuffer || ArrayBuffer.isView(raw)) {
+          const bytes = raw instanceof ArrayBuffer ? new Uint8Array(raw) : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+          const text = new TextDecoder().decode(bytes);
+          try { body = JSON.parse(text) as { error?: string; code?: string }; } catch { body = text; }
+        }
         const sentCode = typeof body === 'object' && body !== null ? body.code : undefined;
 
         // "This gateway has no such endpoint" and "that thing does not exist" are both 404s, and
@@ -552,6 +563,7 @@ export class CertenClient {
     this.pending = new PendingResource(this.http);
     this.sign = new SignResource(this.http);
     this.portfolio = new PortfolioResource(this.http);
+    this.kernelAccounts = new KernelAccountsResource(this.http);
     this.admin = new AdminResource(this.http);
     this.billing = new BillingResource(this.http, this);
     this.execute = new ExecuteResource(this.http, generateIdempotencyKey);

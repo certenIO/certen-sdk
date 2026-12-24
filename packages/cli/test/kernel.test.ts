@@ -7,7 +7,8 @@ import http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { certen, envelope, newHome } from './helpers/run-cli.js';
+import { AT, World } from '../../sdk/test/helpers/kernel-world.js';
+import { certen, envelope, newHome, readKeyFile } from './helpers/run-cli.js';
 
 const SEPOLIA = 11155111;
 const K1 = '0x' + '1a'.repeat(20);
@@ -79,6 +80,28 @@ describe('certen kernel build', () => {
     expect(e.error).toMatchObject({ code: 'KERNEL_REVIEW_REFUSED' });
     expect(e.error!.details.findings.map((f: { rule: string; level: string }) => `${f.rule}:${f.level}`)).toEqual(['release_list_missing:refuse', 'control_change:warn']);
   });
+  it('reads a Midnight kernel from the indexer that is named, and refuses one that obeys another account', async () => {
+    const s = JSON.parse(readFileSync(new URL('../../sdk/test/fixtures/kernel/midnight-states.json', import.meta.url), 'utf8')).preview;
+    const server = http.createServer(async (req, res) => {
+      let raw = '';
+      for await (const c of req) raw += c;
+      res.end(JSON.stringify({ data: raw.includes('contract(') ? { contract: { state: s.state } } : { block: { height: s.height, hash: s.blockHash, timestamp: Date.now() } } }));
+    });
+    await new Promise<void>((r) => { server.listen(0, '127.0.0.1', r); });
+    close = () => server.close();
+    const home = newHome();
+    files(home, { principalOrControlUrl: 'acc://harbor.acme/kernel', legs: [{ chainId: s.network, kernel: s.kernel, payment: { to: '77'.repeat(32), amount: '1' } }] });
+    const build = ['--json', 'kernel', 'build', '--spec', 'spec.json'];
+    const r = await certen([...build, '--midnight-indexer', `${s.network}=http://127.0.0.1:${(server.address() as AddressInfo).port}`], { home });
+    expect(r.code).toBe(1);
+    expect(envelope(r).error).toMatchObject({ code: 'KERNEL_BUILD_INVALID', message: expect.stringContaining('does not obey acc://harbor.acme/kernel') });
+    expect(envelope(await certen(build, { home })).error).toMatchObject({ code: 'KERNEL_EPOCH_UNREADABLE' });
+    expect((await certen([...build, '--midnight-indexer', 'x'], { home })).code).toBe(2);
+    const env = { CERTEN_ALLOW_ANY_CHAIN: '1' };
+    const register = ['--json', 'kernel', 'register', '--chain', 'midnight-preview', '--key-page', 'acc://harbor.acme/book/1', '--sign-with', 'me', '--kernel'];
+    expect(envelope(await certen([...register, K1], { home, env })).error).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringContaining('64 hex') });
+    expect(envelope(await certen([...register, s.kernel], { home, env })).error).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringContaining('--control') });
+  });
   it('refuses a node on another chain', async () => {
     const n = await node({ chainId: 1 }); close = n.close;
     const home = newHome();
@@ -97,4 +120,82 @@ describe('certen kernel review', () => {
     expect(r.code).toBe(1);
     expect(envelope(r).error!.details.findings[0]).toMatchObject({ rule: 'index_rules', level: 'refuse' });
   });
+});
+
+describe('certen kernel create and separate-control', () => {
+  const ADI = 'acc://harbor.acme';
+  const env = { CERTEN_API_KEY: 'ck_test_fictional' };
+  /** A home with these local keys, and an Accumulate whose payment page holds the key `me`. */
+  async function start(...names: string[]) {
+    const home = newHome();
+    const key: Record<string, string> = {};
+    for (const name of ['me', ...names]) {
+      const made = await certen(['--json', 'keys', 'generate', '--name', name, '--no-passphrase'], { home });
+      expect(made.code, made.stderr).toBe(0);
+      key[name] = readKeyFile(home, name).publicKey as string;
+    }
+    const world = new World({ publicKey: key.me });
+    await world.start();
+    close = () => world.stop();
+    return { home, key, world, run: (args: string[]) => certen(['--json', 'kernel', ...args], { home, apiUrl: world.url, env }) };
+  }
+  const create = ['create', 'i1', '--chain', 'base-sepolia', '--sign-with', 'me', '--no-register'];
+  const control = ['--control-sign-with', 'c1', '--control-key', 'c2'];
+  const ORDER = ['createKeyBook control-book', 'updateKeyPage control-book/1', 'createDataAccount kernel', 'createDataAccount control', 'writeData kernel', 'writeData control', 'order base-sepolia'];
+
+  it('makes the control key book and the data accounts, orders the contract and gives its address; again without control keys, nothing is signed', async () => {
+    const { world: g, run } = await start('c1', 'c2');
+    const r = await run([...create, ...control]);
+    expect(r.code, r.stdout + r.stderr).toBe(0);
+    expect(envelope(r).data!.kernels).toMatchObject([{ chain: 'base-sepolia', state: 'deployed', address: AT, account: `${ADI}/kernel`, control: `${ADI}/control`, registered: false }]);
+    expect(g.log).toEqual(ORDER);
+    expect(g.accounts[`${ADI}/control`].authorities).toEqual([{ url: `${ADI}/control-book` }]);
+    const signed = g.signatures;
+    expect((await run(create)).code).toBe(0);
+    expect(g.signatures).toBe(signed);
+  }, 120_000);
+  it('without control keys: stops by name, says why there are two books, and signs nothing', async () => {
+    const { world: g, run } = await start();
+    const r = await run(create);
+    expect([r.code, envelope(r).error!.code, g.signatures]).toEqual([1, 'KERNEL_CONTROL_KEYS_MISSING', 0]);
+    expect(envelope(r).error!.message).toContain('whoever can pay must not be able to take the account');
+    expect(envelope(r).error!.next).toBe('certen keys generate --name control-1');
+  }, 60_000);
+  it('one key for both books, 2 of 2, and a key that is not there are refused before anything is signed', async () => {
+    const { world: g, run, key } = await start('c1', 'c2');
+    const code = async (...more: string[]) => envelope(await run([...create, ...more])).error!.code;
+    expect(await code('--control-sign-with', 'c1', '--control-key', key.me!)).toBe('KERNEL_CONTROL_KEY_SHARED');
+    expect(await code('--control-sign-with', 'c1', '--control-sign-with', 'c2', '--control-threshold', '2')).toBe('KERNEL_CONTROL_KEYS_TOO_FEW');
+    expect(await code('--control-sign-with', 'c1', '--control-key', 'c1')).toBe('KERNEL_CONTROL_KEYS_TOO_FEW');
+    expect(await code('--control-key', 'c1', '--control-key', 'c2')).toBe('KERNEL_CONTROL_SIGNERS_MISSING');
+    expect(await code(...control, '--control-threshold', 'x')).toBe('INVALID_ARGUMENT');
+    expect(await code('--control-sign-with', 'nobody')).not.toBe('KERNEL_CONTROL_KEYS_MISSING');
+    expect([g.signatures, g.log]).toEqual([0, []]);
+  }, 120_000);
+  it('separate-control gives an account set up under one book its own control book, and says so when it has one', async () => {
+    const { world: g, run } = await start('c1', 'c2');
+    g.oneBook();
+    const refused = envelope(await run([...create, ...control])).error!;
+    expect([refused.code, refused.next]).toEqual(['KERNEL_CONTROL_BOOK_SHARED', 'certen kernel separate-control --help']);
+    const separate = ['separate-control', 'i1', '--sign-with', 'me'];
+    const r = await run([...separate, ...control]);
+    expect(r.code, r.stdout + r.stderr).toBe(0);
+    expect(envelope(r).data).toMatchObject({ control: `${ADI}/control`, book: `${ADI}/control-book`, state: 'separated', removed: [`${ADI}/book`] });
+    expect(g.accounts[`${ADI}/control`].authorities).toEqual([{ url: `${ADI}/control-book` }]);
+    expect(envelope(await run(separate)).data).toMatchObject({ state: 'already' });
+  }, 120_000);
+  it('one that is not deployed is a failure, said once, with how far each is and no address', async () => {
+    const { world: g, run } = await start('c1', 'c2');
+    g.fail = true;
+    const r = await run([...create, ...control]);
+    expect(r.code).toBe(1);
+    const e = envelope(r).error!;
+    expect(e).toMatchObject({ code: 'KERNELS_INCOMPLETE', details: { kernels: [{ state: 'failed', reason: 'reverted' }] } });
+    expect(JSON.stringify(e)).not.toContain(AT);
+  }, 60_000);
+  it('refuses a time that is none before it asks anybody', async () => {
+    const { world: g, run } = await start();
+    const r = await run([...create, '--timeout', '0']);
+    expect([r.code === 0, envelope(r).error!.code, g.log]).toEqual([false, 'INVALID_ARGUMENT', []]);
+  }, 60_000);
 });

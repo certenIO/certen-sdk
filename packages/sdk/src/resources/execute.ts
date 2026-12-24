@@ -11,7 +11,7 @@ import { chainInfo, chainSlug } from '../chains.js';
 import { recipientAddress } from '../address.js';
 import { SignResource } from './sign.js';
 import { IdentityResource } from './identity.js';
-import type { ContractAddresses, ContractCall, HeaderFields, ProofClass, TransactionIntent, TransactionResponse } from '../types.js';
+import type { ContractAddresses, ContractCall, HeaderFields, KernelPaymentWarning, ProofClass, TransactionExecution, TransactionIntent, TransactionResponse } from '../types.js';
 
 /**
  * The proof-gated execution flow, as one call instead of four.
@@ -34,11 +34,13 @@ export interface SignFn {
 }
 
 export interface ProofGatedCallParams extends HeaderFields {
+  /** `kernel`: pay from the identity's kernel account. `fromAddress` is then the kernel, and may be left out where only one account can pay. */
+  execution?: TransactionExecution;
   identityId: string;
   /** The signing identity's ADI, e.g. `acc://your-org.acme`. */
   adiUrl: string;
-  /** The identity's abstract account — `msg.sender` on the destination chain. */
-  fromAddress: string;
+  /** The identity's abstract account — `msg.sender` on the destination chain. Required, except for a kernel payment. */
+  fromAddress?: string;
   chain: string;
   chainId?: number;
   contractCall: ContractCall;
@@ -75,6 +77,8 @@ export interface ProofGatedCallParams extends HeaderFields {
 }
 
 export interface TransferParams extends HeaderFields {
+  /** `kernel`: pay from the identity's kernel account. `fromAddress` is then the kernel, and may be left out where only one account can pay. */
+  execution?: TransactionExecution;
   identityId: string;
   /**
    * The signing identity's ADI, e.g. `acc://your-org.acme`.
@@ -91,7 +95,8 @@ export interface TransferParams extends HeaderFields {
   adiUrl: string;
   fromChain: string;
   toChain: string;
-  fromAddress: string;
+  /** Required, except for a kernel payment. */
+  fromAddress?: string;
   toAddress: string;
   /**
    * WHOLE UNITS as a decimal STRING: `"0.001"` is a thousandth of an ETH, `"1"` is one ETH.
@@ -143,6 +148,8 @@ export interface TransferParams extends HeaderFields {
  * `transfer` parameter and means the same thing.
  */
 export interface SendParams extends HeaderFields {
+  /** `kernel`: pay from the identity's kernel account. `fromAddress` is then the kernel, and may be left out where only one account can pay. */
+  execution?: TransactionExecution;
   identityId: string;
   /** The chain the value lands on, e.g. `base-sepolia`. */
   chain: string;
@@ -174,7 +181,8 @@ export interface SendParams extends HeaderFields {
 /** What `send` opened, with the two values it derived so the caller can show them. */
 export interface SentIntent extends OpenedIntent {
   adiUrl: string;
-  fromAddress: string;
+  /** Absent when a kernel payment left the choice of the account to the gateway; `signing.legs[0].from` is the account then. */
+  fromAddress?: string;
   chain: string;
 }
 
@@ -224,6 +232,9 @@ export interface OpenedIntent {
   signing?: SigningSummary;
   accumTxHash?: string;
   signingMode?: string;
+  /** Kernel payment: `submitted`, or `queued` when other writes to the same account go first. */
+  status?: string;
+  warnings?: KernelPaymentWarning[];
 }
 
 /**
@@ -268,6 +279,12 @@ export class ExecuteResource {
   async contractCall(p: ProofGatedCallParams): Promise<OpenedIntent> {
     // Local checks first: a malformed header field costs a message, not a portfolio read.
     const header = headerFieldsBody(p);
+
+    if (p.execution === 'kernel') {
+      // No `amount`: a leg's amount is in whole units, and the value of a call is in wei, inside the call.
+      return this.openKernel(p, { legId: 'leg-1', chain: p.chain, chainId: p.chainId, fromAddress: p.fromAddress, contractCall: p.contractCall }, header);
+    }
+    if (!p.fromAddress) throw new Error('contractCall: fromAddress is required (the identity\'s abstract account on the chain)');
 
     // Before the intent exists, not after: an intent that can never execute should never be
     // opened. A call forwarding no value is unaffected — the guard checks the amount first.
@@ -316,6 +333,16 @@ export class ExecuteResource {
   /** Authorize a native transfer, gated on proof. Same flow, simpler intent. */
   async transfer(p: TransferParams): Promise<OpenedIntent> {
     const header = headerFieldsBody(p);
+
+    if (p.execution === 'kernel') {
+      assertTransferParams(p);
+      if (p.fromChain !== 'accumulate' && chainInfo(p.fromChain)?.slug !== chainInfo(p.toChain)?.slug) throw new Error('transfer: a kernel account pays on its own chain, so fromChain is toChain or "accumulate"');
+      return this.openKernel(p, {
+        legId: 'leg-1', chain: p.toChain, fromAddress: p.fromAddress, toAddress: p.toAddress, amount: p.amount,
+        tokenSymbol: p.tokenSymbol, tokenAddress: p.tokenAddress, tokenDecimals: p.tokenDecimals, targetKind: p.targetKind,
+      }, header);
+    }
+    if (!p.fromAddress) throw new Error('transfer: fromAddress is required (the identity\'s abstract account on the chain)');
 
     if (!p.skipFundingCheck) {
       await assertFundedForValue(this.http, {
@@ -393,14 +420,15 @@ export class ExecuteResource {
 
     let adiUrl = p.adiUrl;
     let fromAddress = p.fromAddress;
-    if (!adiUrl || !fromAddress) {
+    const kernel = p.execution === 'kernel';
+    if (!adiUrl || (!fromAddress && !kernel)) {
       const identity = await new IdentityResource(this.http).get(p.identityId, { include: [] });
       if (identity.can_sign === false) {
         throw new CertenError(`certen: send: identity ${identity.adi_url} cannot sign - its key page is not held by your key. This would fail at the signing step.`, 0, 'IDENTITY_CANNOT_SIGN');
       }
       adiUrl ??= identity.adi_url;
-      fromAddress ??= (identity.chain_accounts ?? []).find((a) => chainSlug(a.chain_id) === info.slug && a.address)?.address;
-      if (!fromAddress) {
+      if (!kernel) fromAddress ??= (identity.chain_accounts ?? []).find((a) => chainSlug(a.chain_id) === info.slug && a.address)?.address;
+      if (!fromAddress && !kernel) {
         throw new CertenError(
           `certen: send: identity ${identity.adi_url} has no abstract account on ${info.slug}, so it has no msg.sender there. Link the chain first.`,
           0, 'NO_ABSTRACT_ACCOUNT',
@@ -409,6 +437,7 @@ export class ExecuteResource {
     }
 
     const opened = await this.transfer({
+      execution: p.execution,
       identityId: p.identityId,
       adiUrl: adiUrl!,
       fromChain: p.fromChain ?? 'accumulate',
@@ -617,6 +646,15 @@ export class ExecuteResource {
 
   // ── shared open-and-sign ──────────────────────────────────────────────────────────────────────────
 
+  /** One leg from a kernel account. The funds of the account are not looked at here: they are not among what the gateway reports for an identity. */
+  private openKernel(p: ProofGatedCallParams | TransferParams, leg: Record<string, unknown>, header: Record<string, unknown>): Promise<OpenedIntent> {
+    const publicKey = p.signerPublicKey ?? p.publicKey;
+    return this.open({
+      identity_id: p.identityId, execution: 'kernel', intent: { adiUrl: p.adiUrl, legs: [omitUndefined(leg)] },
+      signer_public_key: publicKey, signer_key_page: p.signerKeyPage, proof_class: p.proofClass, ...header,
+    }, p.sign, publicKey, p.idempotencyKey, p.beforeSign);
+  }
+
   private async open(
     body: Record<string, unknown>,
     sign: SignFn,
@@ -631,6 +669,7 @@ export class ExecuteResource {
       headers: { 'Idempotency-Key': key },
     });
 
+    const kernel = body.execution === 'kernel';
     const sd = (prep as { signing_data?: { hash_to_sign?: string; transaction_hash?: string } }).signing_data;
     if (!sd?.hash_to_sign) {
       // Provider mode (the gateway holds a key) returns no signing data. Continuing would let the caller
@@ -659,18 +698,22 @@ export class ExecuteResource {
       signerKeyPage: body.signer_key_page as string | undefined,
       additionalAuthorities: body.additional_authorities as string[] | undefined,
       expiresAt: body.expires_at as string | undefined,
+      ...(kernel ? { execution: 'kernel' as const } : {}),
     });
-    await confirm(beforeSign, summary);
-
-    const signature = await sign(sd.hash_to_sign);
-    await this.http.post(submitUrl, { signature, public_key: publicKey });
-
-    return {
+    const opened: OpenedIntent = {
       signing: summary,
       intentId: (prep as { intent_id: string }).intent_id,
       accumTxHash: sd.transaction_hash,
       signingMode: (prep as { signing_mode?: string }).signing_mode,
+      ...(kernel ? { status: (prep as { status?: string }).status, warnings: (prep as { warnings?: KernelPaymentWarning[] }).warnings ?? [] } : {}),
     };
+    // The same key again after the signature was in, or an identity the gateway signs for: there is nothing left to sign.
+    if (kernel && opened.status !== 'signing_required') return opened;
+    await confirm(beforeSign, summary);
+
+    const signature = await sign(sd.hash_to_sign);
+    const { data: done } = await this.http.post(submitUrl, { signature, public_key: publicKey });
+    return kernel ? { ...opened, status: (done as { status?: string } | undefined)?.status ?? 'submitted' } : opened;
   }
 }
 

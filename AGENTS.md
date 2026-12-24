@@ -31,12 +31,13 @@ has been built once. If you see the CLI failing to resolve SDK types, you skippe
 
 | Command | Covers | Needs network |
 |---|---|:--:|
-| `node scripts/test-all.mjs` | every package, one vitest process — <!-- test-counts:start -->42711 tests in 474 files (sdk 1329, cli 1482, mcp 363, verify 39537), 0 skipped<!-- test-counts:end --> | no |
+| `node scripts/test-all.mjs` | every package, one vitest process — <!-- test-counts:start -->42894 tests in 482 files (sdk 1496, cli 1494, mcp 367, verify 39537), 0 skipped<!-- test-counts:end --> | no |
 | `node scripts/typecheck-all.mjs` | `tsc --noEmit` in every package | no |
 | `node scripts/build-all.mjs` | compiles every package, sdk first | no |
 | `npm test` / `npm run typecheck` / `npm run build` | delegate to the three above | no |
 | `npm run test:counts` | runs the suite once and fails if the counts quoted in README.md and AGENTS.md are stale (`test:counts:write` refreshes them) | no |
 | `npm test --workspace packages/<pkg>` | one package, as CI invokes it | no |
+| `npm run test:quick --workspace packages/verify` | the verify package's quick set: every file, with the big Go-written sweeps cut to the cases that bring a new pair of kind of change and verdict, or of verdict and code (`test/helpers/quick.ts`); about 40 worker-minutes against 449 for the whole package. For a push; the whole suite is the one that counts | no |
 
 The npm forms and the `node scripts/*` forms do the same work; the npm ones are what CI invokes. If
 npm ever starts returning immediately with exit 1 while the work continues in the background, read

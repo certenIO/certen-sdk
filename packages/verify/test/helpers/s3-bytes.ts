@@ -6,6 +6,7 @@ import { importEvidence } from '../../src/s3/evidence.js';
 import { decodePortable } from '../../src/s3/gotree.js';
 import { VerifyError } from '../../src/proof-v2/bytes.js';
 import { NamedState, verifyPortableAnyBytes } from '../../src/s3/index.js';
+import { quickOf } from './quick.js';
 import { readS3, sha256hex, summarize, type ReportSummary, type StateView } from './s3.js';
 
 /**
@@ -158,7 +159,7 @@ const CHUNK_MS_PER_MB = 30_000;
 export function defineBytesShard(index: number, total: number, hash: string, chunk = 25, corpus = 'go-written/bytes-cases.json.gz'): void {
   const raw = readS3(corpus);
   const file = JSON.parse(gunzipSync(raw).toString('utf8')) as BytesFile;
-  const mine = file.cases.filter((_, i) => i % total === index);
+  const mine = quickOf(file.cases).filter((_, i) => i % total === index);
   const chunks: { part: BytesCase[]; from: number; bytes: number }[] = [];
   for (let c = 0; c < mine.length; ) {
     let bytes = 0;

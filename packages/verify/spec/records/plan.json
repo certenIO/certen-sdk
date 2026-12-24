@@ -1,0 +1,24 @@
+[
+ {
+  "id": "testnet-2026-12-19",
+  "validFrom": "1797638400",
+  "deployments": [
+   {
+    "record": "testnet-v4.json",
+    "partition": "DevNet.BVN1"
+   },
+   {
+    "record": "testnet-v4-bvn2.json",
+    "partition": "DevNet.BVN2"
+   },
+   {
+    "record": "testnet-v4-bvn3.json",
+    "partition": "DevNet.BVN3"
+   }
+  ],
+  "kernels": [
+   "kernel-build.json",
+   "kernel-build-test.json"
+  ]
+ }
+]

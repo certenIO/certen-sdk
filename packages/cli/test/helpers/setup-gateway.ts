@@ -1,6 +1,8 @@
 import http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
+import { World } from '../../../sdk/test/helpers/kernel-world.js';
+import { honestKernel } from '../../../sdk/test/helpers/honest-kernel.js';
 
 /**
  * A stateful stand-in for the CERTEN gateway and an Accumulate node, for driving `certen setup` and `certen gas` end to end.
@@ -57,6 +59,13 @@ export interface SetupGatewayOptions {
   /** The Accumulate node is unreachable (it answers 503). */
   accumulateDown?: boolean;
   /** An identity that already exists in the organisation (preseeded), by the id the test records locally. */
+  /**
+   * New payments only from kernel accounts: the chain says so, linking a chain is refused, and the kernel account's contract is there after this many
+   * reads of the identity (`Infinity`: never). Default: the gateway takes both and knows no kernel accounts.
+   */
+  kernelsAfterReads?: number;
+  /** The contract cannot be deployed. */
+  kernelFails?: boolean;
   existing?: { id: string; name: string; adi: string; status?: string; canSign?: boolean; funded?: boolean; keyHash?: string };
 }
 
@@ -81,7 +90,13 @@ export interface SetupGateway {
     signups: number;
     acceptedKeys: Set<string>;
     retired: string[];
+    /** Who pays for which kernel account. */
+    payers: Array<Record<string, unknown>>;
+    /** Accumulate says of the data accounts that they have no authority of their own. */
+    inheriting?: boolean;
     lastCreateBody?: Record<string, unknown>;
+    /** What the kernel account's books and data accounts are, where the gateway takes kernel accounts. */
+    world?: World;
   };
   close(): Promise<void>;
 }
@@ -90,6 +105,7 @@ export const FAKE = Object.freeze({
   chain: 'base-sepolia',
   chainId: 84532,
   abstractAccount: '0xe293e95Ec1471155d977448B99B0922C2828cAcB',
+  kernel: `0x${'ab'.repeat(20)}`,
 });
 
 const SPKI_ED25519 = Buffer.from('302a300506032b6570032100', 'hex');
@@ -107,11 +123,18 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
   };
   const calls: Call[] = [];
   const state: SetupGateway['state'] = {
-    identities: [], funded: false, signups: 0, acceptedKeys: new Set(o.acceptedKeys ?? []), retired: [],
+    identities: [], funded: false, signups: 0, acceptedKeys: new Set(o.acceptedKeys ?? []), retired: [], payers: [],
   };
   const nonces = new Map<string, string>(); // nonce -> public key it was issued for
+  const kernelMode = o.kernelsAfterReads !== undefined;
+  const kernels: Array<Record<string, unknown>> = [];
+  const { payers } = state;
+  /** Accumulate, once there is an identity: its books, pages and data accounts. */
+  let world: World | undefined;
+  let challenge: { id: string; message: string; kernel: string } | undefined;
   const devices = new Map<string, { polls: number; claimed: boolean }>();
   let counter = 0;
+  let kernelReads = Number.MAX_SAFE_INTEGER;
   let selfUrl = '';
 
   if (o.existing) {
@@ -136,7 +159,8 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
       can_sign: settled === 'provisioning' ? null : settled === 'active' ? o.gatewayCanSign : null,
       credit_balance: o.credits,
       ...(settled === 'error' ? { error_message: 'the key page could not be created' } : {}),
-      chain_accounts: settled === 'provisioning' ? [] : [{ chain_id: String(FAKE.chainId), address: FAKE.abstractAccount, status: 'deployed' }],
+      ...(kernelMode ? { kernels } : {}),
+      chain_accounts: settled === 'provisioning' || kernelMode ? [] : [{ chain_id: String(FAKE.chainId), address: FAKE.abstractAccount, status: 'deployed' }],
       ...(withBalances && settled === 'active'
         ? { balances: [{ chain_id: FAKE.chain, address: FAKE.abstractAccount, token: 'ETH', balance: state.funded ? o.fundedBalance : '0' }] }
         : {}),
@@ -166,8 +190,8 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
       const entry = (id: string, chainId: number) => ({ id, chainId, family: 'evm', displayName: id, environment: 'testnet', status: 'live', explorer: 'https://x', contracts: {}, enabled: true });
       return send(200, {
         version: '2026-10-15', last_updated: '2026-10-15T00:00:00Z',
-        accumulate: { network: 'kermit', environment: 'testnet', api: `${selfUrl}/acc/v3`, explorer: 'https://explorer.example' },
-        count: 3, chains: [entry('ethereum-sepolia', 11155111), entry(FAKE.chain, FAKE.chainId), entry('arbitrum-sepolia', 421614)],
+        accumulate: { ...(kernelMode ? { sponsor_key_hashes: ['5b'.repeat(32)] } : {}), network: 'kermit', environment: 'testnet', api: `${selfUrl}/acc/v3`, explorer: 'https://explorer.example' },
+        count: 3, chains: [entry('ethereum-sepolia', 11155111), { ...entry(FAKE.chain, FAKE.chainId), ...(kernelMode ? { kernel: { partitions: ['bvn1'], required: true } } : {}) }, entry('arbitrum-sepolia', 421614)],
       });
     }
 
@@ -227,6 +251,11 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
       if (o.accumulateDown) return send(503, { message: 'unavailable' });
       const q = body as { id?: number; params?: { scope?: string } };
       const identity = state.identities.find((i) => `${i.adi}/book/1` === q.params?.scope);
+      if (world && identity === undefined) {
+        const r = world.answer('POST', '/acc', body);
+        if (state.inheriting && r.body.result?.account?.type === 'dataAccount') delete r.body.result.account.authorities;
+        return send(r.status, r.body);
+      }
       if (!identity || identity.status !== 'active') {
         return send(200, { jsonrpc: '2.0', id: q.id ?? 1, error: { code: -33001, message: `${q.params?.scope ?? 'account'} not found` } });
       }
@@ -250,12 +279,14 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
         return send(409, { message: 'this organization may hold one identity until it is approved', code: 'IDENTITY_LIMIT_REACHED' });
       }
       const b = body as Record<string, unknown>;
+      if (kernelMode && (b.chains as unknown[] | undefined)?.length) return send(410, { message: 'closed', code: 'LEGACY_INTAKE_CLOSED' });
       state.lastCreateBody = b;
       const keyHash = String(b.public_key_hash ?? (b.public_key ? createHash('sha256').update(Buffer.from(String(b.public_key), 'hex')).digest('hex') : ''));
       const id = `00000000-0000-4000-8000-${String(state.identities.length + 1).padStart(12, '0')}`;
       const name = String(b.name);
       const record = { id, name, adi: `acc://${name}.acme`, keyHash, status: 'provisioning', reads: 0 };
       state.identities.push(record);
+      if (kernelMode) world = state.world = new World({ adi: record.adi, publicKey: String(b.public_key) });
       return send(202, { ...identityOf(record, false), status: 'provisioning', ...(o.polling ? { polling: o.polling } : {}) });
     }
     const one = /^\/v1\/identity\/([^/]+)$/.exec(path);
@@ -264,6 +295,7 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
       if (!record) return send(404, { message: 'identity not found' });
       record.reads += 1;
       if (record.status === 'provisioning' && record.reads > o.provisioningReads) record.status = o.finalStatus;
+      if (record.status === 'active' && --kernelReads < 0) for (const k of kernels) Object.assign(k, o.kernelFails ? { state: 'failed', reason: 'reverted' } : { state: 'deployed', address: FAKE.kernel });
       if (o.fundAfterReads !== undefined && record.reads >= o.fundAfterReads) state.funded = true;
       return send(200, identityOf(record, true));
     }
@@ -273,6 +305,53 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
       record.status = 'retired';
       state.retired.push(record.id);
       return send(200, { success: true });
+    }
+    // ── kernel accounts ──
+    const who = state.identities[0];
+    const publicKey = String(state.lastCreateBody?.public_key ?? '');
+    if (kernelMode && who) {
+      if (method === 'POST' && path === '/v1/governance') {
+        const r = world!.answer(method, path, body);
+        return send(r.status, r.body);
+      }
+      if (method === 'POST' && /^\/v1\/(governance\/|sign)/.test(path)) { const r = world!.answer(method, path, body); return send(r.status, r.body); }
+      if (method === 'POST' && path === `/v1/identity/${who.id}/kernels/check`) { // read only, as the gateway's: it writes nothing here
+        const b = body as Record<string, unknown>;
+        const k = kernels.find((x) => x.chain === b.chain);
+        return send(200, { chain: b.chain, chain_id: FAKE.chainId, partition: 'bvn1', state: k ? k.state : 'can_order', light_client_head: Math.floor(Date.now() / 1000) - 3600, light_client_max_age_s: 604800 });
+      }
+      if (method === 'POST' && path === `/v1/identity/${who.id}/kernels`) {
+        const b = body as Record<string, unknown>;
+        if (!kernels.some((k) => k.chain === b.chain)) {
+          kernels.push({ chain: b.chain, chain_id: FAKE.chainId, account: b.account, control: b.control, state: 'ordered' });
+          kernelReads = o.kernelsAfterReads!;
+        }
+        return send(202, kernels.find((k) => k.chain === b.chain));
+      }
+      if (method === 'GET' && path === '/v1/kernel-accounts') return send(200, { data: payers });
+      if (method === 'POST' && path === '/v1/kernel-accounts/challenge') {
+        const b = body as { chain_id: number; kernel: string; key_page: string };
+        const id = '00000000-0000-4000-8000-0000000000aa';
+        challenge = { id, kernel: b.kernel, message: ['CERTEN: pay for this kernel account', 'organisation: 00000000-0000-4000-8000-0000000000bb', `chain: ${b.chain_id}`, `kernel: ${b.kernel}`,
+          `principal: ${who.adi}/kernel`, `key page: ${b.key_page}`, `challenge: ${id}`, `valid until: ${new Date(Date.now() + 60_000).toISOString()}`].join('\n') };
+        return send(201, { id, message: challenge.message, expires_at: new Date(Date.now() + 60_000).toISOString() });
+      }
+      if (method === 'POST' && path === '/v1/kernel-accounts') {
+        const b = body as { public_key: string; signature: string };
+        const pub = createPublicKey({ key: Buffer.concat([SPKI_ED25519, Buffer.from(b.public_key, 'hex')]), format: 'der', type: 'spki' });
+        if (!challenge || !verify(null, Buffer.from(challenge.message), pub, Buffer.from(b.signature, 'hex'))) return send(403, { message: 'the signature does not hold', code: 'KERNEL_REGISTRATION_REFUSED' });
+        payers.push({ id: challenge.id, chain_id: FAKE.chainId, kernel: challenge.kernel, principal: `${who.adi}/kernel`, control: `${who.adi}/control`, created_at: 'x' });
+        return send(201, payers.at(-1));
+      }
+      if (method === 'GET' && path === `/v1/chains/${FAKE.chain}/addresses/${FAKE.kernel}/balance`) {
+        return send(200, { chain: FAKE.chain, chain_id: FAKE.chainId, address: FAKE.kernel, balance: state.funded ? o.fundedBalance : '0', symbol: 'ETH', read_at: 'x' });
+      }
+      if (method === 'POST' && path === '/v1/transaction') {
+        if ((body as any).execution !== 'kernel') return send(410, { message: 'closed', code: 'LEGACY_INTAKE_CLOSED' });
+        const r = await honestKernel(body, { adi: who.adi, publicKey });
+        return send(r.status, r.body);
+      }
+      if (method === 'POST' && path === '/v1/transaction/intent-1/signature') return send(200, { intent_id: 'intent-1', status: 'submitted', tx_hash: 'cd'.repeat(32) });
     }
     if (method === 'GET' && path === '/v1/portfolio') {
       return send(200, { identities: [], total_chains: 0 });
