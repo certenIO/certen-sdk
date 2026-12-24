@@ -72,6 +72,24 @@ An AI agent asks the MCP server instead: `certen_receipt { intentId }` does the 
 (`CERTEN_RPC_URL_<CHAIN>`), it reads the recipient's balance and compares the header itself, and a transfer can come back confirmed. A proof *share link* given to `certen_proof_verify` is opened
 only on the server's own gateway or an origin its operator allows (`CERTEN_SHARE_ORIGINS`). `certen_readiness` is the question before it: can this identity, on this chain, act right now?
 
+## A payment from a kernel account
+
+Such a payment has no proof bundle. Its evidence is files, one for each leg on an EVM chain, and the same commands check them:
+
+```bash
+certen proof verify <intent id | transaction hash | share link> --rpc <your node>     # one --rpc for each chain
+certen proof share <intent id>                                                        # a link for someone without an account
+certen proof open <share link> --out evidence                                         # its files, for certen-verify
+```
+
+- `verified` says that the evidence holds, not that money moved. Read what each leg did: `it ran`, or `it did NOT run`, which is proven just as well.
+- A leg rests on the blocks its evidence names. Your own node confirms them, when it has them as final with the same hash; `--trusted-block chain:hash` names one
+  you checked yourself. Without either the leg is `NOT CHECKED`, unless the file itself proves its block final.
+- On Midnight the outcome is what CERTEN's attestors signed. It counts only against the release you name with `--midnight-release <sha256>`, from its release notes.
+- A link shows the legs that have evidence. It cannot show whether the payment has more.
+
+In code: `loadPaymentEvidence` or `fetchSharedEvidence`, then `verifyPaymentEvidence`, all from `@certen.io/sdk/verify`. An AI agent uses `certen_payment_evidence_verify`.
+
 ## What `verified` rests on
 
 A proof the validators emit today is **evidence 2.1**; the verifier reads 2.0 and 2.1. The layers of a 2.1 proof, in the order `certen proof verify` prints them:

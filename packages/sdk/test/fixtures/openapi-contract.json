@@ -1209,6 +1209,7 @@
             "request",
             "checked",
             "not_checked",
+            "capacity",
             "billing"
           ]
         },
@@ -1219,6 +1220,11 @@
               "chain",
               "leg_count",
               "proof_class"
+            ],
+            "capacity": [
+              "state",
+              "chain",
+              "reason"
             ],
             "billing": [
               "state",
@@ -1359,6 +1365,24 @@
         "responseShapes": {}
       }
     },
+    "/v1/transaction/{id}/evidence/share": {
+      "post": {
+        "required": [],
+        "properties": [
+          "label",
+          "expires_in_hours",
+          "max_views"
+        ],
+        "propertyTypes": {
+          "label": "string",
+          "expires_in_hours": "integer",
+          "max_views": "integer"
+        },
+        "query": [],
+        "responses": {},
+        "responseShapes": {}
+      }
+    },
     "/v1/proof/shares": {
       "get": {
         "required": [],
@@ -1397,6 +1421,16 @@
       }
     },
     "/v1/proof/shared/{token}": {
+      "get": {
+        "required": [],
+        "properties": [],
+        "propertyTypes": {},
+        "query": [],
+        "responses": {},
+        "responseShapes": {}
+      }
+    },
+    "/v1/proof/shared/{token}/{sha256}": {
       "get": {
         "required": [],
         "properties": [],

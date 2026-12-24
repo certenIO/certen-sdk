@@ -5,6 +5,8 @@
 ### Added
 - **`certen_kernel_setup_plan`** (read tier) shows what setting up a kernel account will have signed, in order and by which key page, and refuses by name
   what no kernel account may have: control keys nobody named, too few of them, or a key or key book that can also pay. Public keys only.
+- **`certen_payment_evidence_verify`** (read tier) checks the evidence of a payment from a kernel account here, leg by leg, by intent id, transaction hash or share link.
+  `certen_proof_verify` names it when it is given a link to such evidence.
 
 ## 0.13.0 — requires `@certen.io/sdk` `^0.18.0` and `@certen.io/proof-verify` `^0.6.0` (unreleased; tag mcp-v0.13.0 publishes it)
 

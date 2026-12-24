@@ -9470,7 +9470,7 @@
                     "enum": [
                       "kernel"
                     ],
-                    "description": "`kernel`: the payment is made from your kernel account and needs no CERTEN validator. The legs of one chain become one payment that runs whole or not at all; each chain runs on its own, so an order between chains is refused (422 `ORDER_NEEDS_LINKED_INTENTS`). A contract call must name an event it will emit (422 `EFFECT_REQUIRED`). `expires_at` is at most seven days away, 24 hours when absent. `intent.account` names the data account when more than one could pay. On a Midnight network a leg is one payment (`targetKind` `user`, or `shielded` with the type and the decimals of its token), and one intent makes one payment there; its outcome is attested by 3 of CERTEN's 4 Midnight attestors, one operator. Rebuild `signing_data.kernel.items` with the SDK (`decodeKernelIntent`, `checkKernelSigningData`) before you sign. It is charged when it is admitted, so it takes no `quote_id`. Absent: CERTEN validators settle it."
+                    "description": "`kernel`: the payment is made from your kernel account and needs no CERTEN validator. The legs of one chain become one payment that runs whole or not at all; each chain runs on its own unless an order is asked for. `executionMode` `sequential`, `rollbackPolicy` `stop`, or a `dependsOnLegs` on a leg of another chain run the chains one after the other in the order of the legs (`continue_on_failure` with `sequential`: the later ones run even when one before could not). The order is written in the metadata of the transaction header (`certen-order/1;on-failure=stop` or `=continue`), so it is signed; the answer carries `order` with `guarantee` `serviced`: CERTEN proves and sends a leg only when those before it are over in a final block, but a third party who proves a later leg himself can run it early. Each leg gets its own window end, the time of the legs after it before `expires_at` (422 `ORDER_WINDOW_TOO_SHORT` names an end that is long enough); a chain may not come back after another (400); `atomic` between chains is refused (422 `ORDER_NEEDS_LINKED_INTENTS`). The status gives each leg `order_status` `waiting_for_leg` or `held_back`. A contract call must name an event it will emit (422 `EFFECT_REQUIRED`). `expires_at` is at most seven days away, 24 hours when absent. `intent.account` names the data account when more than one could pay. On a Midnight network a leg is one payment (`targetKind` `user`, or `shielded` with the type and the decimals of its token), and one intent makes one payment there; its outcome is attested by 3 of CERTEN's 4 Midnight attestors, one operator. Rebuild `signing_data.kernel.items` with the SDK (`decodeKernelIntent`, `checkKernelSigningData`) before you sign. It is charged when it is admitted, so it takes no `quote_id`. Absent: CERTEN validators settle it."
                   },
                   "idempotency_key": {
                     "type": "string",
@@ -11253,6 +11253,30 @@
                       },
                       "description": "What was NOT looked at."
                     },
+                    "capacity": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "description": "A kernel payment only: whether the prover's queue could prove each chain's leg before the payment's end, judged as POST /v1/kernel/transactions judges it now. `tight` names the chain it would refuse with CAPACITY_EXHAUSTED; `unknown` when the end or a chain cannot be read here. Advisory: the queue moves, and ordered legs end sooner.",
+                      "required": [
+                        "state"
+                      ],
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "fits",
+                            "tight",
+                            "unknown"
+                          ]
+                        },
+                        "chain": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        }
+                      }
+                    },
                     "billing": {
                       "type": "object",
                       "additionalProperties": true,
@@ -12495,6 +12519,35 @@
               }
             }
           },
+          "404": {
+            "description": "KERNEL_EVIDENCE_ELSEWHERE: the id is your own payment from a kernel account; `evidence_url` lists its evidence.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "KERNEL_EVIDENCE_ELSEWHERE: the id is your own payment from a kernel account; `evidence_url` lists its evidence.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded. Every response — not only this one — carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, so this is avoidable by watching `x-ratelimit-remaining` reach 0. **`x-ratelimit-reset` is SECONDS REMAINING, not a Unix timestamp** — reading it as an epoch yields an instant in 1970 and silently disables any throttle built on it. On this response, wait `retry-after` seconds and prefer that over any local backoff curve.",
             "headers": {
@@ -12901,7 +12954,7 @@
             }
           },
           "404": {
-            "description": "Proof not found for the given transaction hash. `code` NOT_FOUND: the proof service holds no artifact (yet). `code` PROOF_WILL_NOT_EXIST: no artifact, and none will ever exist, because the caller's own intent for this transaction ended without one; `reason_code` and `intent_status` are the intent's (as on GET /v1/transaction/{id}), `intent_id` names it and `basis` says whose final word that is (`validators`, `accumulate`, or `operator` for `completed_unproven`: executed, proof declared impossible).",
+            "description": "Proof not found for the given transaction hash. `code` NOT_FOUND: the proof service holds no artifact (yet). `code` PROOF_WILL_NOT_EXIST: no artifact, and none will ever exist, because the caller's own intent for this transaction ended without one; `reason_code` and `intent_status` are the intent's (as on GET /v1/transaction/{id}), `intent_id` names it and `basis` says whose final word that is (`validators`, `accumulate`, or `operator` for `completed_unproven`: executed, proof declared impossible). `code` KERNEL_EVIDENCE_ELSEWHERE: your own payment from a kernel account, which has evidence files and no proof artifact; `evidence_url` lists them, or is null while there are none.",
             "headers": {
               "x-ratelimit-limit": {
                 "schema": {
@@ -12922,7 +12975,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Proof not found for the given transaction hash. `code` NOT_FOUND: the proof service holds no artifact (yet). `code` PROOF_WILL_NOT_EXIST: no artifact, and none will ever exist, because the caller's own intent for this transaction ended without one; `reason_code` and `intent_status` are the intent's (as on GET /v1/transaction/{id}), `intent_id` names it and `basis` says whose final word that is (`validators`, `accumulate`, or `operator` for `completed_unproven`: executed, proof declared impossible).",
+                  "description": "Proof not found for the given transaction hash. `code` NOT_FOUND: the proof service holds no artifact (yet). `code` PROOF_WILL_NOT_EXIST: no artifact, and none will ever exist, because the caller's own intent for this transaction ended without one; `reason_code` and `intent_status` are the intent's (as on GET /v1/transaction/{id}), `intent_id` names it and `basis` says whose final word that is (`validators`, `accumulate`, or `operator` for `completed_unproven`: executed, proof declared impossible). `code` KERNEL_EVIDENCE_ELSEWHERE: your own payment from a kernel account, which has evidence files and no proof artifact; `evidence_url` lists them, or is null while there are none.",
                   "type": "object",
                   "additionalProperties": true
                 }
@@ -13005,11 +13058,11 @@
     },
     "/v1/transaction/{id}/evidence": {
       "get": {
-        "summary": "List the evidence files of a kernel payment on Midnight",
+        "summary": "List the evidence files of a kernel payment",
         "tags": [
           "transaction"
         ],
-        "description": "For each leg on a Midnight network whose outcome is proven: the entry that 3 of CERTEN's 4 Midnight attestors, one operator, signed, the header bundles it names and the release it is checked against, each by its SHA-256. With these files the outcome is checked offline. Requires the transaction:read or transaction:write scope.",
+        "description": "For each leg on a Midnight network whose outcome is proven: the entry that 3 of CERTEN's 4 Midnight attestors, one operator, signed, the header bundles it names and the release it is checked against, each by its SHA-256 (`legs`). For each leg on an EVM chain whose outcome is proven (`evm_legs`): the one file that proves it, with the blocks, receipts and proofs its check needs. `core_sha256` is the leg's evidence_sha256; `file` is null while that file cannot be read. With these files the outcome is checked offline. Requires the transaction:read or transaction:write scope.",
         "parameters": [
           {
             "schema": {
@@ -13166,7 +13219,7 @@
     },
     "/v1/transaction/{id}/evidence/{sha256}": {
       "get": {
-        "summary": "Download one evidence file of a kernel payment on Midnight",
+        "summary": "Download one evidence file of a kernel payment",
         "tags": [
           "transaction"
         ],
@@ -13545,6 +13598,277 @@
             }
           },
           "502": {
+            "description": "Default Response",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/transaction/{id}/evidence/share": {
+      "post": {
+        "summary": "Create a shareable link for the evidence of a kernel payment",
+        "tags": [
+          "Transaction"
+        ],
+        "description": "Mint a time-boxed, revocable link that lets someone WITHOUT a Certen account list and download the evidence files of this payment and check its outcome offline. max_views counts openings of the list; the files it names can be read until the link expires or is revoked. The raw token is returned ONCE. It is listed and revoked with the other links under /v1/proof/shares. Requires the proof:read scope.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "Who this was shared with, and why. Shown when listing shares."
+                  },
+                  "expires_in_hours": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "How long the link stays valid. Defaults to 168h (7 days) and is capped at 2160h (90 days); both are deployment-configurable."
+                  },
+                  "max_views": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Optional redemption ceiling. Omit for unlimited until expiry."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "x-retry-safety": "unsafe",
+        "x-retry-note": "Each call mints another live share link. A link is a credential — a retry leaves one you did not intend to hand out.",
+        "x-required-scopes": [
+          "proof:read"
+        ],
+        "x-scope-mode": "any",
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded. Every response — not only this one — carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, so this is avoidable by watching `x-ratelimit-remaining` reach 0. **`x-ratelimit-reset` is SECONDS REMAINING, not a Unix timestamp** — reading it as an epoch yields an instant in 1970 and silently disables any throttle built on it. On this response, wait `retry-after` seconds and prefer that over any local backoff curve.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "retry-after": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Rate limit exceeded. Every response — not only this one — carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, so this is avoidable by watching `x-ratelimit-remaining` reach 0. **`x-ratelimit-reset` is SECONDS REMAINING, not a Unix timestamp** — reading it as an epoch yields an instant in 1970 and silently disables any throttle built on it. On this response, wait `retry-after` seconds and prefer that over any local backoff curve.",
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "headers": {
               "x-ratelimit-limit": {
@@ -14109,6 +14433,135 @@
             }
           },
           "502": {
+            "description": "Default Response",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/proof/shared/{token}/{sha256}": {
+      "get": {
+        "summary": "Download one evidence file of a shared kernel payment",
+        "tags": [
+          "Proof"
+        ],
+        "description": "A file that GET /v1/proof/shared/{token} lists, as the bytes whose SHA-256 is the last part of the address. NO AUTHENTICATION: authorization is possession of the token.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "token",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "in": "path",
+            "name": "sha256",
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "404": {
+            "description": "Default Response",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded. Every response — not only this one — carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, so this is avoidable by watching `x-ratelimit-remaining` reach 0. **`x-ratelimit-reset` is SECONDS REMAINING, not a Unix timestamp** — reading it as an epoch yields an instant in 1970 and silently disables any throttle built on it. On this response, wait `retry-after` seconds and prefer that over any local backoff curve.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "retry-after": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Rate limit exceeded. Every response — not only this one — carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, so this is avoidable by watching `x-ratelimit-remaining` reach 0. **`x-ratelimit-reset` is SECONDS REMAINING, not a Unix timestamp** — reading it as an epoch yields an instant in 1970 and silently disables any throttle built on it. On this response, wait `retry-after` seconds and prefer that over any local backoff curve.",
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "headers": {
               "x-ratelimit-limit": {

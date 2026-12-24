@@ -563,6 +563,16 @@ export interface TransactionResponse {
    * null for an intent on several chains (it names one transaction, so it does not guess). Not verified by the gateway.
    */
   destination?: TransactionDestination | null;
+  /** `kernel` for a payment from a kernel account; the four members below come with it. */
+  execution_mode?: 'kernel' | (string & {});
+  /** Kernel payment: one leg of it ran and another did not. */
+  partial?: boolean;
+  /** Kernel payment: why a leg did not run. */
+  kernel_reason?: string | null;
+  /** Kernel payment: each leg with its outcome, as CERTEN recorded it. */
+  legs?: Array<Record<string, unknown>>;
+  /** Kernel payment: the address of its evidence files, or null while there are none. `loadPaymentEvidence` reads them. Absent from an older gateway. */
+  evidence_url?: string | null;
   /** What the validators recorded for this intent. Null until first observed. */
   validator?: ValidatorView | null;
   created_at: string;
@@ -1259,12 +1269,16 @@ export interface Receipt extends ReceiptSummary {
  * serve a superseded artifact.
  */
 export interface SharedProof {
-  proof_id: string;
+  /** null for a payment from a kernel account. */
+  proof_id: string | null;
   shared: boolean;
   expires_at: string;
   /** How many times the link has been redeemed, including this one. Some links are view-capped. */
   view_count: number;
-  bundle: unknown;
+  /** The proof bundle. Not there for a payment from a kernel account. */
+  bundle?: unknown;
+  /** The evidence of a payment from a kernel account: `sharedEvidenceOf` and `verifyPaymentEvidence` in `@certen.io/sdk/verify`. */
+  evidence?: TransactionEvidence;
 }
 
 /**
@@ -1696,7 +1710,9 @@ export interface ChainReceipt {
 
 export interface ProofShare {
   id?: string;
-  proof_id?: string;
+  proof_id?: string | null;
+  /** The payment, for a link to the evidence of a payment from a kernel account. */
+  intent_id?: string;
   /** Returned once, at creation. Later reads expose only `token_prefix`. */
   token?: string;
   token_prefix?: string;
@@ -1958,12 +1974,15 @@ export interface ChainDripResponse {
 }
 
 /** A kernel account of an identity on one chain. */
-/** A file of a Midnight kernel payment's evidence: its SHA-256 and where it is served. */
+/** A file of a kernel payment's evidence: its SHA-256 and where it is served. */
 export interface EvidenceFileRef { sha256: string; url: string }
-/** `GET /v1/transaction/{id}/evidence`: for each Midnight leg with evidence, the files its check needs. */
+/** `GET /v1/transaction/{id}/evidence`: for each leg with evidence, the files its check needs. `verifyPaymentEvidence` (`@certen.io/sdk/verify`) checks them. */
 export interface TransactionEvidence {
   intent_id: string;
+  /** Legs on Midnight. */
   legs: { leg_index: number; chain_id: number; entry: EvidenceFileRef; release: EvidenceFileRef; bundles: (EvidenceFileRef & { name: string })[] }[];
+  /** Legs on EVM chains: the one file that proves the outcome, or null while the gateway cannot read it. Not there from an older gateway. */
+  evm_legs?: { leg_index: number; chain_id: number; core_sha256: string; file: EvidenceFileRef | null }[];
 }
 
 /** `POST /v1/identity/{id}/kernels/check`: the order would be taken now (`can_order`), or there is one (its state). Nothing was held or written. */

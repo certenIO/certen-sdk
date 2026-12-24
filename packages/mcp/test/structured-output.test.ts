@@ -43,6 +43,7 @@ function argsFor(tool: ToolDef): Record<string, unknown> {
   const props = (tool.inputSchema.properties ?? {}) as Record<string, any>;
   const out: Record<string, unknown> = {};
   if (tool.name === 'certen_kernel_setup_plan') return { identity: 'acc://harbor.acme', keyPage: 'acc://harbor.acme/book/1', controlKeys: ['21'.repeat(32), '22'.repeat(32)] };
+  if (tool.name === 'certen_payment_evidence_verify') return { target: HEX64 };
   for (const name of (tool.inputSchema.required ?? []) as string[]) {
     const p = props[name] ?? {};
     if (name === 'confirm') out[name] = true;
@@ -74,7 +75,7 @@ const handlersFor = () => createHandlers({ env: { CERTEN_API_KEY: 'k', CERTEN_AP
 
 describe('every tool declares an outputSchema', () => {
   it('has one for each of the tools, generated for most and written for the rest', () => {
-    expect(ALL_TOOLS.length).toBe(57);
+    expect(ALL_TOOLS.length).toBe(58);
     for (const t of ALL_TOOLS) expect(outputSchemaFor(t.name), t.name).toBeDefined();
     expect(Object.keys(GENERATED_OUTPUT_SCHEMAS).length + Object.keys(CUSTOM_OUTPUT_SCHEMAS).length).toBe(ALL_TOOLS.length);
     expect(Object.keys(CUSTOM_OUTPUT_SCHEMAS).sort()).toEqual([...CUSTOM_TOOLS].sort());

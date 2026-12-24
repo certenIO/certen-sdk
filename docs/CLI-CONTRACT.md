@@ -205,6 +205,11 @@ proof v2 portable document (`@certen.io/proof-verify`) and the bundle's own exec
 | `evidence` | `{ found, code?, reason?, bundleError? }`: whether a portable document was found, and why not |
 | `gateway` | The gateway's own receipt, for information only |
 
+For a payment from a kernel account `data` is `{ overall, tx_hash, leg_count, legs[], notes[] }` instead. Each leg has `state` (`verified`, `failed`, `not_established`),
+`outcome` (`executed`, `not_executed`, or null while it is not established), `target_tx`, `intent_proven`, `basis` (`proof`, or `attestors` on Midnight) and `reason`.
+`overall: "verified"` says that the evidence of every leg holds; a leg that is proven not to have run is `verified` too, so a script reads `legs[].outcome`.
+`--rpc` may be repeated, one for each chain; `--trusted-block <chain:hash>` and `--midnight-release <sha256>` are for such a payment only.
+
 Exit `0` verified, `1` failed (or an unreadable input that is not a usage error), `2` usage error, `3` gateway unreachable, `4` partial, `5` no evidence. Before this
 release `proof verify` exited `0` whenever the gateway reported an anchored receipt and, because the entrypoint overwrote `process.exitCode`, also after a failed
 outcome check; the entrypoint now honours the exit code a command sets, and the verdict is the layer verdict above.

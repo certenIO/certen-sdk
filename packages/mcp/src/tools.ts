@@ -835,6 +835,7 @@ const READ_TOOLS: ToolDef[] = [
         // The host is decided by this server's configuration, never by the link: the gateway it is set up for, or an origin its operator listed. The fetch also
         // refuses to be redirected off that origin (the SDK's rule), so an allowed host cannot send it elsewhere.
         const shared = await fetchSharedProof(target, { baseUrl: shareSource(target, env).baseUrl });
+        if (shared.evidence) throw new CertenError('This link is to the evidence of a payment from a kernel account. Use certen_payment_evidence_verify.', 0, 'KERNEL_EVIDENCE_ELSEWHERE');
         evidence = { bundle: decodeSharedBundle(shared.bundle), bundleError: null as string | null, portable: null as unknown, notServed: null as { code: string; reason: string } | null, gateway: null };
         if (!evidence.bundle) throw new CertenError('The shared bundle is not JSON this tool can read.', 0, 'UNREADABLE_BUNDLE');
       } else {
@@ -856,6 +857,54 @@ const READ_TOOLS: ToolDef[] = [
           ? { anchored: evidence.gateway.anchored, tx_hash: evidence.gateway.tx_hash, anchor: evidence.gateway.receipt?.anchor ?? null, note: 'asked of the gateway; not used in the verdict' }
           : null,
       };
+    },
+  },
+  {
+    name: 'certen_payment_evidence_verify',
+    tier: 'read',
+    mutates: false,
+    endpoint: 'GET /v1/transaction/{id}/evidence',
+    alsoReaches: ['GET /v1/transaction/{id}', 'GET /v1/kernel-intents/{tx_hash}', 'GET /v1/transaction/{id}/evidence/{sha256}'],
+    description:
+      'Check the evidence of a payment from a KERNEL account LOCALLY, leg by leg. Such a payment has evidence files and no proof bundle (certen_proof_verify answers KERNEL_EVIDENCE_ELSEWHERE for it). '
+      + 'overall says whether the evidence holds, NOT that money moved: read legs[].outcome. `verified` with outcome `not_executed` proves that the leg did not run and no longer can. '
+      + 'partial: a leg is not established (its reason says why, mostly that a block has no source you named) or has no evidence yet; failed: a file does not hold or is about something else; '
+      + 'no_evidence: none is there yet. outcome is null whenever a leg is not established: never report such a leg as paid. An EVM leg rests on the blocks that its evidence names: a block '
+      + 'the file does not prove final counts only when you pass its hash in trustedBlocks, read from a node of your own. This server asks no node you name. On Midnight the outcome is the signed word '
+      + 'of CERTEN\'s attestors (basis `attestors`), and counts only against the release you name in midnightRelease. Compare tx_hash with your own record of what was agreed. '
+      + 'A share link is opened only on this server\'s gateway or an origin its operator allows.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        target: str('An intent id, an Accumulate transaction hash (64 hex), or a share link to the evidence of a payment'),
+        trustedBlocks: {
+          type: 'array',
+          description: 'Blocks you vouch for, with hashes from a node of your own, never from the evidence itself',
+          items: { type: 'object', properties: { chainId: { type: 'string', pattern: '^[1-9][0-9]*$' }, hash: { type: 'string', pattern: '^0x[0-9a-f]{64}$' } }, required: ['chainId', 'hash'], additionalProperties: false },
+        },
+        midnightRelease: str('The SHA-256 of the attestors\' release you trust, from its release notes, for a leg on Midnight'),
+      },
+      required: ['target'],
+      additionalProperties: false,
+    },
+    run: async (c, a, env = process.env) => {
+      const { kernelPaymentOf, loadPaymentEvidence, sharedEvidenceOf, verifyPaymentEvidence } = await import('@certen.io/sdk/verify');
+      const target = s(a, 'target');
+      const none = () => new CertenError('This is no payment of yours from a kernel account. For a proof, use certen_proof_verify.', 0, 'NOT_A_KERNEL_PAYMENT');
+      const blocks = (a.trustedBlocks ?? []) as { chainId: string; hash: `0x${string}` }[];
+      if (!Array.isArray(blocks) || blocks.some((b) => !/^[1-9]\d*$/.test(String(b?.chainId)) || !/^0x[0-9a-f]{64}$/.test(String(b?.hash)))) {
+        throw new CertenError('trustedBlocks takes { chainId, hash }: a decimal chain id and 0x with 64 small hex digits.', 0, 'INVALID_ARGUMENT');
+      }
+      let src;
+      if (/^https?:\/\//i.test(target) || /^cps_/.test(target)) {
+        const at = shareSource(target, env);
+        src = sharedEvidenceOf(target, await fetchSharedProof(target, at), at);
+      } else {
+        const id = await kernelPaymentOf(c, target);
+        src = id ? await loadPaymentEvidence(c, id) : null;
+      }
+      if (!src) throw none();
+      return verifyPaymentEvidence(src, { trustedBlocks: blocks, ...(typeof a.midnightRelease === 'string' ? { midnightRelease: a.midnightRelease } : {}) });
     },
   },
   {

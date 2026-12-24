@@ -15,6 +15,7 @@ import type {
   TransactionQuoteParams,
   TransactionQuoteResponse,
   TransactionEvidence,
+  ProofShare,
 } from '../types.js';
 
 export class TransactionResource {
@@ -92,7 +93,7 @@ export class TransactionResource {
     return data;
   }
 
-  /** The evidence files of a Midnight kernel payment, by SHA-256: the entry, the attestors' release and the bundles its check needs. */
+  /** The evidence files of a kernel payment, by SHA-256. `loadPaymentEvidence` and `verifyPaymentEvidence` (`@certen.io/sdk/verify`) read and check them. */
   async evidence(id: string): Promise<TransactionEvidence> {
     const { data } = await this.http.get(apiPath`/v1/transaction/${id}/evidence`);
     return data;
@@ -107,6 +108,17 @@ export class TransactionResource {
     const got = Array.from(sha256(data), (b) => b.toString(16).padStart(2, '0')).join('');
     if (got !== want) throw new CertenError(`certen: the evidence file ${want} that was received hashes to ${got}`, 0, 'EVIDENCE_HASH_MISMATCH');
     return { data, contentType: String(response.headers['content-type'] ?? 'application/octet-stream') };
+  }
+
+  /**
+   * A link to the evidence of a kernel payment, for someone without a CERTEN account. The url is returned once. Listed and revoked with the other links
+   * (`client.proof.shares()`, `revokeShare()`). Needs proof:read.
+   */
+  async shareEvidence(id: string, params: { label?: string; expiresInHours?: number; maxViews?: number } = {}): Promise<{ share: ProofShare; url: string; warning?: string }> {
+    const { data } = await this.http.post(apiPath`/v1/transaction/${id}/evidence/share`, omitUndefined({
+      label: params.label, expires_in_hours: params.expiresInHours, max_views: params.maxViews,
+    }));
+    return data;
   }
 
   // Declared `{ transactions, pagination }`; the endpoint returns `{ transactions, limit, offset }`

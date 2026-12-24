@@ -1,6 +1,8 @@
 import { Command } from 'commander';
-import { writeFileSync, readFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { CertenClient, CertenError, fetchSharedProof, decodeSharedBundle, type ChainReceipt } from '@certen.io/sdk';
+import { kernelPaymentOf, readEvidenceFile, sharedEvidenceOf, type PaymentEvidenceSource } from '@certen.io/sdk/verify';
 import { registerProofVerify } from './proof-verify.js';
 import { registerProofVerifyIdentity } from './proof-verify-identity.js';
 import { getApiKey, getApiUrl } from '../config.js';
@@ -25,6 +27,27 @@ import { uuidArg } from '../next-step.js';
  * available: telling someone their evidence does not exist when it does. Every read here falls
  * back to the receipt and says which source answered.
  */
+
+/** The evidence of a payment from a kernel account is several files, each named by its SHA-256: `--out` is a folder, and each file is one that `certen-verify` takes. */
+async function openPayment(link: string, shared: { expires_at: string; view_count: number }, src: PaymentEvidenceSource, out: string | undefined): Promise<void> {
+  const refs = [...(src.evidence.evm_legs ?? []).flatMap((l) => (l.file ? [l.file.sha256] : [])), ...src.evidence.legs.flatMap((l) => [l.entry.sha256, l.release.sha256, ...l.bundles.map((b) => b.sha256)])];
+  const written: string[] = [];
+  if (out) {
+    mkdirSync(out);                                                           // it refuses a folder that is there: nothing of yours is written over
+    for (const sha of new Set(refs)) {
+      const bytes = await readEvidenceFile(src, sha);
+      const path = join(out, bytes[0] === 0x7b ? `${sha}.json` : sha);
+      writeFileSync(path, bytes);
+      written.push(path);
+    }
+  }
+  printOutput({ evidence: src.evidence, expires_at: shared.expires_at, view_count: shared.view_count, ...(out ? { written_to: out, files: written } : {}) } as unknown as Record<string, unknown>);
+  if (isJsonMode()) return;
+  human('');
+  if (out) human(`  ${written.length} evidence files written to ${out}.`);
+  human(`  This link expires ${shared.expires_at}.`);
+  hint(`certen proof verify ${link}   # check it here`);
+}
 
 async function getClient(): Promise<CertenClient> {
   return new CertenClient({ apiKey: await getApiKey(), baseUrl: getApiUrl() });
@@ -273,8 +296,8 @@ export function registerProofCommands(program: Command): void {
   // ── sharing ───────────────────────────────────────────────────────────────────────────────────
 
   proof
-    .command('share <proofId>')
-    .description('Mint a link a counterparty can open without an API key')
+    .command('share <id>')
+    .description('Mint a link a counterparty can open without an API key: to a proof, by its proof id, or to the evidence of a payment from a kernel account, by its intent id')
     .option('--label <label>', 'What this share is for — shown in `proof shares`')
     .option('--hours <n>', 'Lifetime in hours (default 72, gateway cap 2160)', parseInt)
     .option('--max-views <n>', 'Stop resolving after this many opens', parseInt)
@@ -285,11 +308,10 @@ export function registerProofCommands(program: Command): void {
     .action(async (proofId: string, opts: { label?: string; hours?: number; maxViews?: number; expiresIn?: number }) => {
       const client = await getClient();
       const hours = opts.hours ?? (opts.expiresIn !== undefined ? Math.max(1, Math.round(opts.expiresIn / 3600)) : 72);
-      const share = await client.proof.share(proofId, {
-        label: opts.label,
-        expiresInHours: hours,
-        maxViews: opts.maxViews,
-      });
+      const payment = await kernelPaymentOf(client, proofId);
+      const params = { label: opts.label, expiresInHours: hours, maxViews: opts.maxViews };
+      const made = payment ? await client.transaction.shareEvidence(payment, params) : null;
+      const share = made ? { ...made.share, url: made.url } : await client.proof.share(proofId, params);
 
       printOutput(share as Record<string, unknown>);
 
@@ -308,7 +330,7 @@ export function registerProofCommands(program: Command): void {
   proof
     .command('open <link>')
     .description('Read a proof someone shared with you (no API key needed)')
-    .option('--out <file>', 'Write the bundle to a file instead of printing it')
+    .option('--out <file>', 'Write the bundle to a file instead of printing it. For the evidence of a payment from a kernel account: a new folder for its files')
     .action(async (link: string, opts: { out?: string }) => {
       // NO getApiKey() and no client. This is the one command a counterparty runs, and the endpoint
       // takes no credential precisely because requiring a CERTEN account to verify a CERTEN proof
@@ -319,6 +341,8 @@ export function registerProofCommands(program: Command): void {
       // asking someone to strip the token out of a link and then name the gateway it came from is
       // work invented for no reason.
       const shared = await fetchSharedProof(link);
+      const payment = sharedEvidenceOf(link, shared);
+      if (payment) return openPayment(link, shared, payment, opts.out);
       const decoded = decodeSharedBundle(shared.bundle) ?? shared.bundle;
 
       if (opts.out) {

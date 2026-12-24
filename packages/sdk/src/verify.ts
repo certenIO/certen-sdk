@@ -40,6 +40,8 @@ import type { CertenClient } from './client.js';
 import type { ChainReceipt, ChainsListResponse, TransactionResponse } from './types.js';
 
 export * from '@certen.io/proof-verify';
+export { kernelPaymentOf, readEvidenceFile, loadPaymentEvidence, fetchSharedEvidence, sharedEvidenceOf, verifyPaymentEvidence } from './payment-evidence.js';
+export type { PaymentEvidenceSource, PaymentEvidenceLeg, PaymentEvidenceVerdict, VerifyPaymentEvidenceOptions } from './payment-evidence.js';
 
 /** Why a live proof has no portable document: the gateway route that serves it is not there (RB7b-F30). */
 export const PROOF_V2_EVIDENCE_NOT_SERVED = 'PROOF_V2_EVIDENCE_NOT_SERVED';

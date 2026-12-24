@@ -159,6 +159,37 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
 
   // The per-layer verification (verifyBundle in @certen.io/sdk/verify): one verdict per layer, the statements covered, and the
   // evidence found. Closed, so a field added to the SDK result that the schema does not know fails the structured-output test.
+  certen_payment_evidence_verify: {
+    type: 'object',
+    properties: {
+      overall: { type: 'string', enum: ['verified', 'partial', 'failed', 'no_evidence'] },
+      tx_hash: { type: ['string', 'null'] },
+      leg_count: { type: ['integer', 'null'] },
+      legs: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            leg_index: { type: 'integer' },
+            chain_id: { type: 'integer' },
+            state: { type: 'string', enum: ['verified', 'failed', 'not_established'] },
+            outcome: { type: ['string', 'null'], enum: ['executed', 'not_executed', null] },
+            target_tx: { type: ['string', 'null'] },
+            account: { type: ['string', 'null'] },
+            intent_proven: { type: ['boolean', 'null'] },
+            basis: { type: ['string', 'null'], enum: ['proof', 'attestors', null] },
+            reason: { type: ['string', 'null'] },
+            summary: { type: 'array', items: str },
+          },
+          required: ['leg_index', 'chain_id', 'state', 'outcome', 'target_tx', 'account', 'intent_proven', 'basis', 'reason', 'summary'],
+          additionalProperties: false,
+        },
+      },
+      notes: { type: 'array', items: str },
+    },
+    required: ['overall', 'tx_hash', 'leg_count', 'legs', 'notes'],
+    additionalProperties: false,
+  },
   certen_proof_verify: {
     type: 'object',
     properties: {
