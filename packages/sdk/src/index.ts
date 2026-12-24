@@ -30,6 +30,7 @@ export {
 } from './kernel/order.js';
 export type { KernelPaymentChain, KernelPaymentRequest } from './kernel/signing.js';
 export type { KernelWriteResult } from './kernel/write.js';
+export { giveKernelOwnAuthority, KERNEL_AUTHORITY_SIGNERS_MISSING, type KernelOwnAuthority, type KernelOwnAuthorityParams } from './kernel/own-authority.js';
 // Kernel data accounts created with their OWN authority (verifier A's OWN_AUTHORITY), signed through the governance route. See kernel/setup.ts.
 export { kernelAccountPaid, openKernelAccounts, type OpenKernelAccountsParams, type OpenedKernelAccount } from './kernel/open.js';
 export { planKernelAccounts, kernelSetupSteps, setupKernelAccounts, separateKernelControl, warmUpKernelAccount, warmUpKernelAccounts, KERNEL_ACCOUNT_PLAN_INVALID, KERNEL_WARM_UP_ITEM } from './kernel/setup.js';

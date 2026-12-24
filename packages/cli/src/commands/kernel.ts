@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { Command } from 'commander';
 import {
-  CertenClient, CertenError, chainInfo, openKernelAccounts, separateKernelControl, buildKernelIntent, kernelEvmReaderFromRpc, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
+  CertenClient, CertenError, chainInfo, openKernelAccounts, giveKernelOwnAuthority, separateKernelControl, buildKernelIntent, kernelEvmReaderFromRpc, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
   type BuildKernelIntentParams, type KernelReleaseList, type KernelReviewContext, type KernelReviewFinding,
 } from '@certen.io/sdk';
 import { printOutput, human, isJsonMode } from '../output.js';
@@ -22,6 +22,7 @@ import { controlParams, withControlOptions, type ControlFlags } from '../control
  *   kernel create <identity> --chain --sign-with --control-sign-with --control-key
  *                                                          control key book, data accounts, first entries, contract and payer, in one command
  *   kernel separate-control <identity> --sign-with ...     give the control account of an account set up earlier a key book of its own
+ *   kernel own-authority <identity> --account --sign-with  give an account that obeys its identity a list of its own, held by the same key books as today
  *   kernel register --chain --kernel --key-page --sign-with    start paying for one: signs the gateway's text after checking it word for word
  *
  * `build` and `review` neither sign nor send. `build` reads each kernel's code and `epoch()` from the node named for its chain (the only network it touches);
@@ -126,6 +127,31 @@ export function registerKernelCommands(program: Command): void {
         identity: identity.adi_url.toLowerCase(), page: identity.key_page_url.toLowerCase(), principal: opts.account, control: opts.control,
         signer: await resolveSigner(opts.signWith), ...await controlParams(opts), timeoutMs: minutes * 60_000, onStep: (t) => { if (!isJsonMode()) human(`  ${t}`); },
       });
+      printOutput(done as unknown as Record<string, unknown>);
+    });
+
+  kernel
+    .command('own-authority')
+    .description('Give a data account that inherits its authority a list of its own, with exactly the key books that hold it today. A kernel account needs that')
+    .argument('<identity>', 'The identity id')
+    .requiredOption('--account <name>', 'The data account: a name under the identity, or its full URL')
+    .requiredOption('--sign-with <key>', 'Local key on the identity\'s key page')
+    .option('--also-sign-with <key>', 'A further local key, of that page or of another key book that holds the account; repeat for more', collect, [])
+    .option('--others-sign-later', 'Sign although another book cannot with these keys: the change then waits until its holders have signed too')
+    .option('--timeout <minutes>', 'How long to wait for the block', '30')
+    .action(async (id: string, opts: { account: string; signWith: string; alsoSignWith: string[]; othersSignLater?: boolean; timeout: string }) => {
+      const minutes = minutesOf(opts.timeout);
+      const client = await getClient();
+      const identity = await client.identity.get(id, { include: [] });
+      if (!identity.key_page_url) throw new CliError(`${identity.adi_url} has no key page yet`, 'IDENTITY_CANNOT_SIGN', EXIT.FAILED);
+      const signer = await resolveSigner(opts.signWith);
+      const moreSigners = [];
+      for (const key of opts.alsoSignWith) moreSigners.push(await resolveSigner(key));
+      const done = await giveKernelOwnAuthority(client, {
+        identity: identity.adi_url, page: identity.key_page_url, account: opts.account, signer, moreSigners, othersSignLater: opts.othersSignLater === true,
+        timeoutMs: minutes * 60_000, onStep: (t) => { if (!isJsonMode()) human(`  ${t}`); },
+      });
+      if (done.state !== 'already' && !isJsonMode()) human(`  A later change of the authorities of ${done.followed} no longer reaches ${done.account}: change both.`);
       printOutput(done as unknown as Record<string, unknown>);
     });
 

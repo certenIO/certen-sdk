@@ -184,6 +184,20 @@ describe('certen kernel create and separate-control', () => {
     expect(g.accounts[`${ADI}/control`].authorities).toEqual([{ url: `${ADI}/control-book` }]);
     expect(envelope(await run(separate)).data).toMatchObject({ state: 'already' });
   }, 120_000);
+  it('own-authority gives an account that inherits a list of its own, with the same books, and says so when it has one', async () => {
+    const { world: g, run, key } = await start('c1');
+    g.accounts[`${ADI}/kernel`] = { type: 'dataAccount', url: `${ADI}/kernel` };
+    g.accounts[ADI].authorities.push({ url: 'acc://bank.acme/policy' });
+    g.book('acc://bank.acme/policy', 1, key.c1!);
+    const own = ['own-authority', 'i1', '--account', 'kernel', '--sign-with', 'me'];
+    const refused = envelope(await run(own)).error!;
+    expect([refused.code, g.signatures]).toEqual(['KERNEL_AUTHORITY_SIGNERS_MISSING', 0]);
+    const r = await run([...own, '--also-sign-with', 'c1']);
+    expect(r.code, r.stdout + r.stderr).toBe(0);
+    expect(envelope(r).data).toMatchObject({ account: `${ADI}/kernel`, state: 'given', books: [`${ADI}/book`, 'acc://bank.acme/policy'], followed: ADI });
+    expect(envelope(await run(own)).data).toMatchObject({ state: 'already' });
+    expect(g.signatures).toBe(2);
+  }, 120_000);
   it('one that is not deployed is a failure, said once, with how far each is and no address', async () => {
     const { world: g, run } = await start('c1', 'c2');
     g.fail = true;

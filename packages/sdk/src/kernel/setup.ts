@@ -298,7 +298,7 @@ async function judged(client: CertenClient, a: Judged) {
   const control = controlUrlOf({ ...pays, principal: principal.url }, a.control);
   const { node, sponsors } = await network(client, a);
   const [payOwn, own] = [await ownBooks(node, principal.url), await ownBooks(node, control)];
-  refuseInherited(principal.url, payOwn, giveOwn(pays.book, principal.url));
+  refuseInherited(principal.url, payOwn, giveOwn(principal.url));
   refuseInherited(control, own, SEPARATE);
   const payers = await node.signers([pays.book, ...every(payOwn ?? [])]);
   const found: { node: AccumulateNode; principal: KernelAccountPlanned; payOwn: OwnBooks | null; control: string; own: OwnBooks | null; plan?: KernelAccountPlan; book?: Awaited<ReturnType<typeof lookControlBook>> } = { node, principal, payOwn, control, own };
@@ -350,7 +350,7 @@ export function kernelAccountUrls(a: Pick<KernelSetupParams, 'identity' | 'page'
   return { account, control: controlUrlOf({ ...plan, principal: account }, a.control) };
 }
 
-const giveOwn = (book: string, account: string) => `Give it its own: governance add_authority with authority_url ${book} and account_url ${account}`;
+const giveOwn = (account: string) => `Give it its own, held by the same books as today: \`certen kernel own-authority --account ${account}\`, or giveKernelOwnAuthority() in the SDK.`;
 function refuseInherited(url: string, has: OwnBooks | null, remedy: string): void {
   const p = has && kernelOwnAuthorityProblem(has);
   if (p) kernelFail(KERNEL_AUTHORITY_REFUSED, `${url} already exists and ${p.replace(/^the account /, 'it ')}. ${remedy}`, { account: url, rule: 'K-1' });
@@ -364,7 +364,7 @@ async function paymentAccountOnly(r: Run, acc: KernelAccountPlanned, plan: Kerne
     if (!(e instanceof CertenError && e.code === 'DATA_ACCOUNT_EXISTS')) throw e;
   }
   if (!a.accumulateRpc) return { role: acc.role, url: acc.url, state: 'exists', ownAuthority: 'unchecked' };
-  refuseInherited(acc.url, await ownBooks(accumulateNode(a.accumulateRpc, a.fetch ? { fetch: a.fetch } : {}), acc.url) ?? [], giveOwn(plan.book, acc.url));
+  refuseInherited(acc.url, await ownBooks(accumulateNode(a.accumulateRpc, a.fetch ? { fetch: a.fetch } : {}), acc.url) ?? [], giveOwn(acc.url));
   return { role: acc.role, url: acc.url, state: 'exists', ownAuthority: 'own' };
 }
 

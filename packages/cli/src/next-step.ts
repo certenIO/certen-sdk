@@ -133,6 +133,8 @@ const USAGE_CODES = [
   'KERNEL_FILE_UNREADABLE', ...Object.values(KERNEL_ERROR_CODES),
   // `kernel create | separate-control`: signers that are not control keys or too few of them, a control book that holds other keys, a sponsor key.
   'KERNEL_CONTROL_SIGNERS_MISSING', 'KERNEL_CONTROL_BOOK_DIFFERS', 'KERNEL_SPONSOR_KEY', 'KERNEL_SPONSOR_KEYS_UNKNOWN', 'KERNEL_SETUP_WAITING',
+  // `kernel own-authority`: a key book that holds the account cannot sign with the given keys.
+  'KERNEL_AUTHORITY_SIGNERS_MISSING',
 ] as const;
 
 const STEPS: Record<string, Step> = {

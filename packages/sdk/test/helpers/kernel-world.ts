@@ -84,10 +84,18 @@ export class World {
       return [...(tx.votes.get(p.url) ?? [])].filter((k) => on.has(k)).length >= (p.acceptThreshold ?? 1);
     });
   }
+  /** The authorities that hold an account: its own, else those of the nearest parent that has any (executor v2 utils.go getAccountAuthoritySet). */
+  holds(url: string): any[] {
+    for (let at = lower(url); at.length > 'acc://'.length; at = at.slice(0, at.lastIndexOf('/'))) {
+      const own = this.accounts[at]?.authorities ?? [];
+      if (own.length > 0) return own;
+    }
+    throw new Error(`root account of ${url} has an empty authority set`);
+  }
   private needs(t: any): string[] {
     const p = this.accounts[lower(t.header.principal)];
     if (!p) throw new Error(`no principal ${t.header.principal}`);
-    const own = p.type === 'keyPage' ? [p.keyBook] : (p.authorities ?? this.accounts[this.adi].authorities).filter((a: any) => !a.disabled || t.body.type === 'updateAccountAuth').map((a: any) => a.url);
+    const own = p.type === 'keyPage' ? [p.keyBook] : this.holds(p.url).filter((a: any) => !a.disabled || t.body.type === 'updateAccountAuth').map((a: any) => a.url);
     const named = t.body.type === 'updateAccountAuth' ? t.body.operations.filter((x: any) => x.type === 'addAuthority').map((x: any) => x.authority) : t.body.authorities ?? [];
     return [...new Set([...own, ...named].map(lower))];
   }
@@ -134,9 +142,17 @@ export class World {
     if (op.type === 'create_data_account') return { principal: this.adi, body: { type: 'createDataAccount', url: op.account_url, authorities: [op.authority_url ?? `${this.adi}/book`] } };
     if (op.type === 'write_data') return { principal: op.account_url, body: { type: 'writeData', entry: { type: 'doubleHash', data: op.entries } } };
     if (/authority/.test(op.type)) {
-      const has = this.accounts[op.account_url].authorities ?? [];
-      const adds = op.type === 'add_authority';
-      return { principal: op.account_url, body: { type: 'updateAccountAuth', operations: [...(adds && has.length === 0 ? [{ type: 'addAuthority', authority: `${this.adi}/book` }] : []), { type: adds ? 'addAuthority' : 'removeAuthority', authority: op.authority_url }] } };
+      // api-gateway governance.orchestrator.ts: the first authority of an account that has none comes with those of the identity, the identity's own book first.
+      const book = `${this.adi}/book`;
+      const asked = q.operations.map((x: any) => ({ type: x.type === 'add_authority' ? 'addAuthority' : 'removeAuthority', authority: x.authority_url }));
+      const adds = asked.filter((x: any) => x.type === 'addAuthority').map((x: any) => x.authority);
+      let kept: string[] = [];
+      if (adds.length > 0 && (this.accounts[op.account_url].authorities ?? []).length === 0) {
+        const root = (this.accounts[this.adi].authorities ?? []).map((a: any) => lower(a.url));
+        const others = root.filter((u: string) => u !== book && !adds.includes(u));
+        kept = root.length === 0 ? [book] : root.includes(book) ? [book, ...others] : others;
+      }
+      return { principal: op.account_url, body: { type: 'updateAccountAuth', operations: [...kept.map((authority) => ({ type: 'addAuthority', authority })), ...asked.filter((x: any) => !(x.type === 'addAuthority' && kept.includes(x.authority)))] } };
     }
     return { principal: q.key_page_url ?? `${this.adi}/book/1`, body: { type: 'updateKeyPage', operation: q.operations.map((x: any) => (x.type === 'set_threshold' ? { type: 'setThreshold', threshold: x.threshold } : { type: x.type === 'add_key' ? 'add' : 'remove', entry: { keyHash: x.public_key_hash } })) } };
   }

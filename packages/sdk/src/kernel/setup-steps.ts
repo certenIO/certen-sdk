@@ -24,8 +24,8 @@ export interface Step {
   /** The account the transaction is written to, exactly. */
   principal: string;
   by: Party;
-  /** A second book that must sign the same transaction. */
-  also?: Party;
+  /** A second book that must sign the same transaction, or several. */
+  also?: Party | readonly Party[];
   pageUrl?: string;
   /** Books that govern the account already, which the gateway may name again so that they stay. */
   kept?: string[];
@@ -52,15 +52,15 @@ export async function act(r: Run, s: Step): Promise<Signed> {
     const sent = await r.client.governance.submitSignature(made.governance_op_id, { signature: await first.sign(seen.hashes.toSign), publicKey: first.publicKey });
     tx = sent.tx_hash ?? seen.hashes.transaction;
     await more(r, s, seen.hashes.transaction, context, [...s.by.signers.slice(1).map((k) => [s.by.page, k] as const), ...second(s)]);
-  } else if (s.also) await more(r, s, hashIn(tx), context, second(s));
+  } else if (second(s).length > 0) await more(r, s, hashIn(tx), context, second(s));
   return { ...(tx ? { tx } : {}), signedBy: byGateway ? 'provider' : 'principal' };
 }
 
-const second = (s: Step) => (s.also?.signers ?? []).map((k) => [s.also!.page, k] as const);
+const second = (s: Step) => [s.also ?? []].flat().flatMap((p: Party) => p.signers.map((k) => [p.page, k] as const));
 
 /** Further signatures of the same transaction. Each signer sees the change itself again: the first signature may have been the gateway's own. */
 async function more(r: Run, s: Step, hash: string | undefined, context: Parameters<typeof checkGovernanceSigning>[1], keys: (readonly [string, KernelSigner])[]): Promise<void> {
-  if (keys.length > 0 && !hash) kernelFail(KERNEL_SETUP_WAITING, `the gateway did not name the transaction that ${s.also?.page ?? s.by.page} must sign too; the same call tries it again`);
+  if (keys.length > 0 && !hash) kernelFail(KERNEL_SETUP_WAITING, `the gateway did not name the transaction that ${second(s)[0]?.[0] ?? s.by.page} must sign too; the same call tries it again`);
   for (const [page, key] of keys) {
     for (let n = 1; ; n++) {
       try {

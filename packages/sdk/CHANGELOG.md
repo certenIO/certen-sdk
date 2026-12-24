@@ -25,6 +25,8 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
 - An account that exists and inherits is refused as before; one whose control account obeys the paying book is refused with `KERNEL_CONTROL_BOOK_SHARED`.
 
 ### Added
+- `giveKernelOwnAuthority` gives a data account that inherits its authority a list of its own, with exactly the key books that hold it today, in one
+  transaction that each of them signs. It refuses what would change who holds the account. The set-up's refusal of such an account now names it.
 - `separateKernelControl` gives the control account of an account set up earlier its own key book, and `warmUpKernelAccounts` writes the first entries
   that are missing. `kernelSetupSteps` says beforehand what will be signed, and by which key page.
 - `moreSigners` for a payment page that needs several signatures.

@@ -265,6 +265,8 @@ describe('next-step: the drift gate', () => {
       // The SDK's refusals of a kernel account's set-up (kernel/control.ts), raised before anything is signed by `kernel create`, `separate-control` and `setup`.
       'KERNEL_CONTROL_KEYS_MISSING', 'KERNEL_CONTROL_KEYS_TOO_FEW', 'KERNEL_CONTROL_KEY_SHARED', 'KERNEL_CONTROL_BOOK_SHARED', 'KERNEL_CONTROL_SIGNERS_MISSING',
       'KERNEL_CONTROL_BOOK_DIFFERS', 'KERNEL_SPONSOR_KEY', 'KERNEL_SPONSOR_KEYS_UNKNOWN', 'KERNEL_SETUP_WAITING',
+      // The SDK's refusal of `kernel own-authority` (kernel/own-authority.ts).
+      'KERNEL_AUTHORITY_SIGNERS_MISSING',
     ]);
     const stale = [...explicit].filter((c) => !raised.has(c) && !elsewhere.has(c)).sort();
     expect(stale, `no longer raised anywhere; delete from STEPS:\n  ${stale.join('\n  ')}`).toEqual([]);

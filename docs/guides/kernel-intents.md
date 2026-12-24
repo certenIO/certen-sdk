@@ -223,6 +223,23 @@ threshold, in one transaction. The control account is created only afterwards, a
 has signed it too, so there is never a control account that its book cannot sign for. `kernelSetupSteps` (SDK) and `certen_kernel_setup_plan`
 (MCP) show beforehand what will be signed and by which key page.
 
+### An account that has no authority of its own
+
+A data account made without an authority obeys its identity's. It works on Accumulate, but no payment from it can be proven, so a kernel account
+cannot use it. Give it a list of its own, with the same key books that hold it today:
+
+```bash
+certen kernel own-authority <identity id> --account data --sign-with me
+```
+
+or `giveKernelOwnAuthority(client, { identity, page, account: 'data', signer })`. It is one transaction, and Accumulate runs it only when every
+key book it names has signed. Name the keys of further books with `--also-sign-with`; if their holders sign elsewhere, `--others-sign-later` signs
+your part and leaves the change waiting for them. Whoever could sign for the account before can afterwards, and nobody else. It refuses, with
+`KERNEL_AUTHORITY_REFUSED` and before anything is signed, where that would not hold: the identity has a disabled authority, or its own key book does
+not hold the account. `KERNEL_AUTHORITY_SIGNERS_MISSING` names the book whose keys are missing.
+
+From then on a change of the identity's authorities no longer reaches the account: change both.
+
 ### An account set up under one key book
 
 An account made before this has its control account under the key book that pays. It works, and whoever can pay can take it. Give the control
