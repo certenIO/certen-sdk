@@ -88,7 +88,11 @@ certen proof open <share link> --out evidence                                   
 - On Midnight the outcome is what CERTEN's attestors signed. It counts only against the release you name with `--midnight-release <sha256>`, from its release notes.
 - Each EVM leg says the finality level that was proven here: 1, its blocks are final on your word or your node's; 2, their data is in a batch in finalized Ethereum state;
   3, they are final under the rules of the chain itself. The gateway states a level too; it is not used.
-- A link shows the legs that have evidence. It cannot show whether the payment has more.
+- The payment is `verified` only when every leg is. How many legs there are is read from the payment's own transaction, never from the gateway; with one missing or
+  not established the answer is `PARTIAL`, and it names the missing legs. A single leg can be verified while the payment is partial.
+- Ask by the transaction hash when you have it: evidence of any other transaction is then refused, whichever payment the gateway gives. Asked by an intent id or a link,
+  the answer names the transaction it checked, and comparing that with your own record is yours.
+- `proof share` needs a key with `proof:read`, and for the evidence of a payment `transaction:read` or `transaction:write` too (`EVIDENCE_SHARE_SCOPE_MISSING`). A link to a proof needs `proof:read` alone.
 
 ### One evidence file
 
@@ -102,7 +106,7 @@ certen proof verify certen-evidence-<...>-leg0.json --payment <Accumulate transa
   verified but not that the intent was signed. `@<file>` is the same. `--payment` refuses a file about another transaction, however good its evidence is.
 - Mostly the file cannot show that its blocks are on the chain. It is then `NOT ESTABLISHED` until you name them with `--trusted-block chain:hash` or let
   a node of yours confirm them with `--rpc <url>`. Without `--rpc` nothing is asked over the network.
-- Read the lines `Not shown:` and `Trusted:`. The file speaks of one leg, and it cannot show who approved.
+- Read the lines `Not shown:` and `Trusted:`. The file speaks of one leg (with `--json`, `about` says which, and of how many), and it cannot show who approved.
 - A leg on Midnight is proven by several files, which are checked together through the share link. One of them alone is refused, as is any file that is neither
   such evidence nor a CERTEN proof (`EVIDENCE_FILE_UNKNOWN`).
 

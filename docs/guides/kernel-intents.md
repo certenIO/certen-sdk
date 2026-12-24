@@ -195,6 +195,17 @@ unknown chain, a partition the chain does not serve, a light client older than 7
 limit and a balance that does not cover the price are refused by their codes, and nothing is held. The order checks it all again: a light client that
 grows old while the accounts are set up is refused there, and the accounts stay set up under your keys; run the same call again later.
 
+### What you see before you sign
+
+`kernel create`, `kernel separate-control` and `kernel own-authority` (and `certen setup` where it opens a kernel account) first show every transaction they will sign, the
+key pages and keys that sign it, and who holds each account afterwards: the key books, their pages, and how many of which keys must sign. Then they ask. In a script, or
+with `--json`, nothing is signed without `--yes`: the command stops with `CONFIRMATION_REQUIRED` (exit 2), and `error.details.plan` holds the plan.
+
+All of that is read from an Accumulate node, the public Kermit node unless you name another with `--accumulate-rpc <url>` (`accumulateRpc` in the SDK). A node that the gateway
+names is never used for it. After the yes everything is read again, and a difference stops the command with `KERNEL_PLAN_CHANGED` before the first signature.
+
+In the SDK `beforeSign: (plan) => boolean` does the same; `kernelSetupPlan`, `kernelSeparationPlan` and `giveKernelOwnAuthority` without `beforeSign` return the plan and sign nothing.
+
 ### Two key books
 
 Whoever can write the control account can change the verifiers of the kernel account, and so take it. Nobody can rescue the account when its
@@ -232,9 +243,9 @@ cannot use it. Give it a list of its own, with the same key books that hold it t
 certen kernel own-authority <identity id> --account data --sign-with me
 ```
 
-or `giveKernelOwnAuthority(client, { identity, page, account: 'data', signer })`. It is one transaction, and Accumulate runs it only when every
+or `giveKernelOwnAuthority(client, { identity, page, account: 'data', signer, beforeSign })`; without `beforeSign` the answer is the plan (`state: 'planned'`). It is one transaction, and Accumulate runs it only when every
 key book it names has signed. Name the keys of further books with `--also-sign-with`; if their holders sign elsewhere, `--others-sign-later` signs
-your part and leaves the change waiting for them. Whoever could sign for the account before can afterwards, and nobody else. It refuses, with
+your part and leaves the change waiting for them. Run again, it finds the change that waits and adds only the signatures that are missing; it never makes a second one. Whoever could sign for the account before can afterwards, and nobody else. It refuses, with
 `KERNEL_AUTHORITY_REFUSED` and before anything is signed, where that would not hold: the identity has a disabled authority, or its own key book does
 not hold the account. `KERNEL_AUTHORITY_SIGNERS_MISSING` names the book whose keys are missing.
 

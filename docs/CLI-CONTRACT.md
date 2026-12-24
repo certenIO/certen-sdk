@@ -207,12 +207,13 @@ proof v2 portable document (`@certen.io/proof-verify`) and the bundle's own exec
 
 For a payment from a kernel account `data` is `{ overall, tx_hash, leg_count, legs[], notes[] }` instead. Each leg has `state` (`verified`, `failed`, `not_established`),
 `outcome` (`executed`, `not_executed`, or null while it is not established), `target_tx`, `intent_proven`, `basis` (`proof`, or `attestors` on Midnight) and `reason`.
-`overall: "verified"` says that the evidence of every leg holds; a leg that is proven not to have run is `verified` too, so a script reads `legs[].outcome`.
+`leg_count` is the number of legs that the payment's own transaction has, as the evidence proves it (null: no evidence shows it), never the gateway's word; `notes[]` names the legs that are missing.
+`overall: "verified"` says that there is evidence for every one of them and that it holds; a leg that is proven not to have run is `verified` too, so a script reads `legs[].outcome`.
 `--rpc` may be repeated, one for each chain; `--trusted-block <chain:hash>` and `--midnight-release <sha256>` are for such a payment only.
 
 **The evidence file of such a payment** (`proof verify <file>` or `@<file>`, of format `zkev/1` or `zkev-file/1`) is judged offline as the program `certen-verify` judges it.
 `data` is the answer of `certen-verify --json` (`verdict`: `verified`, `refused` or `unverifiable`; `reason`, `outcome`, `intentProven`, `notShown`, `trust`, `summary[]`, and so on)
-and `file_sha256`. **Its exit codes are those of `certen-verify`, not the ones below**: `0` verified, `1` refused, `2` not established, `3` no answer (bad use, or a node
+`file_sha256`, and `about` (`{ tx, leg_index, chain, legs }`, or null while the file does not show it). **Its exit codes are those of `certen-verify`, not the ones below**: `0` verified, `1` refused, `2` not established, `3` no answer (bad use, or a node
 of yours that cannot answer; the envelope then has `error`), `4` the outcome is verified but not that the intent was signed. `--payment <hash>` refuses a file about another
 transaction (`reason: "other_payment"`). `--require`, `--segment` and `--release-list` are those of `certen-verify`. A file that is neither such evidence nor a CERTEN proof exits
 `1` with `EVIDENCE_FILE_UNKNOWN`. A path without `@` is taken as a file unless it has the form of an id, a hash or a link; if there is no such file, exit `2`,

@@ -4,8 +4,10 @@
 
 ### Added
 - **`certen_kernel_setup_plan`** (read tier) shows what setting up a kernel account will have signed, in order and by which key page, and refuses by name
-  what no kernel account may have: control keys nobody named, too few of them, or a key or key book that can also pay. Public keys only.
+  what no kernel account may have: control keys nobody named, too few of them, or a key or key book that can also pay. Public keys only. `accounts` says who holds each account
+  afterwards and `node` which Accumulate node said so: the public one, or `CERTEN_ACCUMULATE_RPC`; never one that the gateway names.
 - **`certen_payment_evidence_verify`** (read tier) checks the evidence of a payment from a kernel account here, leg by leg, by intent id, transaction hash or share link.
+  `verified` needs every leg of the payment's own transaction (`leg_count`); `notes` names those that are missing.
   `legs[].finality_level` is how final the evidence proves the blocks of an EVM leg, found by this server.
   `certen_proof_verify` names it when it is given a link to such evidence. With `file` it checks one downloaded evidence file offline, for the transaction in `target`.
 
