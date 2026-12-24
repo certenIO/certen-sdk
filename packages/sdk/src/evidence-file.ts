@@ -82,7 +82,7 @@ export function paymentVerdictOfFile(v: EvidenceFileVerdict): PaymentEvidenceVer
     leg_count: null,
     legs: k ? [{
       leg_index: k.legIndex, chain_id: Number(k.chainId), state, outcome: whole ? v.outcome?.status ?? null : null, target_tx: whole ? v.outcome?.transaction ?? null : null,
-      account: k.kernel, intent_proven: v.intentProven, basis: 'proof', reason, summary: v.summary,
+      account: k.kernel, intent_proven: v.intentProven, basis: 'proof', finality_level: whole ? v.block.level as 1 | 2 | 3 : null, reason, summary: v.summary,
     }] : [],
     notes: [...(k ? [] : v.summary), 'Only the leg of this file was checked. Whether the payment has further legs is not shown.'],
   };

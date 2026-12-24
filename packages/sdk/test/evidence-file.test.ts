@@ -88,8 +88,8 @@ describe('the evidence file of a kernel payment', () => {
 
   it('is a payment verdict of one leg, which is verified only with the approval', async () => {
     const good = await verifyEvidenceFile(raw, { trustedBlocks, payment: TX });
-    expect(paymentVerdictOfFile(good)).toMatchObject({ overall: 'verified', tx_hash: TX, leg_count: null, legs: [{ leg_index: 0, chain_id: 84532, state: 'verified', outcome: 'executed' }] });
-    expect(paymentVerdictOfFile({ ...good, intentProven: false })).toMatchObject({ overall: 'partial', legs: [{ state: 'not_established', outcome: null, target_tx: null }] });
+    expect(paymentVerdictOfFile(good)).toMatchObject({ overall: 'verified', tx_hash: TX, leg_count: null, legs: [{ leg_index: 0, chain_id: 84532, state: 'verified', outcome: 'executed', finality_level: 1 }] });
+    expect(paymentVerdictOfFile({ ...good, intentProven: false })).toMatchObject({ overall: 'partial', legs: [{ state: 'not_established', outcome: null, target_tx: null, finality_level: null }] });
     expect(paymentVerdictOfFile(await verifyEvidenceFile(raw))).toMatchObject({ overall: 'partial', legs: [{ outcome: null }] });
   });
 });
