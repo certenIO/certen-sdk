@@ -1,6 +1,7 @@
-import { isZkev, PORTABLE_FORMAT, type ZkevAnswer, type ZkevOptions } from '@certen.io/proof-verify';
+import { isLegEntry, isZkev, PORTABLE_FORMAT, withStanding, type StandingAnswer, type ZkevOptions } from '@certen.io/proof-verify';
 import { CertenError } from './errors.js';
 import { judgeWithNodes, nodesOf, subjectOfFile, transactionHashOf, type FileSubject, type PaymentEvidenceVerdict, type VerifyPaymentEvidenceOptions } from './payment-evidence.js';
+import { readResultsAccount, type ResultsAccountOptions } from './results-account.js';
 import { sha256 } from './sha256.js';
 
 /**
@@ -35,42 +36,47 @@ export function readEvidenceFileKind(raw: Uint8Array): EvidenceFile {
   if (format.startsWith('certen-mn-') || record(record(doc?.core)?.actionKey)?.network !== undefined) {
     throw unknown('this is one of the several files that prove a leg on Midnight, and one alone proves nothing. Check the payment by its share link, with the attestors\' release that you trust.');
   }
+  if (isLegEntry(parsed)) throw unknown(`this is an entry of the results account (${format}), and proves nothing by itself. Check the evidence file that it names, and pass the account as resultsAccount. Nothing was checked.`);
   throw unknown('the file is neither the evidence file of a payment from a kernel account nor a CERTEN proof. Nothing was checked.');
 }
 
-export interface VerifyEvidenceFileOptions extends ZkevOptions, Pick<VerifyPaymentEvidenceOptions, 'rpc' | 'fetch' | 'timeoutMs'> {
+export interface VerifyEvidenceFileOptions extends ZkevOptions, ResultsAccountOptions, Pick<VerifyPaymentEvidenceOptions, 'rpc' | 'fetch' | 'timeoutMs'> {
   /** The Accumulate transaction of the payment you ask about: its hash, or its `acc://<hash>@...` URL. Evidence of another one, however good, is refused (`other_payment`). */
   payment?: string;
 }
-export interface EvidenceFileVerdict extends ZkevAnswer {
+/** `standing`: whether the outcome still holds, by the results account that you name. `not_known` is not "not corrected". */
+export interface EvidenceFileVerdict extends StandingAnswer {
   /** SHA-256 of the file, by which the gateway names it. */
   file_sha256: string;
   /** The payment and the leg that the file is about, and how many legs the payment has: what its transaction itself says. null: the file does not show it. */
   about: FileSubject | null;
 }
 
-/** Judges the evidence file of a kernel payment. Its verdict is that of `verifyZkevFile`; only a payment or a node that you name can make it a refusal. */
+/** Judges the evidence file of a kernel payment. Its verdict is that of `verifyZkevFile`; only a payment, a node or a results account that you name can change it (`other_payment`, `other_block`, `outcome_corrected`, `entry_differs`). */
 export async function verifyEvidenceFile(raw: Uint8Array, options: VerifyEvidenceFileOptions = {}): Promise<EvidenceFileVerdict> {
-  const { payment, rpc, fetch, timeoutMs, ...judge } = options;
+  const { payment, rpc, fetch, timeoutMs, resultsAccount, accumulateRpc, accumulateFetch, ...judge } = options;
   const want = payment === undefined ? null : transactionHashOf(payment);
   if (payment !== undefined && want === null) throw new CertenError('certen: a payment is named by its Accumulate transaction hash, 64 hex digits, and not by an intent id: the file holds none', 0, 'INVALID_ARGUMENT');
   const file = readEvidenceFileKind(raw);
   if (file.kind !== 'kernel') throw new CertenError('certen: this is a CERTEN proof, and not the evidence file of a payment from a kernel account. Use verifyEvidence.', 0, 'NOT_A_KERNEL_PAYMENT');
 
   const nodes = await nodesOf({ ...(rpc ? { rpc } : {}), ...(fetch ? { fetch } : {}), ...(timeoutMs !== undefined ? { timeoutMs } : {}) });
+  const read = resultsAccount === undefined ? undefined : await readResultsAccount({ resultsAccount, ...(accumulateRpc !== undefined ? { accumulateRpc } : {}), ...(accumulateFetch ? { accumulateFetch } : {}), ...(timeoutMs !== undefined ? { timeoutMs } : {}) });
   const { v, said, contradiction } = await judgeWithNodes(raw, judge, (chain) => nodes.get(chain));
   // The verifier gives no action key while a part is missing (a state proof), and still has hashed the transaction: the right payment is then not established.
   const is = subjectOfFile(v, raw);
-  const answer: EvidenceFileVerdict = { ...v, about: is, file_sha256: Array.from(sha256(raw), (x) => x.toString(16).padStart(2, '0')).join('') };
+  const answer: EvidenceFileVerdict = { ...v, standing: null, about: is, file_sha256: Array.from(sha256(raw), (x) => x.toString(16).padStart(2, '0')).join('') };
   const refuse = (reason: string, detail: string): EvidenceFileVerdict => ({
     ...answer, verdict: 'refused', reason, detail, intentProven: null, outcome: null, effects: null, trust: [], notShown: [], summary: [`Refused: ${reason}. ${detail}`],
   });
   if (v.verdict === 'refused') return file.json ? answer : { ...answer, detail: 'the file is not JSON', summary: ['Refused: the file is not JSON.'] };
   if (want !== null && is !== null && is.tx !== want) return refuse('other_payment', `The file is about Accumulate transaction ${is.tx}, not about ${want}.`);
   if (contradiction) return refuse('other_block', `${contradiction[0]!.toUpperCase()}${contradiction.slice(1)}.`);
+  const told = withStanding(answer, read);
+  if (told.verdict === 'refused') return told;
   const idle = [...nodes.keys()].filter((chain) => chain !== is?.chain);
   const more = [...(want !== null && is === null ? ['The file does not show which payment it is about, so nothing says that it is the one you ask about.'] : []), ...(said ? [`Not compared: ${said}.`] : []), ...(idle.length > 0 ? [`Not asked: your node of chain ${idle.join(', ')}. The file is about chain ${is?.chain ?? '?'}.`] : [])];
-  return { ...answer, summary: [...answer.summary, ...more] };
+  return { ...told, summary: [...told.summary, ...more] };
 }
 
 /**
@@ -90,7 +96,7 @@ export function paymentVerdictOfFile(v: EvidenceFileVerdict): PaymentEvidenceVer
     tx_hash: is?.tx ?? null, leg_count: count,
     legs: is ? [{
       leg_index: is.leg_index, chain_id: Number(is.chain), state, outcome: holds ? v.outcome?.status ?? null : null, target_tx: holds ? v.outcome?.transaction ?? null : null,
-      account: k?.kernel ?? null, intent_proven: v.intentProven, basis: 'proof', finality_level: holds ? v.block.level as 1 | 2 | 3 : null, reason, summary: v.summary,
+      account: k?.kernel ?? null, intent_proven: v.intentProven, basis: 'proof', finality_level: holds ? v.block.level as 1 | 2 | 3 : null, reason, standing: v.standing, summary: v.summary,
     }] : [],
     notes: [
       ...(is ? [] : v.summary),

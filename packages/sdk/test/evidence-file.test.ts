@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { paymentVerdictOfFile, readEvidenceFileKind, verifyEvidenceFile, verifyZkevFile } from '../src/verify.js';
+import { paymentVerdictOfFile, readEvidenceFileKind, verifyEvidenceFile, verifyZkevFile, withStanding } from '../src/verify.js';
 
 /** The evidence file of a kernel payment, as the web app, a share link and the gateway give it. Real evidence: payment 7c69d584 on Base Sepolia. */
 const fx = new URL('../../verify/test/fixtures/', import.meta.url);
@@ -18,7 +18,7 @@ describe('the evidence file of a kernel payment', () => {
   it('has the answer of the verifier, word for word, and the name of the file', async () => {
     for (const o of [{}, { trustedBlocks }]) {
       const { file_sha256, about, ...answer } = await verifyEvidenceFile(raw, o);
-      expect(answer).toEqual(await verifyZkevFile(raw, o));
+      expect(answer).toEqual(withStanding(await verifyZkevFile(raw, o)));
       expect(file_sha256).toBe(createHash('sha256').update(raw).digest('hex'));
       expect(about).toEqual({ tx: TX, leg_index: 0, chain: '84532', legs: 4 });
     }

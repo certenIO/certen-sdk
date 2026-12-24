@@ -18,6 +18,17 @@ const str: Schema = { type: 'string' };
 const bool: Schema = { type: 'boolean' };
 const strOrNull: Schema = { type: ['string', 'null'] };
 
+/** An outcome as the results account says it (StandingOutcome in packages/verify/src/entries.ts). */
+const standingOutcome: Schema = {
+  type: ['object', 'null'],
+  properties: {
+    status: { type: 'string', enum: ['executed', 'not_executed'] }, reason: strOrNull, transaction: strOrNull,
+    block: { type: 'object', properties: { number: str, hash: str }, required: ['number', 'hash'], additionalProperties: false }, evidence_sha256: str, entry_tx: str,
+  },
+  required: ['status', 'reason', 'transaction', 'block', 'evidence_sha256', 'entry_tx'],
+  additionalProperties: false,
+};
+
 const checkSchema: Schema = {
   type: 'object',
   properties: {
@@ -180,9 +191,18 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
             basis: { type: ['string', 'null'], enum: ['proof', 'attestors', null] },
             finality_level: { type: ['integer', 'null'], enum: [1, 2, 3, null] },
             reason: { type: ['string', 'null'] },
+            standing: {
+              type: ['object', 'null'],
+              properties: {
+                state: { type: 'string', enum: ['holds', 'corrected', 'differs', 'no_entry', 'not_known'] },
+                corrections: { type: ['integer', 'null'] }, ruled: bool, first: standingOutcome, now: standingOutcome, text: str,
+              },
+              required: ['state', 'corrections', 'ruled', 'first', 'now', 'text'],
+              additionalProperties: false,
+            },
             summary: { type: 'array', items: str },
           },
-          required: ['leg_index', 'chain_id', 'state', 'outcome', 'target_tx', 'account', 'intent_proven', 'basis', 'finality_level', 'reason', 'summary'],
+          required: ['leg_index', 'chain_id', 'state', 'outcome', 'target_tx', 'account', 'intent_proven', 'basis', 'finality_level', 'reason', 'standing', 'summary'],
           additionalProperties: false,
         },
       },

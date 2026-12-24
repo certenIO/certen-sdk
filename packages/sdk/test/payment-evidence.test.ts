@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CertenClient, fetchSharedProof, type TransactionEvidence } from '../src/index.js';
-import { fetchSharedEvidence, kernelPaymentOf, loadPaymentEvidence, sharedEvidenceOf, shareEvidenceOrProof, verifyPaymentEvidence, verifyZkevFile, type PaymentEvidenceSource } from '../src/verify.js';
+import { fetchSharedEvidence, intentOf, kernelPaymentOf, loadPaymentEvidence, sharedEvidenceOf, shareEvidenceOrProof, verifyPaymentEvidence, verifyZkevFile, type PaymentEvidenceSource } from '../src/verify.js';
 
 /** Real evidence: payment 7c69d584 on Base Sepolia, and the first Midnight payment (public chain data). */
 const fx = new URL('../../verify/test/fixtures/', import.meta.url);
@@ -305,6 +305,11 @@ describe('where the evidence comes from', () => {
     const client = new CertenClient({ apiKey: 'ck_live_test', baseUrl: g.url, maxRetries: 0 } as never);
     expect([await kernelPaymentOf(client, ID), await kernelPaymentOf(client, `0x${TX.toUpperCase()}`), await kernelPaymentOf(client, 'ab'.repeat(32)), await kernelPaymentOf(client, 'x')]).toEqual([ID, ID, null, null]);
     expect((await verifyPaymentEvidence(await loadPaymentEvidence(client, ID), vouched)).legs[0]!.state).toBe('verified');
+    // Whoever has read the intent hands it on, and it is not read again.
+    g.asked.length = 0;
+    const known = (await intentOf(client, TX))!;
+    await loadPaymentEvidence(client, ID, TX, known);
+    expect(g.asked.map((a) => a[0])).toEqual([`/v1/kernel-intents/${TX}`, `/v1/transaction/${ID}/evidence`]);
     there = false;
     expect(await verifyPaymentEvidence(await loadPaymentEvidence(client, ID))).toMatchObject({ overall: 'no_evidence', leg_count: null, tx_hash: null, notes: [expect.stringMatching(/the gateway says it has 1/), expect.stringMatching(new RegExp(`The gateway says that this is Accumulate transaction ${TX}`))] });
   });

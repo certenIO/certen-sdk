@@ -4,6 +4,7 @@
  * The files of before the kernels are a proof v2 portable document, or a bundle with that document as `proof_v2`.
  */
 import { readFileSync } from 'node:fs';
+import { isLegEntry, withStanding } from '../entries.js';
 import { isZkev, verifyZkevFile, type ZkevOptions } from '../zk/index.js';
 import { judgeOld, type Told } from './old.js';
 
@@ -17,13 +18,16 @@ Checks an evidence file here, without any network.
   --release-list FILE          another release list than the one in this program (zkev/1)
   --json                       the whole answer as JSON
 
+An outcome can be corrected later, when the chain has replaced a block. That stands on CERTEN's results account on
+Accumulate, which this program does not read: it says so. "certen proof verify --results-account" reads it.
+
 Exit: 0 verified, 1 refused, 2 not established, 3 no answer (bad use, no such file, or a fault here),
       4 the outcome is verified, but nobody showed that the intent was signed (zkev/1)`;
 
 const WORD: Record<number, string> = { 0: 'VERIFIED', 1: 'REFUSED', 2: 'NOT ESTABLISHED', 4: 'OUTCOME VERIFIED, INTENT NOT SHOWN' };
 
 async function judgeZkev(raw: Uint8Array, o: ZkevOptions): Promise<Told> {
-  const r = await verifyZkevFile(raw, o);
+  const r = withStanding(await verifyZkevFile(raw, o));
   const exit = r.verdict === 'refused' ? 1 : r.verdict === 'unverifiable' ? 2 : r.intentProven ? 0 : 4;
   return { json: r, lines: r.summary, exit };
 }
@@ -64,6 +68,7 @@ async function main(args: string[]): Promise<number> {
   }
   if (doc === undefined) told = { json: { verdict: 'refused', reason: 'format' }, lines: ['Refused: the file is not JSON.'], exit: 1 };
   else if (isZkev(doc)) told = await judgeZkev(raw, o);
+  else if (isLegEntry(doc)) throw new RangeError(`this is an entry of the results account (${(doc as { format: string }).format}) and proves nothing by itself: verify the file that its evidence names`);
   else if (args.length > (json ? 2 : 1)) throw new RangeError('these options are for a file of zkev/1, and this is none');
   else told = await judgeOld(doc);
   if (json) console.log(JSON.stringify(told.json, (_, v: unknown) => (typeof v === 'bigint' ? String(v) : v), 1));

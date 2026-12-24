@@ -6,6 +6,8 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { verifyZkevFile } from '@certen.io/sdk/verify';
+import { ACCOUNT, answerOf, correct, notRun, result, saysOf } from '../../verify/test/helpers/entries.js';
 
 /** `certen proof verify`, `share` and `open` of a payment from a kernel account, whose evidence is files and no proof bundle. Real evidence of 7c69d584. */
 const CLI = join(import.meta.dirname, '..', 'dist', 'index.js');
@@ -95,6 +97,38 @@ describe('proof verify of a payment from a kernel account', () => {
     const none = await certen(['proof', 'verify', ID], (await gateway(false)).url);
     expect([none.code, /NO EVIDENCE/.test(none.out)]).toEqual([5, true]);
     expect((await certen(['proof', 'verify', ID, '--trusted-block', '84532:0xabc'], (await gateway()).url)).code).toBe(2);
+  });
+
+  it('reads the intent once, by its id and by its transaction', async () => {
+    for (const [target, first] of [[ID, `/v1/transaction/${ID}`], [TX, `/v1/kernel-intents/${TX}`]]) {
+      const g = await gateway();
+      await certen(['proof', 'verify', target!], g.url);
+      expect(g.asked.map((a) => a.split(' ')[1])).toEqual([first, `/v1/transaction/${ID}/evidence`, `/v1/transaction/${ID}/evidence/${SHA}`]);
+    }
+  });
+
+  it('says whether the outcome was corrected later, and refuses one that was', async () => {
+    const v = await verifyZkevFile(core, { trustedBlocks: BLOCKS.map((hash) => ({ chainId: '84532', hash: hash as `0x${string}` })) });
+    const first = result(v.actionKey, saysOf(v));
+    const other = result(v.actionKey, notRun(saysOf(v)));
+    let entries = [first];
+    const node = http.createServer((q, r) => { let raw = ''; q.on('data', (d) => { raw += d; }).on('end', () => { r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(answerOf(entries)(raw))); }); });
+    await new Promise<void>((ok) => node.listen(0, '127.0.0.1', ok));
+    open.push(node);
+    const g = await gateway();
+    const where = ['--results-account', ACCOUNT, '--accumulate-rpc', `http://127.0.0.1:${(node.address() as AddressInfo).port}`];
+    const ask = (...more: string[]) => certen(['proof', 'verify', TX, ...trust, ...more], g.url);
+    expect((await ask()).out).toMatch(/Not known: whether this outcome was corrected later/);
+    expect((await ask(...where)).out).toMatch(/verified {5}it ran[\s\S]*says the same outcome \(entry [0-9a-f]{64}\), and no correction of it/);
+    entries = [other, correct(other, saysOf(v), true)];
+    expect((await ask(...where)).out).toMatch(/verified {5}it ran[\s\S]*This is the outcome that holds now[\s\S]*Corrected once\. Written first: it did not run[\s\S]*a person ruled/);
+    entries = [first, correct(first, notRun(saysOf(v)))];
+    const gone = await ask(...where);
+    expect([gone.code, gone.out]).toEqual([1, expect.stringMatching(/Verdict: FAILED[\s\S]*outcome_corrected: Another outcome holds now[\s\S]*Written first: it ran/)]);
+    const file = join(fx, 'zk', 'bases', 'executed-7c69d584.json');
+    const alone = await certen(['proof', 'verify', file, ...trust, ...where], undefined, undefined);
+    expect([alone.code, alone.out]).toEqual([1, expect.stringMatching(/^REFUSED\s+Refused: outcome_corrected/)]);
+    expect((await ask(...where.slice(2))).code).toBe(2);
   });
 
   it('checks what is behind a link without a key', async () => {

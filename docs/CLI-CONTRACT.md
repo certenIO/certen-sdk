@@ -209,10 +209,15 @@ For a payment from a kernel account `data` is `{ overall, tx_hash, leg_count, le
 `outcome` (`executed`, `not_executed`, or null while it is not established), `target_tx`, `intent_proven`, `basis` (`proof`, or `attestors` on Midnight) and `reason`.
 `leg_count` is the number of legs that the payment's own transaction has, as the evidence proves it (null: no evidence shows it), never the gateway's word; `notes[]` names the legs that are missing.
 `overall: "verified"` says that there is evidence for every one of them and that it holds; a leg that is proven not to have run is `verified` too, so a script reads `legs[].outcome`.
-`--rpc` may be repeated, one for each chain; `--trusted-block <chain:hash>` and `--midnight-release <sha256>` are for such a payment only.
+`--rpc` may be repeated, one for each chain; `--trusted-block <chain:hash>`, `--midnight-release <sha256>`, `--results-account <url>` and `--accumulate-rpc <url>` are for such a payment only.
+
+**An outcome can be corrected later** on CERTEN's results account on Accumulate, when a chain replaced a block or a person ruled. `--results-account` names that account and `--accumulate-rpc` the node
+(default: the public Kermit node). `legs[].standing` then is `{ state, corrections, ruled, first, now, text }`: `state` is `holds`, `corrected`, `differs` (the account says another outcome and never
+said this one), `no_entry` or `not_known`; `first` is what was written first and `now` what holds. A leg whose outcome was corrected is `failed` with a `reason` that begins with `outcome_corrected`;
+`differs` leaves it `not_established` (`entry_differs`). Without the flag, or when the account cannot be read to its end, `state` is `not_known`: that is not "not corrected". It is null on Midnight.
 
 **The evidence file of such a payment** (`proof verify <file>` or `@<file>`, of format `zkev/1` or `zkev-file/1`) is judged offline as the program `certen-verify` judges it.
-`data` is the answer of `certen-verify --json` (`verdict`: `verified`, `refused` or `unverifiable`; `reason`, `outcome`, `intentProven`, `notShown`, `trust`, `summary[]`, and so on)
+`data` is the answer of `certen-verify --json` (`standing` as above, with `outcome_corrected` a refusal, exit `1`, and `entry_differs` not established, exit `2`; `verdict`: `verified`, `refused` or `unverifiable`; `reason`, `outcome`, `intentProven`, `notShown`, `trust`, `summary[]`, and so on)
 `file_sha256`, and `about` (`{ tx, leg_index, chain, legs }`, or null while the file does not show it). **Its exit codes are those of `certen-verify`, not the ones below**: `0` verified, `1` refused, `2` not established, `3` no answer (bad use, or a node
 of yours that cannot answer; the envelope then has `error`), `4` the outcome is verified but not that the intent was signed. `--payment <hash>` refuses a file about another
 transaction (`reason: "other_payment"`). `--require`, `--segment` and `--release-list` are those of `certen-verify`. A file that is neither such evidence nor a CERTEN proof exits

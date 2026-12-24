@@ -10,6 +10,7 @@
 - **`certen_payment_evidence_verify`** (read tier) checks the evidence of a payment from a kernel account here, leg by leg, by intent id, transaction hash or share link.
   `verified` needs every leg of the payment's own transaction (`leg_count`); `notes` names those that are missing.
   `legs[].finality_level` is how final the evidence proves the blocks of an EVM leg, found by this server.
+  `resultsAccount` names CERTEN's results account on Accumulate: `legs[].standing` says whether the outcome was corrected later, and evidence of a corrected one is `failed` (`outcome_corrected`).
   `certen_proof_verify` names it when it is given a link to such evidence. With `file` it checks one downloaded evidence file offline, for the transaction in `target`.
 
 ## 0.13.0 — requires `@certen.io/sdk` `^0.18.0` and `@certen.io/proof-verify` `^0.6.0` (unreleased; tag mcp-v0.13.0 publishes it)

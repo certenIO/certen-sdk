@@ -120,6 +120,10 @@ plain sentences what is proven, what is not shown, and what is still trusted. As
 A block counts when the file proves it final, or when you name it (`trustedBlocks`, `--trusted-block CHAIN:HASH`) from a source of your own.
 The format is in `spec/ZKEV1.md` of the repository.
 
+An outcome can be corrected later. That stands on CERTEN's results account on Accumulate, and `verifyZkevFile` and `certen-verify` do not read it. Bring its entries to `withStanding(answer, read)`:
+a file whose outcome was corrected is then refused as `outcome_corrected`, and `standing` says what holds now and what was written first (`spec/ENTRIES.md`). `certen proof verify --results-account` and
+`readResultsAccount` of `@certen.io/sdk/verify` read the account.
+
 ## The write-back entry of a Midnight payment: `certen-exec-result/1`, module `mn`
 
 ```ts

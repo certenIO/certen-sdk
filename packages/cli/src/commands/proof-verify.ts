@@ -2,11 +2,12 @@ import { readFileSync, statSync } from 'node:fs';
 import type { Command } from 'commander';
 import { CertenClient, CertenError, fetchSharedProof, decodeSharedBundle, type ChainReceipt } from '@certen.io/sdk';
 import {
-  verifyEvidence, loadProofEvidence, kernelPaymentOf, loadPaymentEvidence, sharedEvidenceOf, verifyPaymentEvidence, readEvidenceFileKind, transactionHashOf, verifyEvidenceFile, type EvidenceFileVerdict, type BundleVerification, type PaymentEvidenceSource, type PaymentEvidenceVerdict,
+  verifyEvidence, loadProofEvidence, intentOf, loadPaymentEvidence, sharedEvidenceOf, verifyPaymentEvidence, readEvidenceFileKind, transactionHashOf, verifyEvidenceFile, type EvidenceFileVerdict, type BundleVerification, type PaymentEvidenceSource, type PaymentEvidenceVerdict,
 } from '@certen.io/sdk/verify';
 import { getApiKey, getApiUrl } from '../config.js';
 import { printOutput, human, isJsonMode } from '../output.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
+import { parseRpc } from '../flag-parsers.js';
 
 /**
  * `certen proof verify`: check a proof, layer by layer, from its own bytes.
@@ -110,6 +111,13 @@ function renderPayment(target: string, v: PaymentEvidenceVerdict): void {
 interface Options {
   rpc: string[]; trustedBlock: string[]; midnightRelease?: string; expect?: string; govroot?: string; midnightIndexer?: string; midnightNode?: string;
   payment?: string; require: string[]; segment: string[]; releaseList?: string;
+  resultsAccount?: string; accumulateRpc?: string;
+}
+
+/** Where it stands whether an outcome was corrected later. Both are named here, and never by the gateway. */
+function resultsOf(o: Options): { resultsAccount?: string; accumulateRpc?: string } {
+  if (o.accumulateRpc !== undefined && o.resultsAccount === undefined) throw new UsageError('--accumulate-rpc names the node for --results-account: give both', 'INVALID_ARGUMENT');
+  return { ...(o.resultsAccount !== undefined ? { resultsAccount: o.resultsAccount } : {}), ...(o.accumulateRpc !== undefined ? { accumulateRpc: parseRpc(o.accumulateRpc)! } : {}) };
 }
 
 function trustedBlocksOf(opts: Options): { chainId: string; hash: `0x${string}` }[] {
@@ -144,7 +152,7 @@ async function verifyKernelFile(raw: Uint8Array, opts: Options): Promise<void> {
     }
     v = await verifyEvidenceFile(raw, {
       trustedBlocks: trustedBlocksOf(opts), require: opts.require as NonNullable<Parameters<typeof verifyEvidenceFile>[1]>['require'], segments: opts.segment.map(read),
-      ...(opts.releaseList !== undefined ? { releaseList } : {}), ...(opts.rpc.length > 0 ? { rpc: opts.rpc } : {}), ...(opts.payment !== undefined ? { payment: opts.payment } : {}),
+      ...(opts.releaseList !== undefined ? { releaseList } : {}), ...(opts.rpc.length > 0 ? { rpc: opts.rpc } : {}), ...(opts.payment !== undefined ? { payment: opts.payment } : {}), ...resultsOf(opts),
     });
   } catch (err) {
     // A RangeError is the verifier's word for a requirement or a release list that is none.
@@ -173,7 +181,7 @@ async function verifyPayment(target: string, src: PaymentEvidenceSource, opts: O
   const trustedBlocks = trustedBlocksOf(opts);
   let v: PaymentEvidenceVerdict;
   try {
-    v = await verifyPaymentEvidence(src, { rpc: opts.rpc, trustedBlocks, midnightRelease: opts.midnightRelease });
+    v = await verifyPaymentEvidence(src, { rpc: opts.rpc, trustedBlocks, midnightRelease: opts.midnightRelease, ...resultsOf(opts) });
   } catch (err) {
     if (err instanceof CertenError && err.status === 0) throw new CliError(err.message.replace(/^certen: /, ''), err.code, EXIT.FAILED);
     throw err;
@@ -196,6 +204,8 @@ export function registerProofVerify(proof: Command): void {
     .option('--segment <file>', 'Such a file: a segment file beside it; repeat for more', collect, [] as string[])
     .option('--release-list <file>', 'Such a file: another release list than the one in this program')
     .option('--midnight-release <sha256>', 'A payment from a kernel account on Midnight: the SHA-256 of the attestors\' release, from its release notes')
+    .option('--results-account <url>', 'A payment from a kernel account: CERTEN\'s results account on Accumulate, from a source of your own. It says whether an outcome was corrected later. Without it that is not known, and the answer says so')
+    .option('--accumulate-rpc <url>', 'With --results-account: the Accumulate node to read it from (default: the public Kermit node, never one the gateway names)')
     .option('--expect <address:topic0[:topic1]>', 'An event the receipt must contain (contract address and event topic, optionally the first indexed argument)')
     .option('--midnight-indexer <url>', 'On Midnight: your own Midnight indexer (GraphQL). The transaction the proof describes is read from it as the validators read it and must hash to what they signed. Needs --midnight-node')
     .option('--midnight-node <url>', 'On Midnight: your own Midnight node (JSON-RPC). It must have the block the proof names at its height and have finalized it. Needs --midnight-indexer')
@@ -244,13 +254,14 @@ Everything else ends with 0 verified, 1 failed, 2 usage error, 3 gateway unreach
         const hash = transactionHashOf(target);
         // A key with proof:read alone may not look the payment up, and has always been able to check a proof by its transaction.
         let denied: CertenError | null = null;
-        const elsewhere = await kernelPaymentOf(client!, target).catch((err: unknown) => {
+        const intent = await intentOf(client!, target).catch((err: unknown) => {
           if (hash === null || !(err instanceof CertenError) || err.status !== 403) throw err;
           denied = err;
           return null;
         });
-        if (elsewhere) return verifyPayment(elsewhere, await loadPaymentEvidence(client!, elsewhere, target), opts);
-        const loaded = await loadProofEvidence(client!, hash ?? target).catch((err) => {
+        if (intent?.execution_mode === 'kernel') return verifyPayment(intent.intent_id, await loadPaymentEvidence(client!, intent.intent_id, target, intent), opts);
+        // The intent was read above. An id that names none is a proof id.
+        const loaded = await loadProofEvidence(client!, hash ?? target, hash ? undefined : intent ?? { proof_id: target }).catch((err) => {
           if (err instanceof CertenError && err.status === 0 && err.code === 'INVALID_PROOF_TARGET') throw new UsageError(err.message, err.code);
           if (err instanceof CertenError && err.status === 0 && err.code === 'NOTHING_TO_VERIFY') throw new CliError(err.message, err.code, EXIT.FAILED);
           throw err;
@@ -261,7 +272,7 @@ Everything else ends with 0 verified, 1 failed, 2 usage error, 3 gateway unreach
 
       refuseFileOptions(opts);
       if (opts.rpc.length > 1) throw new UsageError('this proof is of one chain: give one --rpc', 'INVALID_ARGUMENT');
-      if (opts.trustedBlock.length > 0 || opts.midnightRelease) throw new UsageError('--trusted-block and --midnight-release are for a payment from a kernel account, and this is none', 'INVALID_ARGUMENT');
+      if (opts.trustedBlock.length > 0 || opts.midnightRelease || opts.resultsAccount !== undefined || opts.accumulateRpc !== undefined) throw new UsageError('--trusted-block, --midnight-release, --results-account and --accumulate-rpc are for a payment from a kernel account, and this is none', 'INVALID_ARGUMENT');
 
       // The outcome layer compares the receipts root with a header from the caller's own RPC. Fetching it and comparing is the SDK's
       // (`verifyEvidence`), the same code `send`, `watch` and `receipt` use, so they cannot disagree about what a header check means.

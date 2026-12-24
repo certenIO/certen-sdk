@@ -1,15 +1,16 @@
 import axios from 'axios';
-import { isZkev, verifyMidnightEntry, verifyZkevFile, type ZkevAnswer, type ZkevOptions } from '@certen.io/proof-verify';
+import { ENTRY_DIFFERS, isZkev, OUTCOME_CORRECTED, standingOf, verifyMidnightEntry, verifyZkevFile, type AccountRead, type Standing, type ZkevAnswer, type ZkevOptions } from '@certen.io/proof-verify';
 import type { CertenClient } from './client.js';
 import { MAX_EVIDENCE_FILE } from './defaults.js';
 import { CertenError } from './errors.js';
 import { checkEvmRpcEndpoint, evmRpcCall, readEvmBlockHeader, readEvmChainId, type EvmRpcOptions } from './evm-rpc.js';
 import { apiPath } from './internal.js';
 import { hex0x, readKernelIndex } from './kernel/wire.js';
+import { readResultsAccount, type ResultsAccountOptions } from './results-account.js';
 import { fetchSharedProof } from './shared-proof.js';
 import { parseShareTarget } from './share-target.js';
 import { sha256 } from './sha256.js';
-import type { ProofShare, TransactionEvidence } from './types.js';
+import type { ProofShare, TransactionEvidence, TransactionResponse } from './types.js';
 
 /**
  * The evidence of a kernel payment, checked here. The gateway only passes files on: each is refused unless it hashes to its name, and each verdict comes
@@ -27,7 +28,7 @@ export interface PaymentEvidenceSource {
   statedLegCount?: number | null;
 }
 
-export interface VerifyPaymentEvidenceOptions extends Omit<EvmRpcOptions, 'rpc'> {
+export interface VerifyPaymentEvidenceOptions extends Omit<EvmRpcOptions, 'rpc'>, ResultsAccountOptions {
   /** Your own nodes, one for each EVM chain. A block that a file does not prove final is trusted when your node has it, final, with the same hash. */
   rpc?: readonly string[];
   /** Blocks that you vouch for. */
@@ -58,6 +59,12 @@ export interface PaymentEvidenceLeg {
    */
   finality_level: 1 | 2 | 3 | null;
   reason: string | null;
+  /**
+   * Whether the outcome that this evidence shows still holds, by CERTEN's results account (`resultsAccount`): when a chain replaces a block, or a person rules, it is
+   * corrected there. `not_known` is not "not corrected". A leg whose outcome was corrected is `failed`, with the reason `outcome_corrected`. null: the evidence shows
+   * no outcome, or the leg is on Midnight, where entries are not corrected.
+   */
+  standing: Standing | null;
   summary: string[];
 }
 export interface PaymentEvidenceVerdict {
@@ -111,17 +118,22 @@ export async function readEvidenceFile(src: PaymentEvidenceSource, sha256Hex: st
   return hashed(want, await src.file(want));
 }
 
-/** The intent id when `target`, an intent id or an Accumulate transaction hash, is a payment of yours from a kernel account; else null. */
-export async function kernelPaymentOf(client: CertenClient, target: string): Promise<string | null> {
+/** The intent that `target`, an intent id or the Accumulate transaction hash of a kernel payment, names; null when the gateway has none. Hand it on: one look is enough. */
+export async function intentOf(client: CertenClient, target: string): Promise<TransactionResponse | null> {
   const hash = transactionHashOf(target);
   if (!hash && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(target)) return null;
   try {
-    const intent = hash ? await client.transaction.getByKernelTx(hash) : await client.transaction.get(target);
-    return intent.execution_mode === 'kernel' ? intent.intent_id : null;
+    return hash ? await client.transaction.getByKernelTx(hash) : await client.transaction.get(target);
   } catch (err) {
     if (err instanceof CertenError && err.status === 404) return null;
     throw err;
   }
+}
+
+/** The intent id when `target`, an intent id or an Accumulate transaction hash, is a payment of yours from a kernel account; else null. */
+export async function kernelPaymentOf(client: CertenClient, target: string): Promise<string | null> {
+  const intent = await intentOf(client, target);
+  return intent?.execution_mode === 'kernel' ? intent.intent_id : null;
 }
 
 /**
@@ -150,14 +162,15 @@ export async function shareEvidenceOrProof(client: CertenClient, id: string, par
 
 /**
  * The evidence of a payment of your own organisation, by its intent id; an empty list while there is none. Needs transaction:read. `asked`: what the caller
- * named, as it was given. When that is a transaction hash, evidence about any other one is refused, whichever payment the gateway maps it to.
+ * named, as it was given. When that is a transaction hash, evidence about any other one is refused, whichever payment the gateway maps it to. `known`: the
+ * intent, when the caller has just read it (`intentOf`); it is then not read a second time.
  */
-export async function loadPaymentEvidence(client: CertenClient, intentId: string, asked?: string): Promise<PaymentEvidenceSource> {
+export async function loadPaymentEvidence(client: CertenClient, intentId: string, asked?: string, known?: TransactionResponse): Promise<PaymentEvidenceSource> {
   const evidence = await client.transaction.evidence(intentId).catch((err: unknown): TransactionEvidence => {
     if (err instanceof CertenError && err.code === 'KERNEL_EVIDENCE_NOT_FOUND') return { intent_id: intentId, legs: [] };
     throw err;
   });
-  const intent = await client.transaction.get(intentId);
+  const intent = known ?? await client.transaction.get(intentId);
   return {
     evidence: readEvidenceList(evidence), file: async (sha) => (await client.transaction.evidenceFile(intentId, sha)).data,
     txHash: asked === undefined ? null : transactionHashOf(asked),
@@ -204,7 +217,7 @@ export async function nodesOf(o: Pick<VerifyPaymentEvidenceOptions, 'rpc' | 'fet
 }
 
 const leg = (at: { leg_index: number; chain_id: number }, rest: Partial<PaymentEvidenceLeg>): PaymentEvidenceLeg => ({
-  leg_index: at.leg_index, chain_id: at.chain_id, state: 'not_established', outcome: null, target_tx: null, account: null, intent_proven: null, basis: null, finality_level: null, reason: null, summary: [], ...rest,
+  leg_index: at.leg_index, chain_id: at.chain_id, state: 'not_established', outcome: null, target_tx: null, account: null, intent_proven: null, basis: null, finality_level: null, reason: null, standing: null, summary: [], ...rest,
 });
 
 /**
@@ -243,7 +256,7 @@ export function subjectOfFile(v: ZkevAnswer, raw: Uint8Array): FileSubject | nul
 interface Judged { leg: PaymentEvidenceLeg; tx: string | null; legs: number | null }
 
 type EvmRef = NonNullable<TransactionEvidence['evm_legs']>[number];
-async function evmLeg(l: EvmRef, src: PaymentEvidenceSource, o: VerifyPaymentEvidenceOptions, nodes: Map<string, Node>): Promise<Judged> {
+async function evmLeg(l: EvmRef, src: PaymentEvidenceSource, o: VerifyPaymentEvidenceOptions, nodes: Map<string, Node>, read: AccountRead | undefined): Promise<Judged> {
   if (!l.file) return { leg: leg(l, { reason: 'the gateway cannot give the evidence file now: ask again later' }), tx: null, legs: null };
   const raw = await readEvidenceFile(src, l.file.sha256);
   let doc: unknown = null;
@@ -254,13 +267,19 @@ async function evmLeg(l: EvmRef, src: PaymentEvidenceSource, o: VerifyPaymentEvi
   const { v, said, contradiction } = await judgeWithNodes(raw, options, (chain) => nodes.get(chain));
   const is = subjectOfFile(v, raw);
   const known = { tx: is?.tx ?? null, legs: is?.legs ?? null };
-  const about = { account: v.actionKey?.kernel ?? null, outcome: v.outcome?.status ?? null, target_tx: v.outcome?.transaction ?? null, intent_proven: v.intentProven, basis: 'proof' as const, summary: v.summary };
+  const standing = v.verdict === 'refused' ? null : standingOf(v, read);
+  const about = {
+    account: v.actionKey?.kernel ?? null, outcome: v.outcome?.status ?? null, target_tx: v.outcome?.transaction ?? null, intent_proven: v.intentProven, basis: 'proof' as const, standing,
+    summary: standing?.state === 'corrected' ? [] : [...v.summary, ...(standing ? [standing.text] : [])],
+  };
   const fail = (reason: string): Judged => ({ leg: leg(l, { ...about, state: 'failed', outcome: null, target_tx: null, reason }), ...known });
   const open = (reason: string): Judged => ({ leg: leg(l, { ...about, outcome: null, target_tx: null, reason }), ...known });
   if (contradiction) return fail(contradiction);
   if (v.verdict === 'refused') return fail(`${v.reason}: ${v.detail}`);
   if (v.evidenceHash !== null && bare(v.evidenceHash) !== bare(l.core_sha256)) return fail('the file proves something else than the core the list names');
   if (is && (is.chain !== String(l.chain_id) || is.leg_index !== l.leg_index)) return fail(`the file is about leg ${is.leg_index} on chain ${is.chain}, not about this leg`);
+  if (standing?.state === 'corrected') return fail(`${OUTCOME_CORRECTED}: ${standing.text}`);
+  if (standing?.state === 'differs') return open(`${ENTRY_DIFFERS}: ${standing.text}`);
   if (v.verdict !== 'verified') return open(said ?? `${v.reason}: ${v.detail}`);
   if (!is) return open('the file does not show which payment and leg it is about');
   if (v.intentProven !== true) return open('the outcome holds, but the evidence does not show that the account\'s signers approved this payment');
@@ -327,9 +346,10 @@ export async function verifyPaymentEvidence(src: PaymentEvidenceSource, options:
   const stated = hashOf(src.statedTxHash, 'the transaction that the gateway states');
   const evm = evidence.evm_legs ?? [];
   const nodes = await nodesOf(options);
+  const read = options.resultsAccount === undefined || evm.length === 0 ? undefined : await readResultsAccount({ ...options, resultsAccount: options.resultsAccount });
   const idle = [...nodes.keys()].filter((chain) => !evm.some((l) => String(l.chain_id) === chain));
   const done: Judged[] = [];
-  for (const l of evm) done.push(await evmLeg(l, src, options, nodes));
+  for (const l of evm) done.push(await evmLeg(l, src, options, nodes, read));
   const used = new Set<string>();
   for (const l of evidence.legs) done.push(await midnightLeg(l, src, options, used));
 

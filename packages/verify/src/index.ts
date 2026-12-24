@@ -62,6 +62,8 @@ export * from './s3/index.js';
 export * from './s6/index.js';
 export * as finality from './proof-v2/finality/index.js';
 export * as identity from './proof-v2/identity/index.js';
+export { correctionChain, isLegEntry, readLegEntry, standingOf, withStanding, CORRECTION_FORMAT, ENTRY_DIFFERS, OUTCOME_CORRECTED, RESULT_FORMAT } from './entries.js';
+export type { AccountEntry, AccountRead, EntryKey, EntrySays, LegEntry, Standing, StandingAnswer, StandingOutcome } from './entries.js';
 export { verifyZkevFile, isZkev } from './zk/index.js';
 export type { ZkevAnswer, ZkevOptions } from './zk/index.js';
 export { verifyMidnightEntry, MIDNIGHT_ENTRY_REFUSALS } from './mn/verify.js';

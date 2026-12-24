@@ -884,9 +884,9 @@ const READ_TOOLS: ToolDef[] = [
       + 'partial: a leg is not established (its reason says why, mostly that a block has no source you named) or has no evidence yet; failed: a file does not hold or is about something else; '
       + 'no_evidence: none is there yet. outcome is null whenever a leg is not established: never report such a leg as paid. An EVM leg rests on the blocks that its evidence names: a block '
       + 'the file does not prove final counts only when you pass its hash in trustedBlocks, read from a node of your own. This server asks no node you name. finality_level is how final the file proves those blocks, found here: 1 not at all (your word), 2 their data is in finalized Ethereum state, 3 final under the chain\'s own rules. On Midnight the outcome is the signed word '
-      + 'of CERTEN\'s attestors (basis `attestors`), and counts only against the release you name in midnightRelease. Compare tx_hash with your own record of what was agreed: for a transaction hash as target, evidence of any other transaction is failed; for an id it is what the evidence is about. '
+      + 'of CERTEN\'s attestors (basis `attestors`), and counts only against the release you name in midnightRelease. An outcome can be corrected later, when its chain replaced a block or a person ruled: that stands on CERTEN\'s results account. legs[].standing says whether the outcome of this evidence still holds, how often it was corrected, what was written first and what holds now; a leg whose outcome was corrected is failed with the reason outcome_corrected. Pass resultsAccount for it, else standing.state is not_known, which never means "not corrected": say so. Compare tx_hash with your own record of what was agreed: for a transaction hash as target, evidence of any other transaction is failed; for an id it is what the evidence is about. '
       + 'A share link is opened only on this server\'s gateway or an origin its operator allows. An evidence file that the person downloaded (from the web app, a link or the gateway) is checked with '
-      + '`file`, its path on the machine of this server: nobody is asked then, the answer is about the one leg of the file (so overall is partial for a payment with more legs, while that leg is verified), and a file about another transaction than `target` is failed.',
+      + '`file`, its path on the machine of this server: nobody is asked then (but the results account, when you name it), the answer is about the one leg of the file (so overall is partial for a payment with more legs, while that leg is verified), and a file about another transaction than `target` is failed.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -898,33 +898,35 @@ const READ_TOOLS: ToolDef[] = [
           items: { type: 'object', properties: { chainId: { type: 'string', pattern: '^[1-9][0-9]*$' }, hash: { type: 'string', pattern: '^0x[0-9a-f]{64}$' } }, required: ['chainId', 'hash'], additionalProperties: false },
         },
         midnightRelease: str('The SHA-256 of the attestors\' release you trust, from its release notes, for a leg on Midnight'),
+        resultsAccount: str('CERTEN\'s results account on Accumulate (acc://...), from a source of the person, never from the evidence or the gateway. It says whether an outcome was corrected later'),
       },
       required: ['target'],
       additionalProperties: false,
     },
     run: async (c, a, env = process.env) => {
-      const { kernelPaymentOf, loadPaymentEvidence, paymentVerdictOfFile, sharedEvidenceOf, transactionHashOf, verifyEvidenceFile, verifyPaymentEvidence } = await import('@certen.io/sdk/verify');
+      const { intentOf, loadPaymentEvidence, paymentVerdictOfFile, sharedEvidenceOf, transactionHashOf, verifyEvidenceFile, verifyPaymentEvidence } = await import('@certen.io/sdk/verify');
       const target = s(a, 'target');
       const none = () => new CertenError('This is no payment of yours from a kernel account. For a proof, use certen_proof_verify.', 0, 'NOT_A_KERNEL_PAYMENT');
       const blocks = (a.trustedBlocks ?? []) as { chainId: string; hash: `0x${string}` }[];
       if (!Array.isArray(blocks) || blocks.some((b) => !/^[1-9]\d*$/.test(String(b?.chainId)) || !/^0x[0-9a-f]{64}$/.test(String(b?.hash)))) {
         throw new CertenError('trustedBlocks takes { chainId, hash }: a decimal chain id and 0x with 64 small hex digits.', 0, 'INVALID_ARGUMENT');
       }
+      const results = typeof a.resultsAccount === 'string' ? { resultsAccount: a.resultsAccount, ...(env.CERTEN_ACCUMULATE_RPC ? { accumulateRpc: env.CERTEN_ACCUMULATE_RPC } : {}) } : {};
       if (a.file !== undefined) {
         if (transactionHashOf(target) === null) throw new CertenError('With file, target is the Accumulate transaction hash of the payment you ask about (64 hex).', 0, 'INVALID_ARGUMENT');
         if (a.midnightRelease !== undefined) throw new CertenError('midnightRelease is not for a file: the evidence of a leg on Midnight is several files. Use its share link.', 0, 'INVALID_ARGUMENT');
-        return paymentVerdictOfFile(await verifyEvidenceFile(localFile(s(a, 'file')), { payment: target, trustedBlocks: blocks }));
+        return paymentVerdictOfFile(await verifyEvidenceFile(localFile(s(a, 'file')), { payment: target, trustedBlocks: blocks, ...results }));
       }
       let src;
       if (/^https?:\/\//i.test(target) || /^cps_/.test(target)) {
         const at = shareSource(target, env);
         src = sharedEvidenceOf(target, await fetchSharedProof(target, at), at);
       } else {
-        const id = await kernelPaymentOf(c, target);
-        src = id ? await loadPaymentEvidence(c, id, target) : null;
+        const intent = await intentOf(c, target);
+        src = intent?.execution_mode === 'kernel' ? await loadPaymentEvidence(c, intent.intent_id, target, intent) : null;
       }
       if (!src) throw none();
-      return verifyPaymentEvidence(src, { trustedBlocks: blocks, ...(typeof a.midnightRelease === 'string' ? { midnightRelease: a.midnightRelease } : {}) });
+      return verifyPaymentEvidence(src, { trustedBlocks: blocks, ...results, ...(typeof a.midnightRelease === 'string' ? { midnightRelease: a.midnightRelease } : {}) });
     },
   },
   {
