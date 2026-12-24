@@ -870,7 +870,7 @@ const READ_TOOLS: ToolDef[] = [
       + 'overall says whether the evidence holds, NOT that money moved: read legs[].outcome. `verified` with outcome `not_executed` proves that the leg did not run and no longer can. '
       + 'partial: a leg is not established (its reason says why, mostly that a block has no source you named) or has no evidence yet; failed: a file does not hold or is about something else; '
       + 'no_evidence: none is there yet. outcome is null whenever a leg is not established: never report such a leg as paid. An EVM leg rests on the blocks that its evidence names: a block '
-      + 'the file does not prove final counts only when you pass its hash in trustedBlocks, read from a node of your own. This server asks no node you name. On Midnight the outcome is the signed word '
+      + 'the file does not prove final counts only when you pass its hash in trustedBlocks, read from a node of your own. This server asks no node you name. finality_level is how final the file proves those blocks, found here: 1 not at all (your word), 2 their data is in finalized Ethereum state, 3 final under the chain\'s own rules. On Midnight the outcome is the signed word '
       + 'of CERTEN\'s attestors (basis `attestors`), and counts only against the release you name in midnightRelease. Compare tx_hash with your own record of what was agreed. '
       + 'A share link is opened only on this server\'s gateway or an origin its operator allows.',
     inputSchema: {

@@ -1982,7 +1982,11 @@ export interface TransactionEvidence {
   /** Legs on Midnight. */
   legs: { leg_index: number; chain_id: number; entry: EvidenceFileRef; release: EvidenceFileRef; bundles: (EvidenceFileRef & { name: string })[] }[];
   /** Legs on EVM chains: the one file that proves the outcome, or null while the gateway cannot read it. Not there from an older gateway. */
-  evm_legs?: { leg_index: number; chain_id: number; core_sha256: string; file: EvidenceFileRef | null }[];
+  evm_legs?: {
+    leg_index: number; chain_id: number; core_sha256: string; file: EvidenceFileRef | null;
+    /** How final the gateway says that the file proves the block to be: 1, 2 or 3; null, not stated. Not there from an older gateway. `verifyPaymentEvidence` finds it itself. */
+    finality_level?: 1 | 2 | 3 | null;
+  }[];
 }
 
 /** `POST /v1/identity/{id}/kernels/check`: the order would be taken now (`can_order`), or there is one (its state). Nothing was held or written. */

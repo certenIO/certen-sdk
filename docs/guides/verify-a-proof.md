@@ -86,6 +86,8 @@ certen proof open <share link> --out evidence                                   
 - A leg rests on the blocks its evidence names. Your own node confirms them, when it has them as final with the same hash; `--trusted-block chain:hash` names one
   you checked yourself. Without either the leg is `NOT CHECKED`, unless the file itself proves its block final.
 - On Midnight the outcome is what CERTEN's attestors signed. It counts only against the release you name with `--midnight-release <sha256>`, from its release notes.
+- Each EVM leg says the finality level that was proven here: 1, its blocks are final on your word or your node's; 2, their data is in a batch in finalized Ethereum state;
+  3, they are final under the rules of the chain itself. The gateway states a level too; it is not used.
 - A link shows the legs that have evidence. It cannot show whether the payment has more.
 
 In code: `loadPaymentEvidence` or `fetchSharedEvidence`, then `verifyPaymentEvidence`, all from `@certen.io/sdk/verify`. An AI agent uses `certen_payment_evidence_verify`.
