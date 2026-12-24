@@ -214,9 +214,7 @@ async function midnightLeg(l: TransactionEvidence['legs'][number], src: PaymentE
 export async function verifyPaymentEvidence(src: PaymentEvidenceSource, options: VerifyPaymentEvidenceOptions = {}): Promise<PaymentEvidenceVerdict> {
   const evm = src.evidence.evm_legs ?? [];
   const nodes = await nodesOf(options);
-  for (const chain of nodes.keys()) {
-    if (!evm.some((l) => String(l.chain_id) === chain)) throw new CertenError(`certen: a node of chain ${chain} is named, and this payment has no evidence for that chain`, 0, 'EVM_RPC_WRONG_CHAIN');
-  }
+  const idle = [...nodes.keys()].filter((chain) => !evm.some((l) => String(l.chain_id) === chain));
   const done: [PaymentEvidenceLeg, string | null][] = [];
   for (const l of evm) done.push(await evmLeg(l, src, options, nodes));
   for (const l of src.evidence.legs) done.push(await midnightLeg(l, src, options));
@@ -226,14 +224,15 @@ export async function verifyPaymentEvidence(src: PaymentEvidenceSource, options:
   const tx = known ?? done.find(([, t]) => t)?.[1] ?? null;
   const legs = done.map(([l, t]) => (t !== null && t !== tx ? { ...l, state: 'failed' as const, outcome: null, target_tx: null, reason: `the evidence is about transaction ${t}, not about ${tx}` } : l))
     .sort((a, b) => a.leg_index - b.leg_index);
-  const notes: string[] = [];
-  if (new Set(legs.map((l) => l.leg_index)).size !== legs.length) notes.push('The list names one leg more than once.');
+  const twice = new Set(legs.map((l) => l.leg_index)).size !== legs.length;
+  const notes: string[] = twice ? ['The list names one leg more than once.'] : [];
+  if (idle.length > 0) notes.push(`Your node of chain ${idle.join(', ')} was not asked: no leg with evidence is there.`);
   const count = src.legCount ?? null;
   if (count === null) notes.push('Only the legs listed here were checked. Whether the payment has further legs is not shown.');
   else if (legs.length < count) notes.push(`${count - legs.length} of the ${count} legs have no evidence yet.`);
   if (known === null && tx) notes.push(`That this is the payment you mean is yours to compare: Accumulate transaction ${tx}.`);
   if (legs.some((l) => l.outcome === 'not_executed')) notes.push('A leg is proven NOT to have run: no value moved on that chain.');
-  const whole = legs.every((l) => l.state === 'verified') && notes[0] !== 'The list names one leg more than once.' && (count === null || legs.length === count);
+  const whole = legs.every((l) => l.state === 'verified') && !twice && (count === null || legs.length === count);
   return {
     overall: legs.length === 0 ? 'no_evidence' : legs.some((l) => l.state === 'failed') ? 'failed' : whole ? 'verified' : 'partial',
     tx_hash: tx, leg_count: count, legs, notes,

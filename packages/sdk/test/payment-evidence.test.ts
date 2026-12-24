@@ -51,7 +51,8 @@ describe('the evidence of a kernel payment on an EVM chain', () => {
     const other = await verifyPaymentEvidence(src, at(node(84532, BLOCK.number, { [BLOCK.number]: `0x${'11'.repeat(32)}`, [PROVEN.number]: PROVEN.hash })));
     expect([other.overall, other.legs[0]!.outcome, other.legs[0]!.reason]).toEqual(['failed', null, expect.stringMatching(/another block/)]);
     await expect(verifyPaymentEvidence(src, at(node(84532, BLOCK.number, {})))).rejects.toMatchObject({ code: 'EVM_RPC_NO_BLOCK' });
-    await expect(verifyPaymentEvidence(src, at(node(1, BLOCK.number, {})))).rejects.toMatchObject({ code: 'EVM_RPC_WRONG_CHAIN' });
+    const wrong = await verifyPaymentEvidence(src, at(node(1, BLOCK.number, {})));
+    expect([wrong.overall, wrong.notes]).toEqual(['partial', ['Your node of chain 1 was not asked: no leg with evidence is there.']]);
   });
 
   it.each([
