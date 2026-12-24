@@ -3,6 +3,10 @@
 ## Unreleased: `kernel create` and `setup` make a second key book; `kernel separate-control`
 
 ### Changed
+- `certen kernel create`, `separate-control`, `own-authority` and `register`, and `certen setup` where it opens a kernel account, show what they will sign and who holds the accounts
+  afterwards, and ask. Without a terminal, and with `--json`, they need `--yes`; before, `create` and `register` signed at once (`CONFIRMATION_REQUIRED`, exit 2). What is shown is read
+  from `--accumulate-rpc <url>`, by default the public Kermit node, never from the node that the gateway names.
+- `certen proof verify` of a payment is `verified` (exit 0) only with evidence for every leg of its transaction; otherwise `partial` (exit 4), naming the legs that are missing.
 - `certen kernel create` and, where it opens a kernel account, `certen setup` need keys for the control account's own key book: `--control-sign-with <key>`
   (signs now) and `--control-key <key>` (a further one), with `--control-threshold` and `--control-book`. Without them they stop with
   `KERNEL_CONTROL_KEYS_MISSING` before anything is signed. `certen setup` does not take a key named there for the one that pays.

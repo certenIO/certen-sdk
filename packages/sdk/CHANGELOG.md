@@ -5,6 +5,15 @@
 Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_hashes`; with an older one the set-up stops by name.
 
 ### Changed
+- What a kernel tool signs next is read from `accumulateRpc`, by default `DEFAULT_ACCUMULATE_RPC` (the public Kermit node), and never from the node that the gateway names.
+- `giveKernelOwnAuthority` signs only after `beforeSign(plan)` returned true. Without it the answer is `{ state: 'planned', plan }` and nothing is signed. A change that waits on
+  Accumulate already is signed, and no second one is made. `setupKernelAccounts`, `warmUpKernelAccounts`, `separateKernelControl` and `openKernelAccounts` take `beforeSign` too;
+  `kernelSetupPlan` and `kernelSeparationPlan` return the plan alone. New refusals: `SIGNING_DECLINED`, `KERNEL_PLAN_CHANGED`.
+- A payment is `verified` only with evidence for every leg, by the number of legs its own transaction has. `PaymentEvidenceSource` has `statedTxHash` and `statedLegCount` for what the
+  gateway says (`legCount` is gone), and `txHash` is what the caller asks about: `loadPaymentEvidence(client, id, asked)`. An entry of the attestors counts for the leg it proves, once.
+- `verifyEvidenceFile` also answers `about` (transaction, leg, chain, number of legs), and no longer refuses the right payment as `other_payment` when a part of the file is missing.
+- `shareEvidenceOrProof(client, id)` makes either kind of link. A key without the scopes for evidence gets `EVIDENCE_SHARE_SCOPE_MISSING`. A list of evidence files that is none is
+  `EVIDENCE_LIST_UNREADABLE`, and a file above 64 MiB `EVIDENCE_FILE_TOO_LARGE`.
 - What can sign for the payment account and the control account together is limited as the gateway limits it: 32 key books, 100 key pages and
   1000 keys and delegates (`KERNEL_ACCOUNT_LIMITS`, `kernelLimitProblem`). Past them the set-up stops before anything is signed with
   `KERNEL_TOO_MANY_KEYS`, where the kernel order was refused after signing. One account alone past 32 books or 100 pages now also stops with

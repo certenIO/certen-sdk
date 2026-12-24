@@ -56,6 +56,11 @@ export async function act(r: Run, s: Step): Promise<Signed> {
   return { ...(tx ? { tx } : {}), signedBy: byGateway ? 'provider' : 'principal' };
 }
 
+/** Signs a transaction that waits on Accumulate already, with each of these keys: after it is rebuilt and matched to the step, as a new one is. */
+export async function cosign(r: Run, s: Step, transaction: string, parties: readonly Party[]): Promise<void> {
+  await more(r, s, transaction, { adiUrl: r.identity, principal: s.principal, operations: s.expected, ...(s.kept ? { pinnedAuthorities: s.kept } : {}) }, parties.flatMap((p) => p.signers.map((k) => [p.page, k] as const)));
+}
+
 const second = (s: Step) => [s.also ?? []].flat().flatMap((p: Party) => p.signers.map((k) => [p.page, k] as const));
 
 /** Further signatures of the same transaction. Each signer sees the change itself again: the first signature may have been the gateway's own. */

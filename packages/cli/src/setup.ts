@@ -20,6 +20,7 @@ import { suggestedName, type Prompter } from './prompt.js';
 import { gasGapIsFundable, waitForGas, waitForIdentity, sleepUnlessAborted, type WaitBudget } from './wait.js';
 import type { Interrupt } from './interrupt.js';
 import { controlParams, type ControlFlags } from './control-keys.js';
+import { askBeforeKernelSign } from './kernel-plan.js';
 
 /**
  * `certen setup`: from nothing to an identity that can act on a chain, in one resumable command.
@@ -248,7 +249,7 @@ export async function runSetup(opts: SetupOptions, io: SetupIo): Promise<SetupOu
       const passphrase = key.passphrase !== undefined ? key.passphrase : await resolvePassphrase(isEncrypted(key.name), key.name);
       const signer = { ...getKeyInfo(key.name), ...unlockKey(key.name, passphrase) };
       const [k] = await openKernelAccounts(client, {
-        identityId: identity.id, chains: [chain], signer, ...(opts.control ? await controlParams(opts.control) : {}), accumulateRpc: opts.accumulateRpc ?? registry.accumulate?.api, timeoutMs: Math.max(opts.provisioning.timeoutMs, 30 * 60_000), pollMs: opts.provisioning.intervalMs,
+        identityId: identity.id, chains: [chain], signer, ...(opts.control ? await controlParams(opts.control) : {}), ...(opts.accumulateRpc ? { accumulateRpc: opts.accumulateRpc } : {}), beforeSign: askBeforeKernelSign(opts.yes, io.prompter), timeoutMs: Math.max(opts.provisioning.timeoutMs, 30 * 60_000), pollMs: opts.provisioning.intervalMs,
         onStep: (t) => io.say(`                  ${t}`),
       });
       if (k?.state !== 'deployed') {

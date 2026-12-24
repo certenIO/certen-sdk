@@ -10,6 +10,9 @@ import { getApiKey, getApiUrl } from '../config.js';
 import { assertChain } from '../chains.js';
 import { resolveSigner } from '../signer.js';
 import { commandPrompter } from '../prompt.js';
+import { parseRpc } from '../flag-parsers.js';
+import { signingDeclined } from '../card.js';
+import { askBeforeKernelSign, confirmed } from '../kernel-plan.js';
 import { controlParams, withControlOptions, type ControlFlags } from '../control-keys.js';
 
 /**
@@ -71,6 +74,16 @@ async function getClient(): Promise<CertenClient> {
   return new CertenClient({ apiKey: await getApiKey(), baseUrl: getApiUrl() });
 }
 
+/** The commands that sign show first what they will sign, and say from which node they know. */
+const signs = (c: Command): Command => c
+  .option('--accumulate-rpc <url>', 'The Accumulate node that says what is there and who holds it. Default: the public Kermit node; never one that the gateway names')
+  .option('--yes', 'Say yes in advance to what is shown before anything is signed. Needed in a script and with --json');
+interface SignFlags { accumulateRpc?: string; yes?: boolean }
+const signing = (o: SignFlags) => {
+  const accumulateRpc = parseRpc(o.accumulateRpc);
+  return { ...(accumulateRpc ? { accumulateRpc } : {}), beforeSign: askBeforeKernelSign(o.yes === true) };
+};
+
 export function registerKernelCommands(program: Command): void {
   const kernel = program
     .command('kernel')
@@ -81,7 +94,7 @@ export function registerKernelCommands(program: Command): void {
     .description('The kernel accounts your organization pays for')
     .action(async () => { printOutput((await (await getClient()).kernelAccounts.list()) as unknown as Record<string, unknown>); });
 
-  withControlOptions(kernel
+  signs(withControlOptions(kernel
     .command('create')
     .description('Create kernel accounts for an identity: its two key books and data accounts, the contract on each chain, and who pays. Repeat it after a stop')
     .argument('<identity>', 'The identity id')
@@ -91,14 +104,15 @@ export function registerKernelCommands(program: Command): void {
     .option('--control <name>', 'Data account for changes of verifiers', 'control')
     .option('--also-sign-with <key>', 'A further local key of the identity\'s key page, when that needs more than one; repeat for more', collect, [])
     .option('--no-register', 'Do not ask that your organization pays for them')
-    .option('--timeout <minutes>', 'How long to wait for each block and for the contracts', '30'))
-    .action(async (id: string, opts: ControlFlags & { chain: string[]; signWith: string; account: string; control: string; register: boolean; timeout: string }) => {
+    .option('--timeout <minutes>', 'How long to wait for each block and for the contracts', '30')))
+    .action(async (id: string, opts: ControlFlags & { chain: string[]; signWith: string; account: string; control: string; register: boolean; timeout: string } & SignFlags) => {
+      const how = signing(opts);
       const chains = opts.chain.map((c) => assertChain(c, '--chain'));
       const minutes = minutesOf(opts.timeout);
       const client = await getClient();
       const signer = await resolveSigner(opts.signWith);
       const done = await openKernelAccounts(client, {
-        identityId: id, chains, signer, ...await controlParams(opts), account: opts.account, control: opts.control, register: opts.register, timeoutMs: minutes * 60_000,
+        identityId: id, chains, signer, ...await controlParams(opts), account: opts.account, control: opts.control, register: opts.register, timeoutMs: minutes * 60_000, ...how,
         onStep: (t) => { if (!isJsonMode()) human(`  ${t}`); },
       });
       const open = done.filter((k) => k.state !== 'deployed');
@@ -109,7 +123,7 @@ export function registerKernelCommands(program: Command): void {
       printOutput({ kernels: done });
     });
 
-  withControlOptions(kernel
+  signs(withControlOptions(kernel
     .command('separate-control')
     .description('Give the control account of a kernel account a key book of its own, when it still obeys the one that pays. Repeat it after a stop')
     .argument('<identity>', 'The identity id')
@@ -117,20 +131,21 @@ export function registerKernelCommands(program: Command): void {
     .option('--also-sign-with <key>', 'A further local key of that page, when it needs more than one; repeat for more', collect, [])
     .option('--account <name>', 'Data account for payments', 'kernel')
     .option('--control <name>', 'Data account for changes of verifiers', 'control')
-    .option('--timeout <minutes>', 'How long to wait for the blocks', '30'))
-    .action(async (id: string, opts: ControlFlags & { signWith: string; account: string; control: string; timeout: string }) => {
+    .option('--timeout <minutes>', 'How long to wait for the blocks', '30')))
+    .action(async (id: string, opts: ControlFlags & { signWith: string; account: string; control: string; timeout: string } & SignFlags) => {
+      const how = signing(opts);
       const minutes = minutesOf(opts.timeout);
       const client = await getClient();
       const identity = await client.identity.get(id, { include: [] });
       if (!identity.key_page_url) throw new CliError(`${identity.adi_url} has no key page yet`, 'IDENTITY_CANNOT_SIGN', EXIT.FAILED);
       const done = await separateKernelControl(client, {
         identity: identity.adi_url.toLowerCase(), page: identity.key_page_url.toLowerCase(), principal: opts.account, control: opts.control,
-        signer: await resolveSigner(opts.signWith), ...await controlParams(opts), timeoutMs: minutes * 60_000, onStep: (t) => { if (!isJsonMode()) human(`  ${t}`); },
+        signer: await resolveSigner(opts.signWith), ...await controlParams(opts), timeoutMs: minutes * 60_000, ...how, onStep: (t) => { if (!isJsonMode()) human(`  ${t}`); },
       });
       printOutput(done as unknown as Record<string, unknown>);
     });
 
-  kernel
+  signs(kernel
     .command('own-authority')
     .description('Give a data account that inherits its authority a list of its own, with exactly the key books that hold it today. A kernel account needs that')
     .argument('<identity>', 'The identity id')
@@ -138,8 +153,9 @@ export function registerKernelCommands(program: Command): void {
     .requiredOption('--sign-with <key>', 'Local key on the identity\'s key page')
     .option('--also-sign-with <key>', 'A further local key, of that page or of another key book that holds the account; repeat for more', collect, [])
     .option('--others-sign-later', 'Sign although another book cannot with these keys: the change then waits until its holders have signed too')
-    .option('--timeout <minutes>', 'How long to wait for the block', '30')
-    .action(async (id: string, opts: { account: string; signWith: string; alsoSignWith: string[]; othersSignLater?: boolean; timeout: string }) => {
+    .option('--timeout <minutes>', 'How long to wait for the block', '30'))
+    .action(async (id: string, opts: { account: string; signWith: string; alsoSignWith: string[]; othersSignLater?: boolean; timeout: string } & SignFlags) => {
+      const how = signing(opts);
       const minutes = minutesOf(opts.timeout);
       const client = await getClient();
       const identity = await client.identity.get(id, { include: [] });
@@ -149,7 +165,7 @@ export function registerKernelCommands(program: Command): void {
       for (const key of opts.alsoSignWith) moreSigners.push(await resolveSigner(key));
       const done = await giveKernelOwnAuthority(client, {
         identity: identity.adi_url, page: identity.key_page_url, account: opts.account, signer, moreSigners, othersSignLater: opts.othersSignLater === true,
-        timeoutMs: minutes * 60_000, onStep: (t) => { if (!isJsonMode()) human(`  ${t}`); },
+        timeoutMs: minutes * 60_000, ...how, onStep: (t) => { if (!isJsonMode()) human(`  ${t}`); },
       });
       if (done.state !== 'already' && !isJsonMode()) human(`  A later change of the authorities of ${done.followed} no longer reaches ${done.account}: change both.`);
       printOutput(done as unknown as Record<string, unknown>);
@@ -164,7 +180,7 @@ export function registerKernelCommands(program: Command): void {
     .option('--control <url>', 'Its data account for changes of attestors; needed on a Midnight network')
     .requiredOption('--key-page <url>', 'The page your key is on, e.g. acc://org.acme/book/1')
     .requiredOption('--sign-with <key>', 'Local key that may write the account\'s data account')
-    .option('--yes', 'Say yes to the question in advance (asked at a terminal). The check of the text is never skipped')
+    .option('--yes', 'Say yes in advance to the text that is shown before it is signed. Needed in a script and with --json. The check of the text is never skipped')
     .action(async (opts: { chain: string; kernel: string; keyPage: string; signWith: string; principal?: string; control?: string; yes?: boolean }) => {
       const { chainId, family } = chainInfo(assertChain(opts.chain, '--chain'))!;
       const digits = family === 'midnight' ? 64 : 40;
@@ -177,7 +193,8 @@ export function registerKernelCommands(program: Command): void {
         chainId, kernel: opts.kernel, keyPage: opts.keyPage, ...(opts.principal ? { principal: opts.principal } : {}), ...(opts.control ? { control: opts.control } : {}), publicKey: signer.publicKey, sign: (h) => signer.sign(h),
         beforeSign: async (text) => {
           human(text.split('\n').map((l) => `  ${l}`).join('\n'));
-          return opts.yes || isJsonMode() || !prompter.interactive ? true : prompter.confirm('Sign this?', false);
+          if (!(await confirmed(opts.yes === true, { text }, 'Sign this?', prompter))) throw signingDeclined();
+          return true;
         },
       });
       printOutput(done as unknown as Record<string, unknown>);

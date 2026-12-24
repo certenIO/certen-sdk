@@ -136,8 +136,10 @@ describe('certen kernel create and separate-control', () => {
     }
     const world = new World({ publicKey: key.me });
     await world.start();
-    close = () => world.stop();
-    return { home, key, world, run: (args: string[]) => certen(['--json', 'kernel', ...args], { home, apiUrl: world.url, env }) };
+    close = () => { expect(world.gatewayNodeAsked).toBe(0); world.stop(); };
+    /** With the person's own node named; `run` says yes in advance, `look` does not. */
+    const look = (args: string[]) => certen(['--json', 'kernel', ...args, '--accumulate-rpc', `${world.url}/acc`], { home, apiUrl: world.url, env });
+    return { home, key, world, look, run: (args: string[]) => look([...args, '--yes']) };
   }
   const create = ['create', 'i1', '--chain', 'base-sepolia', '--sign-with', 'me', '--no-register'];
   const control = ['--control-sign-with', 'c1', '--control-key', 'c2'];
@@ -153,6 +155,21 @@ describe('certen kernel create and separate-control', () => {
     const signed = g.signatures;
     expect((await run(create)).code).toBe(0);
     expect(g.signatures).toBe(signed);
+  }, 120_000);
+  it.each([
+    ['create', () => [...create, ...control], ['Sign this', 'create the key book acc://harbor.acme/control-book', '1 of 2 must sign']],
+    ['separate-control', () => ['separate-control', 'i1', '--sign-with', 'me', ...control], ['remove acc://harbor.acme/book from the authorities of acc://harbor.acme/control']],
+    ['own-authority', () => ['own-authority', 'i1', '--account', 'plain', '--sign-with', 'me'], ['add acc://harbor.acme/book as an authority of acc://harbor.acme/plain']],
+  ])('%s shows what it will sign and who holds the accounts afterwards, and signs nothing without --yes', async (_name, args, words) => {
+    const { world: g, look, key } = await start('c1', 'c2');
+    if (_name === 'separate-control') g.oneBook();
+    g.accounts[`${ADI}/plain`] = { type: 'dataAccount', url: `${ADI}/plain` };
+    const r = await look(args());
+    const e = envelope(r).error!;
+    expect([r.code, e.code, g.signatures, g.pending.size, g.log]).toEqual([2, 'CONFIRMATION_REQUIRED', 0, 0, []]);
+    expect(e.details.plan).toMatchObject({ identity: ADI, node: new URL(g.url).host, keys: expect.arrayContaining([{ page: `${ADI}/book/1`, publicKeys: [key.me] }]) });
+    expect(e.details.plan.accounts.length).toBeGreaterThan(0);
+    for (const w of [...words.filter((x) => x !== 'Sign this'), 'This will be signed for acc://harbor.acme', 'Who holds each account afterwards:', key.me!]) expect(r.stderr).toContain(w);
   }, 120_000);
   it('without control keys: stops by name, says why there are two books, and signs nothing', async () => {
     const { world: g, run } = await start();

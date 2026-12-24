@@ -33,7 +33,9 @@ export type { KernelWriteResult } from './kernel/write.js';
 export { giveKernelOwnAuthority, KERNEL_AUTHORITY_SIGNERS_MISSING, type KernelOwnAuthority, type KernelOwnAuthorityParams } from './kernel/own-authority.js';
 // Kernel data accounts created with their OWN authority (verifier A's OWN_AUTHORITY), signed through the governance route. See kernel/setup.ts.
 export { kernelAccountPaid, openKernelAccounts, type OpenKernelAccountsParams, type OpenedKernelAccount } from './kernel/open.js';
-export { planKernelAccounts, kernelSetupSteps, setupKernelAccounts, separateKernelControl, warmUpKernelAccount, warmUpKernelAccounts, KERNEL_ACCOUNT_PLAN_INVALID, KERNEL_WARM_UP_ITEM } from './kernel/setup.js';
+export { DEFAULT_ACCUMULATE_RPC } from './defaults.js';
+export { KERNEL_SIGNING_DECLINED, KERNEL_PLAN_CHANGED, type BeforeKernelSign, type KernelHolder, type KernelSigningPlan } from './kernel/signing-plan.js';
+export { planKernelAccounts, kernelSetupSteps, kernelSetupPlan, setupKernelAccounts, separateKernelControl, kernelSeparationPlan, warmUpKernelAccount, warmUpKernelAccounts, KERNEL_ACCOUNT_PLAN_INVALID, KERNEL_WARM_UP_ITEM } from './kernel/setup.js';
 export type {
   KernelAccountPlan, KernelAccountPlanParams, KernelAccountPlanned, KernelAccountSetupResult, KernelBookOperation, KernelControlSeparation, KernelPageOperation, KernelSetupParams, KernelSetupStep,
 } from './kernel/setup.js';

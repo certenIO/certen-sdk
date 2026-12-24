@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { giveKernelOwnAuthority, setupKernelAccounts, type CertenClient } from '../src/index.js';
-import { ADI, World, c1, c2, c3, payer, seed } from './helpers/kernel-world.js';
+import { giveKernelOwnAuthority, setupKernelAccounts, type CertenClient, type KernelSigningPlan } from '../src/index.js';
+import { ADI, World, c1, c2, c3, hashOf, payer, seed } from './helpers/kernel-world.js';
 
 /** C04-A5: an account that inherits its authority gets a list of its own, and whoever could sign for it before can after, and nobody else. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -8,9 +8,9 @@ let world: World;
 let client: CertenClient;
 const BANK = 'acc://bank.acme/policy';
 const start = async (w = new World()) => { world = w; client = await w.start(); };
-afterEach(() => world?.stop());
+afterEach(() => { expect(world?.gatewayNodeAsked ?? 0).toBe(0); world?.stop(); });
 const data = (name: string, authorities?: any[]) => { world.accounts[`${ADI}/${name}`] = { type: 'dataAccount', url: `${ADI}/${name}`, ...(authorities ? { authorities } : {}) }; };
-const base = { identity: ADI, page: `${ADI}/book/1`, account: 'data', signer: payer, pollMs: 1, timeoutMs: 2000 };
+const base = { identity: ADI, page: `${ADI}/book/1`, account: 'data', signer: payer, pollMs: 1, timeoutMs: 2000, beforeSign: () => true };
 const give = (p: Record<string, unknown> = {}) => giveKernelOwnAuthority(client, { ...base, ...p } as any);
 /** Refused by this name with these words, with no signature and nothing pending or changed. */
 const refused = async (code: string, words: RegExp, p: Record<string, unknown> = {}) => {
@@ -98,6 +98,59 @@ describe('the shapes of accounts, and control unchanged', () => {
 });
 const refused2 = async (f: () => Promise<unknown>) => { const n = world.signatures; await expect(f()).rejects.toMatchObject({ code: 'KERNEL_AUTHORITY_SIGNERS_MISSING' }); expect(world.signatures).toBe(n); };
 
+describe('what is shown before anything is signed', () => {
+  const plan: KernelSigningPlan = {
+    node: 'kermit.accumulatenetwork.io', identity: ADI,
+    steps: [{ operations: [{ type: 'add_authority', authority_url: `${ADI}/book`, account_url: `${ADI}/data` }], signedBy: [`${ADI}/book/1`] }],
+    keys: [{ page: `${ADI}/book/1`, publicKeys: [payer.publicKey] }],
+    accounts: [{ url: `${ADI}/data`, holders: [{ book: `${ADI}/book`, direct: true, pages: [{ url: `${ADI}/book/1`, need: 1, keyHashes: [hashOf(payer.publicKey)], delegates: [] }] }] }],
+  };
+  it('without a yes the answer is the plan: the account, the books, the keys and who holds it afterwards; nothing is signed', async () => {
+    await start(); data('data');
+    expect(await give({ beforeSign: undefined })).toMatchObject({ state: 'planned', books: [`${ADI}/book`], plan });
+    const seen: unknown[] = [];
+    await refused('SIGNING_DECLINED', /Nothing was signed/, { beforeSign: (p: unknown) => { seen.push(p); return false; } });
+    await refused('SIGNING_DECLINED', /Nothing was signed/, { beforeSign: () => 'yes' });
+    expect(seen).toEqual([plan]);
+    expect(await give({ beforeSign: (p: unknown) => { seen.push(p); return true; } })).toMatchObject({ state: 'given' });
+    expect(seen).toEqual([plan, plan]);
+  });
+  it('what changed between the look and the signature is not signed', async () => {
+    await start(); data('data');
+    const swap = () => { world.book(`${ADI}/book`, 1, payer.publicKey, c3.publicKey); return true; };
+    await expect(give({ beforeSign: swap })).rejects.toMatchObject({ code: 'KERNEL_PLAN_CHANGED' });
+    expect([world.signatures, world.pending.size]).toEqual([0, 0]);
+  });
+  it('the node that the caller names is the one that is read, and never the one of the gateway', async () => {
+    await start(); data('data');
+    const asked: string[] = [];
+    const fetchIt = ((u: string, init: RequestInit) => { asked.push(new URL(u).host); return fetch(`${world.url}/acc`, init); }) as unknown as typeof fetch;
+    expect((await give({ beforeSign: undefined, accumulateRpc: 'https://mine.example/v3', fetch: fetchIt })).plan!.node).toBe('mine.example');
+    expect(new Set(asked)).toEqual(new Set(['mine.example']));
+  });
+});
+
+describe('a change that waits already', () => {
+  const two = async () => { await start(); data('data'); world.book(BANK, 1, c1.publicKey); world.accounts[ADI].authorities.push({ url: BANK }); };
+  it('is signed, and no second one is made: not by the same signer again, and by the other holder to its end', async () => {
+    await two();
+    const first = await give({ othersSignLater: true });
+    const again = await give({ othersSignLater: true });
+    expect(again).toMatchObject({ state: 'waiting', tx: expect.stringContaining([...world.pending.keys()][0]!) });
+    expect([world.pending.size, world.signatures, first.state]).toEqual([1, 1, 'waiting']);
+    const planned = await give({ beforeSign: undefined, moreSigners: [c1] });
+    expect(planned.plan).toMatchObject({ pending: [...world.pending.keys()][0], steps: [{ signedBy: [`${BANK}/1`] }] });
+    expect(await give({ moreSigners: [c1] })).toMatchObject({ state: 'given' });
+    expect([world.pending.size, world.signatures, world.ran.length]).toEqual([0, 2, 1]);
+  });
+  it('one that does something else is left alone', async () => {
+    await two();
+    world.pending.set('cd'.repeat(32), { transaction: { header: { principal: `${ADI}/data` }, body: { type: 'updateAccountAuth', operations: [{ type: 'addAuthority', authority: 'acc://evil.acme/book' }] } }, votes: new Map() });
+    const r = await give({ othersSignLater: true });
+    expect([r.state, world.pending.size, r.tx!.includes('cd'.repeat(32))]).toEqual(['waiting', 2, false]);
+  });
+});
+
 describe('refused, because the account would obey others than today', () => {
   it('a disabled authority on the identity, all of the account\'s own disabled, authority switched off as a whole', async () => {
     await start(); data('data');
@@ -175,7 +228,7 @@ it('stopped at the signature, before and after it arrives: the same call finishe
 it('the set-up of a kernel account names this way out, and goes on after it', async () => {
   await start(); data('kernel');
   const two = { ...base, control: 'control', controlKeys: [c1, c2, c3].map((k) => k.publicKey), controlThreshold: 2, controlSigners: [c1, c2] };
-  await expect(setupKernelAccounts(client, two)).rejects.toMatchObject({ code: 'KERNEL_AUTHORITY_REFUSED', message: expect.stringContaining('certen kernel own-authority --account acc://harbor.acme/kernel') });
+  await expect(setupKernelAccounts(client, two)).rejects.toMatchObject({ code: 'KERNEL_AUTHORITY_REFUSED', message: expect.stringContaining('certen kernel own-authority <identity id> --account acc://harbor.acme/kernel --sign-with <key>') });
   expect(world.signatures).toBe(0);
   await unchanged('kernel');
   expect(await setupKernelAccounts(client, two)).toMatchObject([{ state: 'exists', book: `${ADI}/book` }, { state: 'created' }]);

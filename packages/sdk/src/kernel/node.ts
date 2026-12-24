@@ -1,6 +1,6 @@
 /** Reads accounts, key books and key pages from an Accumulate node, not from the gateway: what is signed next depends on them. */
 import { keyHashesOf } from '../key-page.js';
-import { KERNEL_ACCOUNT_LIMITS, KERNEL_TOO_MANY_KEYS, type ControlPage, type Signers } from './control.js';
+import { KERNEL_ACCOUNT_LIMITS, KERNEL_TOO_MANY_KEYS, keyHashOf, type ControlPage, type Signers } from './control.js';
 import { kernelFail } from './wire.js';
 
 export const KERNEL_ACCOUNT_UNREADABLE = 'KERNEL_ACCOUNT_UNREADABLE';
@@ -12,7 +12,14 @@ export interface AccumulateAccount {
   authorities?: { url?: string; disabled?: boolean }[];
 }
 
+/** A transaction that waits for signatures on an account, and the keys whose votes count on it now, by key page. */
+export interface PendingTransaction { hash: string; principal: string; body: Record<string, unknown>; signed: Map<string, Set<string>> }
+
 export interface AccumulateNode {
+  /** Which node this is, without the rest of its address, which may hold a key. */
+  host: string;
+  /** What waits for signatures on this account. */
+  pending(url: string): Promise<PendingTransaction[]>;
   /** Null: the node says there is no such account. Whatever else goes wrong is KERNEL_ACCOUNT_UNREADABLE. */
   account(url: string): Promise<AccumulateAccount | null>;
   /** How many entries a data account has. */
@@ -114,8 +121,38 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
     return out;
   }
 
+  async function pending(url: string): Promise<PendingTransaction[]> {
+    const out: PendingTransaction[] = [];
+    for (let start = 0, total = 1; start < total;) {
+      const r = await ask(url, { queryType: 'pending', range: { start, count: 20, expand: true } });
+      if (r === null) return out;
+      const records = (r.records ?? []) as Record<string, any>[];
+      total = Number(r.total ?? 0);
+      if (!Array.isArray(records) || !Number.isSafeInteger(total) || (records.length === 0 && start < total)) return bad(`the node did not say what waits on ${url}`);
+      for (const x of records) {
+        const hash = /^acc:\/\/([0-9a-f]{64})@/i.exec(String(x?.id))?.[1]?.toLowerCase();
+        const t = x?.message?.transaction as { header?: { principal?: unknown }; body?: Record<string, unknown> } | undefined;
+        if (!hash || !t?.header?.principal || !t.body) return bad(`a transaction that waits on ${url} cannot be read`);
+        const signed = new Map<string, Set<string>>();
+        for (const set of (x.signatures?.records ?? []) as Record<string, any>[]) {
+          const page = lower(set?.account?.url);
+          for (const m of (set?.signatures?.records ?? []) as Record<string, any>[]) {
+            if (m?.historical === true) continue;                                 // a vote that a change of the page has voided
+            let s = m?.message?.signature as { signature?: unknown; publicKey?: unknown } | undefined;
+            while (s && typeof s.signature === 'object' && s.signature !== null) s = s.signature as typeof s;
+            if (typeof s?.publicKey !== 'string' || !/^[0-9a-f]{64}$/i.test(s.publicKey)) continue;
+            signed.set(page, (signed.get(page) ?? new Set()).add(keyHashOf(s.publicKey)));
+          }
+        }
+        out.push({ hash, principal: lower(t.header.principal), body: t.body, signed });
+      }
+      start += records.length;
+    }
+    return out;
+  }
+
   return {
-    account, signers,
+    host: endpoint.host, account, signers, pending,
     entries: async (url) => {
       const r = await ask(url, { queryType: 'data', range: { start: 0, count: 1 } });
       if (r === null) return 0;

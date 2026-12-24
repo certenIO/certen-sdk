@@ -91,7 +91,7 @@ const PRIVATE_LOOKING = /^(0x)?[0-9a-f]{128}$/i;
  */
 export async function runKernelSetupPlan(client: CertenClient, args: Record<string, unknown>, env: Env): Promise<Record<string, unknown>> {
   const tool = 'certen_kernel_setup_plan';
-  onlyKnown(tool, 'arguments', args, ['identity', 'keyPage', 'controlKeys', 'controlThreshold', 'controlBook', 'account', 'control'], 'It reads the node that the gateway or the operator names.');
+  onlyKnown(tool, 'arguments', args, ['identity', 'keyPage', 'controlKeys', 'controlThreshold', 'controlBook', 'account', 'control'], 'It reads the public Accumulate node, or the one that the operator names.');
   const text = (key: string): string | undefined => {
     const v = args[key];
     if (!given(v)) return undefined;
@@ -113,9 +113,11 @@ export async function runKernelSetupPlan(client: CertenClient, args: Record<stri
   return {
     identity: plan.identity, account: plan.account, control: plan.control, state: plan.steps.length === 0 ? 'done' : 'to_do',
     steps: plan.steps.map((s) => ({ operations: s.operations, signed_by: s.signedBy })),
+    node: plan.node,
+    accounts: plan.accounts.map((a) => ({ url: a.url, holders: a.holders.map((h) => ({ book: h.book, direct: h.direct, pages: h.pages.map((p) => ({ url: p.url, need: p.need, key_hashes: p.keyHashes, delegates: p.delegates })) })) })),
     how: plan.steps.length === 0
       ? 'Both data accounts are there, each under its own key book, with their first entries. `certen kernel create` orders the contract; no control key is needed.'
-      : 'The holder of the keys runs `certen kernel create <identity id> --chain <chain> --sign-with <key> --control-sign-with <key> --control-key <key>`, or openKernelAccounts() in the SDK. Both check every transaction before they sign it.',
+      : 'The holder of the keys runs `certen kernel create <identity id> --chain <chain> --sign-with <key> --control-sign-with <key> --control-key <key>`, or openKernelAccounts() in the SDK. Both show what they will sign, ask, and check every transaction before they sign it.',
   };
 }
 

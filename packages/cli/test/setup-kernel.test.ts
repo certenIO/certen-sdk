@@ -7,6 +7,8 @@ import { certen, envelope, newHome, readConfig } from './helpers/run-cli.js';
 let gw: SetupGateway | undefined;
 afterEach(async () => { await gw?.close(); gw = undefined; });
 const gateway = async (o: SetupGatewayOptions = {}) => (gw = await startSetupGateway({ kernelsAfterReads: 1, ...o }));
+/** The person's own Accumulate node, named: without it the public one would be read, never the one that the gateway names. */
+const node = () => ['--accumulate-rpc', `${gw!.url}/acc/v3`];
 const NEW = ['--json', 'setup', '--yes', '--no-passphrase', '--new-account', '--org-name', 'acme', '--name', 'probe', '--no-keyring', '--poll-interval', '0.1'];
 const CONTROL = ['--control-sign-with', 'c1', '--control-key', 'c2'];
 /** A home that holds two keys for the control key book. */
@@ -22,7 +24,7 @@ describe('a gateway that takes only kernel accounts', () => {
   it('setup makes the identity without linking a chain, opens and registers the account, and is ready without gas', async () => {
     const g = await gateway();
     const home = await home2();
-    const r = await certen([...NEW, ...CONTROL], { home, apiUrl: g.url });
+    const r = await certen([...NEW, ...node(), ...CONTROL], { home, apiUrl: g.url });
     expect(r.code, r.stdout + r.stderr).toBe(0);
     const d = envelope(r).data!;
     expect(g.state.lastCreateBody!.chains).toEqual([]);
@@ -35,7 +37,7 @@ describe('a gateway that takes only kernel accounts', () => {
 
     // Again: nothing is opened, written or registered a second time.
     const before = g.calls.length;
-    const again = await certen(['--json', 'setup', '--yes', '--no-keyring'], { home, apiUrl: g.url });
+    const again = await certen(['--json', 'setup', ...node(), '--yes', '--no-keyring'], { home, apiUrl: g.url });
     expect(again.code, again.stdout + again.stderr).toBe(0);
     expect(envelope(again).data!.steps.map((s: any) => [s.step, s.status])).toContainEqual(['kernel account', 'skipped']);
     expect(g.calls.slice(before).filter((c) => c.method === 'POST' && !c.path.startsWith('/acc/'))).toEqual([]);
@@ -57,10 +59,10 @@ describe('a gateway that takes only kernel accounts', () => {
   it('without control keys it stops there by name, with everything before it saved; the same command with them goes on', async () => {
     const g = await gateway();
     const home = await home2();
-    const r = await certen([...NEW, '--key', 'dev'], { home, apiUrl: g.url });
+    const r = await certen([...NEW, ...node(), '--key', 'dev'], { home, apiUrl: g.url });
     expect([r.code, envelope(r).error!.code, g.state.world!.signatures]).toEqual([1, 'KERNEL_CONTROL_KEYS_MISSING', 0]);
     expect(readConfig(home).profiles.default).toMatchObject({ chain: 'base-sepolia' });
-    const again = await certen(['--json', 'setup', '--yes', '--no-keyring', '--poll-interval', '0.1', ...CONTROL], { home, apiUrl: g.url });
+    const again = await certen(['--json', 'setup', ...node(), '--yes', '--no-keyring', '--poll-interval', '0.1', ...CONTROL], { home, apiUrl: g.url });
     expect(again.code, again.stdout + again.stderr).toBe(0);
     expect([g.count('POST /v1/identity'), g.state.world!.accounts['acc://probe.acme/control'].authorities]).toEqual([1, [{ url: 'acc://probe.acme/control-book' }]]);
   }, 120_000);
@@ -68,7 +70,7 @@ describe('a gateway that takes only kernel accounts', () => {
   it('an account nobody pays for is not ready; the command it names, or setup again, registers it and opens nothing new', async () => {
     const g = await gateway({ kernelsAfterReads: 0 });
     const home = await home2();
-    expect((await certen([...NEW, ...CONTROL], { home, apiUrl: g.url })).code).toBe(0);
+    expect((await certen([...NEW, ...node(), ...CONTROL], { home, apiUrl: g.url })).code).toBe(0);
     g.state.payers.length = 0;
     const status = await certen(['--json', 'status'], { home, apiUrl: g.url });
     const first = envelope(status).error!.details.readiness.first_blocker;
@@ -76,7 +78,7 @@ describe('a gateway that takes only kernel accounts', () => {
     expect(first.fix.command).toBe(`certen kernel create ${readConfig(home).identities[0].id} --chain base-sepolia --sign-with dev`);
     const creates = () => g.calls.filter((c) => /^create_(data_account|key_book)$/.test((c.body as any)?.operations?.[0]?.type) && c.status === 201).length;
     const made = creates();
-    const again = await certen(['--json', 'setup', '--yes', '--no-keyring', '--poll-interval', '0.1'], { home, apiUrl: g.url });
+    const again = await certen(['--json', 'setup', ...node(), '--yes', '--no-keyring', '--poll-interval', '0.1'], { home, apiUrl: g.url });
     expect(again.code, again.stdout + again.stderr).toBe(0);
     expect([made, g.state.payers.length, creates() - made, g.count('POST /v1/identity')]).toEqual([3, 1, 0, 1]);
   }, 120_000);
@@ -84,17 +86,25 @@ describe('a gateway that takes only kernel accounts', () => {
   it('data accounts that are there and have no authority of their own stop setup: no payment from them could ever be proven', async () => {
     const g = await gateway({ kernelsAfterReads: 0 });
     const home = await home2();
-    expect((await certen([...NEW, ...CONTROL], { home, apiUrl: g.url })).code).toBe(0);
+    expect((await certen([...NEW, ...node(), ...CONTROL], { home, apiUrl: g.url })).code).toBe(0);
     g.state.payers.length = 0;
     g.state.inheriting = true;
-    const again = await certen(['--json', 'setup', '--yes', '--no-keyring', '--poll-interval', '0.1'], { home, apiUrl: g.url });
+    const again = await certen(['--json', 'setup', ...node(), '--yes', '--no-keyring', '--poll-interval', '0.1'], { home, apiUrl: g.url });
     expect([again.code, envelope(again).error!.code, g.state.payers.length]).toEqual([1, 'KERNEL_AUTHORITY_REFUSED', 0]);
+  }, 120_000);
+
+  it('without --yes and with nobody at a terminal, it shows what the account needs signed and signs nothing', async () => {
+    const g = await gateway();
+    const home = await home2();
+    const r = await certen([...NEW.filter((x) => x !== '--yes'), ...node(), '--key', 'dev', '--chain', 'base-sepolia', ...CONTROL], { home, apiUrl: g.url });
+    expect([r.code, envelope(r).error!.code, g.state.world!.signatures]).toEqual([2, 'CONFIRMATION_REQUIRED', 0]);
+    expect(envelope(r).error!.details.plan).toMatchObject({ registers: ['base-sepolia'], accounts: [{ url: 'acc://probe.acme/kernel' }, { url: 'acc://probe.acme/control' }] });
   }, 120_000);
 
   it('a contract that could not be deployed is no finished setup, and the same command goes on from there', async () => {
     const g = await gateway({ kernelsAfterReads: 0, kernelFails: true });
     const home = await home2();
-    const r = await certen([...NEW, ...CONTROL], { home, apiUrl: g.url });
+    const r = await certen([...NEW, ...node(), ...CONTROL], { home, apiUrl: g.url });
     expect([r.code, envelope(r).error!.code, envelope(r).error!.message.includes('run `certen setup` again')]).toEqual([1, 'KERNELS_INCOMPLETE', true]);
     expect(r.stdout).toContain('reverted');
     expect(readConfig(home).profiles.default).toMatchObject({ key: 'dev', chain: 'base-sepolia' });

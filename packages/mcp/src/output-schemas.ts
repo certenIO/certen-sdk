@@ -258,8 +258,32 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
           additionalProperties: false,
         },
       },
+      node: str,
+      accounts: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            url: str,
+            holders: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  book: str, direct: bool,
+                  pages: { type: 'array', items: { type: 'object', properties: { url: str, need: { type: 'integer' }, key_hashes: { type: 'array', items: str }, delegates: { type: 'array', items: str } }, required: ['url', 'need', 'key_hashes', 'delegates'], additionalProperties: false } },
+                },
+                required: ['book', 'direct', 'pages'],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: ['url', 'holders'],
+          additionalProperties: false,
+        },
+      },
     },
-    required: ['identity', 'account', 'control', 'state', 'how', 'steps'],
+    required: ['identity', 'account', 'control', 'state', 'how', 'steps', 'node', 'accounts'],
     additionalProperties: false,
   },
 

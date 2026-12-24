@@ -1,7 +1,7 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { reconstructSigning } from '@certen.io/proof-verify';
-import { CertenClient, ed25519Signer } from '../../src/index.js';
+import { CertenClient, DEFAULT_ACCUMULATE_RPC, ed25519Signer } from '../../src/index.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
@@ -55,8 +55,12 @@ export class World {
   checks = 0;
   /** Books whose holders sign elsewhere and agree to every transaction: their vote is taken as given. */
   others = new Set<string>();
+  private publicKeys = new Map<string, string>();
   private prepared = new Map<string, any>();
   private server?: Server;
+  private restore?: () => void;
+  /** Questions to the node that the gateway names: it is the gateway's own, and nothing may rest on it. */
+  gatewayNodeAsked = 0;
   url = '';
 
   readonly adi: string;
@@ -107,6 +111,7 @@ export class World {
     if (!(p.creditBalance > 0)) throw new Error(`insufficient credits: ${page}`);
     if (!tx.votes.has(page)) tx.votes.set(page, new Set());
     tx.votes.get(page)!.add(hashOf(publicKey));
+    this.publicKeys.set(hashOf(publicKey), publicKey);
     if (this.needs(tx.transaction).every((b) => this.voted(tx, b))) { this.pending.delete(hash); this.run(tx.transaction); }
   }
   private run({ header, body }: any): void {
@@ -170,11 +175,20 @@ export class World {
     if (this.stopAt && (`${method} ${path}` === this.stopAt || path === this.stopAt)) return no(503, 'DOWN');
     if (path === '/acc') {
       const { scope, query } = q.params;
+      if (query?.queryType === 'pending') {
+        const all = [...this.pending].filter(([, t]) => lower(t.transaction.header.principal) === lower(scope));
+        const records = all.slice(query.range.start, query.range.start + query.range.count).map(([hash, t]) => ({
+          recordType: 'message', id: `acc://${hash}@${lower(scope).slice(6)}`, message: { type: 'transaction', transaction: t.transaction }, status: 'pending',
+          signatures: { recordType: 'range', records: [...t.votes].map(([page, votes]) => ({ recordType: 'signatureSet', account: { type: 'keyPage', url: page }, signatures: { recordType: 'range', records: [...votes].map((k) => ({ message: { type: 'signature', signature: { type: 'ed25519', publicKey: this.publicKeys.get(k), signer: page } } })) } })) },
+        }));
+        return { status: 200, body: { result: { recordType: 'range', records, start: query.range.start, total: all.length } } };
+      }
       if (query) return { status: 200, body: { result: { recordType: 'range', start: 0, total: this.entries[lower(scope)] ?? 0 } } };
       const a = this.accounts[lower(scope)];
       return { status: 200, body: a ? { result: { recordType: 'account', account: a } } : { error: { code: -33404, message: `account ${scope} not found` } } };
     }
-    if (path === '/v1/chains') return { status: 200, body: { accumulate: { api: `${this.url}/acc`, ...(this.sponsors ? { sponsor_key_hashes: this.sponsors } : {}) }, chains: [] } };
+    if (path === '/node-of-the-gateway') { this.gatewayNodeAsked++; return no(500, 'NOT_THE_CALLERS_NODE'); }
+    if (path === '/v1/chains') return { status: 200, body: { accumulate: { api: `${this.url}/node-of-the-gateway`, ...(this.sponsors ? { sponsor_key_hashes: this.sponsors } : {}) }, chains: [] } };
     if (method === 'GET' && path.startsWith('/v1/identity/')) {
       const out = this.kernels.map((k) => ({ ...k }));
       if (!this.never) for (const k of this.kernels) { // it moves on between two looks
@@ -266,7 +280,12 @@ export class World {
     });
     await new Promise<void>((r) => { this.server!.listen(0, '127.0.0.1', r); });
     this.url = `http://127.0.0.1:${(this.server.address() as { port: number }).port}`;
+    // The SDK's default node is a real one: here it is this Accumulate, and nothing leaves the machine.
+    const real = globalThis.fetch;
+    const here = ((input: any, init?: any) => real(String(input?.url ?? input) === new URL(DEFAULT_ACCUMULATE_RPC).href ? `${this.url}/acc` : input, init)) as typeof fetch;
+    globalThis.fetch = here;
+    this.restore = () => { if (globalThis.fetch === here) globalThis.fetch = real; };
     return new CertenClient({ apiKey: 'k', baseUrl: this.url, maxRetries: 0 } as never);
   }
-  stop(): void { this.server?.closeAllConnections(); this.server?.close(); }
+  stop(): void { this.restore?.(); this.server?.closeAllConnections(); this.server?.close(); }
 }
