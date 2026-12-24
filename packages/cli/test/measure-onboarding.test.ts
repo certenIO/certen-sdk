@@ -36,6 +36,9 @@ import { fileURLToPath } from 'node:url';
  * **Kernel accounts moved one line, on purpose: `init` costs 5 round trips, not 4.** It reads the chain registry first, because where a gateway takes
  * payments from kernel accounts only, linking a chain is refused and `init` must not ask for it. `setup` read the registry already.
  *
+ * **Evidence of kernel payments moved `proof verify`, on purpose: 5 round trips, not 4, and 6 with a node.** It reads the intent once more, to see whether the
+ * payment is one from a kernel account, whose evidence is another. Each journey with the two verify steps costs 2 more.
+ *
  * Round trips are what reached the fake gateway for each `certen` command, in journey order. When a phase
  * changes one, edit it here and quote before and after in the PR body. Anything that gets worse than a
  * line below needs a reason in the PR.
@@ -51,7 +54,7 @@ const BASELINE = {
     ],
   },
   published: {
-    round_trips: 38,
+    round_trips: 40,
     per_step: [
       ['certen --version', 0],
       ['certen chains --refresh', 1],
@@ -67,8 +70,8 @@ const BASELINE = {
       ['certen tx create --identity {identity_id} --to-chain base-sepolia --from {abstract_account} --to {recipient} --amount 0.0001 --sign-with dev --wait --timeout 6', 5],
       ['certen tx status {intent_id}', 1],
       ['certen proof get {intent_id}', 2],
-      ['certen proof verify {intent_id}', 4],
-      ['certen proof verify {intent_id} --rpc {rpc_url}', 5],
+      ['certen proof verify {intent_id}', 5],
+      ['certen proof verify {intent_id} --rpc {rpc_url}', 6],
     ],
   },
   /**
@@ -78,7 +81,7 @@ const BASELINE = {
    * become 4); the abstract account is still copied once, to fund it, which is Phase 3's.
    */
   context: {
-    round_trips: 37,
+    round_trips: 39,
     per_step: [
       ['certen --version', 0],
       ['certen chains --refresh', 1],
@@ -94,8 +97,8 @@ const BASELINE = {
       ['certen tx create --to {recipient} --amount 0.0001 --sign-with dev --wait --timeout 6m', 4],
       ['certen tx status {intent_id}', 1],
       ['certen proof get {intent_id}', 2],
-      ['certen proof verify {intent_id}', 4],
-      ['certen proof verify {intent_id} --rpc {rpc_url}', 5],
+      ['certen proof verify {intent_id}', 5],
+      ['certen proof verify {intent_id} --rpc {rpc_url}', 6],
     ],
   },
   /**
@@ -104,7 +107,7 @@ const BASELINE = {
    * the way (the new account has no gas, so it exits 1 on purpose, for that reason and no other), and once to see everything green.
    */
   readiness: {
-    round_trips: 33,
+    round_trips: 35,
     per_step: [
       ['certen --version', 0],
       ['certen chains --refresh', 1],
@@ -116,8 +119,8 @@ const BASELINE = {
       ['certen tx create --to {recipient} --amount 0.0001 --sign-with dev --wait --timeout 6m', 4],
       ['certen tx status {intent_id}', 1],
       ['certen proof get {intent_id}', 2],
-      ['certen proof verify {intent_id}', 4],
-      ['certen proof verify {intent_id} --rpc {rpc_url}', 5],
+      ['certen proof verify {intent_id}', 5],
+      ['certen proof verify {intent_id} --rpc {rpc_url}', 6],
     ],
   },
   /**
@@ -127,15 +130,15 @@ const BASELINE = {
    * `readiness`: what changed is the number of commands and what each one asks the person to do.
    */
   setup: {
-    round_trips: 32,
+    round_trips: 34,
     per_step: [
       ['certen setup --yes --new-account --org-name journey --name journey-probe --chain base-sepolia --no-keyring', 9],
       ['certen setup --yes --no-keyring', 7],
       ['certen tx create --to {recipient} --amount 0.0001 --sign-with dev --wait --timeout 6m', 4],
       ['certen tx status {intent_id}', 1],
       ['certen proof get {intent_id}', 2],
-      ['certen proof verify {intent_id}', 4],
-      ['certen proof verify {intent_id} --rpc {rpc_url}', 5],
+      ['certen proof verify {intent_id}', 5],
+      ['certen proof verify {intent_id} --rpc {rpc_url}', 6],
     ],
   },
   /**
@@ -143,14 +146,14 @@ const BASELINE = {
    * while the funds were on their way: five more than the 9 of a setup that does not wait), which is the cost of not typing the command again.
    */
   'setup-wait': {
-    round_trips: 32,
+    round_trips: 34,
     per_step: [
       ['certen setup --yes --new-account --org-name journey --name journey-probe --chain base-sepolia --no-keyring --wait-for-funds --poll-interval 0.2 --funds-timeout 10s', 16],
       ['certen tx create --to {recipient} --amount 0.0001 --sign-with dev --wait --timeout 6m', 4],
       ['certen tx status {intent_id}', 1],
       ['certen proof get {intent_id}', 2],
-      ['certen proof verify {intent_id}', 4],
-      ['certen proof verify {intent_id} --rpc {rpc_url}', 5],
+      ['certen proof verify {intent_id}', 5],
+      ['certen proof verify {intent_id} --rpc {rpc_url}', 6],
     ],
   },
   /**

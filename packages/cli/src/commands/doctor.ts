@@ -11,6 +11,7 @@ import { normalizeChain, enabledChains } from '../chains.js';
 import { resolveContext, echoFromContext, type ResolvedContext } from '../context.js';
 import { resolveIdentityRef } from '../identity-ref.js';
 import { localizeReadiness, signingKeyCheck } from '../readiness-render.js';
+import { parseRpc } from '../flag-parsers.js';
 
 /**
  * `certen doctor` — the one command a stuck user runs.
@@ -128,8 +129,9 @@ async function contextChecks(args: {
   skip?: string;
   /** The registry `client.doctor()` already read, so it is not read twice. */
   registry?: ChainsListResponse;
+  accumulateRpc?: string;
 }): Promise<Check[]> {
-  const { client, ctx, skip, registry } = args;
+  const { client, ctx, skip, registry, accumulateRpc } = args;
   if (!ctx?.identity || !ctx.chain) {
     // Several candidates and none chosen is a question, not an absence: say so, so a missing section is not read as a clean one.
     if (ctx && !ctx.identity && ctx.candidates.identity.length > 1) {
@@ -165,7 +167,7 @@ async function contextChecks(args: {
   try { configuredChains = enabledChains(); } catch { configuredChains = undefined; }
   const r = await client.readiness({
     execution: 'auto',
-    identityId, chain: ctx.chain.value, keyHash: key.keyHash, scope: 'context', configuredChains, registry,
+    identityId, chain: ctx.chain.value, keyHash: key.keyHash, scope: 'context', configuredChains, registry, accumulateRpc,
   });
   return localizeReadiness(r.checks, { chain: ctx.chain.value, identityId, portalUrl: getPortalUrl(), keyName: ctx.key?.value }).map(asDoctorCheck);
 }
@@ -178,7 +180,9 @@ export function registerDoctorCommands(program: Command): void {
     .option('--identity <ref>', 'Also check this identity: UUID, ADI URL or name (default: your context, see `certen context`)')
     .option('--chain <chain>', 'Also check this chain (default: your context)')
     .option('--sign-with <key>', 'Local key the key page must hold (default: your context key, or your only key)')
-    .action(async (opts: { all?: boolean; identity?: string; chain?: string; signWith?: string }) => {
+    .option('--accumulate-rpc <url>', 'Accumulate API to read the key page from (default: the public Kermit node, never the one the gateway names)')
+    .action(async (opts: { all?: boolean; identity?: string; chain?: string; signWith?: string; accumulateRpc?: string }) => {
+      const accumulateRpc = parseRpc(opts.accumulateRpc);
       const apiUrl = getApiUrl();
       const ctx = readContext(opts);
       const chainHint = chainHintOf(ctx);
@@ -244,6 +248,7 @@ export function registerDoctorCommands(program: Command): void {
         ctx,
         skip: report.unreachable ? 'gateway unreachable' : keyMissing || credentialFailed ? 'needs a working API key' : undefined,
         registry: report.registry,
+        accumulateRpc,
       }));
 
       const failed = checks.filter((c) => c.status === 'fail');

@@ -202,7 +202,8 @@ certen watch <intent-id>  # pick a wait back up after Ctrl-C or a timeout
    exactly what it would have been; `certen quote <amount> <asset> --to <address>` shows the same before you commit), every value you did not
    type and where it came from, then what the signature will authorise, **rebuilt from the gateway's bytes and matched to your request**. At a terminal it asks `Sign with "dev"? [Y/n]`; on
    anything that is not a known testnet the chain name is in capitals and the default is **no**. `--yes` says yes in advance (it is required when nobody is at a terminal, or `send` refuses before
-   reading a passphrase). `--yes` and `--json` skip the question; **nothing skips the check of what is signed**.
+   reading a passphrase). `--yes` and `--json` skip the question; **nothing skips the check of what is signed**. (`certen kernel` and `certen setup`
+   for a kernel account need `--yes` with `--json` too: see `docs/CLI-CONTRACT.md`, section 10.)
 4. **It signs, waits for the proof cycle (minutes, never shortened), verifies the proof here, checks the value arrived, and writes the receipt.** Ctrl-C stops the wait, not the
    intent: it prints `certen watch <intent-id>`, exits `130`, and the receipt so far is already saved.
 

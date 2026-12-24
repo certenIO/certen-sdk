@@ -489,7 +489,7 @@ the others it is `warn` (`KEY_PAGE_NOT_INDEPENDENTLY_CHECKED`).
 **`certen doctor`** keeps its organization-wide checks and its shape. When the context names an identity and a chain, five more checks are
 appended, always the same five, `skipped` (with the reason) when they cannot run: `identity`, `chain`, `key page`, `accumulate credits`,
 `gas`. In `doctor`'s vocabulary (`ok` | `warn` | `fail` | `skipped`) an `unknown` is a `warn` whose `detail` begins `could not confirm:`; it
-is never a pass. `doctor` takes `--identity`, `--chain` and `--sign-with` to name the pair explicitly. Where a fix needs a chain it names the
+is never a pass. `doctor` takes `--identity`, `--chain` and `--sign-with` to name the pair explicitly, and `--accumulate-rpc` for the node that the key page is read from. Where a fix needs a chain it names the
 context's, or the placeholder `<chain>`; it never names a chain nobody chose.
 
 #### Errors (exit `2`, raised before any request)
@@ -633,6 +633,9 @@ type and where it came from, then the rebuilt summary (`You are about to sign: â
 signature authorises exactly this: it was rebuilt from the gateway's bytes and matched to your request.* Under it, at a terminal, the question
 `Sign with "<key>"?`.
 
+- **The kernel commands need `--yes` in a script.** `kernel create`, `separate-control`, `own-authority` and `register`, and `setup` where it opens a kernel account, show what
+  they will sign and ask. There `--json` is not consent: with `--json` or without a terminal they exit `2` with `CONFIRMATION_REQUIRED` and sign nothing, and what would be signed is in
+  `error.details` (`plan`, for `register` `text`). What follows on `--json` holds for the other commands.
 - **The question is asked only of a person.** At a terminal, without `--yes` and without `--json`. The default answer is yes on a known testnet and **no
   on anything else**, where the card also puts the chain name in capitals and says `NOT A KNOWN TESTNET: this moves real funds` (a chain nobody can
   classify is treated the same way: unknown is not ok). A `no` ends the command with `SIGNING_DECLINED` (exit `1`; `error.details.intent_id` when an intent
@@ -890,7 +893,7 @@ temporary directory.
 
 | `error.code` | Exit | Where |
 |---|:--:|---|
-| `CONFIRMATION_REQUIRED` | 2 | `send` with no terminal, no `--yes`, no `--json` |
+| `CONFIRMATION_REQUIRED` | 2 | `send` with no terminal, no `--yes`, no `--json`; `kernel create`, `separate-control`, `own-authority` and `register`, and `setup` where it opens a kernel account, without `--yes` when there is no terminal **or with `--json`** |
 | `SIGNING_DECLINED` | 1 | a person answered no to the card (any signing command); `details.intent_id` when an intent was opened |
 | `INVALID_ADDRESS` | 2 | `send --to` is not an EVM address, or its EIP-55 checksum does not hold |
 | `UNSUPPORTED_ASSET` | 2 | `send`: the asset is not the chain's native token |

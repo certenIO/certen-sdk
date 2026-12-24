@@ -384,11 +384,11 @@ describe('CLI contract: readiness, `certen status` (docs/CLI-CONTRACT.md section
     );
   });
 
-  it('doctor takes --identity, --chain and --sign-with', () => {
+  it('doctor takes --identity, --chain, --sign-with and --accumulate-rpc', () => {
     const r = certen(['--json', '--help']);
     const data = soleJson(r.stdout).data as { commands: Array<{ name: string; options?: Array<{ name: string }> }> };
     expect((data.commands.find((c) => c.name === 'doctor')!.options ?? []).map((o) => o.name)).toEqual(
-      expect.arrayContaining(['all', 'identity', 'chain', 'signWith']),
+      expect.arrayContaining(['all', 'identity', 'chain', 'signWith', 'accumulateRpc']),
     );
   });
 });

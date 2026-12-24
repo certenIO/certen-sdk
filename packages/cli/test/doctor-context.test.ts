@@ -7,6 +7,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import { AddressInfo } from 'node:net';
+import { withNode } from './helpers/run-cli.js';
 
 /**
  * `certen doctor`, scoped to the context.
@@ -22,6 +23,7 @@ import { AddressInfo } from 'node:net';
  */
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, '..', 'dist', 'index.js');
+
 const run = promisify(execFile);
 
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -46,6 +48,8 @@ async function stub(handler: (e: Req) => { status?: number; body?: unknown }) {
 }
 
 interface Run { stdout: string; stderr: string; code: number }
+/** The Accumulate node of each gateway of these tests, by the gateway's address. */
+const nodes = new Map<string, string>();
 async function certen(home: string, args: string[], url: string, env: Record<string, string | undefined> = {}): Promise<Run> {
   const base: Record<string, string> = {
     ...(process.env as Record<string, string>), HOME: home, USERPROFILE: home,
@@ -54,7 +58,7 @@ async function certen(home: string, args: string[], url: string, env: Record<str
   for (const k of ['CERTEN_IDENTITY', 'CERTEN_KEY', 'CERTEN_CHAIN', 'CERTEN_PROFILE', 'CERTEN_ALLOW_ANY_CHAIN', 'CERTEN_ENABLED_CHAINS']) delete base[k];
   for (const [k, v] of Object.entries(env)) { if (v === undefined) delete base[k]; else base[k] = v; }
   try {
-    const { stdout, stderr } = await run(process.execPath, [CLI, ...args], { env: base, encoding: 'utf8', cwd: home, timeout: 60000 });
+    const { stdout, stderr } = await run(process.execPath, [CLI, ...withNode(args, nodes.get(url))], { env: base, encoding: 'utf8', cwd: home, timeout: 60000 });
     return { stdout, stderr, code: 0 };
   } catch (err) {
     const e = err as { stdout?: string; stderr?: string; code?: number };
@@ -105,6 +109,7 @@ async function world(o: { hash?: string; chain?: string; balance?: Record<string
     }
     return { status: 404, body: {} };
   });
+  nodes.set(gateway.url, `${accumulate.url}/v3`);
   return { gateway, accumulate, close: async () => { await gateway.close(); await accumulate.close(); } };
 }
 
