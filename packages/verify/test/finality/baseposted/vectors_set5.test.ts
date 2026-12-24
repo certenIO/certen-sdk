@@ -12,6 +12,7 @@ import { BasePostedKind } from '../../../src/proof-v2/finality/baseposted/index.
 import { PINS_SHA256, embeddedPins, embeddedPinsBytes, loadPins, parsePinsOverride } from '../../../src/proof-v2/finality/pins.js';
 import { embeddedLedgerLinks, extendPins, nonLedgerEqual } from '../../../src/proof-v2/finality/ledger.js';
 import { applySplice, bytesOfHex, canonicalOutcome, expectedOf, readPins, read as readSet1, loadCase as loadSet1Case, sha256Hex, type Case } from './vectorset.js';
+import { withoutBaseGames } from '../base_games.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const DIR = join(here, '..', '..', 'fixtures', 'finality', 'base_posted5');
@@ -61,9 +62,12 @@ describe('finality_base_posted5 identity', () => {
     const recorded = readFileSync(join(here, '..', '..', 'fixtures', 'finality', 'pins_published_9f4fc10f', 'finality-pins.json'));
     const base = loadPins(recorded, Uint8Array.from(Buffer.from(GO_PINS_SHA256, 'hex')));
     expect(PINS_SHA256).not.toBe(GO_PINS_SHA256);
-    expect(nonLedgerEqual(recorded, embeddedPinsBytes())).toBe(true);
-    expect(extendPins(base, embeddedPinsBytes(), embeddedLedgerLinks()).ethSepolia!.anchors.length).toBe(embeddedPins().ethSepolia!.anchors.length);
-    const emb = JSON.parse(Buffer.from(embeddedPinsBytes()).toString('utf8')) as { base_sepolia: Record<string, unknown> };
+    // T-145 then added two later builds of the dispute game, and nothing else: without them it is that extension
+    const before = withoutBaseGames(embeddedPinsBytes());
+    expect(sha256Hex(before)).toBe('ffa70d97d383fb5833a6d4e16d8534bb2635720c1fd6230e4c7595e4d130e976');
+    expect(nonLedgerEqual(recorded, before)).toBe(true);
+    expect(extendPins(base, before, embeddedLedgerLinks()).ethSepolia!.anchors.length).toBe(embeddedPins().ethSepolia!.anchors.length);
+    const emb = JSON.parse(before.toString('utf8')) as { base_sepolia: Record<string, unknown> };
     const set = JSON.parse(rd('pins/main.json').toString('utf8')) as { base_sepolia: Record<string, unknown> };
     expect(set.base_sepolia).toEqual(emb.base_sepolia);
     expect(emb.base_sepolia.post_denim).toBeDefined();

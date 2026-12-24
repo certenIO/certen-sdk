@@ -17,6 +17,7 @@ import { LedgerReason, PinsReason } from '../../../src/proof-v2/finality/state.j
 import { hashTreeRootSyncCommitteeChecked } from '../../../src/proof-v2/finality/ethl1/index.js';
 import * as lcssz from '../../../src/proof-v2/finality/ethsepolia/lcssz.js';
 import { stateOf } from './recorded.js';
+import { withoutBaseGames } from '../base_games.js';
 import { sha256Hex } from './vectorset.js';
 
 vi.setConfig({ testTimeout: 600_000 });
@@ -30,7 +31,9 @@ const oldPins = (): Pins => loadPins(oldRaw(), Uint8Array.from(Buffer.from(OLD_S
 const FIRST_UNREACHABLE = 1443n;
 
 type Doc = { eth_sepolia: { anchors: Record<string, unknown>[] } } & Record<string, unknown>;
-const doc = (): Doc => JSON.parse(Buffer.from(embeddedPinsBytes()).toString('utf8')) as Doc;
+/** The embedded file as the ledger extensions alone make it. */
+const extended = (): Uint8Array => withoutBaseGames(embeddedPinsBytes());
+const doc = (): Doc => JSON.parse(Buffer.from(extended()).toString('utf8')) as Doc;
 const sorted = (v: unknown): unknown =>
   Array.isArray(v) ? v.map(sorted) : v !== null && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted((v as Record<string, unknown>)[k])])) : v;
 const render = (d: Doc): Uint8Array => new TextEncoder().encode(`${JSON.stringify(sorted(d), null, 2)}\n`);
@@ -71,8 +74,8 @@ describe('the extended ledger', () => {
   it('extends the published 9f4fc10f pins: the same root, every existing entry and all non-ledger content unchanged', () => {
     const old = oldPins();
     expect(old.ethSepolia!.anchors.length).toBe(1);
-    expect(nonLedgerEqual(oldRaw(), embeddedPinsBytes())).toBe(true);
-    const ext = extendPins(old, embeddedPinsBytes(), links());
+    expect(nonLedgerEqual(oldRaw(), extended())).toBe(true);
+    const ext = extendPins(old, extended(), links());
     expect(ext.ethSepolia!.anchors.length).toBe(embeddedPins().ethSepolia!.anchors.length);
     expect(ext.ethSepolia!.anchors[0]).toEqual(old.ethSepolia!.anchors[0]);
     const d = doc();
@@ -96,7 +99,7 @@ describe('planted faults are refused by name; the genuine extension is the near 
   const ext = (d: Doc, l = links()): unknown => extendPins(oldPins(), render(d), l);
 
   it('near miss: the genuine extension, re-rendered from its own document, is accepted', () => {
-    expect(Buffer.from(render(doc())).equals(Buffer.from(embeddedPinsBytes()))).toBe(true);
+    expect(Buffer.from(render(doc())).equals(Buffer.from(extended()))).toBe(true);
     accepted(() => ext(doc()));
   });
 
@@ -176,7 +179,7 @@ describe('planted faults are refused by name; the genuine extension is the near 
   });
 
   it('5a truncated file: the pins file cut in half, and cut by its last byte', () => {
-    const raw = embeddedPinsBytes();
+    const raw = extended();
     refused(() => extendPins(oldPins(), raw.subarray(0, raw.length >> 1), links()), 'finality_pins_corrupt', {});
     refused(() => parsePinsOverride(raw.subarray(0, raw.length - 2)), 'finality_pins_corrupt', {});
   });

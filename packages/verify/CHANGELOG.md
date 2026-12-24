@@ -24,6 +24,9 @@ Known limits: the file does not show who approved (`approvers` is `not_shown`). 
   Sepolia, is judged again for blocks after 2026-12-18T09:31Z (until the end of period 1509, 2027-03-04T15:04Z, without a further extension). `PINS_SHA256`
   is now `ffa70d97...e976` (was `9f4fc10f...d1cf`, which this file extends: the root and every other value are unchanged). Upkeep is one command,
   `npm run pins:extend-sepolia` (`tools/finality-pins/README.md`).
+- The finality pins know the two dispute-game implementations that Base Sepolia registered on 2026-11-04 (`0x4234216f...50af`) and 2026-12-05
+  (`0xbd53275a...ea19`), so Base Sepolia finality (level 3) is judged again. Their code is that of the pinned build of base/contracts v8.4.0 but for
+  the three program hashes. `PINS_SHA256` is now `c490f470...c10f`. The next rotation: `node tools/finality-pins/extend-base-game.mjs`.
 
 ## 0.6.0 — shielded Midnight transfers: component 5 verified, and a shielded leg checked before signing (unreleased; tag verify-v0.6.0 publishes it)
 
