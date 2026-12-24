@@ -1,5 +1,6 @@
 /** The exported function for zkev/1 files, the finality modules behind it, and the program `certen-verify`, which must work without any network. */
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -10,7 +11,7 @@ import { kindRows } from '../src/proof-v2/finality/table.js';
 import { CANNOT_JUDGE, RESTS_ON } from '../src/zk/finality.js';
 import { RELEASE_LIST_TEXT } from '../src/zk/release-list.js';
 import { doorCases } from './helpers/zkev-door-cases.js';
-import { fileVectors, once } from './helpers/zkev-files.js';
+import { canonicalText, fileVectors, once } from './helpers/zkev-files.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const bytes = (p: string): Uint8Array => readFileSync(join(root, p));
@@ -95,6 +96,29 @@ describe('certen-verify', () => {
     expect(r.stdout).toMatch(/^VERIFIED\n {2}Leg 0 of Accumulate transaction 0x[0-9a-f]{64} ran on account/);
     for (const s of ['Not shown: who approved', "Trusted: The target chain's consensus", 'Trusted: The release list that you gave']) expect(r.stdout).toContain(s);
   });
+  it('a file that the outcome worker made: a real leg on Adiri with the proofs that its two blocks are final', () => {
+    // certen-proofs-service pkg/outcome/finality made it on 2026-12-24 from payment 7c69d584 as the chain has it, and rebuilds these bytes in its own test
+    const raw = gunzipSync(bytes('test/fixtures/finality/container/adiri-level3-7c69d584.json.gz'));
+    expect(createHash('sha256').update(raw).digest('hex')).toBe('d5079301f710a6c500220e02e35e1427c70939206aaa9fb345cb533ef363aab3');
+    const whole = JSON.parse(raw.toString('utf8')) as { additions: { kind: string; block: string; level: number; evidence: string }[] };
+    const judge = (f: Uint8Array | string, ...more: string[]) => {
+      const r = run(file('real.json', f), '--json', '--release-list', join(root, 'spec', 'release-list.json'), ...more);
+      expect(r.stderr).toBe('');
+      const a = JSON.parse(r.stdout);
+      return [r.status, a.verdict, a.reason, a.block, a.blocks.map((b: { number: string; basis: string; level: number }) => [b.number, b.basis, b.level])];
+    };
+    const both = [['554399', 'finality', 3], ['554398', 'finality', 3]];
+    expect(judge(raw)).toEqual([0, 'verified', null, { basis: 'finality', level: 3 }, both]);   // nobody vouches for a block
+    expect(judge(raw, '--require', 'finality:3')[0]).toBe(0);
+    const [one, two] = whole.additions as [(typeof whole.additions)[number], (typeof whole.additions)[number]];
+    const [level, reason] = [{ basis: 'none', level: 1 }, 'block_authentication'];
+    expect(judge(canonicalText({ ...whole, additions: [] })).slice(0, 4)).toEqual([2, 'unverifiable', reason, level]);
+    for (const kept of [one, two]) expect(judge(canonicalText({ ...whole, additions: [kept] })).slice(0, 4)).toEqual([2, 'unverifiable', reason, level]);
+    const broken = `${one.evidence.slice(0, -2)}${one.evidence.endsWith('00') ? '01' : '00'}`;
+    for (const x of [[{ ...one, evidence: broken }, two], [{ ...one, evidence: two.evidence }, two], [{ ...one, level: 2 }, two]]) {
+      expect(judge(canonicalText({ ...whole, additions: x }))[1]).not.toBe('verified');
+    }
+  }, 300_000);
   it('the other exit codes', () => {
     const foreign = held('executed-verifier-not-in-release-synthetic');
     const told = ask(foreign);
