@@ -3,11 +3,14 @@
  * for such a rotation and for nothing else.
  */
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error a plain ES module of the tool, without type declarations
 import { check, checkPublished, hashesOf, rowOf, withRow } from '../../tools/finality-pins/extend-base-game.mjs';
 import { parseBasePins, rowComplete } from '../../src/proof-v2/finality/basefinal/pins.js';
-import { PINS_SHA256, embeddedPins, embeddedPinsBytes } from '../../src/proof-v2/finality/pins.js';
+import { PINS_SHA256, embeddedPins, embeddedPinsBytes, parsePinsOverride } from '../../src/proof-v2/finality/pins.js';
+import { registerKinds } from '../../src/proof-v2/finality/surface.js';
+import { finalityOf } from '../../src/zk/finality.js';
 import { games, withoutBaseGames } from './base_games.js';
 import { sha256Hex } from './ethsepolia/vectorset.js';
 
@@ -77,4 +80,23 @@ describe('the tool takes a rotation and no other build', () => {
     expect(out.base_sepolia.impl_pins[h('e')]!.first_game_created).toBeUndefined();
     expect(() => withRow(text, games[0]!.code_hash, known)).toThrow(/pinned already/);
   });
+});
+
+describe('a real proof that rests on a game of 2026-12-05', () => {
+  // made from the live chain on 2026-12-24 by certen-proofs-service pkg/outcome/finality (TestLive): block 72000000 of Base Sepolia, level 3
+  const at = (name: string) => readFileSync(new URL(`../fixtures/finality/base_games/${name}`, import.meta.url));
+  const proof = gunzipSync(at('base-72000000-level3.bin.gz'));
+  const block = { number: 72000000n, hash: '0x71cac19569946b86c04e8e3880a17983ee655f7988f6f387001893dc03e012de' as const, header: new Uint8Array(gunzipSync(at('base-72000000.header.bin.gz'))) };
+
+  it('holds with the row, cannot be judged without it, and holds for no other block or bytes', async () => {
+    const kinds = await registerKinds();
+    const judge = finalityOf(kinds, embeddedPins());
+    expect(judge(proof, 84532n, block, 3)).toMatchObject({ holds: true });
+    const before = finalityOf(kinds, parsePinsOverride(withoutBaseGames(embeddedPinsBytes())))(proof, 84532n, block, 3);
+    expect(before).toMatchObject({ holds: null, why: expect.stringMatching(/contract_identity_unproven/) });
+    expect(judge(proof, 84532n, { ...block, number: 72000001n }, 3).holds).not.toBe(true);
+    const bad = Uint8Array.from(proof);
+    bad[bad.length - 1]! ^= 1;
+    expect(judge(bad, 84532n, block, 3).holds).not.toBe(true);
+  }, 120_000);
 });
