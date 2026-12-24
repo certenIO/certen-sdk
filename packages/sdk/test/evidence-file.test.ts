@@ -50,6 +50,12 @@ describe('the evidence file of a kernel payment', () => {
     expect(await verifyEvidenceFile(bytes(core), { ...o, payment: 'ab'.repeat(32) })).toMatchObject({ verdict: 'refused', reason: 'other_payment' });
   });
 
+  it('of which nothing can be said, because it is larger than the verifier takes, is not refused as another payment: it is said that it shows none', async () => {
+    const v = await verifyEvidenceFile(Buffer.concat([raw, Buffer.alloc(64 * 1024 * 1024, ' ')]), { trustedBlocks, payment: TX });
+    expect([v.verdict, v.reason, v.about, v.outcome]).toEqual(['unverifiable', 'too_large', null, null]);
+    expect(v.summary.at(-1)).toMatch(/does not show which payment it is about/);
+  });
+
   it('is refused when one byte of any part is changed', async () => {
     const parts: (string | number)[][] = [];
     const walk = (v: any, at: (string | number)[]): void => {
