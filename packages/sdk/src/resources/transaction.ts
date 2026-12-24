@@ -1,6 +1,7 @@
 import { AxiosInstance } from 'axios';
 import { omitUndefined, apiPath } from '../internal.js';
 import { paginate } from '../client.js';
+import { MAX_EVIDENCE_FILE } from '../defaults.js';
 import { CertenError } from '../errors.js';
 import { headerFieldsBody } from '../header-fields.js';
 import { sha256 } from '../sha256.js';
@@ -103,7 +104,10 @@ export class TransactionResource {
   async evidenceFile(id: string, sha256Hex: string): Promise<{ data: Uint8Array; contentType: string }> {
     const want = String(sha256Hex).toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(want)) throw new CertenError('certen: an evidence file is named by its SHA-256, 64 hex digits', 0, 'INVALID_ARGUMENT');
-    const response = await this.http.get(apiPath`/v1/transaction/${id}/evidence/${want}`, { responseType: 'arraybuffer' });
+    const response = await this.http.get(apiPath`/v1/transaction/${id}/evidence/${want}`, { responseType: 'arraybuffer', maxContentLength: MAX_EVIDENCE_FILE }).catch((err: unknown) => {
+      if (!/maxContentLength/.test(String((err as Error)?.message))) throw err;
+      throw new CertenError(`certen: the evidence file ${want} is larger than any evidence file (${MAX_EVIDENCE_FILE} bytes), and was not read`, 0, 'EVIDENCE_FILE_TOO_LARGE');
+    });
     const data = typeof Buffer !== 'undefined' ? Buffer.from(response.data as ArrayBuffer) : new Uint8Array(response.data as ArrayBuffer);
     const got = Array.from(sha256(data), (b) => b.toString(16).padStart(2, '0')).join('');
     if (got !== want) throw new CertenError(`certen: the evidence file ${want} that was received hashes to ${got}`, 0, 'EVIDENCE_HASH_MISMATCH');
@@ -112,12 +116,15 @@ export class TransactionResource {
 
   /**
    * A link to the evidence of a kernel payment, for someone without a CERTEN account. The url is returned once. Listed and revoked with the other links
-   * (`client.proof.shares()`, `revokeShare()`). Needs proof:read.
+   * (`client.proof.shares()`, `revokeShare()`). Needs proof:read, and transaction:read or transaction:write: who may not read the evidence may not hand it on either.
    */
   async shareEvidence(id: string, params: { label?: string; expiresInHours?: number; maxViews?: number } = {}): Promise<{ share: ProofShare; url: string; warning?: string }> {
     const { data } = await this.http.post(apiPath`/v1/transaction/${id}/evidence/share`, omitUndefined({
       label: params.label, expires_in_hours: params.expiresInHours, max_views: params.maxViews,
-    }));
+    })).catch((err: unknown) => {
+      if (!(err instanceof CertenError) || err.status !== 403) throw err;
+      throw new CertenError(`certen: a link to the evidence of a payment needs an API key with proof:read, and transaction:read or transaction:write. The gateway says: ${err.message}`, 403, 'EVIDENCE_SHARE_SCOPE_MISSING', { ...(err.requestId ? { requestId: err.requestId } : {}), body: err.body });
+    });
     return data;
   }
 

@@ -40,8 +40,8 @@ import type { CertenClient } from './client.js';
 import type { ChainReceipt, ChainsListResponse, TransactionResponse } from './types.js';
 
 export * from '@certen.io/proof-verify';
-export { kernelPaymentOf, readEvidenceFile, loadPaymentEvidence, fetchSharedEvidence, sharedEvidenceOf, verifyPaymentEvidence } from './payment-evidence.js';
-export type { PaymentEvidenceSource, PaymentEvidenceLeg, PaymentEvidenceVerdict, VerifyPaymentEvidenceOptions } from './payment-evidence.js';
+export { kernelPaymentOf, shareEvidenceOrProof, transactionHashOf, readEvidenceList, readEvidenceFile, loadPaymentEvidence, fetchSharedEvidence, sharedEvidenceOf, verifyPaymentEvidence } from './payment-evidence.js';
+export type { PaymentEvidenceSource, PaymentEvidenceLeg, PaymentEvidenceVerdict, VerifyPaymentEvidenceOptions, FileSubject } from './payment-evidence.js';
 export { readEvidenceFileKind, verifyEvidenceFile, paymentVerdictOfFile } from './evidence-file.js';
 export type { EvidenceFile, EvidenceFileVerdict, VerifyEvidenceFileOptions } from './evidence-file.js';
 

@@ -880,12 +880,13 @@ const READ_TOOLS: ToolDef[] = [
     description:
       'Check the evidence of a payment from a KERNEL account LOCALLY, leg by leg. Such a payment has evidence files and no proof bundle (certen_proof_verify answers KERNEL_EVIDENCE_ELSEWHERE for it). '
       + 'overall says whether the evidence holds, NOT that money moved: read legs[].outcome. `verified` with outcome `not_executed` proves that the leg did not run and no longer can. '
+      + 'verified needs every leg: leg_count is how many the payment\'s own transaction has, never the gateway\'s word, and notes names the legs that are missing. '
       + 'partial: a leg is not established (its reason says why, mostly that a block has no source you named) or has no evidence yet; failed: a file does not hold or is about something else; '
       + 'no_evidence: none is there yet. outcome is null whenever a leg is not established: never report such a leg as paid. An EVM leg rests on the blocks that its evidence names: a block '
       + 'the file does not prove final counts only when you pass its hash in trustedBlocks, read from a node of your own. This server asks no node you name. finality_level is how final the file proves those blocks, found here: 1 not at all (your word), 2 their data is in finalized Ethereum state, 3 final under the chain\'s own rules. On Midnight the outcome is the signed word '
-      + 'of CERTEN\'s attestors (basis `attestors`), and counts only against the release you name in midnightRelease. Compare tx_hash with your own record of what was agreed. '
+      + 'of CERTEN\'s attestors (basis `attestors`), and counts only against the release you name in midnightRelease. Compare tx_hash with your own record of what was agreed: for a transaction hash as target, evidence of any other transaction is failed; for an id it is what the evidence is about. '
       + 'A share link is opened only on this server\'s gateway or an origin its operator allows. An evidence file that the person downloaded (from the web app, a link or the gateway) is checked with '
-      + '`file`, its path on the machine of this server: nobody is asked then, the answer is about the one leg of the file, and a file about another transaction than `target` is failed.',
+      + '`file`, its path on the machine of this server: nobody is asked then, the answer is about the one leg of the file (so overall is partial for a payment with more legs, while that leg is verified), and a file about another transaction than `target` is failed.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -902,7 +903,7 @@ const READ_TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
     run: async (c, a, env = process.env) => {
-      const { kernelPaymentOf, loadPaymentEvidence, paymentVerdictOfFile, sharedEvidenceOf, verifyEvidenceFile, verifyPaymentEvidence } = await import('@certen.io/sdk/verify');
+      const { kernelPaymentOf, loadPaymentEvidence, paymentVerdictOfFile, sharedEvidenceOf, transactionHashOf, verifyEvidenceFile, verifyPaymentEvidence } = await import('@certen.io/sdk/verify');
       const target = s(a, 'target');
       const none = () => new CertenError('This is no payment of yours from a kernel account. For a proof, use certen_proof_verify.', 0, 'NOT_A_KERNEL_PAYMENT');
       const blocks = (a.trustedBlocks ?? []) as { chainId: string; hash: `0x${string}` }[];
@@ -910,7 +911,7 @@ const READ_TOOLS: ToolDef[] = [
         throw new CertenError('trustedBlocks takes { chainId, hash }: a decimal chain id and 0x with 64 small hex digits.', 0, 'INVALID_ARGUMENT');
       }
       if (a.file !== undefined) {
-        if (!/^(0x)?[0-9a-f]{64}$/i.test(target)) throw new CertenError('With file, target is the Accumulate transaction hash of the payment you ask about (64 hex).', 0, 'INVALID_ARGUMENT');
+        if (transactionHashOf(target) === null) throw new CertenError('With file, target is the Accumulate transaction hash of the payment you ask about (64 hex).', 0, 'INVALID_ARGUMENT');
         if (a.midnightRelease !== undefined) throw new CertenError('midnightRelease is not for a file: the evidence of a leg on Midnight is several files. Use its share link.', 0, 'INVALID_ARGUMENT');
         return paymentVerdictOfFile(await verifyEvidenceFile(localFile(s(a, 'file')), { payment: target, trustedBlocks: blocks }));
       }
@@ -920,7 +921,7 @@ const READ_TOOLS: ToolDef[] = [
         src = sharedEvidenceOf(target, await fetchSharedProof(target, at), at);
       } else {
         const id = await kernelPaymentOf(c, target);
-        src = id ? await loadPaymentEvidence(c, id) : null;
+        src = id ? await loadPaymentEvidence(c, id, target) : null;
       }
       if (!src) throw none();
       return verifyPaymentEvidence(src, { trustedBlocks: blocks, ...(typeof a.midnightRelease === 'string' ? { midnightRelease: a.midnightRelease } : {}) });
@@ -964,7 +965,7 @@ const READ_TOOLS: ToolDef[] = [
     mutates: false,
     endpoint: 'GET /v1/chains',
     description:
-      'What setting up a kernel account will have signed, in order and by which key page, checked against Accumulate before anybody signs. A kernel account needs TWO key books: the '
+      'What setting up a kernel account will have signed, in order and by which key page, checked against Accumulate before anybody signs (node: which node said it; never one the gateway names), and who holds each account afterwards (accounts). A kernel account needs TWO key books: the '
       + 'identity\'s own pays, and a second one, with other keys, holds the control account. Whoever can pay must not be able to take the account, and nobody can rescue it when its '
       + 'control keys are lost. So this refuses by name: no control keys (`KERNEL_CONTROL_KEYS_MISSING`; there is no default, ask the person), fewer than threshold + 1 '
       + '(`KERNEL_CONTROL_KEYS_TOO_FEW`), a key or book that also pays (`KERNEL_CONTROL_KEY_SHARED`, `KERNEL_CONTROL_BOOK_SHARED`), a key of CERTEN\'s sponsor (`KERNEL_SPONSOR_KEY`). '

@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
+import Ajv2020 from 'ajv/dist/2020.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { startWorld, type AgentWorld } from './agent-world.js';
 import { serve } from './agent-world.js';
 import { ALL_TOOLS } from '../src/tools.js';
+import { outputSchemaFor } from '../src/output-schemas.js';
 import { CertenClient } from '@certen.io/sdk';
 
 /** `certen_payment_evidence_verify`: real evidence of payment 7c69d584, whose blocks this server does not ask anybody about. */
@@ -14,6 +16,9 @@ const TX = '7c69d584b7598011b67c08617cce132b3d1a228e9b280332a604bb00f4df4aaf';
 const ID = '396f863c-879c-4046-8591-3f0405c5f6bd';
 const trustedBlocks = ['0x32d6f5f28b53aafcc918292f3bd11505a1961d0f43912b229611e8017cbee336', '0xadddd4e2adce18cf7779a3af52a222c6d8064a5c68e8ddc8a620339e16274a85'].map((hash) => ({ chainId: '84532', hash }));
 const tool = ALL_TOOLS.find((t) => t.name === 'certen_payment_evidence_verify')!;
+/** Every answer below is held to the schema that the tool publishes: a client refuses one that does not fit. */
+const schema = new Ajv2020({ strict: false, allErrors: true }).compile(outputSchemaFor('certen_payment_evidence_verify')!);
+const fits = (answer: unknown) => { expect(schema(JSON.parse(JSON.stringify(answer))), JSON.stringify(schema.errors)).toBe(true); return answer; };
 const stubs: { close(): Promise<void> }[] = [];
 const worlds: AgentWorld[] = [];
 afterEach(async () => { for (const s of [...stubs.splice(0), ...worlds.splice(0)]) await s.close(); });
@@ -30,13 +35,16 @@ async function gateway(mode = 'kernel') {
   stubs.push(s);
   return { url: s.url, client: new CertenClient({ apiKey: 'ck_live_test', baseUrl: s.url }) };
 }
-const call = (g: { url: string; client: CertenClient }, args: Record<string, unknown>) => tool.run(g.client, args, { CERTEN_API_URL: g.url }) as Promise<any>;
+const call = (g: { url: string; client: CertenClient }, args: Record<string, unknown>) => tool.run(g.client, args, { CERTEN_API_URL: g.url }).then(fits) as Promise<any>;
 
 describe('certen_payment_evidence_verify', () => {
   it('reports no outcome until the blocks are vouched for, and the outcome then', async () => {
     const g = await gateway();
     expect(await call(g, { target: ID })).toMatchObject({ overall: 'partial', legs: [{ state: 'not_established', outcome: null }] });
-    for (const target of [ID, TX, 'cps_t', `${g.url}/v1/proof/shared/cps_t`]) expect(await call(g, { target, trustedBlocks }), target).toMatchObject({ overall: 'verified', tx_hash: TX, legs: [{ outcome: 'executed' }] });
+    for (const target of [ID, TX, 'cps_t', `${g.url}/v1/proof/shared/cps_t`]) expect(await call(g, { target, trustedBlocks }), target).toMatchObject({ overall: 'partial', leg_count: 4, tx_hash: TX, legs: [{ state: 'verified', outcome: 'executed', finality_level: 1 }] });
+  });
+  it('refuses the evidence of another payment than the hash asked about, whatever the gateway maps it to', async () => {
+    expect(await call(await gateway(), { target: 'ab'.repeat(32), trustedBlocks })).toMatchObject({ overall: 'failed', tx_hash: 'ab'.repeat(32), legs: [{ state: 'failed', outcome: null }] });
   });
   it('refuses a link to another host, a block that is none, and what is no such payment', async () => {
     const g = await gateway('signer');
@@ -58,7 +66,7 @@ describe('certen_payment_evidence_verify', () => {
     /** A gateway that must not be asked. */
     const nobody = { url: 'http://127.0.0.1:1', client: new Proxy({}, { get: () => { throw new Error('the gateway was asked'); } }) as CertenClient };
     it('checks it here, for the payment asked about only', async () => {
-      expect(await call(nobody, { target: TX, file: path, trustedBlocks })).toMatchObject({ overall: 'verified', tx_hash: TX, legs: [{ outcome: 'executed', state: 'verified' }] });
+      expect(await call(nobody, { target: TX, file: path, trustedBlocks })).toMatchObject({ overall: 'partial', leg_count: 4, tx_hash: TX, legs: [{ outcome: 'executed', state: 'verified' }] });
       expect(await call(nobody, { target: TX, file: path })).toMatchObject({ overall: 'partial', legs: [{ outcome: null }] });
       const other = await call(nobody, { target: 'ab'.repeat(32), file: path, trustedBlocks });
       expect(other).toMatchObject({ overall: 'failed', legs: [{ outcome: null, state: 'failed', reason: expect.stringContaining('other_payment') }] });
@@ -76,7 +84,8 @@ describe('certen_payment_evidence_verify', () => {
       const w = await startWorld();
       worlds.push(w);
       const r = await w.call('certen_payment_evidence_verify', { target: TX, file: path, trustedBlocks });
-      expect(JSON.stringify(r)).toContain('"overall":"verified"');
+      expect(r.structured).toMatchObject({ overall: 'partial', legs: [{ state: 'verified' }] });
+      fits(r.structured);
     });
   });
 });

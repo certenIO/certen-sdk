@@ -1,6 +1,6 @@
 import { isZkev, PORTABLE_FORMAT, type ZkevAnswer, type ZkevOptions } from '@certen.io/proof-verify';
 import { CertenError } from './errors.js';
-import { judgeWithNodes, nodesOf, type PaymentEvidenceVerdict, type VerifyPaymentEvidenceOptions } from './payment-evidence.js';
+import { judgeWithNodes, nodesOf, subjectOfFile, transactionHashOf, type FileSubject, type PaymentEvidenceVerdict, type VerifyPaymentEvidenceOptions } from './payment-evidence.js';
 import { sha256 } from './sha256.js';
 
 /**
@@ -39,51 +39,63 @@ export function readEvidenceFileKind(raw: Uint8Array): EvidenceFile {
 }
 
 export interface VerifyEvidenceFileOptions extends ZkevOptions, Pick<VerifyPaymentEvidenceOptions, 'rpc' | 'fetch' | 'timeoutMs'> {
-  /** The Accumulate transaction of the payment you ask about. Evidence of another one, however good, is refused (`other_payment`). */
+  /** The Accumulate transaction of the payment you ask about: its hash, or its `acc://<hash>@...` URL. Evidence of another one, however good, is refused (`other_payment`). */
   payment?: string;
 }
 export interface EvidenceFileVerdict extends ZkevAnswer {
   /** SHA-256 of the file, by which the gateway names it. */
   file_sha256: string;
+  /** The payment and the leg that the file is about, and how many legs the payment has: what its transaction itself says. null: the file does not show it. */
+  about: FileSubject | null;
 }
 
 /** Judges the evidence file of a kernel payment. Its verdict is that of `verifyZkevFile`; only a payment or a node that you name can make it a refusal. */
 export async function verifyEvidenceFile(raw: Uint8Array, options: VerifyEvidenceFileOptions = {}): Promise<EvidenceFileVerdict> {
   const { payment, rpc, fetch, timeoutMs, ...judge } = options;
-  const want = payment === undefined ? null : /^(?:0x)?([0-9a-f]{64})$/i.exec(payment)?.[1]?.toLowerCase();
-  if (want === undefined) throw new CertenError('certen: a payment is named by its Accumulate transaction hash, 64 hex digits', 0, 'INVALID_ARGUMENT');
+  const want = payment === undefined ? null : transactionHashOf(payment);
+  if (payment !== undefined && want === null) throw new CertenError('certen: a payment is named by its Accumulate transaction hash, 64 hex digits, and not by an intent id: the file holds none', 0, 'INVALID_ARGUMENT');
   const file = readEvidenceFileKind(raw);
   if (file.kind !== 'kernel') throw new CertenError('certen: this is a CERTEN proof, and not the evidence file of a payment from a kernel account. Use verifyEvidence.', 0, 'NOT_A_KERNEL_PAYMENT');
 
   const nodes = await nodesOf({ ...(rpc ? { rpc } : {}), ...(fetch ? { fetch } : {}), ...(timeoutMs !== undefined ? { timeoutMs } : {}) });
   const { v, said, contradiction } = await judgeWithNodes(raw, judge, (chain) => nodes.get(chain));
-  const answer: EvidenceFileVerdict = { ...v, file_sha256: Array.from(sha256(raw), (x) => x.toString(16).padStart(2, '0')).join('') };
+  // The verifier gives no action key while a part is missing (a state proof), and still has hashed the transaction: the right payment is then not established.
+  const is = subjectOfFile(v, raw);
+  const answer: EvidenceFileVerdict = { ...v, about: is, file_sha256: Array.from(sha256(raw), (x) => x.toString(16).padStart(2, '0')).join('') };
   const refuse = (reason: string, detail: string): EvidenceFileVerdict => ({
     ...answer, verdict: 'refused', reason, detail, intentProven: null, outcome: null, effects: null, trust: [], notShown: [], summary: [`Refused: ${reason}. ${detail}`],
   });
   if (v.verdict === 'refused') return file.json ? answer : { ...answer, detail: 'the file is not JSON', summary: ['Refused: the file is not JSON.'] };
-  const about = v.actionKey?.txHash.toLowerCase().replace(/^0x/, '');
-  if (want !== null && about !== want) return refuse('other_payment', `The file is about Accumulate transaction ${about ?? '(none shown)'}, not about ${want}.`);
+  if (want !== null && is !== null && is.tx !== want) return refuse('other_payment', `The file is about Accumulate transaction ${is.tx}, not about ${want}.`);
   if (contradiction) return refuse('other_block', `${contradiction[0]!.toUpperCase()}${contradiction.slice(1)}.`);
-  const idle = [...nodes.keys()].filter((chain) => chain !== v.actionKey?.chainId);
-  const more = [...(said ? [`Not compared: ${said}.`] : []), ...(idle.length > 0 ? [`Not asked: your node of chain ${idle.join(', ')}. The file is about chain ${v.actionKey?.chainId ?? '?'}.`] : [])];
+  const idle = [...nodes.keys()].filter((chain) => chain !== is?.chain);
+  const more = [...(want !== null && is === null ? ['The file does not show which payment it is about, so nothing says that it is the one you ask about.'] : []), ...(said ? [`Not compared: ${said}.`] : []), ...(idle.length > 0 ? [`Not asked: your node of chain ${idle.join(', ')}. The file is about chain ${is?.chain ?? '?'}.`] : [])];
   return { ...answer, summary: [...answer.summary, ...more] };
 }
 
-/** The answer on a file in the shape of `verifyPaymentEvidence`: `verified` only when the outcome holds AND the approval of the account's signers is shown. */
+/**
+ * The answer of `verifyEvidenceFile` in the shape of `verifyPaymentEvidence`. The leg is `verified` only when the outcome holds AND the approval of the
+ * account's signers is shown; the payment only when that leg is all of it, by the number of legs that the file itself proves.
+ */
 export function paymentVerdictOfFile(v: EvidenceFileVerdict): PaymentEvidenceVerdict {
   const k = v.actionKey;
+  const is = v.about;
   const state = v.verdict === 'refused' ? 'failed' as const : v.verdict === 'verified' && v.intentProven === true ? 'verified' as const : 'not_established' as const;
-  const whole = state === 'verified';
-  const reason = whole ? null : v.verdict === 'verified' ? 'the outcome holds, but the evidence does not show that the account\'s signers approved this payment' : `${v.reason}: ${v.detail}`;
+  const holds = state === 'verified';
+  const count = v.verdict === 'refused' ? null : is?.legs ?? null;
+  const reason = holds ? null : v.verdict === 'verified' ? 'the outcome holds, but the evidence does not show that the account\'s signers approved this payment' : `${v.reason}: ${v.detail}`;
+  const others = Array.from({ length: count ?? 0 }, (_, i) => i).filter((i) => i !== is!.leg_index);
   return {
-    overall: state === 'not_established' ? 'partial' : state,
-    tx_hash: k ? k.txHash.toLowerCase().replace(/^0x/, '') : null,
-    leg_count: null,
-    legs: k ? [{
-      leg_index: k.legIndex, chain_id: Number(k.chainId), state, outcome: whole ? v.outcome?.status ?? null : null, target_tx: whole ? v.outcome?.transaction ?? null : null,
-      account: k.kernel, intent_proven: v.intentProven, basis: 'proof', finality_level: whole ? v.block.level as 1 | 2 | 3 : null, reason, summary: v.summary,
+    overall: state === 'failed' ? 'failed' : holds && count === 1 ? 'verified' : 'partial',
+    tx_hash: is?.tx ?? null, leg_count: count,
+    legs: is ? [{
+      leg_index: is.leg_index, chain_id: Number(is.chain), state, outcome: holds ? v.outcome?.status ?? null : null, target_tx: holds ? v.outcome?.transaction ?? null : null,
+      account: k?.kernel ?? null, intent_proven: v.intentProven, basis: 'proof', finality_level: holds ? v.block.level as 1 | 2 | 3 : null, reason, summary: v.summary,
     }] : [],
-    notes: [...(k ? [] : v.summary), 'Only the leg of this file was checked. Whether the payment has further legs is not shown.'],
+    notes: [
+      ...(is ? [] : v.summary),
+      ...(count === null ? ['Only the leg of this file was checked. Whether the payment has further legs is not shown.'] : []),
+      ...(others.length > 0 ? [`Only leg ${is!.leg_index} of ${count} was checked. Nothing is said here of leg ${others.join(', ')}.`] : []),
+    ],
   };
 }

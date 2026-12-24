@@ -2,7 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import type { Command } from 'commander';
 import { CertenClient, CertenError, fetchSharedProof, decodeSharedBundle, type ChainReceipt } from '@certen.io/sdk';
 import {
-  verifyEvidence, loadProofEvidence, kernelPaymentOf, loadPaymentEvidence, sharedEvidenceOf, verifyPaymentEvidence, readEvidenceFileKind, verifyEvidenceFile, type EvidenceFileVerdict, type BundleVerification, type PaymentEvidenceSource, type PaymentEvidenceVerdict,
+  verifyEvidence, loadProofEvidence, kernelPaymentOf, loadPaymentEvidence, sharedEvidenceOf, verifyPaymentEvidence, readEvidenceFileKind, transactionHashOf, verifyEvidenceFile, type EvidenceFileVerdict, type BundleVerification, type PaymentEvidenceSource, type PaymentEvidenceVerdict,
 } from '@certen.io/sdk/verify';
 import { getApiKey, getApiUrl } from '../config.js';
 import { printOutput, human, isJsonMode } from '../output.js';
@@ -160,7 +160,7 @@ async function verifyKernelFile(raw: Uint8Array, opts: Options): Promise<void> {
 /** The path that a target names: after `@`, or as it stands when it is no id, hash or link. null: it names something to fetch. */
 function pathOf(target: string): string | null {
   if (target.startsWith('@')) return target.slice(1);
-  if (/^https?:\/\//i.test(target) || /^cps_/.test(target) || /^(0x)?[0-9a-f]{64}$/i.test(target) || /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(target)) return null;
+  if (/^https?:\/\//i.test(target) || /^cps_/.test(target) || transactionHashOf(target) !== null || /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(target)) return null;
   try {
     if (statSync(target, { throwIfNoEntry: false })?.isFile()) return target;
   } catch { /* what cannot be a path is no file */ }
@@ -241,13 +241,21 @@ Everything else ends with 0 verified, 1 failed, 2 usage error, 3 gateway unreach
         if (file.kind === 'kernel') return verifyKernelFile(raw, opts);
         bundle = decodeSharedBundle(file.document.bundle ?? file.document) ?? file.document;
       } else {
-        const elsewhere = await kernelPaymentOf(client!, target);
-        if (elsewhere) return verifyPayment(elsewhere, await loadPaymentEvidence(client!, elsewhere), opts);
-        const loaded = await loadProofEvidence(client!, target).catch((err) => {
+        const hash = transactionHashOf(target);
+        // A key with proof:read alone may not look the payment up, and has always been able to check a proof by its transaction.
+        let denied: CertenError | null = null;
+        const elsewhere = await kernelPaymentOf(client!, target).catch((err: unknown) => {
+          if (hash === null || !(err instanceof CertenError) || err.status !== 403) throw err;
+          denied = err;
+          return null;
+        });
+        if (elsewhere) return verifyPayment(elsewhere, await loadPaymentEvidence(client!, elsewhere, target), opts);
+        const loaded = await loadProofEvidence(client!, hash ?? target).catch((err) => {
           if (err instanceof CertenError && err.status === 0 && err.code === 'INVALID_PROOF_TARGET') throw new UsageError(err.message, err.code);
           if (err instanceof CertenError && err.status === 0 && err.code === 'NOTHING_TO_VERIFY') throw new CliError(err.message, err.code, EXIT.FAILED);
           throw err;
         });
+        if (denied && !loaded.bundle && !loaded.portable) throw denied;
         ({ bundle, portable, notServed, gateway, bundleError } = loaded);
       }
 

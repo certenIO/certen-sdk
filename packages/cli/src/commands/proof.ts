@@ -2,7 +2,7 @@ import { Command } from 'commander';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CertenClient, CertenError, fetchSharedProof, decodeSharedBundle, type ChainReceipt } from '@certen.io/sdk';
-import { kernelPaymentOf, readEvidenceFile, sharedEvidenceOf, type PaymentEvidenceSource } from '@certen.io/sdk/verify';
+import { shareEvidenceOrProof, readEvidenceFile, sharedEvidenceOf, type PaymentEvidenceSource } from '@certen.io/sdk/verify';
 import { registerProofVerify } from './proof-verify.js';
 import { registerProofVerifyIdentity } from './proof-verify-identity.js';
 import { getApiKey, getApiUrl } from '../config.js';
@@ -297,7 +297,7 @@ export function registerProofCommands(program: Command): void {
 
   proof
     .command('share <id>')
-    .description('Mint a link a counterparty can open without an API key: to a proof, by its proof id, or to the evidence of a payment from a kernel account, by its intent id')
+    .description('Mint a link a counterparty can open without an API key: to a proof, by its proof id, or to the evidence of a payment from a kernel account, by its intent id. The key needs proof:read, and for such evidence transaction:read or transaction:write too')
     .option('--label <label>', 'What this share is for — shown in `proof shares`')
     .option('--hours <n>', 'Lifetime in hours (default 72, gateway cap 2160)', parseInt)
     .option('--max-views <n>', 'Stop resolving after this many opens', parseInt)
@@ -308,10 +308,7 @@ export function registerProofCommands(program: Command): void {
     .action(async (proofId: string, opts: { label?: string; hours?: number; maxViews?: number; expiresIn?: number }) => {
       const client = await getClient();
       const hours = opts.hours ?? (opts.expiresIn !== undefined ? Math.max(1, Math.round(opts.expiresIn / 3600)) : 72);
-      const payment = await kernelPaymentOf(client, proofId);
-      const params = { label: opts.label, expiresInHours: hours, maxViews: opts.maxViews };
-      const made = payment ? await client.transaction.shareEvidence(payment, params) : null;
-      const share = made ? { ...made.share, url: made.url } : await client.proof.share(proofId, params);
+      const share = await shareEvidenceOrProof(client, proofId, { label: opts.label, expiresInHours: hours, maxViews: opts.maxViews });
 
       printOutput(share as Record<string, unknown>);
 

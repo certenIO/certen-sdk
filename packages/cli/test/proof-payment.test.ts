@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -9,7 +9,14 @@ import { join } from 'node:path';
 
 /** `certen proof verify`, `share` and `open` of a payment from a kernel account, whose evidence is files and no proof bundle. Real evidence of 7c69d584. */
 const CLI = join(import.meta.dirname, '..', 'dist', 'index.js');
-const core = readFileSync(join(import.meta.dirname, '..', '..', 'verify', 'test', 'fixtures', 'zk', 'bases', 'executed-7c69d584.json'));
+const fx = join(import.meta.dirname, '..', '..', 'verify', 'test', 'fixtures');
+const core = readFileSync(join(fx, 'zk', 'bases', 'executed-7c69d584.json'));
+/** The first payment on Midnight: its one leg is the whole payment. */
+const mn = join(fx, 'mn', 'first-midnight-payment');
+const set = JSON.parse(readFileSync(join(mn, 'sets', readdirSync(join(mn, 'sets'))[0]!), 'utf8')) as { entry: string; release: string; bundles: { name: string; sha256: string }[] };
+const MN_TX = '1757eece474fedbe7689868e298bf53da1f9dbb34a9a1ea7d42bd7516cd1e17c';
+const ref = (sha256: string) => ({ sha256, url: '' });
+const MN = { intent_id: '396f863c-879c-4046-8591-3f0405c5f6bd', legs: [{ leg_index: 0, chain_id: 6436001, entry: ref(set.entry), release: ref(set.release), bundles: set.bundles.map((b) => ({ name: b.name, ...ref(b.sha256) })) }] };
 const SHA = createHash('sha256').update(core).digest('hex');
 const TX = '7c69d584b7598011b67c08617cce132b3d1a228e9b280332a604bb00f4df4aaf';
 const ID = '396f863c-879c-4046-8591-3f0405c5f6bd';
@@ -18,14 +25,17 @@ const trust = BLOCKS.flatMap((b) => ['--trusted-block', `84532:${b}`]);
 
 const open: http.Server[] = [];
 afterEach(() => { for (const s of open.splice(0)) { s.closeAllConnections(); s.close(); } });
-async function gateway(there = true) {
+async function gateway(there = true, more: { evidence?: object; tx?: string; scopes?: string } = {}) {
   const asked: string[] = [];
-  const evidence = { intent_id: ID, legs: [], evm_legs: [{ leg_index: 0, chain_id: 84532, core_sha256: SHA, file: { sha256: SHA, url: '' } }] };
-  const intent = { intent_id: ID, execution_mode: 'kernel', status: 'completed', accum_tx_hash: TX, legs: [{ leg_index: 0 }] };
+  const evidence = more.evidence ?? { intent_id: ID, legs: [], evm_legs: [{ leg_index: 0, chain_id: 84532, core_sha256: SHA, file: { sha256: SHA, url: '' } }] };
+  const intent = { intent_id: ID, execution_mode: 'kernel', status: 'completed', accum_tx_hash: more.tx ?? TX, legs: [{ leg_index: 0 }] };
   const s = http.createServer((q, r) => {
     asked.push(`${q.method} ${q.url} ${q.headers['x-api-key'] || q.headers.authorization ? 'key' : 'none'}`);
     const send = (status: number, body: unknown) => { r.writeHead(status, { 'content-type': 'application/json' }); r.end(Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
-    if (q.url === `/v1/transaction/${ID}` || q.url === `/v1/kernel-intents/${TX}`) return send(200, intent);
+    if (more.scopes === 'proof:read' && !q.url!.startsWith('/v1/proof/')) return send(403, { error: 'Insufficient scope. Required: transaction:read or transaction:write', code: 'FORBIDDEN' });
+    if (q.url === `/v1/transaction/${ID}` || q.url!.startsWith('/v1/kernel-intents/')) return send(200, intent);
+    if (q.url === '/v1/proof/p-old/share') return send(201, { id: 's0', url: 'https://g.example/old' });
+    if (/\/[0-9a-f]{64}$/.test(q.url!) && existsSync(join(mn, 'files', q.url!.slice(-64)))) return send(200, readFileSync(join(mn, 'files', q.url!.slice(-64))));
     if (q.url === `/v1/transaction/${ID}/evidence`) return there ? send(200, evidence) : send(404, { error: 'none', code: 'KERNEL_EVIDENCE_NOT_FOUND' });
     if (q.url === `/v1/transaction/${ID}/evidence/share`) return send(201, { share: { id: 's1', intent_id: ID }, url: 'https://g.example/v1/proof/shared/cps_t', warning: '' });
     if (q.url === '/v1/proof/shared/cps_t') return send(200, { proof_id: null, execution_mode: 'kernel', shared: true, expires_at: '2027-01-01T00:00:00Z', view_count: 1, evidence });
@@ -49,17 +59,36 @@ function certen(args: string[], url = 'http://127.0.0.1:1', key: string | undefi
 
 describe('proof verify of a payment from a kernel account', () => {
   it('checks the evidence here, by intent id and by transaction, and exits 0 only when every leg holds', async () => {
+    const one = await gateway(true, { evidence: MN, tx: MN_TX });
+    const paid = await certen(['proof', 'verify', MN_TX, '--midnight-release', set.release, '--json'], one.url);
+    expect([paid.code, paid.data?.overall, paid.data?.leg_count], paid.out).toEqual([0, 'verified', 1]);
     const g = await gateway();
     const full = await certen(['proof', 'verify', ID, ...trust, '--json'], g.url);
-    expect([full.code, full.data.overall, full.data.legs[0].outcome]).toEqual([0, 'verified', 'executed']);
+    expect([full.code, full.data.overall, full.data.legs[0].outcome]).toEqual([4, 'partial', 'executed']);
+    expect(full.data.notes[0]).toMatch(/^Legs 1, 2 and 3 of the 4 legs have no evidence here/);
     const text = await certen(['proof', 'verify', TX, ...trust], g.url);
-    expect(text.code).toBe(0);
-    expect(text.out).toMatch(/Verdict: VERIFIED[\s\S]*leg 0 on chain 84532 {2}verified {5}it ran, in 0xac7f9e1e/);
+    expect(text.code).toBe(4);
+    expect(text.out).toMatch(/Verdict: PARTIAL[\s\S]*leg 0 on chain 84532 {2}verified {5}it ran, in 0xac7f9e1e/);
     expect([full.data.legs[0].finality_level, /Finality level proven here: 1, the evidence does not prove its blocks final/.test(text.out)]).toEqual([1, true]);
     const bare = await certen(['proof', 'verify', ID], g.url);
     expect(bare.code).toBe(4);
     expect(bare.out).toMatch(/PARTIAL[\s\S]*NOT CHECKED {2}what happened is not established/);
     expect(bare.out).not.toMatch(/Finality level/);
+  });
+
+  it('refuses the evidence of another payment that the gateway gives for the hash asked about', async () => {
+    const g = await gateway();
+    const r = await certen(['proof', 'verify', 'ab'.repeat(32), ...trust, '--json'], g.url);
+    expect([r.code, r.data.overall, r.data.legs[0].outcome]).toEqual([1, 'failed', null]);
+    expect(r.data.legs[0].reason).toBe(`the evidence is about transaction ${TX}, not about ${'ab'.repeat(32)}`);
+    expect((await certen(['proof', 'verify', `acc://${TX}@harbor.acme/kernel`, ...trust, '--json'], g.url)).data.legs[0].state).toBe('verified');
+  });
+
+  it('with a key that may only read proofs it still looks for a proof of the transaction, and says what the key lacks when there is none', async () => {
+    const g = await gateway(true, { scopes: 'proof:read' });
+    const r = await certen(['proof', 'verify', TX, '--json'], g.url);
+    expect(g.asked.some((a) => a.includes('/v1/proof/'))).toBe(true);
+    expect([r.code === 0, r.out]).toEqual([false, expect.stringContaining('transaction:read')]);
   });
 
   it('exits 5 while there is no evidence, and 2 for a block that is none', async () => {
@@ -71,7 +100,7 @@ describe('proof verify of a payment from a kernel account', () => {
   it('checks what is behind a link without a key', async () => {
     const g = await gateway();
     const r = await certen(['proof', 'verify', `${g.url}/v1/proof/shared/cps_t`, ...trust, '--json'], undefined, undefined);
-    expect([r.code, r.data.overall, r.data.tx_hash]).toEqual([0, 'verified', TX]);
+    expect([r.code, r.data.overall, r.data.tx_hash]).toEqual([4, 'partial', TX]);
     expect(g.asked).toEqual(['GET /v1/proof/shared/cps_t none', `GET /v1/proof/shared/cps_t/${SHA} none`]);
   });
 });
@@ -82,6 +111,14 @@ describe('sharing the evidence of a payment from a kernel account', () => {
     const r = await certen(['proof', 'share', ID, '--json'], g.url);
     expect([r.code, r.data.url, r.data.id]).toEqual([0, 'https://g.example/v1/proof/shared/cps_t', 's1']);
     expect(g.asked.some((a) => a.includes('/v1/proof/'))).toBe(false);
+  });
+
+  it('says by name which scopes the key lacks for evidence, and shares a proof with proof:read alone', async () => {
+    const g = await gateway(true, { scopes: 'proof:read' });
+    const r = await certen(['proof', 'share', ID], g.url);
+    expect([r.code === 0, r.out]).toEqual([false, expect.stringMatching(/proof:read and transaction:read \(or transaction:write\)/)]);
+    const old = await certen(['proof', 'share', 'p-old', '--json'], g.url);
+    expect([old.code, old.data.url]).toEqual([0, 'https://g.example/old']);
   });
 
   it('writes the files of a link into a new folder, and never into one that is there', async () => {

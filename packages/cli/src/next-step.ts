@@ -135,6 +135,10 @@ const USAGE_CODES = [
   'KERNEL_CONTROL_SIGNERS_MISSING', 'KERNEL_CONTROL_BOOK_DIFFERS', 'KERNEL_SPONSOR_KEY', 'KERNEL_SPONSOR_KEYS_UNKNOWN', 'KERNEL_SETUP_WAITING',
   // `kernel own-authority`: a key book that holds the account cannot sign with the given keys.
   'KERNEL_AUTHORITY_SIGNERS_MISSING',
+  // The accounts, books or waiting transactions changed between what was shown and the first signature: the same command shows them again.
+  'KERNEL_PLAN_CHANGED',
+  // The gateway's list of evidence files is not one, or a file is larger than any evidence file.
+  'EVIDENCE_LIST_UNREADABLE', 'EVIDENCE_FILE_TOO_LARGE',
 ] as const;
 
 const STEPS: Record<string, Step> = {
@@ -239,6 +243,7 @@ const STEPS: Record<string, Step> = {
   TX_FAILED: (c) => `certen receipt ${intentOf(c.details)}`,
   INTENT_FAILED: (c) => `certen receipt ${intentOf(c.details)}`,
   SIGNING_DECLINED: (c) => (uuidArg(c.details.intent_id, '') ? `certen tx status ${intentOf(c.details)}` : 'certen status'),
+  EVIDENCE_SHARE_SCOPE_MISSING: 'certen whoami',
   NO_SIGNING_DATA: 'certen tx status <intent-id>',
   NO_PROOF_AVAILABLE: 'certen tx status <intent-id>',
   UNSUPPORTED_ASSET: 'certen call --help',

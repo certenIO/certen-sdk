@@ -1,13 +1,15 @@
 import axios from 'axios';
 import { isZkev, verifyMidnightEntry, verifyZkevFile, type ZkevAnswer, type ZkevOptions } from '@certen.io/proof-verify';
 import type { CertenClient } from './client.js';
+import { MAX_EVIDENCE_FILE } from './defaults.js';
 import { CertenError } from './errors.js';
 import { checkEvmRpcEndpoint, evmRpcCall, readEvmBlockHeader, readEvmChainId, type EvmRpcOptions } from './evm-rpc.js';
 import { apiPath } from './internal.js';
+import { hex0x, readKernelIndex } from './kernel/wire.js';
 import { fetchSharedProof } from './shared-proof.js';
 import { parseShareTarget } from './share-target.js';
 import { sha256 } from './sha256.js';
-import type { TransactionEvidence } from './types.js';
+import type { ProofShare, TransactionEvidence } from './types.js';
 
 /**
  * The evidence of a kernel payment, checked here. The gateway only passes files on: each is refused unless it hashes to its name, and each verdict comes
@@ -18,10 +20,11 @@ export interface PaymentEvidenceSource {
   evidence: TransactionEvidence;
   /** A file that the list names, as bytes. */
   file(sha256Hex: string): Promise<Uint8Array>;
-  /** The Accumulate transaction, when the caller knows it from another place than the evidence. */
+  /** The Accumulate transaction the CALLER asks about: evidence of any other one is refused, whoever says that they belong together. */
   txHash?: string | null;
-  /** How many legs the payment has, when known. */
-  legCount?: number | null;
+  /** The transaction and the number of legs that the gateway states. They are compared with what the evidence proves, and never stand in for it. */
+  statedTxHash?: string | null;
+  statedLegCount?: number | null;
 }
 
 export interface VerifyPaymentEvidenceOptions extends Omit<EvmRpcOptions, 'rpc'> {
@@ -30,6 +33,8 @@ export interface VerifyPaymentEvidenceOptions extends Omit<EvmRpcOptions, 'rpc'>
   /** Blocks that you vouch for. */
   trustedBlocks?: ZkevOptions['trustedBlocks'];
   require?: ZkevOptions['require'];
+  /** Another release list than the one in the verifier. */
+  releaseList?: unknown;
   /** SHA-256 of the attestors' release that you trust for Midnight, from its release notes. The gateway's word for it counts for nothing. */
   midnightRelease?: string;
 }
@@ -56,10 +61,11 @@ export interface PaymentEvidenceLeg {
   summary: string[];
 }
 export interface PaymentEvidenceVerdict {
-  /** `verified`: every leg of the payment has evidence that holds. It says what happened, which may be that a leg did not run: read `legs[].outcome`. */
+  /** `verified`: every leg of the payment, by the number that the evidence proves, has evidence that holds. It says what happened, which may be that a leg did not run: read `legs[].outcome`. */
   overall: 'verified' | 'partial' | 'failed' | 'no_evidence';
+  /** The transaction asked about, or the one that the evidence is about. null: no evidence names one. */
   tx_hash: string | null;
-  /** null: nobody said how many legs the payment has, so legs without evidence cannot be named. */
+  /** The number of legs that the evidence proves. null: none does, and then the payment is never `verified`. */
   leg_count: number | null;
   legs: PaymentEvidenceLeg[];
   notes: string[];
@@ -68,6 +74,25 @@ export interface PaymentEvidenceVerdict {
 const hexOf = (b: Uint8Array): string => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 const bare = (h: unknown): string => String(h ?? '').toLowerCase().replace(/^0x/, '');
 const HEX64 = /^[0-9a-f]{64}$/;
+
+/** The hash in an Accumulate transaction as people have it: 64 hex digits in either case, with 0x or not, or the URL `acc://<hash>@<account>`. */
+export function transactionHashOf(text: string): string | null {
+  const m = /^(?:0x)?([0-9a-f]{64})$/i.exec(text.trim()) ?? /^acc:\/\/([0-9a-f]{64})(?:@\S*)?$/i.exec(text.trim());
+  return m ? m[1]!.toLowerCase() : null;
+}
+
+/** The gateway's list of the files, held to its shape: a list that is none is refused by name (`EVIDENCE_LIST_UNREADABLE`). */
+export function readEvidenceList(list: unknown): TransactionEvidence {
+  const unreadable = (what: string): never => { throw new CertenError(`certen: the gateway's list of the evidence files cannot be read: ${what}. Nothing was checked.`, 0, 'EVIDENCE_LIST_UNREADABLE'); };
+  const l = list as Partial<TransactionEvidence> | null;
+  if (l === null || typeof l !== 'object' || !(Array.isArray(l.legs) || Array.isArray(l.evm_legs))) return unreadable('it has no legs');
+  const file = (f: unknown): boolean => HEX64.test(String((f as { sha256?: unknown } | null)?.sha256));
+  const at = (x: { leg_index?: unknown; chain_id?: unknown } | null): boolean => Number.isSafeInteger(x?.leg_index) && Number(x!.leg_index) >= 0 && Number.isSafeInteger(x!.chain_id);
+  const [legs, evm] = [l.legs ?? [], l.evm_legs ?? []];
+  if (!Array.isArray(legs) || !legs.every((x) => at(x) && file(x.entry) && file(x.release) && Array.isArray(x.bundles) && x.bundles.every(file))) return unreadable('a leg on Midnight does not name its files');
+  if (!Array.isArray(evm) || !evm.every((x) => at(x) && HEX64.test(String(x.core_sha256)) && (x.file === null || file(x.file)))) return unreadable('a leg on an EVM chain does not name its file');
+  return { ...(l as TransactionEvidence), legs };
+}
 
 function named(sha: string): string {
   const want = String(sha).toLowerCase();
@@ -88,10 +113,10 @@ export async function readEvidenceFile(src: PaymentEvidenceSource, sha256Hex: st
 
 /** The intent id when `target`, an intent id or an Accumulate transaction hash, is a payment of yours from a kernel account; else null. */
 export async function kernelPaymentOf(client: CertenClient, target: string): Promise<string | null> {
-  const hash = /^(?:0x)?([0-9a-f]{64})$/i.exec(target)?.[1];
+  const hash = transactionHashOf(target);
   if (!hash && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(target)) return null;
   try {
-    const intent = hash ? await client.transaction.getByKernelTx(hash.toLowerCase()) : await client.transaction.get(target);
+    const intent = hash ? await client.transaction.getByKernelTx(hash) : await client.transaction.get(target);
     return intent.execution_mode === 'kernel' ? intent.intent_id : null;
   } catch (err) {
     if (err instanceof CertenError && err.status === 404) return null;
@@ -99,16 +124,44 @@ export async function kernelPaymentOf(client: CertenClient, target: string): Pro
   }
 }
 
-/** The evidence of a payment of your own organisation, by its intent id; an empty list while there is none. Needs transaction:read. */
-export async function loadPaymentEvidence(client: CertenClient, intentId: string): Promise<PaymentEvidenceSource> {
+/**
+ * A link for someone without a CERTEN account: to a proof, by its proof id, or to the evidence of a payment from a kernel account, by its intent id. A proof
+ * needs proof:read. The evidence of a payment needs transaction:read or transaction:write too, as reading it does: without them the id cannot even be told
+ * from a proof id, so it is tried as one, and the refusal says what the key lacks.
+ */
+export async function shareEvidenceOrProof(client: CertenClient, id: string, params: { label?: string; expiresInHours?: number; maxViews?: number } = {}): Promise<ProofShare & { url?: string }> {
+  let blind = false;
+  const payment = await kernelPaymentOf(client, id).catch((err: unknown) => {
+    if (!(err instanceof CertenError) || err.status !== 403) throw err;
+    blind = true;
+    return null;
+  });
+  if (payment) {
+    const made = await client.transaction.shareEvidence(payment, params);
+    return { ...made.share, url: made.url };
+  }
+  return client.proof.share(id, params).catch((err: unknown) => {
+    if (!blind || !(err instanceof CertenError) || !(err.status === 404 || err.status >= 500)) throw err;
+    const lacks = 'This API key may not read transactions. If the id is that of a payment from a kernel account, the link needs a key with proof:read and transaction:read (or transaction:write).';
+    if (err.status === 404) throw new CertenError(`certen: no proof has the id ${id}. ${lacks}`, 403, 'EVIDENCE_SHARE_SCOPE_MISSING', { ...(err.requestId ? { requestId: err.requestId } : {}) });
+    throw new CertenError(`${err.message} ${lacks}`, err.status, err.code, { ...(err.requestId ? { requestId: err.requestId } : {}), details: err.details, body: err.body });
+  });
+}
+
+/**
+ * The evidence of a payment of your own organisation, by its intent id; an empty list while there is none. Needs transaction:read. `asked`: what the caller
+ * named, as it was given. When that is a transaction hash, evidence about any other one is refused, whichever payment the gateway maps it to.
+ */
+export async function loadPaymentEvidence(client: CertenClient, intentId: string, asked?: string): Promise<PaymentEvidenceSource> {
   const evidence = await client.transaction.evidence(intentId).catch((err: unknown): TransactionEvidence => {
     if (err instanceof CertenError && err.code === 'KERNEL_EVIDENCE_NOT_FOUND') return { intent_id: intentId, legs: [] };
     throw err;
   });
   const intent = await client.transaction.get(intentId);
   return {
-    evidence, file: async (sha) => (await client.transaction.evidenceFile(intentId, sha)).data,
-    txHash: /([0-9a-f]{64})/i.exec(String(intent.accum_tx_hash ?? ''))?.[1]?.toLowerCase() ?? null, legCount: intent.legs?.length || null,
+    evidence: readEvidenceList(evidence), file: async (sha) => (await client.transaction.evidenceFile(intentId, sha)).data,
+    txHash: asked === undefined ? null : transactionHashOf(asked),
+    statedTxHash: /([0-9a-f]{64})/i.exec(String(intent.accum_tx_hash ?? ''))?.[1]?.toLowerCase() ?? null, statedLegCount: intent.legs?.length || null,
   };
 }
 
@@ -122,12 +175,13 @@ export function sharedEvidenceOf(link: string, shared: { evidence?: TransactionE
   if (!shared.evidence) return null;
   const { token, baseUrl } = parseShareTarget(link, options.baseUrl);
   return {
-    evidence: shared.evidence,
+    evidence: readEvidenceList(shared.evidence),
     file: async (sha) => {
       // The address is made here from the link itself: a list that names another host is never followed.
       const want = named(sha);
-      const { data } = await axios.get(`${baseUrl.replace(/\/+$/, '')}${apiPath`/v1/proof/shared/${token}/${want}`}`, { responseType: 'arraybuffer', timeout: options.timeoutMs ?? 30_000, maxRedirects: 0 })
+      const { data } = await axios.get(`${baseUrl.replace(/\/+$/, '')}${apiPath`/v1/proof/shared/${token}/${want}`}`, { responseType: 'arraybuffer', timeout: options.timeoutMs ?? 30_000, maxRedirects: 0, maxContentLength: MAX_EVIDENCE_FILE })
         .catch((e: { response?: { status?: number }; message?: string }) => {
+          if (/maxContentLength/.test(String(e.message))) throw new CertenError(`certen: the shared evidence file ${want} is larger than any evidence file (${MAX_EVIDENCE_FILE} bytes), and was not read`, 0, 'EVIDENCE_FILE_TOO_LARGE');
           throw new CertenError(`certen: the shared evidence file ${want} could not be read (${e.response?.status ?? e.message ?? 'no answer'})`, e.response?.status ?? 0, 'EVIDENCE_FILE_UNREADABLE');
         });
       return new Uint8Array(data as ArrayBuffer);
@@ -175,84 +229,135 @@ export async function judgeWithNodes(raw: Uint8Array, options: ZkevOptions, node
   return { v: mine.length > 0 ? await verifyZkevFile(raw, { ...options, trustedBlocks: [...(options.trustedBlocks ?? []), ...mine] }) : v, said, contradiction: null };
 }
 
+/** What a file is about: true of it once the verifier has hashed its transaction, whatever else is missing (then the verifier gives no action key). */
+export interface FileSubject { tx: string; leg_index: number; chain: string; legs: number }
+export function subjectOfFile(v: ZkevAnswer, raw: Uint8Array): FileSubject | null {
+  const said = /^leg (\d+) of (\d+)$/.exec(v.checks.find((c) => c.id === 'intent' && c.verdict === 'ok')?.detail ?? '');
+  if (!said) return null;
+  const doc = JSON.parse(new TextDecoder().decode(raw)) as { core?: { leg: { txHash: string; chainId: string } }; leg?: { txHash: string; chainId: string } };
+  const ref = (doc.core ?? doc).leg!;
+  return { tx: bare(ref.txHash), leg_index: Number(said[1]), chain: ref.chainId, legs: Number(said[2]) };
+}
+
+/** legs: how many the transaction has, as this evidence proves it. */
+interface Judged { leg: PaymentEvidenceLeg; tx: string | null; legs: number | null }
+
 type EvmRef = NonNullable<TransactionEvidence['evm_legs']>[number];
-async function evmLeg(l: EvmRef, src: PaymentEvidenceSource, o: VerifyPaymentEvidenceOptions, nodes: Map<string, Node>): Promise<[PaymentEvidenceLeg, string | null]> {
-  if (!l.file) return [leg(l, { reason: 'the gateway cannot give the evidence file now: ask again later' }), null];
+async function evmLeg(l: EvmRef, src: PaymentEvidenceSource, o: VerifyPaymentEvidenceOptions, nodes: Map<string, Node>): Promise<Judged> {
+  if (!l.file) return { leg: leg(l, { reason: 'the gateway cannot give the evidence file now: ask again later' }), tx: null, legs: null };
   const raw = await readEvidenceFile(src, l.file.sha256);
   let doc: unknown = null;
   try { doc = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)); } catch { /* the check below refuses it */ }
-  if (!isZkev(doc)) return [leg(l, { state: 'failed', reason: 'the file is no evidence file of a kernel leg' }), null];
+  if (!isZkev(doc)) return { leg: leg(l, { state: 'failed', reason: 'the file is no evidence file of a kernel leg' }), tx: null, legs: null };
 
-  const options: ZkevOptions = { ...(o.trustedBlocks ? { trustedBlocks: o.trustedBlocks } : {}), ...(o.require ? { require: o.require } : {}) };
+  const options: ZkevOptions = { ...(o.trustedBlocks ? { trustedBlocks: o.trustedBlocks } : {}), ...(o.require ? { require: o.require } : {}), ...(o.releaseList !== undefined ? { releaseList: o.releaseList } : {}) };
   const { v, said, contradiction } = await judgeWithNodes(raw, options, (chain) => nodes.get(chain));
-  if (contradiction) return [leg(l, { state: 'failed', reason: contradiction }), v.actionKey ? bare(v.actionKey.txHash) : null];
-
-  const k = v.actionKey;
-  const tx = k ? bare(k.txHash) : null;
-  const about = { account: k?.kernel ?? null, outcome: v.outcome?.status ?? null, target_tx: v.outcome?.transaction ?? null, intent_proven: v.intentProven, basis: 'proof' as const, summary: v.summary };
-  const fail = (reason: string): [PaymentEvidenceLeg, string | null] => [leg(l, { ...about, state: 'failed', outcome: null, target_tx: null, reason }), tx];
+  const is = subjectOfFile(v, raw);
+  const known = { tx: is?.tx ?? null, legs: is?.legs ?? null };
+  const about = { account: v.actionKey?.kernel ?? null, outcome: v.outcome?.status ?? null, target_tx: v.outcome?.transaction ?? null, intent_proven: v.intentProven, basis: 'proof' as const, summary: v.summary };
+  const fail = (reason: string): Judged => ({ leg: leg(l, { ...about, state: 'failed', outcome: null, target_tx: null, reason }), ...known });
+  const open = (reason: string): Judged => ({ leg: leg(l, { ...about, outcome: null, target_tx: null, reason }), ...known });
+  if (contradiction) return fail(contradiction);
   if (v.verdict === 'refused') return fail(`${v.reason}: ${v.detail}`);
-  if (bare(v.evidenceHash) !== bare(l.core_sha256)) return fail('the file proves something else than the core the list names');
-  if (!k || k.chainId !== String(l.chain_id) || k.legIndex !== l.leg_index) return fail(`the file is about leg ${k?.legIndex ?? '?'} on chain ${k?.chainId ?? '?'}, not about this leg`);
-  if (v.verdict !== 'verified') return [leg(l, { ...about, outcome: null, target_tx: null, reason: said ?? `${v.reason}: ${v.detail}` }), tx];
-  if (v.intentProven !== true) return [leg(l, { ...about, reason: 'the outcome holds, but the evidence does not show that the account\'s signers approved this payment' }), tx];
-  return [leg(l, { ...about, state: 'verified', finality_level: v.block.level as 1 | 2 | 3 }), tx];
+  if (v.evidenceHash !== null && bare(v.evidenceHash) !== bare(l.core_sha256)) return fail('the file proves something else than the core the list names');
+  if (is && (is.chain !== String(l.chain_id) || is.leg_index !== l.leg_index)) return fail(`the file is about leg ${is.leg_index} on chain ${is.chain}, not about this leg`);
+  if (v.verdict !== 'verified') return open(said ?? `${v.reason}: ${v.detail}`);
+  if (!is) return open('the file does not show which payment and leg it is about');
+  if (v.intentProven !== true) return open('the outcome holds, but the evidence does not show that the account\'s signers approved this payment');
+  return { leg: leg(l, { ...about, state: 'verified', finality_level: v.block.level as 1 | 2 | 3 }), ...known };
 }
 
-async function midnightLeg(l: TransactionEvidence['legs'][number], src: PaymentEvidenceSource, o: VerifyPaymentEvidenceOptions): Promise<[PaymentEvidenceLeg, string | null]> {
+interface MidnightCore {
+  outcome?: { txHash?: string; network?: unknown; status?: unknown; settlingTx?: string; kernel?: string; kind?: unknown };
+  authorization?: { evidence?: { items?: unknown[] } };
+}
+/** The leg of an entry, and how many there are: its place in the index of the transaction. A kernel is there once (INTENT_WIRE), under its last 20 bytes. */
+function midnightSubject(core: MidnightCore): { leg_index: number; legs: number } | null {
+  const o = core.outcome;
+  const index = core.authorization?.evidence?.items?.[0];
+  if (typeof index !== 'string' || !/^0x([0-9a-f]{2})+$/i.test(index)) return null;
+  const r = readKernelIndex(index);
+  if (!r.ok) return null;
+  const at = r.legs.findIndex((x) => String(x.chainId) === String(o?.network) && bare(x.kernel) === bare(o?.kernel).slice(-40) && Number(x.kind) === Number(o?.kind));
+  return at < 0 ? null : { leg_index: at, legs: r.legs.length };
+}
+
+async function midnightLeg(l: TransactionEvidence['legs'][number], src: PaymentEvidenceSource, o: VerifyPaymentEvidenceOptions, used: Set<string>): Promise<Judged> {
   const get = (sha: string) => readEvidenceFile(src, sha);
   const entry = await get(l.entry.sha256);
-  let core: { actionKey?: { txHash?: string; network?: unknown }; outcome?: { txHash?: string; network?: unknown; status?: unknown; settlingTx?: string; kernel?: string } } = {};
-  try { core = (JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(entry)) as { core?: typeof core }).core ?? {}; } catch { /* the verifier refuses it */ }
-  const tx = HEX64.test(bare(core.outcome?.txHash)) ? bare(core.outcome?.txHash) : null;
+  let core: MidnightCore = {};
+  try { core = (JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(entry)) as { core?: MidnightCore }).core ?? {}; } catch { /* the verifier refuses it */ }
+  const outcome = core.outcome;
+  const tx = HEX64.test(bare(outcome?.txHash)) ? bare(outcome?.txHash) : null;
+  const say = (rest: Partial<PaymentEvidenceLeg>, legs: number | null = null): Judged => ({ leg: leg(l, { basis: 'attestors', ...rest }), tx, legs });
   if (o.midnightRelease === undefined) {
-    return [leg(l, { basis: 'attestors', reason: `name the attestors' release you trust: the gateway checked this leg against ${l.release.sha256}, compare it with the release notes` }), tx];
+    return say({ reason: `name the attestors' release you trust: the gateway checked this leg against ${l.release.sha256}, compare it with the release notes` });
   }
   const release = await get(l.release.sha256);
   const bundles = await Promise.all(l.bundles.map((b) => get(b.sha256)));
   const pinned = named(bare(o.midnightRelease));
   const v = verifyMidnightEntry(entry, release, { releaseSha256: Uint8Array.from(pinned.match(/../g)!, (h) => parseInt(h, 16)), bundles });
-  const outcome = core.outcome;
-  const about = { basis: 'attestors' as const, account: outcome?.kernel ?? null, intent_proven: v.authorization.result === 'verified' ? true : v.authorization.result === 'refused' ? false : null };
+  const about = { account: outcome?.kernel ?? null, intent_proven: v.authorization.result === 'verified' ? true : v.authorization.result === 'refused' ? false : null };
   for (const [part, x] of [['approval', v.authorization], ['outcome', v.execution]] as const) {
-    if (x.result === 'refused') return [leg(l, { ...about, state: 'failed', reason: `${part} ${x.reason}: ${x.detail}` }), tx];
+    if (x.result === 'refused') return say({ ...about, state: 'failed', reason: `${part} ${x.reason}: ${x.detail}` });
   }
-  if (String(outcome?.network) !== String(l.chain_id)) return [leg(l, { ...about, state: 'failed', reason: `the entry is about network ${String(outcome?.network)}, not about this leg` }), tx];
+  if (String(outcome?.network) !== String(l.chain_id)) return say({ ...about, state: 'failed', reason: `the entry is about network ${String(outcome?.network)}, not about this leg` });
+  const is = midnightSubject(core);
+  if (is?.leg_index !== l.leg_index) return say({ ...about, state: 'failed', reason: `the entry is about leg ${is?.leg_index ?? '?'}, not about this leg` });
+  const key = `${tx} ${is.leg_index}`;
+  if (used.has(key)) return say({ ...about, state: 'failed', reason: `an entry for leg ${is.leg_index} was counted already, and a leg counts once` });
+  used.add(key);
   const ran = outcome?.status === 1 ? 'executed' as const : 'not_executed' as const;   // 1 is settled; the verifier takes only 1 to 4, and 2 to 4 are the ways to expire
   const summary = [`${v.execution.power} attestors signed that it ${ran === 'executed' ? 'ran' : 'did not run, and no longer can'} (${v.execution.threshold} are needed). That is their word, not a proof of the Midnight block.`];
-  if (v.authorization.result !== 'verified') return [leg(l, { ...about, summary, reason: `the approval is not shown: ${v.authorization.missing} missing` }), tx];
-  return [leg(l, { ...about, summary, state: 'verified', outcome: ran, target_tx: ran === 'executed' ? outcome?.settlingTx ?? null : null }), tx];
+  // Until the approval is proven the items, and with them the number of legs, are only what the entry says.
+  if (v.authorization.result !== 'verified') return say({ ...about, summary, reason: `the approval is not shown: ${v.authorization.missing} missing` });
+  return say({ ...about, summary, state: 'verified', outcome: ran, target_tx: ran === 'executed' ? outcome?.settlingTx ?? null : null }, is.legs);
 }
+
+const listed = (n: readonly number[]): string => (n.length === 1 ? `Leg ${n[0]}` : `Legs ${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`);
 
 /** Checks every leg that has evidence. It throws when a node you named cannot answer or a file is not what its name says; a verdict is never made of that. */
 export async function verifyPaymentEvidence(src: PaymentEvidenceSource, options: VerifyPaymentEvidenceOptions = {}): Promise<PaymentEvidenceVerdict> {
-  const evm = src.evidence.evm_legs ?? [];
+  const evidence = readEvidenceList(src.evidence);
+  const hashOf = (text: string | null | undefined, whose: string): string | null => {
+    if (text === null || text === undefined) return null;
+    return transactionHashOf(text) ?? (() => { throw new CertenError(`certen: ${whose} is no Accumulate transaction hash (64 hex digits)`, 0, 'INVALID_ARGUMENT'); })();
+  };
+  const asked = hashOf(src.txHash, 'the transaction asked about');
+  const stated = hashOf(src.statedTxHash, 'the transaction that the gateway states');
+  const evm = evidence.evm_legs ?? [];
   const nodes = await nodesOf(options);
   const idle = [...nodes.keys()].filter((chain) => !evm.some((l) => String(l.chain_id) === chain));
-  const done: [PaymentEvidenceLeg, string | null][] = [];
+  const done: Judged[] = [];
   for (const l of evm) done.push(await evmLeg(l, src, options, nodes));
-  for (const l of src.evidence.legs) done.push(await midnightLeg(l, src, options));
+  const used = new Set<string>();
+  for (const l of evidence.legs) done.push(await midnightLeg(l, src, options, used));
 
-  // All legs are of one transaction: the one the caller named, or the one that they all name.
-  const known = src.txHash ? bare(src.txHash) : null;
-  const tx = known ?? done.find(([, t]) => t)?.[1] ?? null;
-  const legs = done.map(([l, t]) => (t !== null && t !== tx ? { ...l, state: 'failed' as const, outcome: null, target_tx: null, finality_level: null, reason: `the evidence is about transaction ${t}, not about ${tx}` } : l))
+  // All legs are of one transaction: the one the caller asked about, else the one the gateway states, else the one that they all name.
+  const named = done.find((d) => d.tx)?.tx ?? null;
+  const tx = asked ?? stated ?? named;
+  const legs = done.map(({ leg: l, tx: t }) => (t !== null && t !== tx ? { ...l, state: 'failed' as const, outcome: null, target_tx: null, finality_level: null, reason: `the evidence is about transaction ${t}, not about ${tx}` } : l))
     .sort((a, b) => a.leg_index - b.leg_index);
+  // How many legs there are is what the transaction itself says, never what the gateway says.
+  const count = done.find((d) => d.legs !== null && d.tx === tx)?.legs ?? null;
+  const says = src.statedLegCount ?? null;
+  const missing = Array.from({ length: count ?? 0 }, (_, i) => i).filter((i) => !legs.some((l) => l.leg_index === i));
   const twice = new Set(legs.map((l) => l.leg_index)).size !== legs.length;
   const notes: string[] = twice ? ['The list names one leg more than once.'] : [];
   if (idle.length > 0) notes.push(`Your node of chain ${idle.join(', ')} was not asked: no leg with evidence is there.`);
-  const count = src.legCount ?? null;
-  if (count === null) notes.push('Only the legs listed here were checked. Whether the payment has further legs is not shown.');
-  else if (legs.length < count) notes.push(`${count - legs.length} of the ${count} legs have no evidence yet.`);
-  if (known === null && tx) notes.push(`That this is the payment you mean is yours to compare: Accumulate transaction ${tx}.`);
+  if (count === null) notes.push(`Only the legs listed here were checked. Whether the payment has further legs is not shown${says === null ? '' : `; the gateway says it has ${says}`}.`);
+  if (missing.length > 0) notes.push(`${listed(missing)} of the ${count} legs ${missing.length === 1 ? 'has' : 'have'} no evidence here: there is none yet, or this gateway does not list it.`);
+  if (count !== null && says !== null && says !== count) notes.push(`The gateway says that the payment has ${says} leg${says === 1 ? '' : 's'}; its transaction has ${count}. Only the transaction counts.`);
+  if (asked === null && named !== null) notes.push(`What was checked is Accumulate transaction ${named}, the one that the evidence is about. That this is the payment you mean is yours to compare.`);
+  else if (asked === null && stated !== null) notes.push(`The gateway says that this is Accumulate transaction ${stated}. No evidence here shows it.`);
   if (legs.some((l) => l.outcome === 'not_executed')) notes.push('A leg is proven NOT to have run: no value moved on that chain.');
   for (const l of evm) {
     const mine = legs.find((x) => x.leg_index === l.leg_index)?.finality_level ?? null;
     if (l.finality_level && mine !== null && l.finality_level > mine) notes.push(`The gateway says finality level ${l.finality_level} for leg ${l.leg_index}; its file proves level ${mine} here. Only what was proven here counts.`);
   }
-  const whole = legs.every((l) => l.state === 'verified') && !twice && (count === null || legs.length === count);
+  const whole = legs.every((l) => l.state === 'verified') && !twice && count !== null && missing.length === 0 && (says === null || says === count);
   return {
     overall: legs.length === 0 ? 'no_evidence' : legs.some((l) => l.state === 'failed') ? 'failed' : whole ? 'verified' : 'partial',
-    tx_hash: tx, leg_count: count, legs, notes,
+    tx_hash: asked ?? named, leg_count: count, legs, notes,
   };
 }

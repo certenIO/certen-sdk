@@ -267,6 +267,8 @@ describe('next-step: the drift gate', () => {
       'KERNEL_CONTROL_BOOK_DIFFERS', 'KERNEL_SPONSOR_KEY', 'KERNEL_SPONSOR_KEYS_UNKNOWN', 'KERNEL_SETUP_WAITING',
       // The SDK's refusal of `kernel own-authority` (kernel/own-authority.ts).
       'KERNEL_AUTHORITY_SIGNERS_MISSING',
+      // The SDK's refusal to sign what differs from what was shown (kernel/signing-plan.ts), and its refusals about evidence files (payment-evidence.ts).
+      'KERNEL_PLAN_CHANGED', 'EVIDENCE_LIST_UNREADABLE', 'EVIDENCE_FILE_TOO_LARGE', 'EVIDENCE_SHARE_SCOPE_MISSING',
     ]);
     const stale = [...explicit].filter((c) => !raised.has(c) && !elsewhere.has(c)).sort();
     expect(stale, `no longer raised anywhere; delete from STEPS:\n  ${stale.join('\n  ')}`).toEqual([]);

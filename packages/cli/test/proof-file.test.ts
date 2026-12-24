@@ -61,8 +61,9 @@ describe('the evidence file of a kernel payment', () => {
     expect(bare).toEqual(twin);
     if (code !== 1) expect(at.out).toContain('Not shown: who approved.');
     const [mine, its] = await Promise.all([certen(file, ...more, '--json'), run(TWIN, [file, ...more, '--json'])]);
-    const { file_sha256, ...data } = (JSON.parse(mine.out) as { data: Record<string, unknown> }).data;
+    const { file_sha256, about, ...data } = (JSON.parse(mine.out) as { data: Record<string, unknown> }).data;
     expect(file_sha256).toMatch(/^[0-9a-f]{64}$/);
+    if (file === FILE) expect(about).toEqual({ tx: TX, leg_index: 0, chain: '84532', legs: 4 });
     const same = JSON.parse(its.out) as Record<string, unknown>;
     // of a file that is not JSON certen-verify says no more than this
     if (file === 'short.json') expect(data).toMatchObject(same);
@@ -73,6 +74,7 @@ describe('the evidence file of a kernel payment', () => {
 
   it('is refused for another payment than the one asked for, and verified for that one', async () => {
     const [right, wrong] = await Promise.all([certen(FILE, ...trust, '--payment', TX), certen(FILE, ...trust, '--payment', 'ab'.repeat(32))]);
+    expect((await certen(FILE, ...trust, '--payment', `acc://${TX}@harbor.acme/kernel`)).code).toBe(0);
     expect([right.code, right.out.split('\n')[0]]).toEqual([0, 'VERIFIED']);
     expect([wrong.code, wrong.out.trim()]).toEqual([1, `REFUSED\n  Refused: other_payment. The file is about Accumulate transaction ${TX}, not about ${'ab'.repeat(32)}.`]);
     expect(asked).toEqual([]);
