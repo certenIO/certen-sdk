@@ -171,6 +171,16 @@ describe('certen kernel create and separate-control', () => {
     expect(e.details.plan.accounts.length).toBeGreaterThan(0);
     for (const w of [...words.filter((x) => x !== 'Sign this'), 'This will be signed for acc://harbor.acme', 'Who holds each account afterwards:', key.me!]) expect(r.stderr).toContain(w);
   }, 120_000);
+  it('register shows the text it will sign, and signs it only with --yes', async () => {
+    const { world: g, home } = await start();
+    g.kernels.push({ chain: 'base-sepolia', chain_id: 84532, state: 'deployed', address: AT });
+    const register = ['--json', 'kernel', 'register', '--chain', 'base-sepolia', '--kernel', AT, '--key-page', `${ADI}/book/1`, '--sign-with', 'me'];
+    const r = await certen(register, { home, apiUrl: g.url, env });
+    expect([r.code, envelope(r).error!.code, g.log]).toEqual([2, 'CONFIRMATION_REQUIRED', []]);
+    expect([r.stderr, envelope(r).error!.details.text]).toEqual([expect.stringContaining('CERTEN: pay for this kernel account'), expect.stringContaining(`kernel: ${AT}`)]);
+    expect((await certen([...register, '--yes'], { home, apiUrl: g.url, env })).code).toBe(0);
+    expect(g.log).toEqual(['register']);
+  }, 60_000);
   it('without control keys: stops by name, says why there are two books, and signs nothing', async () => {
     const { world: g, run } = await start();
     const r = await run(create);
