@@ -120,6 +120,19 @@ bundle is never read as a verdict (it comes back as `bundleStatements`), and nei
 proof v2 document for a proof, `proof.portable()` throws `PROOF_V2_EVIDENCE_NOT_SERVED` and `loadProofEvidence` reports it as `notServed`: the result is
 `no_evidence`, never a pass.
 
+### An evidence file of a kernel payment
+
+```ts
+import { verifyEvidenceFile } from '@certen.io/sdk/verify';
+const v = await verifyEvidenceFile(bytes, { payment: txHash, trustedBlocks });   // the file from the web app, a share link or the gateway, as it is
+v.verdict;       // 'verified' | 'refused' | 'unverifiable'
+v.intentProven;  // `verified` is about what happened on the chain: this says whether the intent is proven as well
+v.summary;       // sentences: what is proven, what is not shown, what is still trusted
+```
+
+It is the answer of `verifyZkevFile`, offline. `payment` refuses a file about another transaction. A file of another kind throws `EVIDENCE_FILE_UNKNOWN`, and a proof
+of before the kernels `NOT_A_KERNEL_PAYMENT`: that one goes to `verifyEvidence`.
+
 ### The receipt
 
 `buildReceipt` is the whole answer to "what happened": it reads the intent, verifies its proof **here**, optionally reads the recipient's balance from **a node of yours**, and assembles one record

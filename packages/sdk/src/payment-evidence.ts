@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { isZkev, verifyMidnightEntry, verifyZkevFile, type ZkevOptions } from '@certen.io/proof-verify';
+import { isZkev, verifyMidnightEntry, verifyZkevFile, type ZkevAnswer, type ZkevOptions } from '@certen.io/proof-verify';
 import type { CertenClient } from './client.js';
 import { CertenError } from './errors.js';
 import { checkEvmRpcEndpoint, evmRpcCall, readEvmBlockHeader, readEvmChainId, type EvmRpcOptions } from './evm-rpc.js';
@@ -130,8 +130,8 @@ export function sharedEvidenceOf(link: string, shared: { evidence?: TransactionE
   };
 }
 
-interface Node { options: EvmRpcOptions; host: string; finalized: bigint | null }
-async function nodesOf(o: VerifyPaymentEvidenceOptions): Promise<Map<string, Node>> {
+export interface Node { options: EvmRpcOptions; host: string; finalized: bigint | null }
+export async function nodesOf(o: Pick<VerifyPaymentEvidenceOptions, 'rpc' | 'fetch' | 'timeoutMs'>): Promise<Map<string, Node>> {
   const out = new Map<string, Node>();
   for (const rpc of o.rpc ?? []) {
     const options: EvmRpcOptions = { rpc, fetch: o.fetch, timeoutMs: o.timeoutMs };
@@ -148,6 +148,28 @@ const leg = (at: { leg_index: number; chain_id: number }, rest: Partial<PaymentE
   leg_index: at.leg_index, chain_id: at.chain_id, state: 'not_established', outcome: null, target_tx: null, account: null, intent_proven: null, basis: null, reason: null, summary: [], ...rest,
 });
 
+/**
+ * The verdict on a file, where a block that it does not prove final is asked of your node. `said`: why the node could not vouch for one. `contradiction`: the
+ * node has another block in its place.
+ */
+export async function judgeWithNodes(raw: Uint8Array, options: ZkevOptions, nodeOf: (chain: string) => Node | undefined): Promise<{ v: ZkevAnswer; said: string | null; contradiction: string | null }> {
+  const v = await verifyZkevFile(raw, options);
+  const chain = v.actionKey?.chainId;
+  const node = chain === undefined ? undefined : nodeOf(chain);
+  const open = v.verdict === 'refused' ? [] : v.blocks.filter((b) => b.basis === 'none');
+  let said: string | null = null;
+  if (!node || chain === undefined) return { v, said, contradiction: null };
+  const mine: { chainId: string; hash: `0x${string}` }[] = [];
+  for (const b of open) {
+    if (node.finalized === null || BigInt(b.number) > node.finalized) { said = `your node at ${node.host} does not have block ${b.number} as final yet`; continue; }
+    const h = await readEvmBlockHeader(node.options, Number(b.number));
+    if (!h?.hash) throw new CertenError(`certen: the node at ${node.host} has no block ${b.number} (it may be pruned or lagging), so nothing could be compared with the evidence.`, 0, 'EVM_RPC_NO_BLOCK', { details: { host: node.host, block: b.number } });
+    if (bare(h.hash) !== bare(b.hash)) return { v, said, contradiction: `your node at ${node.host} has another block ${b.number} than the evidence` };
+    mine.push({ chainId: chain, hash: b.hash as `0x${string}` });
+  }
+  return { v: mine.length > 0 ? await verifyZkevFile(raw, { ...options, trustedBlocks: [...(options.trustedBlocks ?? []), ...mine] }) : v, said, contradiction: null };
+}
+
 type EvmRef = NonNullable<TransactionEvidence['evm_legs']>[number];
 async function evmLeg(l: EvmRef, src: PaymentEvidenceSource, o: VerifyPaymentEvidenceOptions, nodes: Map<string, Node>): Promise<[PaymentEvidenceLeg, string | null]> {
   if (!l.file) return [leg(l, { reason: 'the gateway cannot give the evidence file now: ask again later' }), null];
@@ -157,21 +179,8 @@ async function evmLeg(l: EvmRef, src: PaymentEvidenceSource, o: VerifyPaymentEvi
   if (!isZkev(doc)) return [leg(l, { state: 'failed', reason: 'the file is no evidence file of a kernel leg' }), null];
 
   const options: ZkevOptions = { ...(o.trustedBlocks ? { trustedBlocks: o.trustedBlocks } : {}), ...(o.require ? { require: o.require } : {}) };
-  let v = await verifyZkevFile(raw, options);
-  const node = nodes.get(String(l.chain_id));
-  const open = v.verdict === 'refused' ? [] : v.blocks.filter((b) => b.basis === 'none');
-  let said: string | null = null;
-  if (node && open.length > 0) {
-    const mine: { chainId: string; hash: `0x${string}` }[] = [];
-    for (const b of open) {
-      if (node.finalized === null || BigInt(b.number) > node.finalized) { said = `your node at ${node.host} does not have block ${b.number} as final yet`; continue; }
-      const h = await readEvmBlockHeader(node.options, Number(b.number));
-      if (!h?.hash) throw new CertenError(`certen: the node at ${node.host} has no block ${b.number} (it may be pruned or lagging), so nothing could be compared with the evidence.`, 0, 'EVM_RPC_NO_BLOCK', { details: { host: node.host, block: b.number } });
-      if (bare(h.hash) !== bare(b.hash)) return [leg(l, { state: 'failed', reason: `your node at ${node.host} has another block ${b.number} than the evidence` }), v.actionKey ? bare(v.actionKey.txHash) : null];
-      mine.push({ chainId: String(l.chain_id), hash: b.hash as `0x${string}` });
-    }
-    if (mine.length > 0) v = await verifyZkevFile(raw, { ...options, trustedBlocks: [...(o.trustedBlocks ?? []), ...mine] });
-  }
+  const { v, said, contradiction } = await judgeWithNodes(raw, options, (chain) => nodes.get(chain));
+  if (contradiction) return [leg(l, { state: 'failed', reason: contradiction }), v.actionKey ? bare(v.actionKey.txHash) : null];
 
   const k = v.actionKey;
   const tx = k ? bare(k.txHash) : null;
