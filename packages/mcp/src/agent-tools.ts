@@ -112,7 +112,8 @@ export async function runKernelSetupPlan(client: CertenClient, args: Record<stri
   });
   return {
     identity: plan.identity, account: plan.account, control: plan.control, state: plan.steps.length === 0 ? 'done' : 'to_do',
-    steps: plan.steps.map((s) => ({ operations: s.operations, signed_by: s.signedBy })),
+    steps: plan.steps.map((s) => ({ operations: s.operations, signed_by: s.signedBy, ...(s.pending ? { pending: s.pending } : {}), ...(s.waitsFor ? { waits_for: s.waitsFor } : {}) })),
+    sponsor_keys_from: plan.sponsorKeysFrom,
     node: plan.node,
     accounts: plan.accounts.map((a) => ({ url: a.url, holders: a.holders.map((h) => ({ book: h.book, direct: h.direct, pages: h.pages.map((p) => ({ url: p.url, need: p.need, key_hashes: p.keyHashes, delegates: p.delegates })) })) })),
     how: plan.steps.length === 0

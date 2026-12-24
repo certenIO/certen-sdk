@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { kernelSeparationPlan, kernelSetupPlan, openKernelAccounts, separateKernelControl, setupKernelAccounts, warmUpKernelAccounts, type CertenClient, type KernelSigningPlan } from '../src/index.js';
-import { ADI, World, c1, c2, c3, hashOf, payer } from './helpers/kernel-world.js';
+import { ADI, World, c1, c2, c3, hashOf, payer, seed } from './helpers/kernel-world.js';
 
 /** Every kernel tool that signs shows first what it will sign and who holds the accounts afterwards, from a node that the gateway did not name. */
 let world: World;
@@ -51,10 +51,73 @@ describe('the plan before the first signature', () => {
     expect(world.ran).toHaveLength(seen[0]!.steps.length);
     expect((await kernelSeparationPlan(client, base)).steps).toEqual([]);
   });
+  it('names the book that will hold each account, the key of a registration that is left alone, and who named the sponsor\'s keys', async () => {
+    await start();
+    const plan = await kernelSetupPlan(client, base, 'accounts');
+    expect(plan.steps.map((s) => s.operations[0]).filter((o: any) => o.type === 'create_data_account')).toEqual([
+      { type: 'create_data_account', account_url: `${ADI}/kernel`, authority_url: `${ADI}/book` }, { type: 'create_data_account', account_url: `${ADI}/control`, authority_url: `${ADI}/control-book` }]);
+    expect(plan.sponsorKeysFrom).toBe('gateway');
+    expect((await kernelSetupPlan(client, { ...base, sponsorKeyHashes: ['5b'.repeat(32)] }, 'accounts')).sponsorKeysFrom).toBe('caller');
+    const open = { identityId: 'i1', chains: ['base-sepolia'], signer: payer, controlKeys: base.controlKeys, controlThreshold: 2, controlSigners: [c1, c2], pollMs: 1 };
+    await openKernelAccounts(client, { ...open, register: false });
+    const seen: KernelSigningPlan[] = [];
+    await expect(openKernelAccounts(client, { ...open, beforeSign: no(seen) })).rejects.toMatchObject({ code: 'SIGNING_DECLINED' });
+    expect(seen[0]).toMatchObject({ steps: [], registers: ['base-sepolia'], keys: [{ page: base.page, publicKeys: [payer.publicKey] }] });
+  });
   it('a book that changed after it was shown is not signed for', async () => {
     await start(); world.oneBook();
     const swap = () => { world.book(`${ADI}/book`, 1, payer.publicKey, '5a'.repeat(32)); world.accounts[`${ADI}/kernel`].authorities = []; return true; };
     await expect(setupKernelAccounts(client, { ...base, beforeSign: swap })).rejects.toBeTruthy();
     expect(world.signatures).toBe(0);
+  });
+});
+
+describe('an identity with a second book, whose holder signs elsewhere', () => {
+  const BANK = 'acc://bank.acme/policy';
+  const banker = seed(0x31);
+  const second = async () => { await start(); world.book(BANK, 1, banker.publicKey); world.accounts[ADI].authorities.push({ url: BANK }); };
+  const waitingNow = () => [...world.pending].map(([hash]) => hash);
+  /** The other holder signs all that waits, with a tool of his own. */
+  const theySign = async () => {
+    for (const hash of waitingNow()) {
+      const q = await client.sign.create({ type: 'pending_tx', targetId: hash, identity: ADI, signerUrl: `${BANK}/1`, publicKey: banker.publicKey, vote: 'approve' });
+      await client.sign.submitSignature(q.sign_request_id, { signature: await banker.sign((q.signing_data as any).data_for_signature), publicKey: banker.publicKey });
+    }
+  };
+  const runs = async (call: () => Promise<unknown>) => {
+    for (let n = 0; n < 12; n++) {
+      let e: any;
+      try { return await call(); } catch (x) { e = x; }
+      expect(e).toMatchObject({ code: 'KERNEL_SETUP_WAITING', message: expect.stringContaining('The same call goes on from here.') });
+      const [hashes, signed] = [waitingNow(), world.signatures];
+      expect(hashes).toHaveLength(1);
+      await expect(call()).rejects.toMatchObject({ code: 'KERNEL_SETUP_WAITING', details: { transaction: expect.stringContaining(hashes[0]!) } });
+      expect([waitingNow(), world.signatures]).toEqual([hashes, signed]);
+      await theySign();
+    }
+    throw new Error('it never ends');
+  };
+  it('the plan says who has to sign too and what waits; run again it makes nothing twice, and goes on to its end', async () => {
+    await second();
+    const open = (o: object = {}) => openKernelAccounts(client, { identityId: 'i1', chains: ['base-sepolia'], signer: payer, controlKeys: base.controlKeys, controlThreshold: 2, controlSigners: [c1, c2], pollMs: 1, timeoutMs: 700, ...o });
+    const before = await kernelSetupPlan(client, base, 'accounts');
+    expect(before.steps.map((s) => [s.signedBy, s.waitsFor, s.pending])).toEqual([
+      [[base.page], [BANK], undefined], [[`${ADI}/control-book/1`], undefined, undefined], [[base.page], [BANK], undefined], [[base.page, `${ADI}/control-book/1`], [BANK], undefined]]);
+    expect(before.waitsFor).toEqual([BANK]);
+    await expect(open()).rejects.toMatchObject({ code: 'KERNEL_SETUP_WAITING' });
+    const [hash] = waitingNow();
+    expect((await kernelSetupPlan(client, base, 'accounts')).steps[0]).toMatchObject({ signedBy: [], pending: hash, waitsFor: [BANK] });
+    expect(await runs(() => open())).toMatchObject([{ state: 'deployed', registered: true }]);
+    expect(world.log).toEqual(['createKeyBook control-book', 'updateKeyPage control-book/1', 'createDataAccount kernel', 'createDataAccount control', 'writeData kernel', 'writeData control', 'order base-sepolia', 'register']);
+  }, 60_000);
+  it('the same for a control account that gets its own book', async () => {
+    await second(); world.oneBook();
+    expect(await runs(() => separateKernelControl(client, { ...base, timeoutMs: 700, beforeSign: () => true }))).toMatchObject({ state: 'separated' });
+    expect(world.log).toEqual(['createKeyBook control-book', 'updateKeyPage control-book/1', 'updateAccountAuth control', 'updateAccountAuth control']);
+  }, 60_000);
+  it('a page that needs a further key which was not given: that book is named too', async () => {
+    await start(); world.book(`${ADI}/book`, 2, payer.publicKey, banker.publicKey);
+    expect((await kernelSetupPlan(client, base, 'accounts')).steps[0]).toMatchObject({ signedBy: [base.page], waitsFor: [`${ADI}/book`] });
+    expect((await kernelSetupPlan(client, { ...base, moreSigners: [banker] }, 'accounts')).waitsFor).toBeUndefined();
   });
 });

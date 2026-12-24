@@ -7,7 +7,7 @@ import http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { AT, World } from '../../sdk/test/helpers/kernel-world.js';
+import { AT, World, hashOf } from '../../sdk/test/helpers/kernel-world.js';
 import { certen, envelope, newHome, readKeyFile } from './helpers/run-cli.js';
 
 const SEPOLIA = 11155111;
@@ -170,6 +170,32 @@ describe('certen kernel create and separate-control', () => {
     expect(e.details.plan).toMatchObject({ identity: ADI, node: new URL(g.url).host, keys: expect.arrayContaining([{ page: `${ADI}/book/1`, publicKeys: [key.me] }]) });
     expect(e.details.plan.accounts.length).toBeGreaterThan(0);
     for (const w of [...words.filter((x) => x !== 'Sign this'), 'This will be signed for acc://harbor.acme', 'Who holds each account afterwards:', key.me!]) expect(r.stderr).toContain(w);
+  }, 120_000);
+  it('the whole text of what is shown, word for word: who will hold each account, and what waits for another book', async () => {
+    const { world: g, look, key, run } = await start('c1', 'c2');
+    g.book('acc://bank.acme/policy', 1, '31'.repeat(32));
+    g.accounts[ADI].authorities.push({ url: 'acc://bank.acme/policy' });
+    const [me, h1, h2] = [key.me!, key.c1!, key.c2!].map(hashOf);
+    const shown = async () => (await look([...create, ...control])).stderr.split('\n').map((l) => l.slice(2)).filter((l) => l.trim() !== '');
+    const text = (first: string[], keys: string[]) => [
+      `This will be signed for ${ADI} (read from the Accumulate node ${new URL(g.url).host}):`,
+      `  1. create the key book ${ADI}/control-book, its first key ${h1}`, ...first, '     runs only after the holders of acc://bank.acme/policy have signed it too',
+      `  2. add the key ${h2}`, `     signed by ${ADI}/control-book/1`,
+      `  3. create the data account ${ADI}/kernel, held by ${ADI}/book`, `     signed by ${ADI}/book/1`, '     runs only after the holders of acc://bank.acme/policy have signed it too',
+      `  4. create the data account ${ADI}/control, held by ${ADI}/control-book`, `     signed by ${ADI}/book/1 and ${ADI}/control-book/1`, '     runs only after the holders of acc://bank.acme/policy have signed it too',
+      `  5. write the first entry of ${ADI}/kernel`, `     signed by ${ADI}/book/1`,
+      `  6. write the first entry of ${ADI}/control`, `     signed by ${ADI}/control-book/1`,
+      'With these keys:', ...keys,
+      'Who holds each account afterwards:',
+      `  ${ADI}/kernel`, `    ${ADI}/book`, `      page 1, 1 of 1 must sign: key hash ${me}`,
+      `  ${ADI}/control`, `    ${ADI}/control-book`, `      page 1, 1 of 2 must sign: key hash ${h1}, key hash ${h2}`,
+      "None of these keys is one of CERTEN's sponsor, by the list that the gateway gives.",
+    ];
+    const keys = [`  ${ADI}/book/1: ${key.me}`, `  ${ADI}/control-book/1: ${key.c1}`];
+    expect((await shown()).slice(0, 27)).toEqual(text([`     signed by ${ADI}/book/1`], keys));
+    expect(envelope(await run([...create, ...control, '--timeout', '0.02'])).error!.code).toBe('KERNEL_SETUP_WAITING');
+    const [hash] = [...g.pending.keys()];
+    expect((await shown()).slice(0, 28)).toEqual(text(['     nothing more to sign here', `     on Accumulate already, in transaction ${hash}: no second one is made`], keys));
   }, 120_000);
   it('register shows the text it will sign, and signs it only with --yes', async () => {
     const { world: g, home } = await start();

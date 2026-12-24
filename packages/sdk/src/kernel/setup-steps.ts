@@ -6,7 +6,8 @@ import type { CertenClient } from '../client.js';
 import { CertenError } from '../errors.js';
 import { checkGovernanceSigning, type ExpectedOperation } from '../signing-check.js';
 import { kernelFail } from './wire.js';
-import { KERNEL_SETUP_WAITING, type KernelSigner } from './control.js';
+import { KERNEL_SETUP_WAITING, keyHashOf, type KernelSigner } from './control.js';
+import { furthest, pageOf, type AccumulateNode, type PendingTransaction } from './node.js';
 
 export interface Party { page: string; signers: readonly KernelSigner[] }
 export interface Run {
@@ -16,6 +17,8 @@ export interface Run {
   poll: number;
   until: number;
   step: (text: string) => void;
+  /** Says what waits on Accumulate already, so that a step that was made before is signed and not made again. Without it every step is made. */
+  node?: AccumulateNode;
 }
 export interface Step {
   /** Sent to the gateway, and what the transaction it returns must be. */
@@ -38,7 +41,112 @@ const hashIn = (tx: unknown): string | undefined => /[0-9a-f]{64}/i.exec(String(
 /** What the gateway answers while a transaction that was just sent is not to be seen yet, or its account is busy. */
 const notYet = (e: unknown): boolean => e instanceof CertenError && (e.status >= 500 || e.status === 404 || e.code === 'ACCOUNT_BUSY');
 
+const plain = (u: unknown): string => String(u ?? '').toLowerCase().replace(/\/+$/, '');
+export const bookOf = (page: string): string => page.slice(0, page.lastIndexOf('/'));
+
+/** What a transaction does, one line for each change; null when it does something else, or something more. */
+function linesOf({ type, ...rest }: Record<string, unknown>): string[] | null {
+  const only = (...names: string[]): boolean => Object.keys(rest).every((k) => names.includes(k));
+  const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v : []);
+  const books = list(rest.authorities).map(plain);
+  const entry = (rest.entry ?? {}) as { type?: unknown; data?: unknown };
+  if (type === 'createKeyBook') return only('url', 'publicKeyHash', 'authorities') && books.length === 0 ? [`book ${plain(rest.url)} ${plain(rest.publicKeyHash)}`] : null;
+  if (type === 'createDataAccount') return only('url', 'authorities') ? [`account ${plain(rest.url)} ${books.join(' ')}`] : null;
+  if (type === 'writeData') return only('entry') && entry.type === 'doubleHash' ? [`write ${list(entry.data).map(plain).join(' ')}`] : null;
+  if (type === 'updateAccountAuth') return list(rest.operations).map((o) => `${String(o.type)} ${plain(o.authority)}`);
+  if (type === 'updateKeyPage') return list(rest.operation).map((o) => `${String(o.type)} ${o.type === 'setThreshold' ? Number(o.threshold) : plain((o.entry as { keyHash?: unknown } | undefined)?.keyHash)}`);
+  return null;
+}
+function lineFor(o: ExpectedOperation): string {
+  switch (o.type) {
+    case 'create_key_book': return `book ${plain(o.book_url)} ${plain(o.public_key_hash)}`;
+    case 'create_data_account': return `account ${plain(o.account_url)} ${o.authorities.map(plain).join(' ')}`;
+    case 'write_data': return `write ${o.entries.map(plain).join(' ')}`;
+    case 'add_authority': return `addAuthority ${plain(o.authority_url)}`;
+    case 'remove_authority': return `removeAuthority ${plain(o.authority_url)}`;
+    case 'add_key': return `add ${plain(o.public_key_hash)}`;
+    case 'remove_key': return `remove ${plain(o.public_key_hash)}`;
+    case 'set_threshold': return `setThreshold ${Number(o.threshold)}`;
+    default: return `? ${o.type}`;
+  }
+}
+
+/** Of what waits on an account, the transaction that does exactly this step. The authorities that the gateway may name again, so that they stay, may come before it. */
+export function waitingAs(all: readonly PendingTransaction[], s: Pick<Step, 'principal' | 'expected' | 'kept'>): PendingTransaction | undefined {
+  const want = s.expected.map(lineFor);
+  const kept = (s.kept ?? []).map((b) => `addAuthority ${plain(b)}`);
+  return furthest(all.filter((t) => {
+    const has = t.principal === plain(s.principal) ? linesOf(t.body) : null;
+    if (!has || has.length < want.length) return false;
+    const ahead = has.length - want.length;
+    return has.slice(0, ahead).every((l) => kept.includes(l)) && want.every((l, i) => has[ahead + i] === l);
+  }));
+}
+
+/** Which of these keys a waiting transaction still lacks: none of a book that has voted, none that has signed, and no more than the page needs. */
+async function lacks(node: AccumulateNode, open: PendingTransaction, parties: readonly Party[]): Promise<Party[]> {
+  const out: Party[] = [];
+  for (const p of parties) {
+    const a = open.voted.has(bookOf(p.page)) ? null : await node.account(p.page);
+    if (!a) continue;
+    const page = pageOf(p.page, a);
+    const has = page.keys.filter((k) => open.signed.get(p.page)?.has(k));
+    // Of a page whose key CERTEN keeps, the caller's key is not one: the gateway signed for it when it made the transaction.
+    const signers = p.signers.filter((k) => page.keys.includes(keyHashOf(k.publicKey)) && !has.includes(keyHashOf(k.publicKey)));
+    out.push({ page: p.page, signers: signers.slice(0, Math.max(0, page.need - has.length)) });
+  }
+  return out;
+}
+
+export interface ShownStep {
+  operations: object[];
+  /** The key pages that sign it here. */
+  signedBy: string[];
+  /** It waits on Accumulate already, in this transaction: that one is signed, and no second one is made. */
+  pending?: string;
+  /** Key books whose holders have to sign it elsewhere before it runs. */
+  waitsFor?: string[];
+}
+/** Who can sign as this page. Without `signers` it is only known that the page signs. `kept`: a page whose key CERTEN may keep. `planned`: its keys are still to be put on it. */
+export interface ShownParty { page: string; signers?: readonly KernelSigner[]; kept?: boolean; planned?: boolean }
+
+/** How a step will go: what waits already, which pages and keys sign here, and which of the books that Accumulate asks (`needs`) have to sign elsewhere. */
+export async function showStep(node: AccumulateNode, s: Pick<Step, 'principal' | 'operations' | 'expected' | 'kept'>, by: readonly ShownParty[], needs: readonly string[]): Promise<{ shown: ShownStep; keys: Party[] }> {
+  const open = waitingAs(await node.pending(s.principal), s);
+  const waits = new Set(needs.filter((b) => !open?.voted.has(b) && !by.some((p) => bookOf(p.page) === b)));
+  const signedBy: string[] = [];
+  const keys: Party[] = [];
+  for (const { page: url, signers, kept, planned } of by) {
+    if (open?.voted.has(bookOf(url))) continue;
+    const a = signers ? await node.account(url) : null;
+    const page = a ? pageOf(url, a) : null;
+    const mine = signers?.filter((k) => page?.keys.includes(keyHashOf(k.publicKey))) ?? [];
+    if (!page || (!open && (planned || (kept && mine.length === 0)))) {
+      signedBy.push(url);
+      if (signers) keys.push({ page: url, signers });
+      continue;
+    }
+    const has = page.keys.filter((k) => open?.signed.get(url)?.has(k));
+    const now = open ? (await lacks(node, open, [{ page: url, signers: signers! }]))[0]!.signers : mine;
+    if (now.length > 0) { signedBy.push(url); keys.push({ page: url, signers: now }); }
+    if (has.length + now.length < page.need) waits.add(bookOf(url));
+  }
+  return { shown: { operations: s.operations, signedBy, ...(open ? { pending: open.hash } : {}), ...(waits.size > 0 ? { waitsFor: [...waits] } : {}) }, keys };
+}
+
+/**
+ * Makes a step and signs it. One that waits on Accumulate already, from a call that stopped, gets the signatures it still lacks: a second one would wait
+ * beside it, and fail when the first has run.
+ */
 export async function act(r: Run, s: Step): Promise<Signed> {
+  const open = r.node && waitingAs(await r.node.pending(s.principal), s);
+  if (r.node && open) {
+    const left = await lacks(r.node, open, [s.by, ...[s.also ?? []].flat()]);
+    const o = s.expected[0] as { account_url?: string; book_url?: string };
+    r.step(`${o.account_url ?? o.book_url ?? s.principal}: this step waits on Accumulate already (transaction ${open.hash}); ${left.some((p) => p.signers.length > 0) ? 'signing that one' : 'nothing more to sign here'}`);
+    await cosign(r, s, open.hash, left);
+    return { tx: open.hash, signedBy: 'principal' };
+  }
   const context = { adiUrl: r.identity, principal: s.principal, operations: s.expected, ...(s.kept ? { pinnedAuthorities: s.kept } : {}) };
   const first = s.by.signers[0]!;
   const made = await r.client.governance.create({

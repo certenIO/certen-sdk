@@ -25,7 +25,11 @@ const operation = (o: Record<string, unknown>): string => {
 
 export function planLines(p: KernelSigningPlan): string[] {
   const out = [`This will be signed for ${p.identity} (read from the Accumulate node ${p.node}):`];
-  p.steps.forEach((s, i) => out.push(`  ${i + 1}. ${s.operations.map((o) => operation(o as Record<string, unknown>)).join('; ')}`, `     signed by ${s.signedBy.join(' and ')}`));
+  p.steps.forEach((s, i) => {
+    out.push(`  ${i + 1}. ${s.operations.map((o) => operation(o as Record<string, unknown>)).join('; ')}`, s.signedBy.length > 0 ? `     signed by ${s.signedBy.join(' and ')}` : '     nothing more to sign here');
+    if (s.pending) out.push(`     on Accumulate already, in transaction ${s.pending}: no second one is made`);
+    if (s.waitsFor?.length) out.push(`     runs only after the holders of ${s.waitsFor.join(', ')} have signed it too`);
+  });
   if (p.registers?.length) out.push(`  ${p.steps.length + 1}. that your organization pays for the account on ${p.registers.join(', ')}`);
   if (p.pending) out.push(`  It is on Accumulate already, in transaction ${p.pending}, and waits: that one is signed, and no second one is made.`);
   if (p.keys.length > 0) out.push('With these keys:', ...p.keys.map((k) => `  ${k.page}: ${k.publicKeys.join(', ')}`));
@@ -37,7 +41,8 @@ export function planLines(p: KernelSigningPlan): string[] {
       for (const g of h.pages) out.push(`      page ${g.url.slice(g.url.lastIndexOf('/') + 1)}, ${g.need} of ${g.keyHashes.length + g.delegates.length} must sign: ${[...g.keyHashes.map((k) => `key hash ${k}`), ...g.delegates].join(', ')}`);
     }
   }
-  if (p.waitsFor?.length) out.push(`It runs only after the holders of ${p.waitsFor.join(', ')} have signed it too.`);
+  if (p.sponsorKeysFrom) out.push(`None of these keys is one of CERTEN's sponsor, by the list that ${p.sponsorKeysFrom === 'gateway' ? 'the gateway gives' : 'you gave'}.`);
+  if (p.waitsFor?.length && !p.steps.some((s) => s.waitsFor?.length)) out.push(`It runs only after the holders of ${p.waitsFor.join(', ')} have signed it too.`);
   return out;
 }
 

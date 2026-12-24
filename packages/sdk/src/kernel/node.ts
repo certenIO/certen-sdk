@@ -12,8 +12,8 @@ export interface AccumulateAccount {
   authorities?: { url?: string; disabled?: boolean }[];
 }
 
-/** A transaction that waits for signatures on an account, and the keys whose votes count on it now, by key page. */
-export interface PendingTransaction { hash: string; principal: string; body: Record<string, unknown>; signed: Map<string, Set<string>> }
+/** A transaction that waits for signatures on an account: the keys whose votes count on it now, by key page, and the key books that have voted for it. */
+export interface PendingTransaction { hash: string; principal: string; body: Record<string, unknown>; signed: Map<string, Set<string>>; voted: Set<string> }
 
 export interface AccumulateNode {
   /** Which node this is, without the rest of its address, which may hold a key. */
@@ -53,6 +53,42 @@ export function pageOf(url: string, a: AccumulateAccount): ControlPage {
     keys: [...new Set(entries.flatMap((e) => (e.key ? [e.key] : [])))], delegates: [...new Set(entries.flatMap((e) => (e.delegate ? [e.delegate] : [])))],
     entries, barred: blacklist.length > 0, credits: Number(a.creditBalance ?? 0),
   };
+}
+
+/**
+ * One record of a pending query. `historical` stands on a vote of a key in two cases (accumulate v1.4.6, execute/v2/block/sig_common.go): a change of the page has
+ * voided it, or its book has reached the threshold and has sent its own vote, after which the votes of the keys are cleared. In the second case only, the
+ * `authority` signature of the book is in the set of the principal. Kermit lists that one without the flag; it counts
+ * either way, since a book votes once. One with a delegator is the vote of a delegate for a page, not of a book for the transaction.
+ */
+export function readPending(x: any, account: string): PendingTransaction { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const hash = /^acc:\/\/([0-9a-f]{64})@/i.exec(String(x?.id))?.[1]?.toLowerCase();
+  const t = x?.message?.transaction as { header?: { principal?: unknown }; body?: Record<string, unknown> } | undefined;
+  if (!hash || !t?.header?.principal || !t.body) return bad(`a transaction that waits on ${account} cannot be read`);
+  const principal = lower(t.header.principal);
+  const signed = new Map<string, Set<string>>();
+  const voted = new Set<string>();
+  for (const set of (x.signatures?.records ?? []) as Record<string, any>[]) {
+    const at = lower(set?.account?.url);
+    for (const m of (set?.signatures?.records ?? []) as Record<string, any>[]) {
+      let s = m?.message?.signature as { type?: unknown; signature?: unknown; publicKey?: unknown; authority?: unknown; delegator?: unknown[]; vote?: unknown } | undefined;
+      if (s?.type === 'authority') {
+        if (at === principal && !s.delegator?.length && (s.vote ?? 'accept') === 'accept') voted.add(lower(s.authority));
+        continue;
+      }
+      if (m?.historical === true) continue;
+      while (s && typeof s.signature === 'object' && s.signature !== null) s = s.signature as typeof s;
+      if (typeof s?.publicKey !== 'string' || !/^[0-9a-f]{64}$/i.test(s.publicKey)) continue;
+      signed.set(at, (signed.get(at) ?? new Set()).add(keyHashOf(s.publicKey)));
+    }
+  }
+  return { hash, principal, body: t.body, signed, voted };
+}
+
+/** Of several copies of one change, the one that is nearest to its end. */
+export function furthest(all: readonly PendingTransaction[]): PendingTransaction | undefined {
+  const votes = (t: PendingTransaction): number => [...t.signed.values()].reduce((n, x) => n + x.size, 0);
+  return [...all].sort((a, b) => b.voted.size - a.voted.size || votes(b) - votes(a) || (a.hash < b.hash ? -1 : 1))[0];
 }
 
 export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs?: number } = {}): AccumulateNode {
@@ -129,23 +165,7 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
       const records = (r.records ?? []) as Record<string, any>[];
       total = Number(r.total ?? 0);
       if (!Array.isArray(records) || !Number.isSafeInteger(total) || (records.length === 0 && start < total)) return bad(`the node did not say what waits on ${url}`);
-      for (const x of records) {
-        const hash = /^acc:\/\/([0-9a-f]{64})@/i.exec(String(x?.id))?.[1]?.toLowerCase();
-        const t = x?.message?.transaction as { header?: { principal?: unknown }; body?: Record<string, unknown> } | undefined;
-        if (!hash || !t?.header?.principal || !t.body) return bad(`a transaction that waits on ${url} cannot be read`);
-        const signed = new Map<string, Set<string>>();
-        for (const set of (x.signatures?.records ?? []) as Record<string, any>[]) {
-          const page = lower(set?.account?.url);
-          for (const m of (set?.signatures?.records ?? []) as Record<string, any>[]) {
-            if (m?.historical === true) continue;                                 // a vote that a change of the page has voided
-            let s = m?.message?.signature as { signature?: unknown; publicKey?: unknown } | undefined;
-            while (s && typeof s.signature === 'object' && s.signature !== null) s = s.signature as typeof s;
-            if (typeof s?.publicKey !== 'string' || !/^[0-9a-f]{64}$/i.test(s.publicKey)) continue;
-            signed.set(page, (signed.get(page) ?? new Set()).add(keyHashOf(s.publicKey)));
-          }
-        }
-        out.push({ hash, principal: lower(t.header.principal), body: t.body, signed });
-      }
+      out.push(...records.map((x) => readPending(x, url)));
       start += records.length;
     }
     return out;

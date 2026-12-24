@@ -253,12 +253,13 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
         type: 'array',
         items: {
           type: 'object',
-          properties: { operations: { type: 'array', items: { type: 'object', properties: { type: str }, required: ['type'], additionalProperties: true } }, signed_by: { type: 'array', items: str } },
+          properties: { operations: { type: 'array', items: { type: 'object', properties: { type: str }, required: ['type'], additionalProperties: true } }, signed_by: { type: 'array', items: str }, pending: str, waits_for: { type: 'array', items: str } },
           required: ['operations', 'signed_by'],
           additionalProperties: false,
         },
       },
       node: str,
+      sponsor_keys_from: { type: 'string', enum: ['gateway', 'caller'] },
       accounts: {
         type: 'array',
         items: {

@@ -5,6 +5,7 @@
 import { DEFAULT_ACCUMULATE_RPC } from '../defaults.js';
 import type { KernelSigner } from './control.js';
 import { accumulateNode, type AccumulateNode } from './node.js';
+import type { ShownStep } from './setup-steps.js';
 import { kernelFail } from './wire.js';
 
 /** The caller was shown what would be signed and said no. */
@@ -23,18 +24,20 @@ export interface KernelSigningPlan {
   /** The host of the Accumulate node all this was read from. */
   node: string;
   identity: string;
-  /** The transactions, in order, and the key pages that sign each. */
-  steps: { operations: object[]; signedBy: string[] }[];
+  /** The transactions, in order: the key pages that sign each here, whether it waits on Accumulate already, and who has to sign it elsewhere. */
+  steps: ShownStep[];
   /** Which of the given keys sign, and as which page. */
   keys: { page: string; publicKeys: string[] }[];
   /** Who holds each account once all of it has run. */
   accounts: { url: string; holders: KernelHolder[] }[];
-  /** The change is on Accumulate already, in this transaction, and waits: this one is signed, and no second one is made. */
+  /** Of a plan with one change (an own authority list): it is on Accumulate already, in this transaction, and waits: this one is signed, and no second one is made. */
   pending?: string;
-  /** Key books whose holders have to sign elsewhere before the change runs. */
+  /** Key books whose holders have to sign elsewhere before all of it has run. */
   waitsFor?: string[];
   /** Chains for whose kernel account a registration is signed as well: that this organisation pays for it. */
   registers?: string[];
+  /** Who says which keys are CERTEN's sponsor's, none of which may sign for the accounts: the gateway, or the caller with `sponsorKeyHashes`. */
+  sponsorKeysFrom?: 'gateway' | 'caller';
 }
 /** Sees the plan before the first signature. Only `true` lets it be signed. */
 export type BeforeKernelSign = (plan: KernelSigningPlan) => boolean | Promise<boolean>;
@@ -55,7 +58,7 @@ export const keysOf = (page: string, signers: readonly KernelSigner[]): KernelSi
 /** Shows the plan, asks, and reads everything again: what is signed next is what was shown. Nothing to sign: nobody is asked. */
 export async function approveKernelPlan(ask: BeforeKernelSign, read: () => Promise<KernelSigningPlan>): Promise<void> {
   const plan = await read();
-  if (plan.steps.length === 0 && !plan.registers?.length) return;
+  if (plan.steps.every((s) => s.signedBy.length === 0) && !plan.registers?.length) return;
   if (await ask(structuredClone(plan)) !== true) kernelFail(KERNEL_SIGNING_DECLINED, 'certen: signing declined by the caller. Nothing was signed.');
   if (JSON.stringify(await read()) !== JSON.stringify(plan)) {
     kernelFail(KERNEL_PLAN_CHANGED, `What would be signed is not any more what was shown: an account, a key book or a waiting transaction of ${plan.identity} has changed meanwhile. Nothing was signed; look at it again.`);

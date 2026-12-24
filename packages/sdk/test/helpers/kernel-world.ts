@@ -27,7 +27,8 @@ export interface Options { provider?: boolean; adi?: string; /** The key on the 
 export class World {
   accounts: Record<string, any> = {};
   entries: Record<string, number> = {};
-  pending = new Map<string, { transaction: any; votes: Map<string, Set<string>> }>();
+  /** votes: those that count now. past: those that did their work or that a change of the page voided. agreed: the books that have voted, by page. */
+  pending = new Map<string, { transaction: any; votes: Map<string, Set<string>>; past?: Map<string, Set<string>>; agreed?: Map<string, string>; versions?: Map<string, number> }>();
   /** Every transaction that ran: its principal and body. */
   ran: { principal: string; body: any }[] = [];
   /** What was asked for and done, in short. */
@@ -80,13 +81,13 @@ export class World {
   }
 
   // ── Accumulate ──
-  private voted(tx: { votes: Map<string, Set<string>> }, book: string): boolean {
-    if (this.others.has(book)) return true;
+  private voted(tx: { votes: Map<string, Set<string>> }, book: string): string | undefined {
+    if (this.others.has(book)) return `${book}/1`;
     const n = this.accounts[book]?.pageCount ?? 0;
-    return Array.from({ length: n }, (_, i) => this.accounts[`${book}/${i + 1}`]).some((p) => {
+    return Array.from({ length: n }, (_, i) => this.accounts[`${book}/${i + 1}`]).find((p) => {
       const on = new Set(p.keys.map((k: any) => k.publicKeyHash));
       return [...(tx.votes.get(p.url) ?? [])].filter((k) => on.has(k)).length >= (p.acceptThreshold ?? 1);
-    });
+    })?.url;
   }
   /** The authorities that hold an account: its own, else those of the nearest parent that has any (executor v2 utils.go getAccountAuthoritySet). */
   holds(url: string): any[] {
@@ -109,10 +110,25 @@ export class World {
     if (!good(toSign, signature, publicKey)) throw new Error('bad signature');
     if (!p?.keys.some((k: any) => k.publicKeyHash === hashOf(publicKey))) throw new Error(`key not on ${page}`);
     if (!(p.creditBalance > 0)) throw new Error(`insufficient credits: ${page}`);
+    const [past, agreed, versions] = [tx.past ??= new Map(), tx.agreed ??= new Map(), tx.versions ??= new Map()];
+    const book = bookOf(page);
+    if (agreed.has(book)) throw new Error(`${book} has already voted`);
+    const over = (url: string) => { past.set(url, new Set([...(past.get(url) ?? []), ...(tx.votes.get(url) ?? [])])); tx.votes.delete(url); };
+    // sig_common.go addSignature: a vote from a newer version of the page puts an end to those of the older one.
+    if (versions.has(page) && versions.get(page) !== p.version) over(page);
+    versions.set(page, p.version);
     if (!tx.votes.has(page)) tx.votes.set(page, new Set());
     tx.votes.get(page)!.add(hashOf(publicKey));
     this.publicKeys.set(hashOf(publicKey), publicKey);
-    if (this.needs(tx.transaction).every((b) => this.voted(tx, b))) { this.pending.delete(hash); this.run(tx.transaction); }
+    // sig_common.go maybeSendAuthoritySignature: a book that reaches its threshold sends its own vote to the principal, and the votes of its keys are cleared.
+    const needed = this.needs(tx.transaction);
+    for (const b of needed) {
+      const by = agreed.has(b) ? undefined : this.voted(tx, b);
+      if (!by) continue;
+      agreed.set(b, by);
+      for (const url of [...tx.votes.keys()]) if (bookOf(url) === b) over(url);
+    }
+    if (needed.every((b) => agreed.has(b))) { this.pending.delete(hash); this.run(tx.transaction); }
   }
   private run({ header, body }: any): void {
     const at = lower(header.principal);
@@ -138,6 +154,22 @@ export class World {
     } else this.entries[at] = (this.entries[at] ?? 0) + 1;
     this.ran.push({ principal: at, body });
     this.log.push(`${body.type} ${(body.type.startsWith('create') ? lower(body.url) : at).slice(this.adi.length + 1)}`);
+  }
+
+  /**
+   * The signatures of a waiting transaction as API v3 lists them (internal/api/v3/load.go loadTransactionSignaturesV2): a set for each page, and always one for
+   * the principal, where the votes of whole books are. `historical` stands on each that is not active any more, never on the vote of a
+   * book. Seen so on Kermit: fixtures/kermit-waiting-two-books.json.
+   */
+  private signaturesOf(hash: string, t: { transaction: any; votes: Map<string, Set<string>>; past?: Map<string, Set<string>>; agreed?: Map<string, string> }): any[] {
+    const set = (type: string, url: string, records: any[]) => ({ recordType: 'signatureSet', account: { type, url }, signatures: { recordType: 'range', records, start: 0, total: records.length } });
+    const key = (page: string, k: string, old: boolean) => ({ recordType: 'message', ...(old ? { historical: true } : {}), message: { type: 'signature', signature: { type: 'ed25519', publicKey: this.publicKeys.get(k), signer: page, signerVersion: this.accounts[page]?.version ?? 1 } } });
+    const at = lower(t.transaction.header.principal);
+    const pages = [...new Set([...t.votes.keys(), ...(t.past?.keys() ?? [])])];
+    return [
+      ...pages.map((p) => set('keyPage', p, [...[...(t.past?.get(p) ?? [])].map((k) => key(p, k, true)), ...[...(t.votes.get(p) ?? [])].map((k) => key(p, k, false))])),
+      set(this.accounts[at]?.type, at, [...(t.agreed ?? [])].map(([authority, origin]) => ({ recordType: 'message', message: { type: 'signature', signature: { type: 'authority', origin, authority, txID: `acc://${hash}@${at.slice(6)}` } } }))),
+    ];
   }
 
   // ── the gateway ──
@@ -179,7 +211,7 @@ export class World {
         const all = [...this.pending].filter(([, t]) => lower(t.transaction.header.principal) === lower(scope));
         const records = all.slice(query.range.start, query.range.start + query.range.count).map(([hash, t]) => ({
           recordType: 'message', id: `acc://${hash}@${lower(scope).slice(6)}`, message: { type: 'transaction', transaction: t.transaction }, status: 'pending',
-          signatures: { recordType: 'range', records: [...t.votes].map(([page, votes]) => ({ recordType: 'signatureSet', account: { type: 'keyPage', url: page }, signatures: { recordType: 'range', records: [...votes].map((k) => ({ message: { type: 'signature', signature: { type: 'ed25519', publicKey: this.publicKeys.get(k), signer: page } } })) } })) },
+          signatures: { recordType: 'range', records: this.signaturesOf(hash, t) },
         }));
         return { status: 200, body: { result: { recordType: 'range', records, start: query.range.start, total: all.length } } };
       }

@@ -1,0 +1,150 @@
+[
+ {
+  "id": "acc://d803ce892c70323fab371ad2754550d0eb3b9ef23a2dacbf65a76f8e8734b6ba@zklc-kt-79009d.acme/kernel",
+  "message": {
+   "type": "transaction",
+   "transaction": {
+    "header": {
+     "principal": "acc://zklc-kt-79009d.acme/kernel",
+     "initiator": "22de695639b3e6d6b0d1e394bd3fbcd289c520ee7f366be5a18780b6e450a8e5"
+    },
+    "body": {
+     "type": "updateAccountAuth",
+     "operations": [
+      {
+       "type": "addAuthority",
+       "authority": "acc://zklc-kt-79009d.acme/book2"
+      }
+     ]
+    }
+   }
+  },
+  "signatures": {
+   "records": [
+    {
+     "account": {
+      "type": "keyPage",
+      "url": "acc://zklc-kt-79009d.acme/book/1"
+     },
+     "signatures": {
+      "records": [
+       {
+        "recordType": "message",
+        "id": "acc://a3850def396f586213ea6e974e3b412f51c1c594aeb9de9eaa6e151bcfd22ee3@zklc-kt-79009d.acme/book/1",
+        "message": {
+         "type": "signature",
+         "signature": {
+          "type": "ed25519",
+          "publicKey": "8c256db8a9b5c541975d9d6aae32d21c99b6fb66baa0ae4b6ac426e7288ccf3d",
+          "signature": "3443cf5695e041076b88121440b5a8fc6534837af7baa1d4b43b48331d12959aa76cd97448ec1666f2f83fe239b0484a4d8212b8631d0d3126a44e41f240230d",
+          "signer": "acc://zklc-kt-79009d.acme/book/1",
+          "signerVersion": 1,
+          "timestamp": 1798146790191170,
+          "transactionHash": "d803ce892c70323fab371ad2754550d0eb3b9ef23a2dacbf65a76f8e8734b6ba"
+         },
+         "txID": "acc://d803ce892c70323fab371ad2754550d0eb3b9ef23a2dacbf65a76f8e8734b6ba@zklc-kt-79009d.acme/kernel"
+        },
+        "historical": true
+       }
+      ]
+     }
+    },
+    {
+     "account": {
+      "type": "dataAccount",
+      "url": "acc://zklc-kt-79009d.acme/kernel"
+     },
+     "signatures": {
+      "records": [
+       {
+        "recordType": "message",
+        "id": "acc://3db92c31b0c562d513eeff7e7533d9fb9c9ef69c31102e0b0e149e506b361c01@zklc-kt-79009d.acme/kernel",
+        "message": {
+         "type": "signature",
+         "signature": {
+          "type": "authority",
+          "origin": "acc://zklc-kt-79009d.acme/book/1",
+          "authority": "acc://zklc-kt-79009d.acme/book",
+          "txID": "acc://d803ce892c70323fab371ad2754550d0eb3b9ef23a2dacbf65a76f8e8734b6ba@zklc-kt-79009d.acme/kernel",
+          "cause": "acc://a3850def396f586213ea6e974e3b412f51c1c594aeb9de9eaa6e151bcfd22ee3@zklc-kt-79009d.acme/book/1"
+         },
+         "txID": "acc://d803ce892c70323fab371ad2754550d0eb3b9ef23a2dacbf65a76f8e8734b6ba@zklc-kt-79009d.acme/kernel"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "acc://c5e27f8fa6479d1936e61a87b861e1df3dea74fd495700b041418f48648e78d9@zklc-kt-79009d.acme/book2/1",
+  "message": {
+   "type": "transaction",
+   "transaction": {
+    "header": {
+     "principal": "acc://zklc-kt-79009d.acme/book2/1",
+     "initiator": "2abf40a7daa315e6fd930811f8fc02b48f0b22a92c2fb76de34f528de22c4411"
+    },
+    "body": {
+     "type": "updateKeyPage",
+     "operation": [
+      {
+       "type": "add",
+       "entry": {
+        "delegate": "acc://zklc-kt-21de1a.acme/book"
+       }
+      }
+     ]
+    }
+   }
+  },
+  "signatures": {
+   "records": [
+    {
+     "account": {
+      "type": "keyPage",
+      "url": "acc://zklc-kt-79009d.acme/book2/1"
+     },
+     "signatures": {
+      "records": [
+       {
+        "recordType": "message",
+        "id": "acc://a622025b81ce2ed4b9d45c49e7bf53d1dedc622a01fe3072eeae3420ccf9fdb3@zklc-kt-79009d.acme/book2/1",
+        "message": {
+         "type": "signature",
+         "signature": {
+          "type": "ed25519",
+          "publicKey": "bff4f2531a363b3f66617134f0c15c786febe860254d12dce6fc610a4b7d1fbc",
+          "signature": "fd3510c3efe6008097f11b4a099165250c4b1c8e29f1a558a6ee1a3fe5f78ef4b549892e08cfc107f23c6e63207bfd2f2becfe4d75b1a4a6dee345a2ddbe660a",
+          "signer": "acc://zklc-kt-79009d.acme/book2/1",
+          "signerVersion": 1,
+          "timestamp": 1798146764368995,
+          "transactionHash": "c5e27f8fa6479d1936e61a87b861e1df3dea74fd495700b041418f48648e78d9"
+         },
+         "txID": "acc://c5e27f8fa6479d1936e61a87b861e1df3dea74fd495700b041418f48648e78d9@zklc-kt-79009d.acme/book2/1"
+        },
+        "historical": true
+       },
+       {
+        "recordType": "message",
+        "id": "acc://be9ed14a6fb7df9396fc0c2a13a2208ddc5ecc7fcbaa613dab511c5f01fab6a5@zklc-kt-79009d.acme/book2/1",
+        "message": {
+         "type": "signature",
+         "signature": {
+          "type": "authority",
+          "origin": "acc://zklc-kt-79009d.acme/book2/1",
+          "authority": "acc://zklc-kt-79009d.acme/book2",
+          "txID": "acc://c5e27f8fa6479d1936e61a87b861e1df3dea74fd495700b041418f48648e78d9@zklc-kt-79009d.acme/book2/1",
+          "cause": "acc://a622025b81ce2ed4b9d45c49e7bf53d1dedc622a01fe3072eeae3420ccf9fdb3@zklc-kt-79009d.acme/book2/1"
+         },
+         "txID": "acc://c5e27f8fa6479d1936e61a87b861e1df3dea74fd495700b041418f48648e78d9@zklc-kt-79009d.acme/book2/1"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ }
+]

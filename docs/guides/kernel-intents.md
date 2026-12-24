@@ -198,11 +198,13 @@ grows old while the accounts are set up is refused there, and the accounts stay 
 ### What you see before you sign
 
 `kernel create`, `kernel separate-control` and `kernel own-authority` (and `certen setup` where it opens a kernel account) first show every transaction they will sign, the
-key pages and keys that sign it, and who holds each account afterwards: the key books, their pages, and how many of which keys must sign. Then they ask. In a script, or
+key pages and keys that sign it, and who holds each account afterwards: the key books, their pages, and how many of which keys must sign. A step that waits on Accumulate
+already is named with its transaction (`pending`), and the key books whose holders have to sign elsewhere are named too (`waitsFor`). Then they ask. In a script, or
 with `--json`, nothing is signed without `--yes`: the command stops with `CONFIRMATION_REQUIRED` (exit 2), and `error.details.plan` holds the plan.
 
 All of that is read from an Accumulate node, the public Kermit node unless you name another with `--accumulate-rpc <url>` (`accumulateRpc` in the SDK). A node that the gateway
-names is never used for it. After the yes everything is read again, and a difference stops the command with `KERNEL_PLAN_CHANGED` before the first signature.
+names is never used for it. One thing comes from the gateway, and the plan says so (`sponsorKeysFrom`): which keys are CERTEN's sponsor's, none of which may sign for
+your accounts. In the SDK `sponsorKeyHashes` names them yourself. After the yes everything is read again, and a difference stops the command with `KERNEL_PLAN_CHANGED` before the first signature.
 
 In the SDK `beforeSign: (plan) => boolean` does the same; `kernelSetupPlan`, `kernelSeparationPlan` and `giveKernelOwnAuthority` without `beforeSign` return the plan and sign nothing.
 
@@ -227,7 +229,9 @@ What stops the set-up before anything is signed:
 | `KERNEL_CONTROL_SIGNERS_MISSING` | fewer control keys can sign now than the threshold; the control book signs its own set-up |
 | `KERNEL_CONTROL_BOOK_DIFFERS` | a book of that name is there with other keys, another threshold, a second page, a delegate, a further authority or a `transactionBlacklist`; `kernelSetupSteps` and `certen_kernel_setup_plan` refuse it the same way |
 
-`KERNEL_SETUP_WAITING` is no refusal: a step was signed and is not in a block yet, or waits for further signatures. The same call goes on.
+`KERNEL_SETUP_WAITING` is no refusal: a step was signed and is not in a block yet, or waits for further signatures. The same call goes on: a step
+that waits on Accumulate gets the signatures it still lacks, and no second one is made. When another key book of the identity has to sign too, its holders sign that
+transaction (`certen pending sign`), and then the same call goes on.
 
 The order of the steps keeps the account yours at every point. The control book is made with one of your keys and gets the others, with its
 threshold, in one transaction. The control account is created only afterwards, and Accumulate runs that transaction only when the control book

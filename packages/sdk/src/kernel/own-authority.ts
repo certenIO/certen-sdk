@@ -15,7 +15,7 @@
  */
 import type { CertenClient } from '../client.js';
 import { keyHashOf, type KernelSigner } from './control.js';
-import type { AccumulateNode, PendingTransaction } from './node.js';
+import { furthest, type AccumulateNode, type PendingTransaction } from './node.js';
 import { KERNEL_AUTHORITY_REFUSED } from './lightclient.js';
 import { act, cosign, there, type Party, type Run, type Step } from './setup-steps.js';
 import { approveKernelPlan, holdersOf, keysOf, planNode, type BeforeKernelSign, type KernelSigningPlan } from './signing-plan.js';
@@ -87,13 +87,12 @@ const same = (a: readonly string[], b: readonly string[]): boolean => a.length =
 
 interface Judged { node: AccumulateNode; identity: string; account: string; followed: string; book: string; books: string[]; order: string[]; parties: Party[]; waitsFor: string[]; open: PendingTransaction | null }
 
-/** The same change, waiting for signatures: these books added and nothing else. The one with the most votes, if a second was ever made. */
+/** The same change, waiting for signatures: these books added and nothing else. */
 function waiting(all: readonly PendingTransaction[], account: string, order: readonly string[]): PendingTransaction | null {
-  const votes = (t: PendingTransaction): number => [...t.signed.values()].reduce((n, x) => n + x.size, 0);
-  return all.filter((t) => {
+  return furthest(all.filter((t) => {
     const ops = t.body.operations as { type?: unknown; authority?: unknown }[] | undefined;
     return t.principal === account && t.body.type === 'updateAccountAuth' && Array.isArray(ops) && ops.every((x) => x?.type === 'addAuthority') && same(ops.map((x) => lower(x.authority)), order);
-  }).sort((a, b) => votes(b) - votes(a) || (a.hash < b.hash ? -1 : 1))[0] ?? null;
+  })) ?? null;
 }
 
 /** What is there and what would be signed, by the rules of the file comment. Signs nothing. */
@@ -122,21 +121,25 @@ async function judge(a: KernelOwnAuthorityParams): Promise<Judged | KernelOwnAut
   const order = [book, ...books.filter((x) => x !== book)];
   const open = waiting(await node.pending(account), account, order);
 
-  // Which page of each book signs, with which keys. Settled for all before the first signature. What was signed before is not signed again.
+  // Which page of each book signs, with which keys. Settled for all before the first signature. What was signed before is not signed again, by a key or by a whole book.
   const keys = [a.signer, ...(a.moreSigners ?? [])].filter((k, i, all) => all.findIndex((x) => lower(x.publicKey) === lower(k.publicKey)) === i);
   const parties: Party[] = [];
   const waitsFor: string[] = [];
+  let known = false;
   for (const b of order) {
     const pages = (await node.signers([b])).pages.filter((p) => p.url.slice(0, p.url.lastIndexOf('/')) === b && (b !== book || p.url === page));
+    known ||= keys.some((k) => pages.some((p) => p.keys.includes(keyHashOf(k.publicKey))));
+    if (open?.voted.has(b)) { parties.push({ page: pages[0]?.url ?? page, signers: [] }); continue; }
     const able = pages.map((p) => {
       const has = p.keys.filter((h) => open?.signed.get(p.url)?.has(h));
       return { p, left: Math.max(0, p.need - has.length), mine: keys.filter((k) => p.keys.includes(keyHashOf(k.publicKey)) && !has.includes(keyHashOf(k.publicKey))) };
-    }).sort((x, y) => Number(x.left > 0) - Number(y.left > 0)).find((x) => (x.left === 0 && (b !== book || keys.some((k) => x.p.keys.includes(keyHashOf(k.publicKey))))) || (x.left > 0 && x.mine.length >= x.left && !x.p.barred && x.p.credits > 0));
+    }).sort((x, y) => Number(x.left > 0) - Number(y.left > 0)).find((x) => x.left === 0 || (x.left > 0 && x.mine.length >= x.left && !x.p.barred && x.p.credits > 0));
     if (able) parties.push({ page: able.p.url, signers: able.mine.slice(0, able.left) });
     else if (b === book || !a.othersSignLater) {
       return kernelFail(KERNEL_AUTHORITY_SIGNERS_MISSING, `${b} holds ${account} and must sign too: ${pages.map((p) => `${p.need} of the keys on ${p.url}${p.barred ? ', which may not change authorities' : p.credits > 0 ? '' : ', which has no credits'}`).join(' or ') || `it has no page ${page}`}. Nothing was signed.`, { account, book: b });
     } else waitsFor.push(b);
   }
+  if (!known) return kernelFail(KERNEL_AUTHORITY_SIGNERS_MISSING, `none of the given keys is on a page of ${order.join(' or ')}, which hold ${account}. Nothing was signed.`, { account });
 
   return { node, identity, account, followed: above.from, book, books, order, parties, waitsFor, open };
 }

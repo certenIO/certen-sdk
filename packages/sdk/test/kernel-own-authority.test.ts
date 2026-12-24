@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { giveKernelOwnAuthority, setupKernelAccounts, type CertenClient, type KernelSigningPlan } from '../src/index.js';
+import { readPending } from '../src/kernel/node.js';
 import { ADI, World, c1, c2, c3, hashOf, payer, seed } from './helpers/kernel-world.js';
 
 /** C04-A5: an account that inherits its authority gets a list of its own, and whoever could sign for it before can after, and nobody else. */
@@ -138,16 +140,66 @@ describe('a change that waits already', () => {
     const again = await give({ othersSignLater: true });
     expect(again).toMatchObject({ state: 'waiting', tx: expect.stringContaining([...world.pending.keys()][0]!) });
     expect([world.pending.size, world.signatures, first.state]).toEqual([1, 1, 'waiting']);
+    await refused2(() => give({ othersSignLater: true, signer: seed(0x55) }));
     const planned = await give({ beforeSign: undefined, moreSigners: [c1] });
     expect(planned.plan).toMatchObject({ pending: [...world.pending.keys()][0], steps: [{ signedBy: [`${BANK}/1`] }] });
     expect(await give({ moreSigners: [c1] })).toMatchObject({ state: 'given' });
     expect([world.pending.size, world.signatures, world.ran.length]).toEqual([0, 2, 1]);
+  });
+  it('the holder of the other book needs only the key of that book, in the plan and to the end', async () => {
+    await two();
+    await give({ othersSignLater: true });
+    const { plan } = await give({ beforeSign: undefined, signer: c1 });
+    expect(plan).toMatchObject({ steps: [{ signedBy: [`${BANK}/1`] }], keys: [{ page: `${BANK}/1`, publicKeys: [c1.publicKey] }] });
+    expect(plan!.waitsFor).toBeUndefined();
+    expect(await give({ signer: c1, othersSignLater: true })).toMatchObject({ state: 'given' });
+    expect([world.pending.size, world.signatures, world.ran.length]).toEqual([0, 2, 1]);
+  });
+  it('a vote that a change of the page has voided is given again', async () => {
+    await start(); data('data');
+    world.book(`${ADI}/book`, 2, payer.publicKey, c1.publicKey);
+    world.cut = { at: 1, after: true };
+    await expect(give({ moreSigners: [c1] })).rejects.toBeTruthy();
+    Object.assign(world, { dead: false, cut: null });
+    world.accounts[`${ADI}/book/1`].keys.push({ publicKeyHash: hashOf(c2.publicKey) });
+    world.accounts[`${ADI}/book/1`].version++;
+    const hash = [...world.pending.keys()][0]!;
+    await expect(give({ moreSigners: [c1], timeoutMs: 20 })).rejects.toMatchObject({ code: 'KERNEL_SETUP_WAITING' });
+    expect([...world.pending.get(hash)!.past!.get(`${ADI}/book/1`)!]).toEqual([hashOf(payer.publicKey)]);
+    expect(await give({ moreSigners: [c1] })).toMatchObject({ state: 'given' });
+    expect([world.pending.size, world.signatures, world.ran.length]).toEqual([0, 3, 1]);
   });
   it('one that does something else is left alone', async () => {
     await two();
     world.pending.set('cd'.repeat(32), { transaction: { header: { principal: `${ADI}/data` }, body: { type: 'updateAccountAuth', operations: [{ type: 'addAuthority', authority: 'acc://evil.acme/book' }] } }, votes: new Map() });
     const r = await give({ othersSignLater: true });
     expect([r.state, world.pending.size, r.tx!.includes('cd'.repeat(32))]).toEqual(['waiting', 2, false]);
+  });
+});
+
+describe('what a pending record of Accumulate says', () => {
+  const [page, book, id] = [`${ADI}/book/1`, `${ADI}/book`, 'ab'.repeat(32)];
+  const key = (historical: boolean) => ({ ...(historical ? { historical } : {}), message: { type: 'signature', signature: { type: 'ed25519', publicKey: payer.publicKey, signer: page } } });
+  const authority = (more: object = {}) => ({ message: { type: 'signature', signature: { type: 'authority', origin: page, authority: book, ...more } } });
+  const read = (onPage: object[], onPrincipal: object[], at = `${ADI}/data`) => {
+    const set = (url: string, records: object[]) => ({ account: { url }, signatures: { records } });
+    const p = readPending({ id: `acc://${id}@harbor.acme/data`, message: { transaction: { header: { principal: `${ADI}/data` }, body: { type: 'updateAccountAuth' } } }, signatures: { records: [set(page, onPage), set(at, onPrincipal)] } }, `${ADI}/data`);
+    return [[...p.signed.keys()], [...p.voted]];
+  };
+  it.each([
+    ['a key has signed', () => read([key(false)], []), [[page], []]],
+    ['its book has voted, and the vote of the key is historical', () => read([key(true)], [authority()]), [[], [book]]],
+    ['a change of the page has voided the vote', () => read([key(true)], []), [[], []]],
+    ['a delegate has voted for a page', () => read([key(true)], [authority({ delegator: [page] })]), [[], []]],
+    ['a book has voted on something that is not the principal', () => read([key(true)], [authority()], page), [[], []]],
+    ['a book has voted against it', () => read([key(true)], [authority({ vote: 'reject' })]), [[], []]],
+  ])('%s', (_n, of, want) => expect(of()).toEqual(want));
+  it('two transactions recorded on Kermit, each with one book that has voted and one that has not', () => {
+    const [change, delegate] = JSON.parse(readFileSync(new URL('./fixtures/kermit-waiting-two-books.json', import.meta.url), 'utf8'));
+    const adi = 'acc://zklc-kt-79009d.acme';
+    expect(change.signatures.records.flatMap((s: any) => s.signatures.records).map((m: any) => [m.message.signature.type, m.historical])).toEqual([['ed25519', true], ['authority', undefined]]);
+    expect(readPending(change, `${adi}/kernel`)).toMatchObject({ principal: `${adi}/kernel`, signed: new Map(), voted: new Set([`${adi}/book`]), body: { type: 'updateAccountAuth' } });
+    expect(readPending(delegate, `${adi}/book2/1`)).toMatchObject({ principal: `${adi}/book2/1`, signed: new Map(), voted: new Set([`${adi}/book2`]), body: { type: 'updateKeyPage' } });
   });
 });
 

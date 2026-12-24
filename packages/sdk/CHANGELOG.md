@@ -8,7 +8,9 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
 - What a kernel tool signs next is read from `accumulateRpc`, by default `DEFAULT_ACCUMULATE_RPC` (the public Kermit node), and never from the node that the gateway names.
 - `giveKernelOwnAuthority` signs only after `beforeSign(plan)` returned true. Without it the answer is `{ state: 'planned', plan }` and nothing is signed. A change that waits on
   Accumulate already is signed, and no second one is made. `setupKernelAccounts`, `warmUpKernelAccounts`, `separateKernelControl` and `openKernelAccounts` take `beforeSign` too;
-  `kernelSetupPlan` and `kernelSeparationPlan` return the plan alone. New refusals: `SIGNING_DECLINED`, `KERNEL_PLAN_CHANGED`.
+  `kernelSetupPlan` and `kernelSeparationPlan` return the plan alone. Every step of these set-ups that waits on Accumulate already is signed, not made again: the plan names its
+  transaction (`steps[].pending`) and the key books whose holders sign elsewhere (`waitsFor`). `sponsorKeysFrom` says who named the sponsor's keys.
+  New refusals: `SIGNING_DECLINED`, `KERNEL_PLAN_CHANGED`.
 - A payment is `verified` only with evidence for every leg, by the number of legs its own transaction has. `PaymentEvidenceSource` has `statedTxHash` and `statedLegCount` for what the
   gateway says (`legCount` is gone), and `txHash` is what the caller asks about: `loadPaymentEvidence(client, id, asked)`. An entry of the attestors counts for the leg it proves, once.
 - `verifyEvidenceFile` also answers `about` (transaction, leg, chain, number of legs), and no longer refuses the right payment as `other_payment` when a part of the file is missing.
