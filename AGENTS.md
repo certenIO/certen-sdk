@@ -142,7 +142,9 @@ catches both a wrong path in the SDK and a stale spec.
 packages/sdk/      @certen.io/sdk — the client. resources/ mirrors the API; execute.ts is the composite flow
 packages/cli/      @certen.io/cli — the `certen` command
 packages/mcp/      @certen.io/mcp — MCP server. protocol.ts is a direct JSON-RPC implementation (no deps)
-packages/verify/   @certen.io/proof-verify — the independent proof v2 verifier (offline; conformance-tested against the Go verifier)
+packages/verify/   @certen.io/proof-verify — the independent proof v2 verifier (offline; conformance-tested against the Go verifier),
+                   and `certen-verify`. `certen proof verify <file>` must give the same verdict, words and exit code for an evidence
+                   file of a kernel payment (`packages/cli/test/proof-file.test.ts` runs both)
 spec/openapi.json  vendored gateway spec; source of truth for everything generated
 tools/agentgen/    the generator + drift gate
 docs/guides/       task-shaped guides
@@ -171,7 +173,8 @@ docs/guides/       task-shaped guides
   ignoring it. A proof *share link* is the only URL-shaped thing a caller hands over, and it does not
   choose a host either: `certen_proof_open_shared` takes only its token and asks the server's own gateway,
   and `certen_proof_verify` opens a link only on that gateway or an origin the operator listed in
-  `CERTEN_SHARE_ORIGINS`. The test that lists URL-like parameters makes any new one a visible decision.
+  `CERTEN_SHARE_ORIGINS`. `certen_payment_evidence_verify` takes `file`, a path on the server's own machine: a path to
+  another machine is refused unopened, and no answer or error repeats what a file that is no evidence holds. The test that lists URL-like parameters makes any new one a visible decision.
 
 A new tool must declare the gateway endpoint it reaches; a test checks that endpoint exists in the
 vendored spec and that no read-tier tool points at a write-only one. A tool that builds its own result

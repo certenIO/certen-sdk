@@ -340,6 +340,7 @@ certen proof get <intent-id>        # also accepts a proof id or a transaction h
 certen proof bundle <proof-id>      # the artifact to hand over
 certen proof share <proof-id>       # a link a counterparty opens without a key of yours
 certen proof verify <intent-id>     # verified layer by layer, locally; exit 0 only if every layer checks
+certen proof verify <file>          # the evidence file of a payment from a kernel account, offline and without a key
 certen receipt <intent-id>          # the same verdict, with the ids to keep and whether the value arrived
 ```
 
@@ -353,6 +354,11 @@ means the gateway serves no proof v2 document for this proof. Pass `--rpc` with 
 execution receipt is compared with a block header you fetched; a node that has no such block is an error
 (`EVM_RPC_NO_BLOCK`), never a pass. A valid proof of the WRONG call is still a
 valid proof: compare the operation with your own record of what was agreed.
+
+The evidence file of a payment from a kernel account, as the web app, a share link or the gateway gives it, is checked offline and gets the verdict, the words and the
+exit code of `certen-verify`: `0` verified, `1` refused, `2` not established, `3` no answer, `4` outcome verified but not that the intent was signed. Name the payment you
+ask about with `--payment <Accumulate transaction hash>`, and the blocks you vouch for with `--trusted-block <chain:hash>` or a node of yours with `--rpc`. `@<file>` works
+too, and is how a proof bundle was always given; its verdicts and codes have not changed.
 
 ## What the CLI verifies here, and what it reports from the validators
 

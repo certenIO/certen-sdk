@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import type { Command } from 'commander';
 import { CertenClient, CertenError, fetchSharedProof, decodeSharedBundle, type ChainReceipt } from '@certen.io/sdk';
 import {
-  verifyEvidence, loadProofEvidence, kernelPaymentOf, loadPaymentEvidence, sharedEvidenceOf, verifyPaymentEvidence, type BundleVerification, type PaymentEvidenceSource, type PaymentEvidenceVerdict,
+  verifyEvidence, loadProofEvidence, kernelPaymentOf, loadPaymentEvidence, sharedEvidenceOf, verifyPaymentEvidence, readEvidenceFileKind, verifyEvidenceFile, type EvidenceFileVerdict, type BundleVerification, type PaymentEvidenceSource, type PaymentEvidenceVerdict,
 } from '@certen.io/sdk/verify';
 import { getApiKey, getApiUrl } from '../config.js';
 import { printOutput, human, isJsonMode } from '../output.js';
@@ -21,6 +21,9 @@ import { CliError, UsageError, EXIT } from '../errors.js';
  *   3  the gateway could not be reached (unchanged; nothing to do with the proof)
  *   4  partial: checked what is in the document, but a layer is not established (named)
  *   5  no evidence: nothing the Accumulate side can be checked from (PROOF_V2_EVIDENCE_NOT_SERVED for a live proof)
+ *
+ * The evidence FILE of a payment from a kernel account is judged as the program `certen-verify` judges it, and ends with that program's codes
+ * (`verifyKernelFile` below), so the two can stand in for each other in a script.
  */
 
 const short = (v: unknown): string => {
@@ -97,13 +100,70 @@ function renderPayment(target: string, v: PaymentEvidenceVerdict): void {
   human('');
 }
 
-/** `certen proof verify` of a payment from a kernel account. The same exit codes. */
-async function verifyPayment(target: string, src: PaymentEvidenceSource, opts: { rpc: string[]; trustedBlock: string[]; midnightRelease?: string }): Promise<void> {
-  const trustedBlocks = opts.trustedBlock.map((b) => {
+interface Options {
+  rpc: string[]; trustedBlock: string[]; midnightRelease?: string; expect?: string; govroot?: string; midnightIndexer?: string; midnightNode?: string;
+  payment?: string; require: string[]; segment: string[]; releaseList?: string;
+}
+
+function trustedBlocksOf(opts: Options): { chainId: string; hash: `0x${string}` }[] {
+  return opts.trustedBlock.map((b) => {
     const m = /^([1-9]\d*):(0x[0-9a-f]{64})$/.exec(b);
     if (!m) throw new UsageError('--trusted-block takes CHAIN:0x and 64 small hex digits', 'INVALID_ARGUMENT');
     return { chainId: m[1]!, hash: m[2] as `0x${string}` };
   });
+}
+
+const FILE_ONLY = '--payment, --require, --segment and --release-list are for the evidence file of a payment from a kernel account';
+const refuseFileOptions = (opts: Options): void => {
+  if (opts.payment !== undefined || opts.require.length > 0 || opts.segment.length > 0 || opts.releaseList !== undefined) throw new UsageError(`${FILE_ONLY}, and this is none`, 'INVALID_ARGUMENT');
+};
+
+/** The codes and the words of `certen-verify`, whose twin this is: 3 is "no answer", and never a verdict. */
+const FILE_EXIT = { verified: 0, refused: 1, notEstablished: 2, noAnswer: 3, intentNotShown: 4 } as const;
+const FILE_WORD: Record<number, string> = { 0: 'VERIFIED', 1: 'REFUSED', 2: 'NOT ESTABLISHED', 4: 'OUTCOME VERIFIED, INTENT NOT SHOWN' };
+
+async function verifyKernelFile(raw: Uint8Array, opts: Options): Promise<void> {
+  let v: EvidenceFileVerdict;
+  try {
+    if (opts.expect || opts.govroot || opts.midnightIndexer || opts.midnightNode || opts.midnightRelease) {
+      throw new UsageError('--expect, --govroot and the --midnight options are not for the evidence file of a payment from a kernel account on an EVM chain', 'INVALID_ARGUMENT');
+    }
+    const read = (path: string): Buffer => {
+      try { return readFileSync(path); } catch { throw new UsageError(`Could not read ${path}`, 'INPUT_UNREADABLE'); }
+    };
+    let releaseList: unknown;
+    if (opts.releaseList !== undefined) {
+      try { releaseList = JSON.parse(read(opts.releaseList).toString('utf8')); } catch (e) { throw e instanceof UsageError ? e : new UsageError(`${opts.releaseList} is not JSON`, 'INPUT_UNREADABLE'); }
+    }
+    v = await verifyEvidenceFile(raw, {
+      trustedBlocks: trustedBlocksOf(opts), require: opts.require as NonNullable<Parameters<typeof verifyEvidenceFile>[1]>['require'], segments: opts.segment.map(read),
+      ...(opts.releaseList !== undefined ? { releaseList } : {}), ...(opts.rpc.length > 0 ? { rpc: opts.rpc } : {}), ...(opts.payment !== undefined ? { payment: opts.payment } : {}),
+    });
+  } catch (err) {
+    // A RangeError is the verifier's word for a requirement or a release list that is none.
+    const code = err instanceof CliError || err instanceof CertenError ? err.code : err instanceof RangeError ? 'INVALID_ARGUMENT' : 'UNKNOWN_ERROR';
+    throw new CliError(`No answer: ${(err instanceof Error ? err.message : String(err)).replace(/^certen: /, '')}`, code, FILE_EXIT.noAnswer);
+  }
+  const exit = v.verdict === 'refused' ? FILE_EXIT.refused : v.verdict !== 'verified' ? FILE_EXIT.notEstablished : v.intentProven === true ? FILE_EXIT.verified : FILE_EXIT.intentNotShown;
+  if (isJsonMode()) printOutput(JSON.parse(JSON.stringify(v, (_, x: unknown) => (typeof x === 'bigint' ? String(x) : x))) as Record<string, unknown>);
+  else human([FILE_WORD[exit], ...v.summary.map((l) => '  ' + l)].join('\n'));
+  process.exitCode = exit;
+}
+
+/** The path that a target names: after `@`, or as it stands when it is no id, hash or link. null: it names something to fetch. */
+function pathOf(target: string): string | null {
+  if (target.startsWith('@')) return target.slice(1);
+  if (/^https?:\/\//i.test(target) || /^cps_/.test(target) || /^(0x)?[0-9a-f]{64}$/i.test(target) || /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(target)) return null;
+  try {
+    if (statSync(target, { throwIfNoEntry: false })?.isFile()) return target;
+  } catch { /* what cannot be a path is no file */ }
+  throw new UsageError(`"${target}" is no file here, and no proof id, intent id, transaction hash or share link. Nothing was checked.`, 'INVALID_PROOF_TARGET');
+}
+
+/** `certen proof verify` of a payment from a kernel account. The same exit codes. */
+async function verifyPayment(target: string, src: PaymentEvidenceSource, opts: Options): Promise<void> {
+  refuseFileOptions(opts);
+  const trustedBlocks = trustedBlocksOf(opts);
   let v: PaymentEvidenceVerdict;
   try {
     v = await verifyPaymentEvidence(src, { rpc: opts.rpc, trustedBlocks, midnightRelease: opts.midnightRelease });
@@ -121,18 +181,28 @@ const collect = (value: string, previous: string[]): string[] => [...previous, v
 export function registerProofVerify(proof: Command): void {
   proof
     .command('verify <target>')
-    .description('Verify a proof layer by layer, locally. A bundle file or share link is checked with no API key; the verdict never comes from a flag in the bundle.')
+    .description('Verify a proof layer by layer, locally, by its id, transaction hash, share link or file. A file (a path, or @path) or a share link is checked with no API key; the verdict never comes from a flag in the bundle.')
     .option('--rpc <url>', 'A JSON-RPC endpoint of the execution chain you trust: the block the evidence names is compared with the one it returns. For a payment from a kernel account on more than one chain, repeat it', collect, [] as string[])
     .option('--trusted-block <chain:hash>', 'A payment from a kernel account: a block you vouch for, from a source of your own; repeat for more', collect, [] as string[])
+    .option('--payment <hash>', 'The evidence file of a payment from a kernel account: the Accumulate transaction you ask about. A file about another one is refused')
+    .option('--require <what>', 'Such a file: proven, authority, finality:2 or finality:3 has to hold too; repeat for more', collect, [] as string[])
+    .option('--segment <file>', 'Such a file: a segment file beside it; repeat for more', collect, [] as string[])
+    .option('--release-list <file>', 'Such a file: another release list than the one in this program')
     .option('--midnight-release <sha256>', 'A payment from a kernel account on Midnight: the SHA-256 of the attestors\' release, from its release notes')
     .option('--expect <address:topic0[:topic1]>', 'An event the receipt must contain (contract address and event topic, optionally the first indexed argument)')
     .option('--midnight-indexer <url>', 'On Midnight: your own Midnight indexer (GraphQL). The transaction the proof describes is read from it as the validators read it and must hash to what they signed. Needs --midnight-node')
     .option('--midnight-node <url>', 'On Midnight: your own Midnight node (JSON-RPC). It must have the block the proof names at its height and have finalized it. Needs --midnight-indexer')
     .option('--govroot <hex>', 'A govRoot to compare the one computed here with: v3 for a 2.0 proof, v4 for 2.1. A value you hold from your own record; nothing on chain commits one')
-    .action(async (target: string, opts: { rpc: string[]; trustedBlock: string[]; midnightRelease?: string; expect?: string; govroot?: string; midnightIndexer?: string; midnightNode?: string }) => {
-      const fromFile = target.startsWith('@');
+    .addHelpText('after', `
+The evidence file of a payment from a kernel account (from the CERTEN web app, a share link or the gateway) is checked offline, as
+certen-verify checks it, and ends with the codes of certen-verify:
+  0 verified   1 refused   2 not established (mostly: name its block with --trusted-block or --rpc)
+  3 no answer (bad use, or a node that cannot answer)   4 the outcome is verified, but not that the intent was signed
+Everything else ends with 0 verified, 1 failed, 2 usage error, 3 gateway unreachable, 4 partial, 5 no evidence.`)
+    .action(async (target: string, opts: Options) => {
+      const path = pathOf(target);
       const fromShare = /^https?:\/\//i.test(target) || /^cps_/.test(target);
-      const client = fromFile || fromShare ? null : new CertenClient({ apiKey: await getApiKey(), baseUrl: getApiUrl() });
+      const client = path !== null || fromShare ? null : new CertenClient({ apiKey: await getApiKey(), baseUrl: getApiUrl() });
 
       let bundle: Record<string, unknown> | null = null;
       let portable: unknown = null;
@@ -146,14 +216,23 @@ export function registerProofVerify(proof: Command): void {
         if (payment) return verifyPayment('behind this link', payment, opts);
         bundle = decodeSharedBundle(shared.bundle);
         if (!bundle) throw new CliError('The shared bundle is not JSON this tool can read.', 'UNREADABLE_BUNDLE', EXIT.FAILED);
-      } else if (fromFile) {
-        const path = target.slice(1);
+      } else if (path !== null) {
+        let raw: Buffer;
         try {
-          bundle = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+          raw = readFileSync(path);
         } catch (err) {
-          throw new UsageError(`Could not read ${path} as a JSON bundle: ${err instanceof Error ? err.message : String(err)}. A binary bundle cannot be checked locally.`, 'UNREADABLE_BUNDLE');
+          throw new UsageError(`Could not read ${path}: ${err instanceof Error ? err.message : String(err)}`, 'UNREADABLE_BUNDLE');
         }
-        bundle = decodeSharedBundle(bundle.bundle ?? bundle) ?? bundle;
+        let file;
+        try {
+          file = readEvidenceFileKind(raw);
+        } catch (err) {
+          if (err instanceof CertenError && err.code === 'UNREADABLE_BUNDLE') throw new UsageError(`Could not read ${path} as a JSON bundle: ${err.message.replace(/^certen: /, '')}`, 'UNREADABLE_BUNDLE');
+          if (err instanceof CertenError) throw new CliError(`${path}: ${err.message.replace(/^certen: /, '')}`, 'EVIDENCE_FILE_UNKNOWN', EXIT.FAILED);
+          throw err;
+        }
+        if (file.kind === 'kernel') return verifyKernelFile(raw, opts);
+        bundle = decodeSharedBundle(file.document.bundle ?? file.document) ?? file.document;
       } else {
         const elsewhere = await kernelPaymentOf(client!, target);
         if (elsewhere) return verifyPayment(elsewhere, await loadPaymentEvidence(client!, elsewhere), opts);
@@ -165,6 +244,7 @@ export function registerProofVerify(proof: Command): void {
         ({ bundle, portable, notServed, gateway, bundleError } = loaded);
       }
 
+      refuseFileOptions(opts);
       if (opts.rpc.length > 1) throw new UsageError('this proof is of one chain: give one --rpc', 'INVALID_ARGUMENT');
       if (opts.trustedBlock.length > 0 || opts.midnightRelease) throw new UsageError('--trusted-block and --midnight-release are for a payment from a kernel account, and this is none', 'INVALID_ARGUMENT');
 

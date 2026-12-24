@@ -179,6 +179,8 @@ link with `certen proof open <link>` and verify it against CERTEN, not against y
 
 `certen proof verify <intent_id> --json` checks the proof here, layer by layer, and exits `0` only when every layer
 the proof carries checked; `4` means a named layer is not established, `5` that no proof document is served yet.
+`certen proof verify <file> --payment <hash>` checks a downloaded evidence file of a kernel payment offline, with the codes of `certen-verify`
+(`2`: not established, `4`: the outcome holds, but not that the intent was signed; neither is a verified payment).
 Never report a proof as verified because a bundle says `verified`; report the verdict this command prints.
 
 Every command that signs with `--sign-with` rebuilds the transaction the gateway returned and shows what the

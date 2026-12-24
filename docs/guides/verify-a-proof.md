@@ -88,7 +88,23 @@ certen proof open <share link> --out evidence                                   
 - On Midnight the outcome is what CERTEN's attestors signed. It counts only against the release you name with `--midnight-release <sha256>`, from its release notes.
 - A link shows the legs that have evidence. It cannot show whether the payment has more.
 
-In code: `loadPaymentEvidence` or `fetchSharedEvidence`, then `verifyPaymentEvidence`, all from `@certen.io/sdk/verify`. An AI agent uses `certen_payment_evidence_verify`.
+### One evidence file
+
+Anyone who holds the evidence file of a leg (downloaded in the web app, from a share link or from the gateway) checks it offline, without an API key:
+
+```bash
+certen proof verify certen-evidence-<...>-leg0.json --payment <Accumulate transaction hash>
+```
+
+- The verdict, the words and the exit code are those of `certen-verify <file>`: `0` verified, `1` refused, `2` not established, `3` no answer, `4` the outcome is
+  verified but not that the intent was signed. `@<file>` is the same. `--payment` refuses a file about another transaction, however good its evidence is.
+- Mostly the file cannot show that its blocks are on the chain. It is then `NOT ESTABLISHED` until you name them with `--trusted-block chain:hash` or let
+  a node of yours confirm them with `--rpc <url>`. Without `--rpc` nothing is asked over the network.
+- Read the lines `Not shown:` and `Trusted:`. The file speaks of one leg, and it cannot show who approved.
+- A leg on Midnight is proven by several files, which are checked together through the share link. One of them alone is refused, as is any file that is neither
+  such evidence nor a CERTEN proof (`EVIDENCE_FILE_UNKNOWN`).
+
+In code: `verifyEvidenceFile(bytes, { payment, trustedBlocks })`. For a whole payment `loadPaymentEvidence` or `fetchSharedEvidence`, then `verifyPaymentEvidence`, all from `@certen.io/sdk/verify`. An AI agent uses `certen_payment_evidence_verify`, with `file` for a downloaded file.
 
 ## What `verified` rests on
 

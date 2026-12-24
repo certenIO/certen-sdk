@@ -287,9 +287,13 @@ describe('next-step: the drift gate', () => {
       'commands/proof-verify.ts err.code',
       'commands/proof-verify.ts err.code',
       'commands/proof-verify.ts err.code',
+      // A payment from a kernel account: the SDK's refusal of a node or a file, carried on.
+      'commands/proof-verify.ts err.code',
       // The Midnight indexer and node named on the command line: a usage error for half a source or a credential, a failure for an unreadable one.
       'commands/proof-verify.ts err.code',
       'commands/proof-verify.ts err.code',
+      // No answer on the evidence file of a kernel payment: the code of the SDK, the CLI or a node is carried on, with the exit code of certen-verify.
+      'commands/proof-verify.ts code',
       'commands/send.ts err instanceof CertenError ? err.code : \'INVALID_RPC\'',
       'commands/send.ts down ? \'NETWORK_ERROR\' : \'NOT_READY\'',
       'commands/setup.ts base.code',
