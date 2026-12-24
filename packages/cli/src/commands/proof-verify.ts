@@ -82,6 +82,12 @@ function render(target: string, v: BundleVerification, extra: { gateway: ChainRe
   human('');
 }
 
+const FINALITY_LINE = {
+  1: 'the evidence does not prove its blocks final: you vouched for them',
+  2: 'the data of its blocks is in a batch in finalized Ethereum state',
+  3: 'its blocks are final under the rules of the chain itself',
+} as const;
+
 function renderPayment(target: string, v: PaymentEvidenceVerdict): void {
   human('');
   human(`  Payment ${target}`);
@@ -92,6 +98,7 @@ function renderPayment(target: string, v: PaymentEvidenceVerdict): void {
     const ran = l.outcome === 'executed' ? 'it ran' : l.outcome === 'not_executed' ? 'it did NOT run' : 'what happened is not established';
     human(`  leg ${l.leg_index} on chain ${l.chain_id}  ${l.state === 'verified' ? 'verified    ' : l.state === 'failed' ? 'FAILED      ' : 'NOT CHECKED '} ${ran}${l.target_tx ? `, in ${l.target_tx}` : ''}`);
     if (l.reason) human(`             ${l.reason}`);
+    if (l.finality_level) human(`             Finality level proven here: ${l.finality_level}, ${FINALITY_LINE[l.finality_level]}`);
     for (const line of l.summary) human(`             ${line}`);
   }
   human('');

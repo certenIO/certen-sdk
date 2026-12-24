@@ -47,6 +47,11 @@ export interface PaymentEvidenceLeg {
   intent_proven: boolean | null;
   /** On Midnight the outcome is the signed word of CERTEN's attestors, not a proof. */
   basis: 'proof' | 'attestors' | null;
+  /**
+   * How final the evidence proves the blocks it rests on, found here: 1, not at all, the blocks are final on your word or your node's; 2, their data is in a
+   * batch in finalized Ethereum state; 3, they are final under the chain's own rules. null: the leg is not established, or it is on Midnight.
+   */
+  finality_level: 1 | 2 | 3 | null;
   reason: string | null;
   summary: string[];
 }
@@ -145,7 +150,7 @@ export async function nodesOf(o: Pick<VerifyPaymentEvidenceOptions, 'rpc' | 'fet
 }
 
 const leg = (at: { leg_index: number; chain_id: number }, rest: Partial<PaymentEvidenceLeg>): PaymentEvidenceLeg => ({
-  leg_index: at.leg_index, chain_id: at.chain_id, state: 'not_established', outcome: null, target_tx: null, account: null, intent_proven: null, basis: null, reason: null, summary: [], ...rest,
+  leg_index: at.leg_index, chain_id: at.chain_id, state: 'not_established', outcome: null, target_tx: null, account: null, intent_proven: null, basis: null, finality_level: null, reason: null, summary: [], ...rest,
 });
 
 /**
@@ -191,7 +196,7 @@ async function evmLeg(l: EvmRef, src: PaymentEvidenceSource, o: VerifyPaymentEvi
   if (!k || k.chainId !== String(l.chain_id) || k.legIndex !== l.leg_index) return fail(`the file is about leg ${k?.legIndex ?? '?'} on chain ${k?.chainId ?? '?'}, not about this leg`);
   if (v.verdict !== 'verified') return [leg(l, { ...about, outcome: null, target_tx: null, reason: said ?? `${v.reason}: ${v.detail}` }), tx];
   if (v.intentProven !== true) return [leg(l, { ...about, reason: 'the outcome holds, but the evidence does not show that the account\'s signers approved this payment' }), tx];
-  return [leg(l, { ...about, state: 'verified' }), tx];
+  return [leg(l, { ...about, state: 'verified', finality_level: v.block.level as 1 | 2 | 3 }), tx];
 }
 
 async function midnightLeg(l: TransactionEvidence['legs'][number], src: PaymentEvidenceSource, o: VerifyPaymentEvidenceOptions): Promise<[PaymentEvidenceLeg, string | null]> {
@@ -231,7 +236,7 @@ export async function verifyPaymentEvidence(src: PaymentEvidenceSource, options:
   // All legs are of one transaction: the one the caller named, or the one that they all name.
   const known = src.txHash ? bare(src.txHash) : null;
   const tx = known ?? done.find(([, t]) => t)?.[1] ?? null;
-  const legs = done.map(([l, t]) => (t !== null && t !== tx ? { ...l, state: 'failed' as const, outcome: null, target_tx: null, reason: `the evidence is about transaction ${t}, not about ${tx}` } : l))
+  const legs = done.map(([l, t]) => (t !== null && t !== tx ? { ...l, state: 'failed' as const, outcome: null, target_tx: null, finality_level: null, reason: `the evidence is about transaction ${t}, not about ${tx}` } : l))
     .sort((a, b) => a.leg_index - b.leg_index);
   const twice = new Set(legs.map((l) => l.leg_index)).size !== legs.length;
   const notes: string[] = twice ? ['The list names one leg more than once.'] : [];
@@ -241,6 +246,10 @@ export async function verifyPaymentEvidence(src: PaymentEvidenceSource, options:
   else if (legs.length < count) notes.push(`${count - legs.length} of the ${count} legs have no evidence yet.`);
   if (known === null && tx) notes.push(`That this is the payment you mean is yours to compare: Accumulate transaction ${tx}.`);
   if (legs.some((l) => l.outcome === 'not_executed')) notes.push('A leg is proven NOT to have run: no value moved on that chain.');
+  for (const l of evm) {
+    const mine = legs.find((x) => x.leg_index === l.leg_index)?.finality_level ?? null;
+    if (l.finality_level && mine !== null && l.finality_level > mine) notes.push(`The gateway says finality level ${l.finality_level} for leg ${l.leg_index}; its file proves level ${mine} here. Only what was proven here counts.`);
+  }
   const whole = legs.every((l) => l.state === 'verified') && !twice && (count === null || legs.length === count);
   return {
     overall: legs.length === 0 ? 'no_evidence' : legs.some((l) => l.state === 'failed') ? 'failed' : whole ? 'verified' : 'partial',

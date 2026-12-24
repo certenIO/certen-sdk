@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error a plain ES module of the tool, without type declarations
 import { anchorEntry, appendAnchors, derivedByOf, family, linksEmbeddedTs, pinsEmbeddedTs, publicationRule, renderPins, withPinsSha256 } from '../../../tools/finality-pins/lib.mjs';
 import { PINS_SHA256 } from '../../../src/proof-v2/finality/pins.js';
+import { games, withoutBaseGames } from '../base_games.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fin = join(here, '..', '..', '..', 'src', 'proof-v2', 'finality');
@@ -34,7 +35,7 @@ describe('the rendering and the append', () => {
   it('the committed file is the published file with its appended entries, nothing else changed', () => {
     const more = anchorsOf(now).slice(anchorsOf(oldRaw).length);
     expect(more.length).toBeGreaterThan(0);
-    expect(appendAnchors(oldRaw, more).equals(now)).toBe(true);
+    expect(appendAnchors(oldRaw, more).equals(withoutBaseGames(now))).toBe(true);
   });
 
   it('an append that skips a period, repeats one, or carries a block_root is refused before anything is rendered', () => {
@@ -91,8 +92,12 @@ describe('DERIVATION.json is the record of every appended entry', () => {
   };
   it('the runs chain from 9f4fc10f to the committed sha256 and every appended period is recorded once', () => {
     expect(d.runs[0]!.base_sha256).toBe('9f4fc10feca95909272c9f6eaef1a38d7a06110cfead0a88cb79e8ffd7a3d1cf');
-    for (let i = 1; i < d.runs.length; i++) expect(d.runs[i]!.base_sha256).toBe(d.runs[i - 1]!.new_sha256);
-    expect(d.runs[d.runs.length - 1]!.new_sha256).toBe(PINS_SHA256);
+    // the runs and the rows of Base's games (base-games.json) are the steps of one chain
+    const steps = new Map([...d.runs, ...games].map((r) => [r.base_sha256, r.new_sha256]));
+    expect(steps.size).toBe(d.runs.length + games.length);
+    let at = d.runs[0]!.base_sha256;
+    for (let i = 0; i < d.runs.length + games.length; i++) at = steps.get(at) ?? 'a gap';
+    expect(at).toBe(PINS_SHA256);
     const periods = d.runs.flatMap((r) => r.periods.map((p) => p.period));
     expect(periods).toEqual(anchorsOf(now).slice(1).map((a) => a.period));
   });

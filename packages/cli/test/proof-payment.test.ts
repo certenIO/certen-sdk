@@ -55,9 +55,11 @@ describe('proof verify of a payment from a kernel account', () => {
     const text = await certen(['proof', 'verify', TX, ...trust], g.url);
     expect(text.code).toBe(0);
     expect(text.out).toMatch(/Verdict: VERIFIED[\s\S]*leg 0 on chain 84532 {2}verified {5}it ran, in 0xac7f9e1e/);
+    expect([full.data.legs[0].finality_level, /Finality level proven here: 1, the evidence does not prove its blocks final/.test(text.out)]).toEqual([1, true]);
     const bare = await certen(['proof', 'verify', ID], g.url);
     expect(bare.code).toBe(4);
     expect(bare.out).toMatch(/PARTIAL[\s\S]*NOT CHECKED {2}what happened is not established/);
+    expect(bare.out).not.toMatch(/Finality level/);
   });
 
   it('exits 5 while there is no evidence, and 2 for a block that is none', async () => {

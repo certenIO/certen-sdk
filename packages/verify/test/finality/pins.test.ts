@@ -22,8 +22,8 @@ const pinsFile = readFileSync(join(here, '..', '..', 'src', 'proof-v2', 'finalit
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
 const want = (raw: Uint8Array): Uint8Array => hexToBytes(sha256Hex(raw));
 
-/** The sync target PinsSHA256: the 9f4fc10f... file of certen-validator pv2/rb12-eps-denim@c05fe30d with its Sepolia ledger extended from the root pin to period 1445 (VR-F50, tools/finality-pins/extend-sepolia.mjs; the validator copy and its pins-links/ are routed to the same bytes). Before it 9f4fc10f...d1cf, and before that pv2/rb11-e1-raise@cbb6373 held fdba733e...5440. The framework's first value, 507d72b3..., was the file at pv2/rb11-b-finality-framework@4377bb3. */
-const VALIDATOR_PINS_SHA256 = 'ffa70d97d383fb5833a6d4e16d8534bb2635720c1fd6230e4c7595e4d130e976';
+/** The sync target PinsSHA256: the 9f4fc10f... file of certen-validator pv2/rb12-eps-denim@c05fe30d with its Sepolia ledger extended from the root pin to period 1445 (VR-F50, tools/finality-pins/extend-sepolia.mjs; the validator copy and its pins-links/ are routed to the same bytes): ffa70d97...e976, and since T-145 with the rows of the two Base game implementations that followed 0xb5abcf86 (tools/finality-pins/extend-base-game.mjs). Before it 9f4fc10f...d1cf, and before that pv2/rb11-e1-raise@cbb6373 held fdba733e...5440. The framework's first value, 507d72b3..., was the file at pv2/rb11-b-finality-framework@4377bb3. */
+const VALIDATOR_PINS_SHA256 = 'c490f4703a65ada98b694ce42281ba374ac3bbed9207ea78e6539ea9cc8dc10f';
 
 const codeOf = (f: () => unknown): string => {
   try {

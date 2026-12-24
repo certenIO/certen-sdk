@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CertenClient, fetchSharedProof, type TransactionEvidence } from '../src/index.js';
 import { fetchSharedEvidence, kernelPaymentOf, loadPaymentEvidence, sharedEvidenceOf, verifyPaymentEvidence, type PaymentEvidenceSource } from '../src/verify.js';
@@ -37,10 +38,26 @@ describe('the evidence of a kernel payment on an EVM chain', () => {
     expect(v.legs[0]).toMatchObject({ state: 'verified', outcome: 'executed', intent_proven: true, basis: 'proof', target_tx: '0xac7f9e1e2a3538dddddb99ded50b620661bbce63e7f248840d2dbcdb3495b9cb' });
   });
 
+  it('says the finality level that it found itself, and never the one that the gateway states', async () => {
+    const v = await verifyPaymentEvidence(of({ evm_legs: [evm({ finality_level: 3 })] }), vouched);
+    expect([v.overall, v.legs[0]!.finality_level, v.notes]).toEqual(['verified', 1, ['The gateway says finality level 3 for leg 0; its file proves level 1 here. Only what was proven here counts.']]);
+    expect((await verifyPaymentEvidence(of({ evm_legs: [evm({ finality_level: 1 })] }), vouched)).notes).toEqual([]);
+    const other = await verifyPaymentEvidence(of({ evm_legs: [evm({ finality_level: 3 })] }, [core], { txHash: 'ab'.repeat(32) }), vouched);
+    expect([other.overall, other.legs[0]!.finality_level]).toEqual(['failed', null]);
+  });
+
+  it('level 3 for a file that proves its blocks final, on nobody\'s word: the leg of the same payment on Adiri', async () => {
+    const file = gunzipSync(readFileSync(new URL('finality/container/adiri-level3-7c69d584.json.gz', fx)));
+    const at = evm({ leg_index: 3, chain_id: 2017, core_sha256: 'a3d2b4bd791029d671927e5c5eb79f907b8b9dc0a29657162d16e1883e83101f', file: { sha256: sha(file), url: '' }, finality_level: 3 });
+    const v = await verifyPaymentEvidence(of({ evm_legs: [at] }, [file]));
+    expect([v.overall, v.notes]).toEqual(['verified', []]);
+    expect(v.legs[0]).toMatchObject({ outcome: 'executed', finality_level: 3, target_tx: '0x7a668b34ea014285b01fe9aa1dcbbff004179f959eb9f143d991ddff95f82ee3' });
+  });
+
   it('establishes nothing without a source for the block, and shows no outcome then', async () => {
     const v = await verifyPaymentEvidence(of({ evm_legs: [evm()] }));
     expect(v.overall).toBe('partial');
-    expect(v.legs[0]).toMatchObject({ state: 'not_established', outcome: null, target_tx: null });
+    expect(v.legs[0]).toMatchObject({ state: 'not_established', outcome: null, target_tx: null, finality_level: null });
   });
 
   it('takes the block from your node only when the node has it, final, with the same hash', async () => {
