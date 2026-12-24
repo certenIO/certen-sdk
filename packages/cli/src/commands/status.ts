@@ -60,7 +60,7 @@ export function registerStatusCommands(program: Command): void {
     .option('--sign-with <key>', 'Local key the key page must hold (default: your context key, or your only key)')
     .option('--amount <amount>', 'Check there is enough gas to move this much, in whole units ("0.001" = a thousandth of an ETH)')
     .option('--token <symbol>', 'Token being moved. If it is not the chain\'s native token the amount is not counted against its gas')
-    .option('--accumulate-rpc <url>', 'Accumulate API to read the key page from (default: the one the gateway advertises)')
+    .option('--accumulate-rpc <url>', 'Accumulate API to read the key page from (default: the public Kermit node, never the one the gateway names)')
     .option('--gas-reserve <amount>', 'Gas to hold back, in whole native units, or "none". The default is an estimate, not a quote')
     .addOption(new Option('--execution <how>', 'kernel: judge the identity\'s kernel account (default: where it is the only one that can pay)').choices(['kernel']))
     .option('--all', 'Check every identity recorded on this machine, on each chain it is linked to')

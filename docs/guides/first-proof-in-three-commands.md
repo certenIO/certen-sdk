@@ -363,8 +363,8 @@ fallback covers a proof-service outage: **a 5xx there means that service is down
 
 ### The key page, without `status`
 
-`certen status` does this for you. By hand it is a JSON-RPC `query` to the Accumulate API your gateway advertises (`GET /v1/chains` →
-`accumulate.api`; `status --accumulate-rpc <url>` overrides it), and a comparison of your key's hash with the page:
+`certen status` does this for you. By hand it is a JSON-RPC `query` to an Accumulate API (`status` uses the public Kermit node,
+`https://kermit.accumulatenetwork.io/v3`; `--accumulate-rpc <url>` overrides it), and a comparison of your key's hash with the page:
 
 ```bash
 certen keys show dev                      # public_key_hash

@@ -30,7 +30,7 @@ import {
  *      prompt-injected model make this server probe whatever network it sits in. Where a check needs a
  *      node's answer (the execution chain's block header), the CALLER fetches it and passes the answer
  *      in; where the server must call one (Accumulate, for the independent key page read), the operator
- *      configures it (`CERTEN_ACCUMULATE_RPC`) or the gateway's own registry advertises it. A proof SHARE
+ *      configures it (`CERTEN_ACCUMULATE_RPC`) or it is the SDK's fixed default. A proof SHARE
  *      link is the only URL-shaped thing a caller hands over, and it does not choose a host either:
  *      `certen_proof_open_shared` takes only its token and asks this server's own gateway;
  *      `certen_proof_verify` opens a link only on this server's gateway or an origin its operator listed
@@ -939,7 +939,7 @@ const READ_TOOLS: ToolDef[] = [
       + 'and a `fix` stated in words. Gate on `state`, not on one check: `ready` means every check is ok or warn; `blocked` means something failed (read `first_blocker`); '
       + '`unconfirmed` means nothing failed but something could not be answered, and it is NOT ready - an `unknown` is never read as `ok`. Pass `keyHash` (the SHA-256 of the signing '
       + 'key\'s PUBLIC key; never the key itself) and the key page is read from an Accumulate node as well as from the gateway, and two reads that disagree are a blocker '
-      + '(`KEY_PAGE_DISAGREES`); without it the check is a `warn`, which is only the gateway\'s word. That read goes to the Accumulate node the gateway\'s registry advertises, or to '
+      + '(`KEY_PAGE_DISAGREES`); without it the check is a `warn`, which is only the gateway\'s word. That read goes to the public Kermit node, never one that the gateway names, or to '
       + 'CERTEN_ACCUMULATE_RPC if the operator set it: this tool never calls a node you name (an argument that names one is refused). Gas is the account\'s balance against `amount` (whole units as a string, never wei) '
       + 'plus an estimate of the gas, labelled as one: the gateway publishes no per-execution figure. '
       + 'Run it before certen_transaction_open, and when something is not working. Creates and changes nothing; the balance check is `unknown` for a key without billing:read. '

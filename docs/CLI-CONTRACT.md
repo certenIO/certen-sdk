@@ -455,7 +455,7 @@ not cost the caller it), exactly as `doctor` does:
 - `context.accumulate_rpc` is `null` when no independent read was made.
 
 **The key page is read twice**, from two parties. The gateway's `can_sign` is one party's word; the CLI also asks an **Accumulate node**
-(`--accumulate-rpc`, else the endpoint `GET /v1/chains` advertises) for the key page and compares its key hashes with the hash of the local
+(`--accumulate-rpc`, else the public Kermit node, never the one `GET /v1/chains` names) for the key page and compares its key hashes with the hash of the local
 key. No CERTEN credential is sent to that node, and no redirect is followed. It trusts the node it asked; it does not check a Merkle receipt.
 
 | `code` on `key page` | `status` | Meaning |
@@ -1040,7 +1040,7 @@ Where it differs, and why (each is a rule of the MCP server, tested in `packages
   name rather than skipped; a bare token is the configured gateway's; and a fetch that is redirected off its origin is refused (`FOREIGN_ORIGIN_URL`), in the SDK for every caller. `certen_proof_open_shared` was never affected:
   it takes only the token and asks the server's own gateway. A counterparty verifying a proof shared from a **different deployment** needs the operator to list it. The CLI and the SDK are unchanged.
 - **`certen_readiness` never names a command.** `checks[].fix` is `{ text, url? }`; `fix.command` is a CLI's addition and an agent has no CLI to run. The Accumulate endpoint for the independent key page read
-  is the one the gateway's chain registry advertises, or the operator's `CERTEN_ACCUMULATE_RPC`; it is never an argument.
+  is the public Kermit node, never one that the gateway names, or the operator's `CERTEN_ACCUMULATE_RPC`; it is never an argument.
 - **The invocation is checked before a request is made**, with status `0`: `INVALID_IDENTITY_ID` and `INVALID_INTENT_ID` (not a UUID), `INVALID_KEY_HASH`, `INVALID_AMOUNT` (not whole units, or wei-looking),
   `INVALID_ADDRESS` (bad EIP-55 checksum included), `INVALID_TRANSFER`, `INVALID_CALL`, `INVALID_EXPECTATION`, `CONFLICTING_OPTIONS` (`transfer` with `call`), `INVALID_HEADER`, and `UNSUPPORTED_CHAIN` for a chain this server does
   not enable (`CERTEN_ENABLED_CHAINS`).

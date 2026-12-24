@@ -166,7 +166,7 @@ docs/guides/       task-shaped guides
   the server probe whatever network it sits in. A check that needs a node's answer takes the answer
   (`certen_receipt` and `certen_proof_verify` take a block `header`, which must carry a `receiptsRoot`:
   one with nothing to compare is refused, not counted); the one node the server calls itself is
-  Accumulate's for `certen_readiness`, which the gateway advertises or the operator sets with
+  Accumulate's for `certen_readiness`, the public Kermit node unless the operator sets
   `CERTEN_ACCUMULATE_RPC`; a node for a chain's execution (the recipient's balance, the proof's block
   header) is the operator's too, `CERTEN_RPC_URL_<CHAIN>`. The tools that exist for this
   (`certen_readiness`, `certen_receipt`) refuse an argument they do not have, by name, rather than

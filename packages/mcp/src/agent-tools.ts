@@ -13,7 +13,7 @@ import { receiptDestination } from './destination.js';
  *
  *   - **It never calls a node the caller names.** A server an agent drives, handed a URL, is a way to make that server probe the network it sits in. So
  *     neither tool takes an `rpc`. The execution layer is closed with a block header the caller fetched itself; the Accumulate endpoint for the
- *     independent key page read is the one the gateway's registry advertises, or the OPERATOR's `CERTEN_ACCUMULATE_RPC` (server configuration, beside
+ *     independent key page read is the SDK's fixed default, the public Kermit node, or the OPERATOR's `CERTEN_ACCUMULATE_RPC` (server configuration, beside
  *     `CERTEN_ENABLED_CHAINS`), never an argument. A parameter this file does not read cannot be used, whatever a caller sends.
  *   - **Everything about the invocation is checked before a request is made**: the identity is a UUID, the chain is one this server enables, the amount
  *     is whole units, the recipient's checksum holds. A mistake is told as a mistake (status 0, nothing sent), not as a gateway answer to nonsense.
@@ -180,7 +180,7 @@ export function shareSource(target: string, env: Env): { baseUrl: string } {
 export async function runReadinessTool(client: CertenClient, args: Record<string, unknown>, env: Env): Promise<Readiness> {
   // Every check on the arguments comes before the first request.
   onlyKnown('certen_readiness', 'arguments', args, ['identityId', 'chain', 'keyHash', 'amount', 'tokenSymbol'],
-    `The Accumulate node for the key page read is the one the gateway advertises, or the operator's ${ACCUMULATE_RPC_ENV_VAR}.`);
+    `The Accumulate node for the key page read is the public Kermit node, never one the gateway names, or the operator's ${ACCUMULATE_RPC_ENV_VAR}.`);
   const identityId = uuid(args, 'identityId', 'INVALID_IDENTITY_ID', 'the identity\'s id (an acc:// URL is not accepted: certen_portfolio_get lists the ids)');
   const rawChain = chainName(args.chain, 'certen_readiness');
   let keyHash: string | undefined;

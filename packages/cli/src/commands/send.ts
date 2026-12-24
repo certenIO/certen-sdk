@@ -62,7 +62,7 @@ export function registerSendCommands(program: Command): void {
     .option('--rpc <url>', 'A node you trust on the chain (or CERTEN_RPC_URL): the proof is compared with its block header and the recipient\'s balance is read from it')
     .option('--force', 'Send even if the abstract account is short of gas (the gas checks only)')
     .option('--gas-reserve <amount>', 'Gas to hold back, in whole native units, or "none". The default is an estimate, not a quote')
-    .option('--accumulate-rpc <url>', 'Accumulate API to read the key page from (default: the one the gateway advertises)')
+    .option('--accumulate-rpc <url>', 'Accumulate API to read the key page from (default: the public Kermit node, never the one the gateway names)')
     .addOption(new Option('--proof-class <class>', 'When the proof runs: on_demand starts now (the cycle takes minutes); on_cadence batches it (cheaper)').choices(['on_demand', 'on_cadence']))
     .addOption(new Option('--execution <how>', 'kernel: pay from the identity\'s kernel account (default: where it is the only one that can pay)').choices(['kernel']))
     .option('--idempotency-key <key>', 'Idempotency key (one is generated if omitted)')

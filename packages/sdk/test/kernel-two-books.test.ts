@@ -305,3 +305,36 @@ it('openKernelAccounts passes the control keys on, and orders nothing before bot
   expect(k).toMatchObject({ state: 'deployed', registered: true, control: `${ADI}/control` });
   expect(world.log).toEqual(['createKeyBook control-book', 'updateKeyPage control-book/1', 'createDataAccount kernel', 'createDataAccount control', 'writeData kernel', 'writeData control', 'order base-sepolia', 'register']);
 });
+
+describe('a creation that waits already', () => {
+  const stopSigning = async (after: number) => {
+    let n = 0;
+    const tired = (k: typeof c1) => ({ ...k, sign: async (m: string) => { if (++n > after) throw new Error('the computer went off'); return k.sign(m); } });
+    return refusal(setupKernelAccounts(client, { ...two, controlSigners: [tired(c1), tired(c2)] } as any));
+  };
+  it('of the control account gets the signatures it lacks, and no second one is made', async () => {
+    await start();
+    // The control book takes some signatures of c1; stop at the last moment, when the account's creation is made and signed by the payer alone.
+    let signed = 0;
+    for (; signed < 12; signed++) {
+      await stopSigning(signed);
+      if ([...world.pending.values()].some((t) => t.transaction.body.type === 'createDataAccount')) break;
+      world.stop(); await start();
+    }
+    const hash = [...world.pending.keys()][0]!;
+    expect(world.pending.size).toBe(1);
+    const steps: string[] = [];
+    const [, control] = await setupKernelAccounts(client, { ...two, onStep: (t: string) => steps.push(t) } as any);
+    expect(control).toMatchObject({ role: 'control', state: 'created', createTx: hash });
+    expect(steps.join('\n')).toContain(`waits on Accumulate already (transaction ${hash})`);
+    expect(world.pending.size).toBe(0);
+    expect(list(`${ADI}/control`)).toEqual([`${ADI}/control-book`]);
+  });
+  it('is not one for the same account under another book', async () => {
+    await start();
+    world.pending.set('cd'.repeat(32), { transaction: { header: { principal: ADI }, body: { type: 'createDataAccount', url: `${ADI}/control`, authorities: ['acc://evil.acme/book'] } }, votes: new Map() });
+    const [, control] = await setupKernelAccounts(client, two as any);
+    expect(control!.createTx).not.toContain('cd'.repeat(32));
+    expect([...world.pending.keys()]).toEqual(['cd'.repeat(32)]);
+  });
+});

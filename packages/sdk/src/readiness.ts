@@ -1,4 +1,5 @@
 import type { CertenClient } from './client.js';
+import { DEFAULT_ACCUMULATE_RPC } from './defaults.js';
 import { CertenError } from './errors.js';
 import {
   chainAvailability, chainInfo, chainSlug, enablableChains, formatUnits, parseUnits, faucetForChain, readNativeBalance, describeUnverifiable, nativeSymbolFor,
@@ -108,7 +109,7 @@ export interface ReadinessParams {
   tokenSymbol?: string;
   /** Override the catalogue's gas reserve (whole native units); `null` for none. An estimate either way. */
   gasReserve?: string | null;
-  /** The Accumulate API endpoint for the independent key page read. Default: the `accumulate.api` the gateway's chain registry advertises. */
+  /** The Accumulate API endpoint for the independent key page read. Default: DEFAULT_ACCUMULATE_RPC. The one that the gateway names is never used: it could name its own. */
   accumulateRpc?: string;
   /** The chains this client may use. Default: every catalogue chain that is not retired. */
   configuredChains?: readonly string[];
@@ -313,18 +314,16 @@ export async function runReadiness(client: CertenClient, params: ReadinessParams
   }
 
   // ── key page (the gateway's word, and Accumulate's) ────────────────────────────────────────────────────
-  const rpc = params.accumulateRpc ?? registry?.accumulate?.api;
+  const rpc = params.accumulateRpc ?? DEFAULT_ACCUMULATE_RPC;
   let hold: KeyPageHold | { state: 'not-checked'; why: string } = { state: 'not-checked', why: 'no key was given to compare' };
   if (ident.key_page_url) {
-    if (keyHash && rpc) {
+    if (keyHash) {
       context.accumulate_rpc = rpc;
       try {
         hold = await verifyKeyPageHolds(ident.key_page_url, keyHash, { rpc, fetch: params.fetch, timeoutMs: params.accumulateTimeoutMs });
       } catch (err) {
         hold = { state: 'unreadable', rpc, reason: messageOf(err), notFound: false };
       }
-    } else if (keyHash) {
-      hold = { state: 'unreadable', rpc: '', reason: 'the gateway advertises no Accumulate endpoint and none was given', notFound: false };
     }
   }
   checks.push(keyPageCheck(ident, keyHash, hold));

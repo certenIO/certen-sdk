@@ -59,7 +59,7 @@ export function registerSetupCommands(program: Command): void {
     .option('--no-wait-for-funds', 'Never wait for funds: stop and say what to send (the default when piped or with --json)')
     .option('--amount <amount>', 'The amount you mean to send first, in whole units, so the gas asked for covers it as well')
     .option('--gas-reserve <amount>', 'Gas to hold back, in whole native units, or "none". The default is an estimate, not a quote')
-    .option('--accumulate-rpc <url>', 'Accumulate API to read the key page from (default: the one the gateway advertises), and who holds a kernel account (default: the public Kermit node, never one the gateway names)')
+    .option('--accumulate-rpc <url>', 'Accumulate API to read the key page from, and who holds a kernel account (default: the public Kermit node, never one the gateway names)')
     .option('--timeout <duration>', `How long to wait for provisioning (90s, 6m, 1h; a bare number is minutes. Default ${IDENTITY_WAIT.timeoutMin}m)`)
     .option('--funds-timeout <duration>', `How long to wait for gas to arrive (default ${GAS_WAIT.timeoutMin}m)`)
     .option('--poll-interval <interval>', `How often to check while waiting (2s, 1m; a bare number is seconds. Default ${IDENTITY_WAIT.intervalSec}s for provisioning, ${GAS_WAIT.intervalSec}s for funds)`)

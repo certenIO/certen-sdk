@@ -30,7 +30,7 @@ import {
 } from './control.js';
 import { accumulateNode, pageOf, type AccumulateNode } from './node.js';
 import { approveKernelPlan, holdersOf, keysOf, planNode, type BeforeKernelSign, type KernelHolder, type KernelSigningPlan } from './signing-plan.js';
-import { act, pause, there, type Party, type Run, type Signed } from './setup-steps.js';
+import { act, cosign, pause, there, type Party, type Run, type Signed, type Step } from './setup-steps.js';
 
 /** A refusal of planKernelAccounts' inputs. */
 export const KERNEL_ACCOUNT_PLAN_INVALID = 'KERNEL_ACCOUNT_PLAN_INVALID';
@@ -259,12 +259,36 @@ async function controlBook(r: Run, node: AccumulateNode, c: KernelControlPlan, b
   r.step(`${c.page}: ${c.keyHashes.length} control keys, ${c.threshold} must sign`);
 }
 
+/**
+ * The creation of this account, signed. One that waits on Accumulate already, from a call that stopped between two signatures, gets the signatures it still
+ * lacks: a second one would wait beside it and fail when the first has run.
+ */
+async function create(r: Run, node: AccumulateNode, acc: KernelAccountPlanned, also?: Party): Promise<Signed> {
+  const step: Step = { operations: [acc.operation], expected: [acc.expected], principal: r.identity, by: r.pay, ...(also ? { also } : {}) };
+  const text = (x: unknown): string => String(x ?? '').toLowerCase().replace(/\/+$/, '');
+  const open = (await node.pending(r.identity)).find((t) => {
+    const { type, url, authorities, ...rest } = t.body as { type?: unknown; url?: unknown; authorities?: unknown };
+    return t.principal === r.identity && type === 'createDataAccount' && text(url) === acc.url && Object.keys(rest).length === 0
+      && Array.isArray(authorities) && authorities.length === 1 && text(authorities[0]) === acc.expected.authorities[0];
+  });
+  if (!open) return act(r, step);
+  r.step(`${acc.url}: its creation waits on Accumulate already (transaction ${open.hash}); signing that one`);
+  const left: Party[] = [];
+  for (const p of [r.pay, ...(also ? [also] : [])]) {
+    // Of a page whose key CERTEN keeps, the caller's key is not one: the gateway signed for it when it made the transaction.
+    const page = pageOf(p.page, await node.account(p.page) ?? planFail(`${p.page} is not there`));
+    left.push({ page: p.page, signers: p.signers.filter((k) => page.keys.includes(keyHashOf(k.publicKey)) && !open.signed.get(p.page)?.has(keyHashOf(k.publicKey))) });
+  }
+  await cosign(r, step, open.hash, left);
+  return { tx: open.hash, signedBy: 'principal' };
+}
+
 /** Creates a data account whose only authority is the one planned, and waits until Accumulate shows exactly that. */
 async function dataAccount(r: Run, node: AccumulateNode, acc: KernelAccountPlanned, also?: Party): Promise<KernelAccountSetupResult> {
   const own = acc.expected.authorities[0];
   let made: Signed | undefined;
   try {
-    made = await act(r, { operations: [acc.operation], expected: [acc.expected], principal: r.identity, by: r.pay, ...(also ? { also } : {}) });
+    made = await create(r, node, acc, also);
   } catch (e) {
     if (!(e instanceof CertenError && e.code === 'DATA_ACCOUNT_EXISTS')) throw e;
   }
@@ -397,7 +421,8 @@ function refuseInherited(url: string, has: OwnBooks | null, remedy: string): voi
 
 async function paymentAccountOnly(r: Run, acc: KernelAccountPlanned, plan: KernelAccountPlan, a: KernelSetupParams): Promise<KernelAccountSetupResult> {
   try {
-    const made = await act(r, { operations: [acc.operation], expected: [acc.expected], principal: plan.identity, by: r.pay });
+    // A caller who neither names a node nor looks at a plan gets what it always got: Accumulate is not read.
+    const made = a.accumulateRpc || a.beforeSign ? await create(r, planNode(a), acc) : await act(r, { operations: [acc.operation], expected: [acc.expected], principal: plan.identity, by: r.pay });
     return { role: acc.role, url: acc.url, state: 'created', ownAuthority: 'own', signedBy: made.signedBy, ...(made.tx ? { createTx: made.tx } : {}) };
   } catch (e) {
     if (!(e instanceof CertenError && e.code === 'DATA_ACCOUNT_EXISTS')) throw e;
