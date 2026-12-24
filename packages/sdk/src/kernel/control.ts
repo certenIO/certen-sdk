@@ -90,6 +90,8 @@ export function planKernelControl(p: { identity: string; paymentBook: string; co
 export interface ControlPageEntry { key?: string; delegate?: string }
 export interface ControlPage {
   url: string; need: number; keys: string[]; delegates: string[]; credits: number;
+  /** Grows with each change of the page. A signature names the one it was given to. */
+  version?: number;
   /** Its entries, each one vote. Absent: one per key and one per delegate. */
   entries?: ControlPageEntry[];
   /** It may not sign UpdateKeyPage or UpdateAccountAuth (transactionBlacklist), so it cannot change keys or authorities, which control needs. */
@@ -124,7 +126,7 @@ export function kernelControlProblem(pays: Signers, controls: Signers, own: read
 }
 
 // The same loss check as the gateway's judge (api-gateway account-checks.ts lostWithOneKey); fixtures/kernel/control-loss.json is shared by both.
-const entriesOf = (p: ControlPage): ControlPageEntry[] => p.entries ?? [...p.keys.map((key) => ({ key })), ...p.delegates.map((delegate) => ({ delegate }))];
+export const entriesOf = (p: ControlPage): ControlPageEntry[] => p.entries ?? [...p.keys.map((key) => ({ key })), ...p.delegates.map((delegate) => ({ delegate }))];
 const pagesOf = (s: Signers, book: string): ControlPage[] => s.pages.filter((p) => p.url.slice(0, p.url.lastIndexOf('/')) === book);
 
 /** The books that can still sign when `lost` is gone: a page that is not barred and has enough entries left, an entry kept by its key or by a book that can sign. */

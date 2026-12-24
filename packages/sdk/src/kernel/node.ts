@@ -1,19 +1,21 @@
 /** Reads accounts, key books and key pages from an Accumulate node, not from the gateway: what is signed next depends on them. */
 import { keyHashesOf } from '../key-page.js';
-import { KERNEL_ACCOUNT_LIMITS, KERNEL_TOO_MANY_KEYS, keyHashOf, type ControlPage, type Signers } from './control.js';
+import { entriesOf, KERNEL_ACCOUNT_LIMITS, KERNEL_TOO_MANY_KEYS, keyHashOf, type ControlPage, type Signers } from './control.js';
 import { kernelFail } from './wire.js';
 
 export const KERNEL_ACCOUNT_UNREADABLE = 'KERNEL_ACCOUNT_UNREADABLE';
 const lower = (u: unknown): string => String(u ?? '').toLowerCase().replace(/\/+$/, '');
 
 export interface AccumulateAccount {
-  type?: string; url?: string; pageCount?: number; authDisabled?: boolean; keys?: unknown[]; acceptThreshold?: number; responseThreshold?: number; creditBalance?: number;
+  type?: string; url?: string; pageCount?: number; authDisabled?: boolean; keys?: unknown[]; acceptThreshold?: number; responseThreshold?: number; creditBalance?: number; version?: number;
   transactionBlacklist?: unknown;
   authorities?: { url?: string; disabled?: boolean }[];
 }
 
-/** A transaction that waits for signatures on an account: the keys whose votes count on it now, by key page, and the key books that have voted for it. */
-export interface PendingTransaction { hash: string; principal: string; body: Record<string, unknown>; signed: Map<string, Set<string>>; voted: Set<string> }
+/** What was said yes with for a key page: keys, each with the versions of the page it was given to, and delegates. */
+export interface PageVotes { keys: Map<string, Set<number>>; delegates: Set<string> }
+/** A transaction that waits for signatures on an account: the votes given for each key page (`votesOn` says which count), and the key books that have voted for it. */
+export interface PendingTransaction { hash: string; principal: string; body: Record<string, unknown>; signed: Map<string, PageVotes>; voted: Set<string> }
 
 export interface AccumulateNode {
   /** Which node this is, without the rest of its address, which may hold a key. */
@@ -25,6 +27,8 @@ export interface AccumulateNode {
   /** How many entries a data account has. */
   entries(url: string): Promise<number>;
   signers(books: readonly string[]): Promise<Signers>;
+  /** Every transaction of the account's main chain with its signatures, as the node gives them, and the time of the node's last block (null: it does not say). */
+  mainChain(url: string): Promise<{ records: unknown[]; asOf: number | null }>;
 }
 
 const bad = (m: string): never => kernelFail(KERNEL_ACCOUNT_UNREADABLE, m);
@@ -51,43 +55,66 @@ export function pageOf(url: string, a: AccumulateAccount): ControlPage {
     // A page that states no threshold needs one signature: that is how a new page is.
     url, need: Math.max(1, Number(a.acceptThreshold ?? 1), Number(a.responseThreshold ?? 1)),
     keys: [...new Set(entries.flatMap((e) => (e.key ? [e.key] : [])))], delegates: [...new Set(entries.flatMap((e) => (e.delegate ? [e.delegate] : [])))],
-    entries, barred: blacklist.length > 0, credits: Number(a.creditBalance ?? 0),
+    entries, barred: blacklist.length > 0, credits: Number(a.creditBalance ?? 0), ...(a.version !== undefined ? { version: Number(a.version) } : {}),
   };
+}
+
+/**
+ * The votes that count for a page as it is now, by the rule of the gateway (last-signature.ts): that of a key that is on the page and has signed for this very
+ * version of it, and that of a delegate that is on the page. An older vote of a key is still listed as active until somebody signs for the newer page, and is
+ * dropped then. An entry of the page is one vote, however it was given.
+ */
+export function votesOn(t: PendingTransaction | undefined, p: ControlPage): { keys: Set<string>; count: number } {
+  const all = t?.signed.get(lower(p.url));
+  const keys = new Set(p.keys.filter((k) => p.version !== undefined && all?.keys.get(k)?.has(p.version)));
+  return { keys, count: entriesOf(p).filter((e) => (e.key !== undefined && keys.has(e.key)) || (e.delegate !== undefined && all?.delegates.has(e.delegate))).length };
 }
 
 /**
  * One record of a pending query. `historical` stands on a vote of a key in two cases (accumulate v1.4.6, execute/v2/block/sig_common.go): a change of the page has
  * voided it, or its book has reached the threshold and has sent its own vote, after which the votes of the keys are cleared. In the second case only, the
  * `authority` signature of the book is in the set of the principal. Kermit lists that one without the flag; it counts
- * either way, since a book votes once. One with a delegator is the vote of a delegate for a page, not of a book for the transaction.
+ * either way, since a book votes once. One in the set of a page is the word of a delegate for that page, not of a book for the transaction.
  */
 export function readPending(x: any, account: string): PendingTransaction { // eslint-disable-line @typescript-eslint/no-explicit-any
   const hash = /^acc:\/\/([0-9a-f]{64})@/i.exec(String(x?.id))?.[1]?.toLowerCase();
   const t = x?.message?.transaction as { header?: { principal?: unknown }; body?: Record<string, unknown> } | undefined;
   if (!hash || !t?.header?.principal || !t.body) return bad(`a transaction that waits on ${account} cannot be read`);
   const principal = lower(t.header.principal);
-  const signed = new Map<string, Set<string>>();
+  const signed = new Map<string, PageVotes>();
   const voted = new Set<string>();
   for (const set of (x.signatures?.records ?? []) as Record<string, any>[]) {
     const at = lower(set?.account?.url);
     for (const m of (set?.signatures?.records ?? []) as Record<string, any>[]) {
-      let s = m?.message?.signature as { type?: unknown; signature?: unknown; publicKey?: unknown; authority?: unknown; delegator?: unknown[]; vote?: unknown } | undefined;
-      if (s?.type === 'authority') {
-        if (at === principal && !s.delegator?.length && (s.vote ?? 'accept') === 'accept') voted.add(lower(s.authority));
+      let s = m?.message?.signature as { type?: unknown; signature?: unknown; publicKey?: unknown; authority?: unknown; delegator?: unknown; vote?: unknown; signerVersion?: unknown } | undefined;
+      const delegated = Array.isArray(s?.delegator) ? s.delegator.length > 0 : Boolean(s?.delegator);
+      const byBook = s?.type === 'authority';
+      if (byBook && at === principal && !delegated) {
+        if (yes(s)) voted.add(lower(s!.authority));
         continue;
       }
       if (m?.historical === true) continue;
       while (s && typeof s.signature === 'object' && s.signature !== null) s = s.signature as typeof s;
-      if (typeof s?.publicKey !== 'string' || !/^[0-9a-f]{64}$/i.test(s.publicKey)) continue;
-      signed.set(at, (signed.get(at) ?? new Set()).add(keyHashOf(s.publicKey)));
+      if (!yes(s)) continue;
+      const votes = signed.get(at) ?? { keys: new Map(), delegates: new Set() };
+      if (byBook) {
+        if (delegated && s?.authority) votes.delegates.add(lower(s.authority));
+      } else if (typeof s?.publicKey === 'string' && /^[0-9a-f]{64}$/i.test(s.publicKey)) {
+        const key = keyHashOf(s.publicKey);
+        votes.keys.set(key, (votes.keys.get(key) ?? new Set()).add(Number(s.signerVersion)));
+      }
+      signed.set(at, votes);
     }
   }
   return { hash, principal, body: t.body, signed, voted };
 }
 
+/** A signature without a vote says yes. */
+const yes = (s: { vote?: unknown } | undefined): boolean => String(s?.vote ?? 'accept').toLowerCase() === 'accept';
+
 /** Of several copies of one change, the one that is nearest to its end. */
 export function furthest(all: readonly PendingTransaction[]): PendingTransaction | undefined {
-  const votes = (t: PendingTransaction): number => [...t.signed.values()].reduce((n, x) => n + x.size, 0);
+  const votes = (t: PendingTransaction): number => [...t.signed.values()].reduce((n, x) => n + x.keys.size + x.delegates.size, 0);
   return [...all].sort((a, b) => b.voted.size - a.voted.size || votes(b) - votes(a) || (a.hash < b.hash ? -1 : 1))[0];
 }
 
@@ -97,7 +124,7 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname);
   if (endpoint.protocol !== 'https:' && !(endpoint.protocol === 'http:' && local)) bad(`the Accumulate endpoint must be https (http only on localhost): ${rpc}`);
 
-  async function ask(scope: string, query?: object): Promise<Record<string, unknown> | null> {
+  async function ask(scope: string, query?: object, most = 1_000_000): Promise<Record<string, unknown> | null> {
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), o.timeoutMs ?? 10_000);
     let body: { result?: Record<string, unknown>; error?: { code?: unknown; message?: unknown } };
@@ -107,7 +134,7 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'query', params: { scope, ...(query ? { query } : {}) } }),
       });
       const text = await res.text();
-      if (text.length > 1_000_000) return bad(`the answer for ${scope} is too large`);
+      if (text.length > most) return bad(`the answer for ${scope} is too large`);
       if (!res.ok && !text.startsWith('{')) return bad(`the Accumulate node answered HTTP ${res.status} for ${scope}`);
       body = JSON.parse(text);
     } catch (e) {
@@ -171,8 +198,29 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
     return out;
   }
 
+  async function mainChain(url: string): Promise<{ records: unknown[]; asOf: number | null }> {
+    const out: unknown[] = [];
+    let asOf: number | null = null;
+    for (let total = 1; out.length < total;) {
+      const r = await ask(url, { queryType: 'chain', name: 'main', range: { start: out.length, count: 20, expand: true } }, 16_000_000);
+      const records = r?.records ?? [];
+      if (r === null || !Array.isArray(records) || !Number.isSafeInteger(r.total ?? 0)) return bad(`the node did not give the main chain of ${url}`);
+      const now = Number(r.total ?? 0);
+      if (now < total && out.length > 0) return bad(`the node shows fewer entries of ${url} than before`);
+      total = now;
+      if (records.length === 0 && out.length < total) return bad(`the node shows ${total} entries of ${url} and gives ${out.length}`);
+      // The oldest of the answers: an entry of after it may be missing.
+      const at = Date.parse(String(r.lastBlockTime));
+      if (out.length === 0) asOf = Number.isFinite(at) ? at : null;
+      else if (asOf !== null) asOf = Number.isFinite(at) ? Math.min(asOf, at) : null;
+      out.push(...records);
+      if (total === 0) break;
+    }
+    return { records: out, asOf };
+  }
+
   return {
-    host: endpoint.host, account, signers, pending,
+    host: endpoint.host, account, signers, pending, mainChain,
     entries: async (url) => {
       const r = await ask(url, { queryType: 'data', range: { start: 0, count: 1 } });
       if (r === null) return 0;

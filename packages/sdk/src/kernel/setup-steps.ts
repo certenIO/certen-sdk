@@ -7,7 +7,7 @@ import { CertenError } from '../errors.js';
 import { checkGovernanceSigning, type ExpectedOperation } from '../signing-check.js';
 import { kernelFail } from './wire.js';
 import { KERNEL_SETUP_WAITING, keyHashOf, type KernelSigner } from './control.js';
-import { furthest, pageOf, type AccumulateNode, type PendingTransaction } from './node.js';
+import { furthest, pageOf, votesOn, type AccumulateNode, type PendingTransaction } from './node.js';
 
 export interface Party { page: string; signers: readonly KernelSigner[] }
 export interface Run {
@@ -90,10 +90,10 @@ async function lacks(node: AccumulateNode, open: PendingTransaction, parties: re
     const a = open.voted.has(bookOf(p.page)) ? null : await node.account(p.page);
     if (!a) continue;
     const page = pageOf(p.page, a);
-    const has = page.keys.filter((k) => open.signed.get(p.page)?.has(k));
+    const has = votesOn(open, page);
     // Of a page whose key CERTEN keeps, the caller's key is not one: the gateway signed for it when it made the transaction.
-    const signers = p.signers.filter((k) => page.keys.includes(keyHashOf(k.publicKey)) && !has.includes(keyHashOf(k.publicKey)));
-    out.push({ page: p.page, signers: signers.slice(0, Math.max(0, page.need - has.length)) });
+    const signers = p.signers.filter((k) => page.keys.includes(keyHashOf(k.publicKey)) && !has.keys.has(keyHashOf(k.publicKey)));
+    out.push({ page: p.page, signers: signers.slice(0, Math.max(0, page.need - has.count)) });
   }
   return out;
 }
@@ -126,10 +126,9 @@ export async function showStep(node: AccumulateNode, s: Pick<Step, 'principal' |
       if (signers) keys.push({ page: url, signers });
       continue;
     }
-    const has = page.keys.filter((k) => open?.signed.get(url)?.has(k));
     const now = open ? (await lacks(node, open, [{ page: url, signers: signers! }]))[0]!.signers : mine;
     if (now.length > 0) { signedBy.push(url); keys.push({ page: url, signers: now }); }
-    if (has.length + now.length < page.need) waits.add(bookOf(url));
+    if (votesOn(open, page).count + now.length < page.need) waits.add(bookOf(url));
   }
   return { shown: { operations: s.operations, signedBy, ...(open ? { pending: open.hash } : {}), ...(waits.size > 0 ? { waitsFor: [...waits] } : {}) }, keys };
 }

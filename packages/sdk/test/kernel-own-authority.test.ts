@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { giveKernelOwnAuthority, setupKernelAccounts, type CertenClient, type KernelSigningPlan } from '../src/index.js';
-import { readPending } from '../src/kernel/node.js';
+import { pageOf, readPending, votesOn } from '../src/kernel/node.js';
 import { ADI, World, c1, c2, c3, hashOf, payer, seed } from './helpers/kernel-world.js';
 
 /** C04-A5: an account that inherits its authority gets a list of its own, and whoever could sign for it before can after, and nobody else. */
@@ -164,10 +164,32 @@ describe('a change that waits already', () => {
     world.accounts[`${ADI}/book/1`].keys.push({ publicKeyHash: hashOf(c2.publicKey) });
     world.accounts[`${ADI}/book/1`].version++;
     const hash = [...world.pending.keys()][0]!;
-    await expect(give({ moreSigners: [c1], timeoutMs: 20 })).rejects.toMatchObject({ code: 'KERNEL_SETUP_WAITING' });
-    expect([...world.pending.get(hash)!.past!.get(`${ADI}/book/1`)!]).toEqual([hashOf(payer.publicKey)]);
+    // Accumulate still lists the vote as one that counts: nobody has signed since the page changed. It was given to the page of before, and both keys are asked.
+    expect((await give({ beforeSign: undefined, moreSigners: [c1] })).plan).toMatchObject({ pending: hash, keys: [{ publicKeys: [payer.publicKey, c1.publicKey] }] });
     expect(await give({ moreSigners: [c1] })).toMatchObject({ state: 'given' });
     expect([world.pending.size, world.signatures, world.ran.length]).toEqual([0, 3, 1]);
+  });
+  it('the word of a delegate counts while the delegate is on the page', async () => {
+    await start(); data('data');
+    world.book(`${ADI}/book`, 2, payer.publicKey, c1.publicKey);
+    const page = world.accounts[`${ADI}/book/1`];
+    page.keys.push({ delegate: BANK });
+    world.book(BANK, 1, c2.publicKey);
+    world.cut = { at: 1, after: true };
+    await expect(give({ moreSigners: [c1] })).rejects.toBeTruthy();
+    Object.assign(world, { dead: false, cut: null });
+    const t = [...world.pending.values()][0]!;
+    t.votes.clear();
+    t.delegates = new Map([[page.url, [BANK]]]);
+    const asked = async () => (await give({ beforeSign: undefined, moreSigners: [c1] })).plan!.keys.map((k) => k.publicKeys);
+    expect(await asked()).toEqual([[payer.publicKey]]);
+    page.version++;
+    expect(await asked()).toEqual([[payer.publicKey]]);
+    page.keys = page.keys.filter((k: any) => !k.delegate);
+    expect(await asked()).toEqual([[payer.publicKey, c1.publicKey]]);
+    page.keys.push({ delegate: BANK });
+    expect(await give({ moreSigners: [c1] })).toMatchObject({ state: 'given' });
+    expect([world.pending.size, world.signatures]).toEqual([0, 2]);
   });
   it('one that does something else is left alone', async () => {
     await two();
@@ -179,20 +201,28 @@ describe('a change that waits already', () => {
 
 describe('what a pending record of Accumulate says', () => {
   const [page, book, id] = [`${ADI}/book/1`, `${ADI}/book`, 'ab'.repeat(32)];
-  const key = (historical: boolean) => ({ ...(historical ? { historical } : {}), message: { type: 'signature', signature: { type: 'ed25519', publicKey: payer.publicKey, signer: page } } });
+  const key = (historical: boolean, more: object = {}) => ({ ...(historical ? { historical } : {}), message: { type: 'signature', signature: { type: 'ed25519', publicKey: payer.publicKey, signer: page, signerVersion: 3, ...more } } });
   const authority = (more: object = {}) => ({ message: { type: 'signature', signature: { type: 'authority', origin: page, authority: book, ...more } } });
-  const read = (onPage: object[], onPrincipal: object[], at = `${ADI}/data`) => {
+  const read = (onPage: object[], onPrincipal: object[], at = `${ADI}/data`, now: object = {}) => {
     const set = (url: string, records: object[]) => ({ account: { url }, signatures: { records } });
     const p = readPending({ id: `acc://${id}@harbor.acme/data`, message: { transaction: { header: { principal: `${ADI}/data` }, body: { type: 'updateAccountAuth' } } }, signatures: { records: [set(page, onPage), set(at, onPrincipal)] } }, `${ADI}/data`);
-    return [[...p.signed.keys()], [...p.voted]];
+    return [votesOn(p, pageOf(page, { version: 3, keys: [{ publicKeyHash: hashOf(payer.publicKey) }, { delegate: BANK }], ...now })).count, [...p.voted]];
   };
   it.each([
-    ['a key has signed', () => read([key(false)], []), [[page], []]],
-    ['its book has voted, and the vote of the key is historical', () => read([key(true)], [authority()]), [[], [book]]],
-    ['a change of the page has voided the vote', () => read([key(true)], []), [[], []]],
-    ['a delegate has voted for a page', () => read([key(true)], [authority({ delegator: [page] })]), [[], []]],
-    ['a book has voted on something that is not the principal', () => read([key(true)], [authority()], page), [[], []]],
-    ['a book has voted against it', () => read([key(true)], [authority({ vote: 'reject' })]), [[], []]],
+    ['a key has signed', () => read([key(false)], []), [1, []]],
+    ['a key has signed for an older version of the page', () => read([key(false, { signerVersion: 2 })], []), [0, []]],
+    ['a key has signed without a version', () => read([key(false, { signerVersion: undefined })], []), [0, []]],
+    ['a key has signed that is not on the page any more', () => read([key(false)], [], undefined, { keys: [{ delegate: BANK }] }), [0, []]],
+    ['a key has said no', () => read([key(false, { vote: 'reject' })], []), [0, []]],
+    ['a delegate has voted, and the page has changed since', () => read([authority({ authority: BANK, delegator: [page] })], [], undefined, { version: 4 }), [1, []]],
+    ['a delegate has voted that is not on the page any more', () => read([authority({ authority: BANK, delegator: [page] })], [], undefined, { keys: [] }), [0, []]],
+    ['a delegate has said no', () => read([authority({ authority: BANK, delegator: [page], vote: 'reject' })], []), [0, []]],
+    ['a key and its delegate in one entry', () => read([key(false), authority({ authority: BANK, delegator: [page] })], [], undefined, { keys: [{ publicKeyHash: hashOf(payer.publicKey), delegate: BANK }] }), [1, []]],
+    ['its book has voted, and the vote of the key is historical', () => read([key(true)], [authority()]), [0, [book]]],
+    ['a change of the page has voided the vote', () => read([key(true)], []), [0, []]],
+    ['a delegate has voted for a page', () => read([key(true)], [authority({ delegator: [page] })]), [0, []]],
+    ['a book has voted on something that is not the principal', () => read([key(true)], [authority()], page), [0, []]],
+    ['a book has voted against it', () => read([key(true)], [authority({ vote: 'reject' })]), [0, []]],
   ])('%s', (_n, of, want) => expect(of()).toEqual(want));
   it('two transactions recorded on Kermit, each with one book that has voted and one that has not', () => {
     const [change, delegate] = JSON.parse(readFileSync(new URL('./fixtures/kermit-waiting-two-books.json', import.meta.url), 'utf8'));

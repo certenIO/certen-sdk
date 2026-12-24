@@ -15,7 +15,7 @@
  */
 import type { CertenClient } from '../client.js';
 import { keyHashOf, type KernelSigner } from './control.js';
-import { furthest, type AccumulateNode, type PendingTransaction } from './node.js';
+import { furthest, votesOn, type AccumulateNode, type PendingTransaction } from './node.js';
 import { KERNEL_AUTHORITY_REFUSED } from './lightclient.js';
 import { act, cosign, there, type Party, type Run, type Step } from './setup-steps.js';
 import { approveKernelPlan, holdersOf, keysOf, planNode, type BeforeKernelSign, type KernelSigningPlan } from './signing-plan.js';
@@ -131,8 +131,8 @@ async function judge(a: KernelOwnAuthorityParams): Promise<Judged | KernelOwnAut
     known ||= keys.some((k) => pages.some((p) => p.keys.includes(keyHashOf(k.publicKey))));
     if (open?.voted.has(b)) { parties.push({ page: pages[0]?.url ?? page, signers: [] }); continue; }
     const able = pages.map((p) => {
-      const has = p.keys.filter((h) => open?.signed.get(p.url)?.has(h));
-      return { p, left: Math.max(0, p.need - has.length), mine: keys.filter((k) => p.keys.includes(keyHashOf(k.publicKey)) && !has.includes(keyHashOf(k.publicKey))) };
+      const has = votesOn(open ?? undefined, p);
+      return { p, left: Math.max(0, p.need - has.count), mine: keys.filter((k) => p.keys.includes(keyHashOf(k.publicKey)) && !has.keys.has(keyHashOf(k.publicKey))) };
     }).sort((x, y) => Number(x.left > 0) - Number(y.left > 0)).find((x) => x.left === 0 || (x.left > 0 && x.mine.length >= x.left && !x.p.barred && x.p.credits > 0));
     if (able) parties.push({ page: able.p.url, signers: able.mine.slice(0, able.left) });
     else if (b === book || !a.othersSignLater) {
