@@ -206,7 +206,9 @@ describe('what a pending record of Accumulate says', () => {
   const read = (onPage: object[], onPrincipal: object[], at = `${ADI}/data`, now: object = {}) => {
     const set = (url: string, records: object[]) => ({ account: { url }, signatures: { records } });
     const p = readPending({ id: `acc://${id}@harbor.acme/data`, message: { transaction: { header: { principal: `${ADI}/data` }, body: { type: 'updateAccountAuth' } } }, signatures: { records: [set(page, onPage), set(at, onPrincipal)] } }, `${ADI}/data`);
-    return [votesOn(p, pageOf(page, { version: 3, keys: [{ publicKeyHash: hashOf(payer.publicKey) }, { delegate: BANK }], ...now })).count, [...p.voted]];
+    const votes = votesOn(p, pageOf(page, { version: 3, keys: [{ publicKeyHash: hashOf(payer.publicKey) }, { delegate: BANK }], ...now }));
+    expect(votes.keys.size).toBeLessThanOrEqual(votes.count); // no key that is not on the page
+    return [votes.count, [...p.voted]];
   };
   it.each([
     ['a key has signed', () => read([key(false)], []), [1, []]],

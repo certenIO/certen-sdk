@@ -1,6 +1,6 @@
 // Writes test/fixtures/entries/vectors.json with the reader and the writer of certenIO/certen-proofs-service (pkg/outcome/entry): put it there as
 // zz_dump_test.go, for one run, and call: VECTORS_OUT=<file> go test ./pkg/outcome/entry/ -run TestDumpVectors -count=1
-// Made on 2026-12-24 from ae26cb8 plus the ruling of a person (replacedBlock.found equal to hash), which was not committed there yet.
+// Made on 2026-12-24 with the entry package as it is at 3667ddf (with the ruling of a person: replacedBlock.found equal to hash).
 package entry
 
 import (
