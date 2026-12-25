@@ -997,7 +997,7 @@ const READ_TOOLS: ToolDef[] = [
     tier: 'read',
     mutates: false,
     endpoint: 'GET /v1/transaction/{id}',
-    alsoReaches: ['GET /v1/proof/{id}/bundle', 'GET /v1/proof/tx/{txHash}/receipt', 'GET /v1/chains'],
+    alsoReaches: ['GET /v1/proof/{id}/bundle', 'GET /v1/proof/tx/{txHash}/receipt', 'GET /v1/chains', 'GET /v1/transaction/{id}/evidence', 'GET /v1/transaction/{id}/evidence/{sha256}'],
     description:
       'Everything known about one intent, in one call instead of four: what happened, the ids to keep (the intent, the Accumulate transaction, the destination transaction and a link '
       + 'to it), whether the proof holds, and what of the effect is established. It reads the intent, fetches its proof (the bundle, the proof v2 document and the Accumulate receipt) '
@@ -1013,7 +1013,9 @@ const READ_TOOLS: ToolDef[] = [
       + 'certen_execute_wait first (minutes), or read `pending` and come back. Reads only; it keeps no state and writes nothing (the CLI keeps receipts in ~/.certen; here the '
       + 'result is the record). The same document as `certen receipt --json`, plus `destination`: the gateway\'s record of the destination transaction (hash, chain_id, `settlement`; null '
       + 'when it has none), AS THE VALIDATORS RECORDED IT and not verified by the gateway, with `destination_note` saying so. `ids.destination_tx_source` says where the receipt\'s own '
-      + 'hash came from: `proof` (the execution proof carries it) or `validators` (their word only). Neither is by itself confirmation that a transfer happened: read `verdict` and `effect`.',
+      + 'hash came from: `proof` (the execution proof carries it) or `validators` (their word only). Neither is by itself confirmation that a transfer happened: read `verdict` and `effect`. '
+      + 'A payment from a KERNEL account has no proof id: its evidence is checked here instead, and `proof.legs` has, for each leg, the verdict, the outcome, the target transaction and the '
+      + 'finality level that the evidence proves; a leg whose evidence is not there yet is `pending`. `header.hash` vouches for a block of it, and the operator\'s nodes of all its chains are used.',
     inputSchema: {
       type: 'object',
       properties: {

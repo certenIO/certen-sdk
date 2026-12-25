@@ -5,6 +5,8 @@
 Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
 
 ### Changed
+- The receipt of a payment from a kernel account is built from its evidence, checked here leg by leg: `receipt.proof.legs` has the verdict, the outcome, the target transaction and the
+  finality level of each. Evidence that is not there yet is `pending`; before, every such receipt said that there was no evidence. `certen receipt --share` makes a link to it.
 - From the moment a signature or a write may have left, every failure of the run (a 5xx, a lost answer, a later read: `send --no-wait` whose next read fails) exits `1` with `retryable: false`,
   `error.guidance`, `error.sent` (the ids) and a `next` that asks for the status; before, it could exit `3`, which promises that nothing was submitted. `credits topup` and `gas --drip` too.
 - `certen kernel create`, `separate-control`, `own-authority` and `register`, and `certen setup` where it opens a kernel account, show what they will sign and who holds the accounts

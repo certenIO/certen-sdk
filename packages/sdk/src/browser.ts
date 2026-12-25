@@ -28,7 +28,7 @@ export { snapshotRecipient, checkNativeTransferEffect, noEffectToCheck } from '.
 export type { EffectState, BalanceMove, ReceiptEffect, RecipientSnapshot, NativeEffectParams } from './effect.js';
 export { assembleReceipt, estimateFee, RECEIPT_VERSION, EXECUTION_SKU } from './receipt.js';
 export type {
-  Receipt, ReceiptVerdict, ReceiptRequest, ReceiptSigner, ReceiptStage, ReceiptProof, ReceiptProofLayer, ReceiptProofInput, ReceiptGap,
+  Receipt, ReceiptVerdict, ReceiptRequest, ReceiptSigner, ReceiptStage, ReceiptProof, ReceiptProofLayer, ReceiptProofInput, ReceiptKernelLeg, ReceiptGap,
   ProofVerdict, StageState, VerificationLike, AssembleReceiptInput, FeeEstimate,
 } from './receipt.js';
 export {

@@ -7,6 +7,9 @@ Requires `@certen.io/proof-verify` `^0.7.0`.
 Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_hashes`; with an older one the set-up stops by name.
 
 ### Changed
+- The receipt of a payment from a kernel account is built from its evidence, checked here leg by leg: `Receipt.proof.legs` has the verdict, the outcome, the target transaction and the
+  finality level of each. Evidence that is not there yet is `pending`; before, every such receipt said that there was no evidence. `buildReceipt` takes
+  `evidence` (nodes of further chains, blocks you vouch for, the Midnight release). New gap code `LEG_NOT_EXECUTED`.
 - `isRetryable` is the gateway's own word for each of its codes, no longer the HTTP status: `WRITE_NOT_SEEN` (504) and 22 other codes with a 5xx or 429 are not retryable, `ACCOUNT_BUSY` and
   three other 409s are. From the moment a signature or a write may have left (any 5xx to it but the 21 codes the gateway marks `nothing_done`, a 408, no answer, or a later read of the same call that failed) an error has
   `outcomeUnknown: true` and is never retryable, whatever its code; `sent` names what left, by id and transaction, and `guidance` says how to find out, `idempotencyKey` is the key to repeat it with. The client repeats a write by itself only where the gateway says that a second one does no harm,

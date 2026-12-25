@@ -16,6 +16,8 @@ import { printable } from './gateway-text.js';
  */
 
 export const UNVERIFIED = 'as recorded by the validators; not verified';
+/** The same for a payment from a kernel account, which no validator records. */
+export const UNVERIFIED_OUTCOME = "as recorded by CERTEN's outcome service; not verified";
 
 /** The destination of a transaction response, or null when it has none (absent, null, or an object that records nothing). */
 export function destinationOf(tx: unknown): TransactionDestination | null {
@@ -41,7 +43,7 @@ export function destinationLines(d: TransactionDestination | null): string[] {
   if (!d) return [];
   const tx = d.tx_hash ? `tx ${printable(d.tx_hash, 120)}` : 'no transaction hash recorded';
   const settlement = d.settlement ? `settlement ${printable(d.settlement, 40)}` : 'settlement not stated';
-  return [`destination ${chainLabel(d)}   ${tx}   ${settlement}`, `(${UNVERIFIED}; the proof is checked by \`certen receipt\`, not by this)`];
+  return [`destination ${chainLabel(d)}   ${tx}   ${settlement}`, `(${d.source === 'outcome_service' ? UNVERIFIED_OUTCOME : UNVERIFIED}; the proof is checked by \`certen receipt\`, not by this)`];
 }
 
 /**

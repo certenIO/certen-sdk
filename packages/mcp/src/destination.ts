@@ -17,11 +17,16 @@ export const DESTINATION_NOTE =
   'Destination transaction as recorded by the validators; not verified by the gateway. It is the validators\' statement of the hash, not proof that anything '
   + 'happened on the destination chain: the execution proof (certen_proof_verify, or `proof` in certen_receipt) is what lets anyone check it against the chain.';
 
+/** The same for a payment from a kernel account, whose outcome CERTEN's outcome service read from the chain. */
+export const KERNEL_DESTINATION_NOTE =
+  'Destination transaction as recorded by CERTEN\'s outcome service; not verified by the gateway. It is a statement of the hash, not proof that anything '
+  + 'happened on the destination chain: the payment\'s evidence (certen_payment_evidence_verify, or `proof.legs` in certen_receipt) is what lets anyone check it against the chain.';
+
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** The note for this transaction, or nothing when it names no destination. */
 export function destinationNoteFor(transaction: unknown): { destination_note?: string } {
-  return isRecord(transaction) && isRecord(transaction.destination) ? { destination_note: DESTINATION_NOTE } : {};
+  return isRecord(transaction) && isRecord(transaction.destination) ? { destination_note: transaction.destination.source === 'outcome_service' ? KERNEL_DESTINATION_NOTE : DESTINATION_NOTE } : {};
 }
 
 /** The transaction as the gateway returned it, plus the note when it carries a destination. Everything else is untouched. */

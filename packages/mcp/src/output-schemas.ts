@@ -464,6 +464,24 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
             required: ['found'],
             additionalProperties: false,
           },
+          // Only for a payment from a kernel account: its evidence, leg by leg.
+          legs: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                leg_index: { type: 'integer' }, chain_id: { type: 'integer' }, chain: str,
+                verdict: { type: 'string', enum: ['verified', 'failed', 'not_established', 'pending'] },
+                outcome: { type: ['string', 'null'], enum: ['executed', 'not_executed', null] },
+                target_tx: strOrNull,
+                finality_level: { type: ['integer', 'null'], enum: [1, 2, 3, null] },
+                basis: { type: ['string', 'null'], enum: ['proof', 'attestors', null] },
+                reason: strOrNull, stated_tx: strOrNull,
+              },
+              required: ['leg_index', 'chain_id', 'chain', 'verdict', 'outcome', 'target_tx', 'finality_level', 'basis', 'reason', 'stated_tx'],
+              additionalProperties: false,
+            },
+          },
         },
         required: ['verdict', 'detail', 'checked_here', 'node_checked', 'layers', 'layers_total', 'layers_verified', 'layers_not_carried', 'not_established', 'proof_id', 'evidence'],
         additionalProperties: false,
@@ -479,7 +497,7 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
               type: 'string',
               enum: [
                 'INTENT_NOT_TERMINAL', 'PROOF_PENDING', 'PROOF_NOT_FETCHED', 'PROOF_NO_EVIDENCE', 'PROOF_LAYER_NOT_ESTABLISHED', 'PROOF_LAYER_FAILED',
-                'NODE_NOT_CONSULTED', 'EFFECT_UNCHECKED', 'EFFECT_UNREADABLE', 'EFFECT_NOT_OBSERVED',
+                'NODE_NOT_CONSULTED', 'EFFECT_UNCHECKED', 'EFFECT_UNREADABLE', 'EFFECT_NOT_OBSERVED', 'LEG_NOT_EXECUTED',
               ],
             },
             text: str,
@@ -497,7 +515,7 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
           chain_id: { type: 'integer' },
           tx_hash: str,
           settlement: { type: ['string', 'null'] },
-          source: { type: 'string', enum: ['validators'] },
+          source: { type: 'string', enum: ['validators', 'outcome_service'] },
         },
         additionalProperties: false,
       },

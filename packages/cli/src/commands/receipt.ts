@@ -1,5 +1,6 @@
 import { Command } from 'commander';
 import { CertenClient, intentOutcome, type Receipt } from '@certen.io/sdk';
+import { shareEvidenceOrProof } from '@certen.io/sdk/verify';
 import { getApiKey, getApiUrl } from '../config.js';
 import { printOutput, hint, human } from '../output.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
@@ -119,14 +120,17 @@ export function registerReceiptCommands(program: Command): void {
       let share: { url: string | null; expires_at: string | null } | undefined;
       if (opts.share) {
         const proofId = followed.receipt.ids.proof_id;
-        if (!proofId) {
+        // A payment from a kernel account has no proof id: its evidence is shared, by the intent.
+        const evidence = followed.receipt.proof.legs !== undefined && followed.receipt.proof.evidence.found;
+        if (!proofId && !evidence) {
           throw new CliError(
-            `Nothing to share yet: intent ${intentId} has no proof id (${followed.receipt.headline}). Run certen receipt ${intentId} again once it completes.`,
+            `Nothing to share yet: intent ${intentId} has no ${followed.receipt.proof.legs ? 'evidence' : 'proof id'} (${followed.receipt.headline}). Run certen receipt ${intentId} again once it completes.`,
             'NOTHING_TO_SHARE', EXIT.FAILED, false, undefined,
             `certen receipt ${uuidArg(intentId, '<intent-id>')}`,
           );
         }
-        const made = await client.proof.share(proofId, { label: `receipt ${intentId}` });
+        const label = { label: `receipt ${intentId}` };
+        const made = proofId ? await client.proof.share(proofId, label) : await shareEvidenceOrProof(client, intentId, label);
         share = { url: made.url ?? null, expires_at: made.expires_at ?? null };
       }
 

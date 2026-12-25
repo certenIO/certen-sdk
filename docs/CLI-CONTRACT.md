@@ -774,7 +774,7 @@ shown, not only one this machine sent; a receipt for one it did not send has no 
   With no snapshot saved before signing, the balance at the block before the execution block is the baseline (a node that no longer holds that state makes the effect `unreadable`, not `not_observed`).
 - **`--expect <address:topic0[:topic1]>`**: an event the execution receipt must contain, as in `proof verify`. For a contract-call receipt it decides `effect.expected_event`.
 - **`--share`**: `proof.share` on the receipt's `ids.proof_id`: a link a counterparty opens to verify the proof with no CERTEN account. `data.share` is `{ "url", "expires_at" }`.
-  A receipt without a proof id is `NOTHING_TO_SHARE` (exit `1`).
+  A payment from a kernel account has no proof id: the link is to its evidence, by the intent. With neither, `NOTHING_TO_SHARE` (exit `1`).
 
 `data` is `{ "receipt", "saved_to", "refreshed": true, "destination" }` (plus `share`, and `saved_receipt_kept`, below). `destination` is as above and is absent from `--offline` and from a final receipt shown as saved.
 
@@ -867,6 +867,13 @@ not hold is `failed`. Everything else is `partial`: a proof with a layer not est
 | `PROOF_LAYER_FAILED` | A layer was checked and does not hold |
 | `NODE_NOT_CONSULTED` | The execution layer rests on the validators' own statement of the block until it is compared with a header from a node you trust (or the node you gave could not be used, and `text` says why) |
 | `EFFECT_UNCHECKED` · `EFFECT_UNREADABLE` · `EFFECT_NOT_OBSERVED` | The three non-confirming states of `effect`, with its `detail` |
+| `LEG_NOT_EXECUTED` | Payment from a kernel account: the evidence proves that a leg did **not** run |
+
+**A payment from a kernel account** has no proof id. Its evidence is checked here instead, and `proof.legs` (present only then) has one entry for each leg:
+`{ leg_index, chain_id, chain, verdict, outcome, target_tx, finality_level, basis, reason, stated_tx }`. `verdict` is `verified` · `failed` · `not_established` · `pending`; `outcome` is what
+the evidence proves, `executed` or `not_executed`, so read both. `finality_level` is `1` (a block that you or your node vouch for), `2` (finalized Ethereum state) or `3` (the chain's own rules).
+`stated_tx` is what the gateway names, unchecked. `proof.layers` has the same legs as `leg-0`, `leg-1`, and so on. A leg whose evidence is not there yet is `pending`, and so is the receipt; `no_evidence` is said only when the
+gateway has closed the payment without any. With several chains, `certen proof verify <intent> --rpc <url> --rpc <url>` takes a node for each.
 
 **What VERIFIED needs, plainly.** The proof's execution layer (S6) leaves `not_checked` only when the receipts root is compared with a block header from **a node of yours**
 (`--rpc` or `CERTEN_RPC_URL`), because until then it is the validators' statement about themselves. **Without one, a receipt is PARTIAL, naming that layer, however good the rest is**; that is the

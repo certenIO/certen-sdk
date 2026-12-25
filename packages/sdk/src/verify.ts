@@ -34,8 +34,10 @@ import { checkAgainstHeader, executionComponentOf, verifyExecutionProof, type Ex
 import { CertenError } from './errors.js';
 import { checkEvmRpcEndpoint, readEvmBlockHeader } from './evm-rpc.js';
 import { checkNativeTransferEffect, type ReceiptEffect, type RecipientSnapshot } from './effect.js';
+import { chainSlug } from './chains.js';
 import { intentOutcome } from './intent-states.js';
-import { assembleReceipt, type Receipt, type ReceiptProofInput, type ReceiptRequest, type ReceiptSigner } from './receipt.js';
+import { loadPaymentEvidence, verifyPaymentEvidence, type VerifyPaymentEvidenceOptions } from './payment-evidence.js';
+import { assembleReceipt, kernelClosed, type Receipt, type ReceiptProofInput, type ReceiptRequest, type ReceiptSigner } from './receipt.js';
 import type { CertenClient } from './client.js';
 import type { ChainReceipt, ChainsListResponse, TransactionResponse } from './types.js';
 
@@ -485,6 +487,11 @@ export interface BuildReceiptOptions {
    * from `rpc`. Checked, hardened and reported exactly as `rpc` is (the chain id first, no credential, no redirect, only the host ever shown).
    */
   effectRpc?: string;
+  /**
+   * For a payment from a kernel account, whose evidence is checked leg by leg: your nodes of further chains (`rpc`), blocks you vouch for, the attestors' release
+   * you trust for Midnight, the results account. `rpc` and `header.hash` above count here too.
+   */
+  evidence?: Omit<VerifyPaymentEvidenceOptions, 'fetch' | 'timeoutMs'>;
   /** An event the execution receipt must contain. */
   expect?: { address?: string; topic0?: string; topic1?: string };
   /** The recipient's balance taken before signing. */
@@ -504,6 +511,7 @@ export interface BuildReceiptOptions {
  *  2. if it completed, load its proof evidence and verify it HERE with `verifyBundle`, never taking a flag in the bundle as a verdict;
  *  3. with a node of the caller's, compare the proof's block header and read the recipient's balance;
  *  4. assemble the record (`assembleReceipt`, pure).
+ * A payment from a kernel account has no proof bundle: step 2 loads its evidence and checks each leg (`verifyPaymentEvidence`).
  *
  * It reads and verifies; it signs and sends nothing. A proof that cannot be fetched is `unavailable`, which is a gap and not a verdict.
  */
@@ -522,7 +530,10 @@ export async function buildReceipt(client: CertenClient, intentId: string, optio
 
   let proof: ReceiptProofInput | null = null;
   let verification: (BundleVerification & { nodeConsulted: boolean }) | null = null;
-  if (outcome.outcome === 'completed') {
+  const kernel = transaction.execution_mode === 'kernel';
+  if (kernel && (outcome.outcome === 'completed' || outcome.outcome === 'executed')) {
+    proof = await kernelProofInput(client, intentId, transaction, options);
+  } else if (outcome.outcome === 'completed') {
     let evidence: LoadedEvidence | null = null;
     let unavailable: string | null = null;
     try {
@@ -559,19 +570,20 @@ export async function buildReceipt(client: CertenClient, intentId: string, optio
   // event it was told to expect.
   let effect: ReceiptEffect | null = null;
   if (request?.kind === 'transfer' && request.amount && request.to) {
-    effect = outcome.outcome === 'completed'
+    effect = outcome.outcome === 'completed' || kernelClosed(transaction)
       ? await checkNativeTransferEffect({
         chain: request.chain, recipient: request.to, amount: request.amount, rpc: options.effectRpc ?? options.rpc,
-        atBlock: verification?.execution?.ok ? verification.execution.blockNumber : undefined,
+        atBlock: kernel ? kernelBlockOf(transaction, proof, request.chain) : verification?.execution?.ok ? verification.execution.blockNumber : undefined,
         before: options.snapshot ?? options.previous?.recipient_snapshot ?? undefined,
-        sender: options.sender, fetch: options.fetch, timeoutMs: options.timeoutMs,
+        // Its balance is the abstract account's, which a kernel payment does not touch.
+        sender: kernel ? undefined : options.sender, fetch: options.fetch, timeoutMs: options.timeoutMs,
       })
       : { kind: 'native_transfer', state: 'unchecked', amount: request.amount, detail: 'Not checked yet: the transfer has not completed.' };
   } else if (request?.kind === 'contract_call' && options.expect && outcome.outcome === 'completed') {
     const found = verification?.execution?.expectedLogFound ?? null;
     effect = {
       kind: 'contract_call', state: found === true ? 'confirmed' : found === false ? 'not_observed' : 'unchecked',
-      detail: found === true ? 'The expected event is in the proof\'s receipt.' : found === false ? 'The expected event is NOT in the proof\'s receipt.' : 'The expected event could not be looked for: the proof carries no execution receipt.',
+      detail: found === true ? 'The expected event is in the proof\'s receipt.' : found === false ? 'The expected event is NOT in the proof\'s receipt.' : kernel ? 'The expected event could not be looked for: the evidence of a kernel payment does not show the events of the call.' : 'The expected event could not be looked for: the proof carries no execution receipt.',
       expected_event: { found },
     };
   }
@@ -585,4 +597,39 @@ export async function buildReceipt(client: CertenClient, intentId: string, optio
     intentId, transaction, request, signedWith: options.signedWith, gateway: options.gateway, registry, proof, effect,
     snapshot: options.snapshot, previous: options.previous, now: options.now,
   });
+}
+
+/** The evidence of a kernel payment, checked here. A node that cannot be used costs its word and not the check; a list or file that cannot be had is `unavailable`. */
+async function kernelProofInput(client: CertenClient, intentId: string, transaction: TransactionResponse, o: BuildReceiptOptions): Promise<ReceiptProofInput> {
+  const words = (err: unknown): string => {
+    if (!(err instanceof CertenError)) throw err;
+    return err.message.replace(/^certen: /, '').replace(/\.$/, '');
+  };
+  try {
+    const src = await loadPaymentEvidence(client, intentId, undefined, transaction);
+    const waiting = (src.evidence.evm_legs ?? []).filter((l) => l.file === null).map((l) => l.leg_index);
+    const { rpc: more = [], trustedBlocks = [], ...rest } = o.evidence ?? {};
+    const rpc = [...new Set([...(o.rpc ? [o.rpc] : []), ...more])];
+    const hash = o.header?.hash as `0x${string}` | undefined;
+    const vouched = [...trustedBlocks, ...(hash ? [...new Set((src.evidence.evm_legs ?? []).map((l) => String(l.chain_id)))].map((chainId) => ({ chainId, hash })) : [])];
+    const base = { ...rest, trustedBlocks: vouched, fetch: o.fetch, timeoutMs: o.timeoutMs };
+    let nodeError: string | null = null;
+    const evidence = await verifyPaymentEvidence(src, { ...base, rpc }).catch((err: unknown) => {
+      nodeError = words(err);
+      if (rpc.length === 0) throw err;
+      return verifyPaymentEvidence(src, base);
+    });
+    // Level 1 rests on a block that somebody vouched for: here the caller, or the caller's node.
+    const mine = evidence.legs.some((l) => l.finality_level === 1) && ((rpc.length > 0 && nodeError === null) || hash !== undefined);
+    return { verification: null, kernel: { evidence, waiting }, nodeConsulted: mine, nodeError };
+  } catch (err) {
+    return { verification: null, unavailable: words(err) };
+  }
+}
+
+/** The block of the leg on this chain, by the gateway's word: only where the evidence proves the transaction that it names. The balance is read from the caller's node. */
+function kernelBlockOf(tx: TransactionResponse, proof: ReceiptProofInput | null, chain: string): number | undefined {
+  const at = proof?.kernel?.evidence.legs.filter((l) => l.state === 'verified' && l.target_tx && chainSlug(l.chain_id) === chainSlug(chain)) ?? [];
+  const said = at.length === 1 ? tx.legs?.find((l) => l.leg_index === at[0]!.leg_index && String(l.execute_tx).toLowerCase() === at[0]!.target_tx!.toLowerCase()) : undefined;
+  return typeof said?.block_number === 'number' ? said.block_number : undefined;
 }

@@ -1784,8 +1784,8 @@ export interface TransactionDestination {
   tx_hash?: string;
   /** What the validators recorded became of the transaction; null when they have not stated it. */
   settlement?: 'settled' | 'reverted' | 'unobserved' | 'none' | (string & {}) | null;
-  /** Whose word this is. Always `validators`. */
-  source?: 'validators';
+  /** Whose word this is: the validators', or for a kernel payment CERTEN's outcome service, which read it from the chain. */
+  source?: 'validators' | 'outcome_service';
 }
 
 /** `GET /v1/chains/{id}/addresses/{address}/balance`: the native balance of any address, as the chain's node answered it. */

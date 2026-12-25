@@ -305,6 +305,10 @@ export async function runReceiptTool(client: CertenClient, args: Record<string, 
   // A caller's block header decides the proof layer when it gives one (and the node then reads only the recipient); without one the node does both jobs.
   const nodes = node === undefined ? {} : header ? { effectRpc: node } : { rpc: node };
 
+  // A payment from a kernel account may have a leg on each of several chains: the operator's node of each.
+  const more = transaction.execution_mode !== 'kernel' ? []
+    : (transaction.legs ?? []).map((l) => receiptNodeFor(chainInfo(l.chain_id as number)?.slug, env)).filter((n): n is string => n !== undefined);
+
   const receipt = await buildReceipt(client, intentId, {
     transaction,
     header,
@@ -312,6 +316,7 @@ export async function runReceiptTool(client: CertenClient, args: Record<string, 
     request,
     gateway: env.CERTEN_API_URL || DEFAULT_BASE_URL,
     ...nodes,
+    ...(more.length > 0 ? { evidence: { rpc: [...new Set(more)] } } : {}),
   });
   return { ...receipt, ...receiptDestination(transaction) };
 }
