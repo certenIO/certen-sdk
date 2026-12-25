@@ -2,7 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import type { Command } from 'commander';
 import { CertenClient, CertenError, fetchSharedProof, decodeSharedBundle, type ChainReceipt } from '@certen.io/sdk';
 import {
-  verifyEvidence, loadProofEvidence, intentOf, loadPaymentEvidence, sharedEvidenceOf, verifyPaymentEvidence, readEvidenceFileKind, transactionHashOf, verifyEvidenceFile, type EvidenceFileVerdict, type BundleVerification, type PaymentEvidenceSource, type PaymentEvidenceVerdict,
+  verifyEvidence, loadProofEvidence, intentOf, loadPaymentEvidence, sharedEvidenceOf, verifyPaymentEvidence, readEvidenceFileKind, transactionHashOf, verifyEvidenceFile, slotsMet, type EvidenceFileVerdict, type BundleVerification, type PaymentEvidenceSource, type PaymentEvidenceVerdict,
 } from '@certen.io/sdk/verify';
 import { getApiKey, getApiUrl } from '../config.js';
 import { printOutput, human, isJsonMode } from '../output.js';
@@ -110,7 +110,7 @@ function renderPayment(target: string, v: PaymentEvidenceVerdict): void {
 
 interface Options {
   rpc: string[]; trustedBlock: string[]; midnightRelease?: string; expect?: string; govroot?: string; midnightIndexer?: string; midnightNode?: string;
-  payment?: string; require: string[]; segment: string[]; releaseList?: string;
+  payment?: string; require: string[]; segment: string[]; expectSlot: string[]; releaseList?: string;
   resultsAccount?: string; accumulateRpc?: string;
 }
 
@@ -128,14 +128,19 @@ function trustedBlocksOf(opts: Options): { chainId: string; hash: `0x${string}` 
   });
 }
 
-const FILE_ONLY = '--payment, --require, --segment and --release-list are for the evidence file of a payment from a kernel account';
+const FILE_ONLY = '--payment, --require, --expect-slot, --segment and --release-list are for the evidence file of a payment from a kernel account';
 const refuseFileOptions = (opts: Options): void => {
-  if (opts.payment !== undefined || opts.require.length > 0 || opts.segment.length > 0 || opts.releaseList !== undefined) throw new UsageError(`${FILE_ONLY}, and this is none`, 'INVALID_ARGUMENT');
+  if (opts.payment !== undefined || opts.require.length > 0 || opts.segment.length > 0 || opts.expectSlot.length > 0 || opts.releaseList !== undefined) throw new UsageError(`${FILE_ONLY}, and this is none`, 'INVALID_ARGUMENT');
 };
 
 /** The codes and the words of `certen-verify`, whose twin this is: 3 is "no answer", and never a verdict. */
-const FILE_EXIT = { verified: 0, refused: 1, notEstablished: 2, noAnswer: 3, intentNotShown: 4 } as const;
-const FILE_WORD: Record<number, string> = { 0: 'VERIFIED', 1: 'REFUSED', 2: 'NOT ESTABLISHED', 4: 'OUTCOME VERIFIED, INTENT NOT SHOWN' };
+const FILE_EXIT = { verified: 0, refused: 1, notEstablished: 2, noAnswer: 3, intentNotShown: 4, slotNotShown: 5 } as const;
+const FILE_WORD: Record<number, string> = { 0: 'VERIFIED', 1: 'REFUSED', 2: 'NOT ESTABLISHED', 4: 'OUTCOME VERIFIED, INTENT NOT SHOWN', 5: 'OUTCOME VERIFIED, BUT NOT THE STATE THAT YOU EXPECT' };
+const slotOf = (x: string): { account: string; slot: string; value: string } => {
+  const [account = '', slot = '', value = '', ...more] = x.split(':');
+  if (more.length > 0) throw new UsageError('--expect-slot takes ACCOUNT:SLOT:VALUE', 'INVALID_ARGUMENT');
+  return { account, slot, value };
+};
 
 async function verifyKernelFile(raw: Uint8Array, opts: Options): Promise<void> {
   let v: EvidenceFileVerdict;
@@ -151,7 +156,7 @@ async function verifyKernelFile(raw: Uint8Array, opts: Options): Promise<void> {
       try { releaseList = JSON.parse(read(opts.releaseList).toString('utf8')); } catch (e) { throw e instanceof UsageError ? e : new UsageError(`${opts.releaseList} is not JSON`, 'INPUT_UNREADABLE'); }
     }
     v = await verifyEvidenceFile(raw, {
-      trustedBlocks: trustedBlocksOf(opts), require: opts.require as NonNullable<Parameters<typeof verifyEvidenceFile>[1]>['require'], segments: opts.segment.map(read),
+      trustedBlocks: trustedBlocksOf(opts), require: opts.require as NonNullable<Parameters<typeof verifyEvidenceFile>[1]>['require'], segments: opts.segment.map(read), expectedState: opts.expectSlot.map(slotOf),
       ...(opts.releaseList !== undefined ? { releaseList } : {}), ...(opts.rpc.length > 0 ? { rpc: opts.rpc } : {}), ...(opts.payment !== undefined ? { payment: opts.payment } : {}), ...resultsOf(opts),
     });
   } catch (err) {
@@ -159,7 +164,7 @@ async function verifyKernelFile(raw: Uint8Array, opts: Options): Promise<void> {
     const code = err instanceof CliError || err instanceof CertenError ? err.code : err instanceof RangeError ? 'INVALID_ARGUMENT' : 'UNKNOWN_ERROR';
     throw new CliError(`No answer: ${(err instanceof Error ? err.message : String(err)).replace(/^certen: /, '')}`, code, FILE_EXIT.noAnswer);
   }
-  const exit = v.verdict === 'refused' ? FILE_EXIT.refused : v.verdict !== 'verified' ? FILE_EXIT.notEstablished : v.intentProven === true ? FILE_EXIT.verified : FILE_EXIT.intentNotShown;
+  const exit = v.verdict === 'refused' ? FILE_EXIT.refused : v.verdict !== 'verified' ? FILE_EXIT.notEstablished : !slotsMet(v.expectedState) ? FILE_EXIT.slotNotShown : v.intentProven === true ? FILE_EXIT.verified : FILE_EXIT.intentNotShown;
   if (isJsonMode()) printOutput(JSON.parse(JSON.stringify(v, (_, x: unknown) => (typeof x === 'bigint' ? String(x) : x))) as Record<string, unknown>);
   else human([FILE_WORD[exit], ...v.summary.map((l) => '  ' + l)].join('\n'));
   process.exitCode = exit;
@@ -201,6 +206,7 @@ export function registerProofVerify(proof: Command): void {
     .option('--trusted-block <chain:hash>', 'A payment from a kernel account: a block you vouch for, from a source of your own; repeat for more', collect, [] as string[])
     .option('--payment <hash>', 'The evidence file of a payment from a kernel account: the Accumulate transaction you ask about. A file about another one is refused')
     .option('--require <what>', 'Such a file: proven, authority, finality:2 or finality:3 has to hold too; repeat for more', collect, [] as string[])
+    .option('--expect-slot <account:slot:value>', 'Such a file: a storage slot and what it has to hold after the block in which the payment ran, by your own record; repeat for more', collect, [] as string[])
     .option('--segment <file>', 'Such a file: a segment file beside it; repeat for more', collect, [] as string[])
     .option('--release-list <file>', 'Such a file: another release list than the one in this program')
     .option('--midnight-release <sha256>', 'A payment from a kernel account on Midnight: the SHA-256 of the attestors\' release, from its release notes')
@@ -215,6 +221,7 @@ The evidence file of a payment from a kernel account (from the CERTEN web app, a
 certen-verify checks it, and ends with the codes of certen-verify:
   0 verified   1 refused   2 not established (mostly: name its block with --trusted-block or --rpc)
   3 no answer (bad use, or a node that cannot answer)   4 the outcome is verified, but not that the intent was signed
+  5 the outcome is verified, but a slot of --expect-slot holds another value, or the file does not show it
 Everything else ends with 0 verified, 1 failed, 2 usage error, 3 gateway unreachable, 4 partial, 5 no evidence.`)
     .action(async (target: string, opts: Options) => {
       const path = pathOf(target);

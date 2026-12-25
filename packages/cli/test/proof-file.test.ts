@@ -5,6 +5,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 
 /**
  * `certen proof verify` of the evidence FILE of a kernel payment: the answer of `certen-verify` on the same file, with no key and no request. The gateway
@@ -26,6 +27,13 @@ const dir = mkdtempSync(join(tmpdir(), 'certen-file-'));
 const save = (name: string, raw: Uint8Array | string) => { writeFileSync(join(dir, name), raw); return name; };
 /** The name that the web app gives it. */
 const FILE = save(`certen-evidence-${TX.slice(0, 16)}-leg0.json`, real);
+
+/** A file with storage slots, as the outcome worker makes it, and the slot in which the kernel marks that the leg ran. */
+const withSlots = gunzipSync(readFileSync(join(PACKAGES, 'verify', 'test', 'fixtures', 'worker', 'executed-cfdc0555-slots.json.gz')));
+const SLOTS = save('slots.json', withSlots);
+const slotsTrust = ['--trusted-block', '84532:0xbd0799211bb1a888abae2c7249d77f107be54eb4b532da532da5feaf7005e256', '--trusted-block', '84532:0x4e1fab2b496b9c437b67c904f58e070a26c8507abb216cd34f16489d610bc91c'];
+const { address: SLOT_OF, slots: [, MARK] } = JSON.parse(withSlots.toString()).additions[0].accounts[1];
+const slotIs = (value: string) => ['--expect-slot', `${SLOT_OF}:${MARK}:0x${value.padStart(64, '0')}`];
 
 const asked: string[] = [];
 let server: http.Server;
@@ -55,6 +63,9 @@ describe('the evidence file of a kernel payment', () => {
     ['an outcome without a proven intent', save('foreign.json', base('executed-verifier-not-in-release-synthetic')), [...trustOf('executed-verifier-not-in-release-synthetic'), ...TEST_LIST], 4],
     ['a requirement that does not hold', FILE, [...trust, '--require', 'finality:3'], 2],
     ['who approved, which this file does not show', FILE, [...trust, '--require', 'authority'], 2],
+    ['a storage slot that holds what you expect', SLOTS, [...slotsTrust, ...slotIs('1')], 0],
+    ['a storage slot with another value', SLOTS, [...slotsTrust, ...slotIs('2')], 5],
+    ['a storage slot that the file does not show', FILE, [...trust, ...slotIs('1')], 5],
   ])('has the verdict, the words and the exit code of certen-verify: %s', async (_, file, more, code) => {
     const [at, bare, twin] = await Promise.all([certen(`@${file}`, ...more), certen(file, ...more), run(TWIN, [file, ...more])]);
     expect(twin.code).toBe(code);
