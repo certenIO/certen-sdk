@@ -1,5 +1,5 @@
 /** Accounts with all their chains, under a state root (ZKEV1 9.6: Chain, Account, Closing). */
-import { sha256, unhex, ZERO, type Hex } from '../bytes.js';
+import { concat, sha256, unhex, ZERO, type Hex } from '../bytes.js';
 import type { AuthorityAccount, AuthorityNode } from '../format.js';
 import { Malformed, need, Refusal } from '../refusal.js';
 import { ACCOUNTS, count, inTransaction, isPlainUrl, keyOf, object, pair, signed, text, texts, typeOf, union, type WireNode } from './wire.js';
@@ -156,6 +156,16 @@ export function known(state: WireNode, url: string, names: readonly string[]): b
 /** The partitions that an anchors account knows, in lower case. */
 const partitionsOf = (state: WireNode): string[] => ((state.fields.get('sequence') as WireNode[] | undefined) ?? []).map((x) => text(x, 'url').toLowerCase());
 
+/**
+ * Whether the way leads from an account's value to this root. From KourouPatch2 on the state tree hashes a tag first: a leaf is sha256(0xFE, key, value), a branch
+ * sha256(0xFF, left, right). The way has the branches only, in both. Which of the two trees it is needs no statement about when the patch came: a node of the
+ * tagged tree has 65 bytes and one of the other 64, so a root that one of them reaches is reached by the other only with a collision of SHA-256.
+ */
+export function underRoot(value: Hex, key: Hex, path: readonly { hash: Hex; right: boolean }[], root: Hex): boolean {
+  const up = (from: Hex, tag: Uint8Array): Hex => path.reduce((v, s) => sha256(concat(tag, unhex(s.right ? v : s.hash), unhex(s.right ? s.hash : v))), from);
+  return up(sha256(concat(new Uint8Array([0xfe]), unhex(key), unhex(value))), new Uint8Array([0xff])) === root || up(value, new Uint8Array()) === root;
+}
+
 export interface Account { /** as the state writes it */ url: string; key: string; root: number; state: WireNode; chains: ReadonlyMap<string, Chain> }
 
 /** One account under the root that it names. before: the key of the one before it under the same root. */
@@ -188,7 +198,7 @@ export function openAccount(a: AuthorityAccount, root: Hex, before: string | nul
     while (h < 255 && ((bits[h >> 3]! & (0x80 >> (h & 7))) !== 0) !== right);
     need(h < 255, 'authority_state', `the directions do not fit ${url}`);
   }
-  need(a.path.reduce((v, s) => (s.right ? pair(v, s.hash) : pair(s.hash, v)), value) === root, 'authority_state', `${url} is not under its root`);
+  need(underRoot(value, keyOf(key), a.path, root), 'authority_state', `${url} is not under its root`);
   return { url, key, root: a.root, state, chains };
 }
 

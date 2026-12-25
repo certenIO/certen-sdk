@@ -12,7 +12,8 @@ import { nodeFromJson, unionFromJson } from '../src/s3/jsonwire.js';
 import { KeyPage } from '../src/s3/model.js';
 import { nodeToJson } from '../src/s3/nodejson.js';
 import { decodeObject, decodeUnion, encodeNode, type WireNode } from '../src/sigtypes/wire.js';
-import { object, union } from '../src/zk/authority/wire.js';
+import { underRoot } from '../src/zk/authority/account.js';
+import { keyOf, object, union } from '../src/zk/authority/wire.js';
 
 interface Vector { name: string; class: string; union?: string; hex: string; json: any }
 const { vectors } = JSON.parse(readFileSync(new URL('./fixtures/kourou-patches.json', import.meta.url), 'utf8')) as { vectors: Vector[] };
@@ -117,4 +118,24 @@ describe('a duration in JSON', () => {
   it('and in no other form', () => {
     for (const x of [null, 3, '3s', [3], { seconds: -1 }, { seconds: 1.5 }, { seconds: '3' }, { nanoseconds: 1_000_000_000 }, { seconds: 9_223_372_036 }, { seconds: 3, minutes: 1 }]) expect(() => read(x)).toThrow();
   });
+});
+
+describe('the state tree of KourouPatch2', () => {
+  const { rows } = JSON.parse(readFileSync(new URL('./fixtures/authority/state-trees.json', import.meta.url), 'utf8')) as {
+    rows: { block: number; tagged: boolean; url: string; key: string; value: string; root: string; path: { hash: string; right: boolean }[] }[];
+  };
+  const flip = (h: string): string => h.slice(0, -1) + (h.endsWith('0') ? '1' : '0');
+  for (const r of rows) {
+    it(`block ${r.block}, ${r.tagged ? 'tagged' : 'not tagged'}`, () => {
+      expect(keyOf(r.url.toLowerCase())).toBe(r.key);
+      expect(underRoot(r.value, r.key, r.path, r.root)).toBe(true);
+      expect(underRoot(flip(r.value), r.key, r.path, r.root)).toBe(false);
+      expect(underRoot(r.value, r.key, r.path.slice(1), r.root)).toBe(false);
+      expect(underRoot(r.value, r.key, r.path.map((s, i) => (i === 1 ? { ...s, right: !s.right } : s)), r.root)).toBe(false);
+      expect(underRoot(r.value, r.key, r.path.map((s, i) => (i === 2 ? { ...s, hash: flip(s.hash) } : s)), r.root)).toBe(false);
+      // the key is in a tagged leaf, and only there
+      expect(underRoot(r.value, flip(r.key), r.path, r.root)).toBe(!r.tagged);
+    });
+  }
+  it('has both trees', () => expect(new Set(rows.map((r) => r.tagged)).size).toBe(2));
 });

@@ -88,8 +88,14 @@ const book = S.url('book');
 const P = S.url('book/2');
 const [ka, kb, kc] = ['a', 'b', 'c'].map((x) => S.key(x)) as [Key, Key, Key];
 interface Made { accounts: World[]; roots?: any[]; change?: (a: any) => void; facts?: Partial<Proven> }
+/** The same answer over the state tree of before KourouPatch2 and over the tagged one. */
 function judge(m: Made): unknown {
-  const s = stateOf(m.accounts);
+  const [old, tagged] = [judgeIn(m, false), judgeIn(m, true)];
+  expect(tagged).toEqual(old);
+  return old;
+}
+function judgeIn(m: Made, tagged: boolean): unknown {
+  const s = stateOf(m.accounts, tagged);
   const a = addition(s.accounts, s.root);
   const list = [a];
   m.change?.(a);
