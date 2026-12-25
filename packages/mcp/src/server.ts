@@ -293,7 +293,9 @@ function describeError(err: unknown): Record<string, unknown> {
       // Say it outright: the SDK already retried the retryable ones with backoff.
       note: err.isRetryable
         ? 'The SDK already retried this with backoff before giving up, where a repeat can do no harm. Retrying immediately will not help.'
-        : err.outcomeUnknown || err.code === 'WRITE_NOT_SEEN'
+        : err.code === 'WRITE_NOT_SEEN'
+          ? 'Do NOT create a new request: that could be a second payment. Only the SAME request may be signed again, by its id. Follow `guidance`.'
+        : err.outcomeUnknown
           ? 'Do NOT call this again: the write may have been done, and a second one could do it twice. Follow `guidance`.'
           : 'Not retryable — this is a condition that will not change on its own.',
     };

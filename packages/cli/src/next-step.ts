@@ -351,7 +351,7 @@ export function nextStepFor(err: unknown, command: readonly string[] = active): 
     if (explicit) return explicit;
   }
 
-  // A write that may have been done: look before anything is sent again.
+  // A write that may have been done, or whose same request has to be signed again: find it, never make a new one.
   if (code === 'WRITE_NOT_SEEN' || (e instanceof CertenError && e.outcomeUnknown)) {
     if (command[0] === 'governance' && command[1] === 'sign') return 'certen governance inspect <governance-op-id>';
     return command[0] === 'governance' || command[0] === 'pending' ? 'certen pending list' : 'certen tx list';

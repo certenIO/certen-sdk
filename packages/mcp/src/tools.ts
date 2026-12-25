@@ -440,8 +440,8 @@ const READ_TOOLS: ToolDef[] = [
       + 'especially before retrying: `retryable` answers "will repeating this exact request '
       + 'eventually work?", NOT "whose fault is it" — a 503 from an unavailable rate oracle is '
       + 'retryable, a 402 is not, because retrying without paying changes nothing. A write whose outcome '
-      + 'is not known (WRITE_NOT_SEEN, no answer, a code this SDK does not know) is never retryable: ask '
-      + 'for its status first. `audience: '
+      + 'is not known (no answer, a code this SDK does not know) is never retryable: ask for its status '
+      + 'first. After WRITE_NOT_SEEN sign the SAME request again, by its id; never create a new one. `audience: '
       + 'platform` means there is nothing in the request to change, so tell the user it is ours '
       + 'and stop rather than sending them to debug their own setup. Read from the LIVE gateway, '
       + 'so it includes codes newer than this SDK. Needs no API key.',

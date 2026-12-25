@@ -780,7 +780,7 @@ export const ERROR_CODES = [
     status: 504,
     retryable: false,
     meaning: 'A signed write was sent several times and Accumulate never showed it.',
-    fix: 'Do not send or sign it again blindly: ask for its status first, by its id or by the transaction\'s hash. Sign again only when that says it failed.',
+    fix: 'Sign the same request again, by the same id: its transaction and hash stay the same, so it cannot run twice. Never create a new request for it: that could be a second payment.',
   },
 ];
 

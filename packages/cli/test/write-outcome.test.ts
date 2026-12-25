@@ -19,7 +19,7 @@ describe('a signature of which nobody knows what became', () => {
     expect(r.code, r.stderr).toBe(1);
     const e = envelope(r).error as Record<string, unknown>;
     expect(e).toMatchObject({ retryable: false, next: 'certen tx list' });
-    expect(String(e.guidance)).toMatch(/ask for its status first/i);
+    expect(String(e.guidance)).toMatch(name === 'WRITE_NOT_SEEN' ? /^Sign the same request again, by the same id.*Never create a new request/ : /ask for its status first/i);
     // A lost connection: the same signature again changes nothing, and the gateway says so of this route. An answer is never argued with.
     const posts = stub.calls().filter((c) => c.method === 'POST');
     if (name !== 'a dropped connection') expect(posts).toHaveLength(1);

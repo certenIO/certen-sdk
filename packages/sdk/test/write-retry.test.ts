@@ -73,15 +73,14 @@ describe('the gateway\'s catalogue', () => {
 });
 
 describe('a write that may have been done is never sent again blindly', () => {
-  it('WRITE_NOT_SEEN: one send, not retryable, and the text says to ask first', async () => {
+  it('WRITE_NOT_SEEN: one send, not retryable, and the text says to sign the same request, never a new one', async () => {
     const g = await gateway({ status: 504, code: 'WRITE_NOT_SEEN' });
     for (const write of [create, sign]) {
       g.seen.length = 0;
       const e = await failure(write(client(g.baseUrl)));
       expect(e).toMatchObject({ code: 'WRITE_NOT_SEEN', isRetryable: false });
       expect(g.seen).toHaveLength(1);
-      expect(e.guidance).toMatch(/ask for its status first/i);
-      expect(e.guidance).toMatch(/transaction's hash/);
+      expect(e.guidance).toMatch(/^Sign the same request again, by the same id.*Never create a new request/);
     }
   });
 

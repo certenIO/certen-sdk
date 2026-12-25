@@ -67,8 +67,8 @@ export class CertenError extends Error {
   /** What to do instead of sending the request again, when that is not obvious. */
   get guidance(): string | undefined {
     if (this.code === 'WRITE_NOT_SEEN') {
-      return 'Do not send or sign it again yet: ask for its status first, by its id or by the transaction\'s hash. Accumulate had not shown the write when this was '
-        + 'said, and a second one beside it could do the same thing twice. Sign again only when the status says that it failed.';
+      return 'Sign the same request again, by the same id: its transaction and hash stay the same, so it cannot run twice. Never create a new request for it: that '
+        + 'is another transaction, and could be a second payment. The status, by that id or by the transaction\'s hash, says how far it is.';
     }
     if (!this.outcomeUnknown) return undefined;
     return 'Nobody said whether this write was done, so do not send it as a new request. Ask for its status first, by its id or by the transaction\'s hash'

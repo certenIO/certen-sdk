@@ -38,7 +38,8 @@ describe('a write of which nobody knows what became', () => {
     const { sent, answer } = await call(name, args, status, body);
     expect(sent).toBe(1);
     expect(answer.error.retryable).toBe(false);
-    expect(answer.error.guidance).toMatch(/ask for its status first|first read the state/i);
-    expect(answer.note).toMatch(/^Do NOT call this again/);
+    const notSeen = 'code' in body && body.code === 'WRITE_NOT_SEEN';
+    expect(answer.error.guidance).toMatch(notSeen ? /^Sign the same request again, by the same id.*Never create a new request/ : /ask for its status first|first read the state/i);
+    expect(answer.note).toMatch(notSeen ? /^Do NOT create a new request.*SAME request may be signed again/ : /^Do NOT call this again/);
   });
 });
