@@ -876,7 +876,7 @@ const READ_TOOLS: ToolDef[] = [
     tier: 'read',
     mutates: false,
     endpoint: 'GET /v1/transaction/{id}/evidence',
-    alsoReaches: ['GET /v1/transaction/{id}', 'GET /v1/kernel-intents/{tx_hash}', 'GET /v1/transaction/{id}/evidence/{sha256}'],
+    alsoReaches: ['GET /v1/transaction/{id}', 'GET /v1/kernel-intents/{tx_hash}', 'GET /v1/transaction/{id}/evidence/{sha256}', 'GET /v1/proof/shared/{token}', 'GET /v1/proof/shared/{token}/{sha256}'],
     description:
       'Check the evidence of a payment from a KERNEL account LOCALLY, leg by leg. Such a payment has evidence files and no proof bundle (certen_proof_verify answers KERNEL_EVIDENCE_ELSEWHERE for it). '
       + 'overall says whether the evidence holds, NOT that money moved: read legs[].outcome. `verified` with outcome `not_executed` proves that the leg did not run and no longer can. '
