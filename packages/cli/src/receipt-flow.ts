@@ -42,6 +42,8 @@ export interface FollowArgs {
   previous?: Receipt | null;
   request?: ReceiptRequest | null;
   signedWith?: ReceiptSigner | null;
+  /** The Accumulate transaction that was signed for it: a kernel payment that the gateway names in its place is not taken for it. */
+  signedTransaction?: string;
   snapshot?: RecipientSnapshot | null;
   /** A node of the caller's, for the proof's execution layer and the recipient's balance. */
   rpc?: string;
@@ -118,7 +120,7 @@ async function buildAndSave(a: FollowArgs, transaction: TransactionResponse, aft
   const nap = a.sleep ?? sleepUnlessAborted;
   const sender = a.sender && a.request?.kind === 'transfer' ? { address: a.sender.address, before: a.sender.before, after: a.sender.after ?? after } : undefined;
   const build = (previous: Receipt | null | undefined): Promise<Receipt> => buildReceipt(a.client, a.intentId, {
-    gateway: a.gateway, request: a.request, signedWith: a.signedWith, previous, transaction, rpc: a.rpc, expect: a.expect, snapshot: a.snapshot, sender,
+    gateway: a.gateway, request: a.request, signedWith: a.signedWith, signedTransaction: a.signedTransaction, previous, transaction, rpc: a.rpc, expect: a.expect, snapshot: a.snapshot, sender,
   });
   let receipt = await build(a.previous);
   for (let attempt = 1; attempt <= PROOF_GRACE.attempts && receipt.proof.verdict === 'unavailable' && a.wait; attempt += 1) {
@@ -132,7 +134,7 @@ async function buildAndSave(a: FollowArgs, transaction: TransactionResponse, aft
 /** What the gateway last said, as a receipt, with no request. Used when the wait ended before the intent did. */
 function interim(a: FollowArgs, last: TransactionResponse): { receipt: Receipt; path: string | null; kept?: string } {
   const receipt = assembleReceipt({
-    intentId: a.intentId, transaction: last, request: a.request, signedWith: a.signedWith, gateway: a.gateway, registry: null, previous: a.previous, snapshot: a.snapshot,
+    intentId: a.intentId, transaction: last, request: a.request, signedWith: a.signedWith, signedTransaction: a.signedTransaction, gateway: a.gateway, registry: null, previous: a.previous, snapshot: a.snapshot,
   });
   return { receipt, ...keep(a, receipt) };
 }

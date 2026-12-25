@@ -254,6 +254,7 @@ describe('certen kernel create and separate-control', () => {
     expect(g.signatures).toBe(2);
   }, 120_000);
   describe('send: a change of who controls the account', () => {
+    const NONE_LOST = { as_of: 'x', chain_id: 84532, kernel: K1, payments: [], message: 'm' };
     const file = async (home: string, over: object = {}) => {
       const evm = { getCode: async () => '0x6080', call: async () => EPOCH };
       const intent = await buildKernelIntent({ principalOrControlUrl: `${ADI}/control`, evm, legs: [{ chainId: 84532, kernel: K1, ops: [{ kind: 'add', addr: VERIFIER, codeHash: VERIFIER_CODE }], salt: '0x' + '01'.repeat(32) }], ...over } as any);
@@ -266,6 +267,7 @@ describe('certen kernel create and separate-control', () => {
     it('shows the changes in plain words, signs nothing without --yes, and signs and sends with it', async () => {
       const { world: g, look, run, home } = await start();
       g.oneBook();
+      g.voids = NONE_LOST;
       await file(home);
       const r = await look([...send, ...list]);
       const e = envelope(r).error!;
@@ -279,6 +281,22 @@ describe('certen kernel create and separate-control', () => {
       expect(envelope(done).data).toMatchObject({ account: `${ADI}/control`, signedBy: 'principal', changes: expect.arrayContaining([`  add verifier ${VERIFIER} (A) (code ${VERIFIER_CODE})`]) });
       expect([g.signatures, g.log]).toEqual([1, ['writeData control']]);
     }, 60_000);
+    it('where CERTEN does not say what is lost, a person is asked, and --yes alone signs nothing', async () => {
+      const { world: g, run, home } = await start();
+      g.oneBook();
+      await file(home);
+      for (const voids of [null, { as_of: 'x', chain_id: 84532, kernel: K1, unread: true, message: 'm' }, { ...NONE_LOST, kernel: '0x' + '44'.repeat(20) }]) {
+        g.voids = voids;
+        const r = await run([...send, ...list]);
+        const e = envelope(r).error!;
+        expect([r.code, e.code, g.signatures], r.stdout).toEqual([2, 'KERNEL_VOIDS_UNKNOWN', 0]);
+        expect(e.message).toMatch(/--accept-unlisted-voids/);
+        expect(JSON.stringify(e.details)).toContain('CERTEN did not say which payments');
+      }
+      const done = await run([...send, ...list, '--accept-unlisted-voids']);
+      expect([done.code, g.signatures], done.stdout + done.stderr).toEqual([0, 1]);
+      expect(envelope(done).data).toMatchObject({ voidedPayments: null });
+    }, 90_000);
     it('shows what the change voids before it signs, and asks again only when a payment is lost', async () => {
       const { world: g, run, home } = await start();
       g.oneBook();
@@ -288,7 +306,7 @@ describe('certen kernel create and separate-control', () => {
       expect(done.code, done.stdout + done.stderr).toBe(0);
       expect(done.stderr).toMatch(new RegExp(`is void, and so is every digest the account approved before[^]*CERTEN knows of 1 that has not run[^]*${'0a'.repeat(32)}`));
       expect(envelope(done).data).toMatchObject({ voidedPayments: ['0a'.repeat(32)] });
-      for (const [payments, yes, says, want, asked] of [[['0a'], false, false, false, 1], [['0a'], false, true, true, 1], [['0a'], true, false, true, 0], [[], false, false, true, 0], [null, false, false, true, 0]] as const) {
+      for (const [payments, yes, says, want, asked] of [[['0a'], false, false, false, 1], [['0a'], false, true, true, 1], [['0a'], true, false, true, 0], [[], false, false, true, 0], [null, false, false, false, 1], [null, false, true, true, 1]] as const) {
         let n = 0;
         const prompter = { interactive: true, confirm: async () => { n += 1; return says; } } as unknown as Parameters<typeof askBeforeVoids>[1];
         expect([await askBeforeVoids(yes, prompter)({ lines: ['x'], payments: payments && [...payments] }), n]).toEqual([want, asked]);

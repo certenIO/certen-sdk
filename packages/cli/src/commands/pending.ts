@@ -1,5 +1,5 @@
 import { Command } from 'commander';
-import { CertenClient, CertenSigningDataError, resolveSignTarget, checkCosigning, inspectSigningData, type SignRequestParams } from '@certen.io/sdk';
+import { CertenClient, CertenError, CertenSigningDataError, sendWithVoidsSeen, resolveSignTarget, checkCosigning, inspectSigningData, type SignRequestParams } from '@certen.io/sdk';
 import { ACCEPT_UNLISTED_OPTION, RELEASE_OPTION, controlVoteOptions } from '../control-vote.js';
 import { getApiKey, getApiUrl } from '../config.js';
 import { printOutput, hint, human, isJsonMode } from '../output.js';
@@ -7,7 +7,9 @@ import { resolveSignature, resolveSigner } from '../signer.js';
 import { UsageError } from '../errors.js';
 import { resolveContext, requireIdentity, echoFromContext } from '../context.js';
 import { filterIdentity, resolveIdentityRef } from '../identity-ref.js';
-import { confirmBeforeSigning, contextValues } from '../card.js';
+import { confirmBeforeSigning, contextValues, signingDeclined } from '../card.js';
+import { ACCEPT_VOIDS_OPTION, askBeforeVoids } from '../kernel-plan.js';
+import { commandPrompter } from '../prompt.js';
 
 async function getClient(): Promise<CertenClient> {
   return new CertenClient({ apiKey: await getApiKey(), baseUrl: getApiUrl() });
@@ -92,6 +94,7 @@ export function registerPendingCommands(program: Command): void {
     .option('--sign-with <key>', 'Local key (the one for --public-key): rebuild the transaction, check it, show it, then sign and submit in one step. Transaction hashes only')
     .option(...RELEASE_OPTION)
     .option(...ACCEPT_UNLISTED_OPTION)
+    .option(...ACCEPT_VOIDS_OPTION)
     .option('--yes', 'Say yes to the confirmation in advance (it is only asked at a terminal, with --sign-with). The check of what is signed is never skipped')
     .action(async (rawTarget: string, opts) => {
       // Inferred from the argument, not from a flag: an inbox id is a UUID and a transaction is a
@@ -162,7 +165,10 @@ export function registerPendingCommands(program: Command): void {
       if (signer && signer.publicKey.toLowerCase() !== String(opts.publicKey).toLowerCase()) {
         throw new UsageError(`--sign-with is the key ${signer.publicKey}, but --public-key names ${opts.publicKey}; the signing data is computed for the key named.`, 'SIGNER_KEY_MISMATCH');
       }
-      const result = await client.sign.create(params);
+      // Where CERTEN keeps the key it signs in this call, so a change of control comes back first with the payments that it takes away. What was shown is what is sent.
+      const { answer: result } = await sendWithVoidsSeen(
+        (seen) => client.sign.create({ ...params, ...(seen ? { controlVoidsSeen: seen } : {}) } as SignRequestParams), askBeforeVoids(opts.yes === true, commandPrompter(), opts.acceptUnlistedVoids === true, true),
+      ).catch((err: unknown) => { throw err instanceof CertenError && err.code === 'SIGNING_DECLINED' ? signingDeclined() : err; });
       const sd = (result as unknown as { signing_data?: unknown }).signing_data;
 
       // The signing data is rebuilt and checked here whether or not this command signs: for a transaction named by hash, its own hash, the vote, the

@@ -1,6 +1,6 @@
 import { Command } from 'commander';
 import { CertenClient, intentOutcome, type Receipt } from '@certen.io/sdk';
-import { shareEvidenceOrProof } from '@certen.io/sdk/verify';
+import { shareEvidenceOrProof, transactionHashOf } from '@certen.io/sdk/verify';
 import { getApiKey, getApiUrl } from '../config.js';
 import { printOutput, hint, human } from '../output.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
@@ -44,6 +44,16 @@ function senderOf(previous: Receipt | null): { address: string; before: string |
   return s ? { address: s.address, before: s.before, after: s.after } : undefined;
 }
 
+/** `--transaction`, held to its form, and to the hash in the saved receipt when that one was signed: one intent has one transaction. */
+function signedFrom(given: string | undefined, previous: Receipt | null): string | undefined {
+  if (given === undefined) return undefined;
+  const hash = transactionHashOf(given);
+  if (!hash) throw new UsageError(`--transaction takes the hash of the Accumulate transaction that you signed: 64 hex digits, not "${given}".`, 'INVALID_ARGUMENT');
+  const saved = previous?.ids.accumulate_tx_source === 'signed' ? previous.ids.accumulate_tx_hash : null;
+  if (saved && saved !== hash) throw new UsageError(`The saved receipt says that ${saved} was signed for this intent, and --transaction names ${hash}. One intent has one transaction: leave --transaction out, or name the right one.`, 'CONFLICTING_FLAGS');
+  return hash;
+}
+
 export function registerReceiptCommands(program: Command): void {
   program
     .command('receipt [intent]')
@@ -51,11 +61,12 @@ export function registerReceiptCommands(program: Command): void {
     .option('--list', 'List the receipts saved on this machine, newest first')
     .option('--explain', 'Show the proof layer by layer')
     .option('--rpc <url>', 'A node you trust on the chain (or CERTEN_RPC_URL): the proof is compared with its block header and the recipient\'s balance is read from it')
+    .option('--transaction <hash>', 'The Accumulate transaction that you signed for it. A payment from a kernel account that was not sent from this machine is VERIFIED only with it: the gateway alone says which transaction an intent has')
     .option('--expect <address:topic0[:topic1]>', 'An event the execution receipt must contain (contract address and event topic, optionally the first indexed argument)')
     .option('--share', 'Make a link a counterparty can open to verify the proof with no CERTEN account')
     .option('--offline', 'Show the saved receipt as it is: ask the gateway nothing')
     .option('--refresh', 'Read the gateway again and re-verify, even when the saved receipt is final (a final one is otherwise shown as saved)')
-    .action(async (intentArg: string | undefined, opts: { list?: boolean; explain?: boolean; rpc?: string; expect?: string; share?: boolean; offline?: boolean; refresh?: boolean }) => {
+    .action(async (intentArg: string | undefined, opts: { list?: boolean; explain?: boolean; rpc?: string; expect?: string; share?: boolean; offline?: boolean; refresh?: boolean; transaction?: string }) => {
       if (opts.list) {
         const receipts = listReceipts();
         printOutput({ receipts } as unknown as Record<string, unknown>, { machineOnly: true });
@@ -71,8 +82,8 @@ export function registerReceiptCommands(program: Command): void {
 
       const rpc = parseNodeRpc(opts.rpc);
       const expect = parseExpectEvent(opts.expect);
-      if (opts.offline && (rpc || opts.share || opts.refresh)) {
-        throw new UsageError('--offline asks the gateway nothing, so it cannot be combined with --rpc, --share or --refresh.', 'CONFLICTING_FLAGS');
+      if (opts.offline && (rpc || opts.share || opts.refresh || opts.transaction)) {
+        throw new UsageError('--offline asks the gateway nothing, so it cannot be combined with --rpc, --share, --refresh or --transaction.', 'CONFLICTING_FLAGS');
       }
 
       let intentId = intentArg;
@@ -88,12 +99,13 @@ export function registerReceiptCommands(program: Command): void {
       const loaded = loadReceipt(intentId);
       const previous = loaded.state === 'ok' ? loaded.receipt : null;
       if (loaded.state === 'unusable') unusable(loaded);
+      const signedTransaction = signedFrom(opts.transaction, previous);
 
       // A saved receipt that is FINAL (verified, failed, or executed with a proof that can never exist) has nothing pending, so asking the gateway
       // again could only make it weaker (a bare `receipt` consults no node of yours, and the receipt it would replace did). It is shown as saved
       // unless a node, an event, a share or --refresh says otherwise.
       const final = previous !== null && (previous.verdict === 'verified' || previous.verdict === 'failed' || previous.verdict === 'unproven');
-      const showSaved = opts.offline || (final && !opts.refresh && !rpc && !expect && !opts.share);
+      const showSaved = opts.offline || (final && !opts.refresh && !rpc && !expect && !opts.share && !opts.transaction);
       if (showSaved) {
         if (!previous || loaded.state !== 'ok') {
           throw new UsageError(`No usable receipt is saved for ${intentId}, and --offline asks the gateway nothing. Run: certen receipt ${intentId}`, 'NO_SAVED_RECEIPT', `certen receipt ${uuidArg(intentId, '<intent-id>')}`);
@@ -110,7 +122,7 @@ export function registerReceiptCommands(program: Command): void {
       const followed = await followIntent({
         client, intentId, gateway: getApiUrl(), wait: false, budget: parseWaitBudget(undefined, undefined, TX_WAIT), transaction,
         previous, request: previous?.request ?? null, signedWith: previous?.signed_with ?? null, snapshot: previous?.recipient_snapshot ?? null,
-        rpc, expect, sender: senderOf(previous), resumeCommand: `certen watch ${intentId}`,
+        signedTransaction, rpc, expect, sender: senderOf(previous), resumeCommand: `certen watch ${intentId}`,
         persist: loaded.state !== 'unusable',
       });
       // A read that establishes less than the saved receipt (no node this time) is shown, and does NOT replace the saved one.
@@ -153,8 +165,9 @@ export function registerReceiptCommands(program: Command): void {
     .option('--timeout <duration>', `How long to wait (90s, 6m, 1h; a bare number is minutes. Default ${TX_WAIT.timeoutMin}m)`)
     .option('--poll-interval <interval>', `How often to check (2s, 1m; a bare number is seconds. Default ${TX_WAIT.intervalSec}s)`)
     .option('--rpc <url>', 'A node you trust on the chain (or CERTEN_RPC_URL): the proof is compared with its block header and the recipient\'s balance is read from it')
+    .option('--transaction <hash>', 'The Accumulate transaction that you signed for it. A payment from a kernel account that was not sent from this machine is VERIFIED only with it: the gateway alone says which transaction an intent has')
     .option('--expect <address:topic0[:topic1]>', 'An event the execution receipt must contain (contract address and event topic, optionally the first indexed argument)')
-    .action(async (intentId: string, opts: { timeout?: string; pollInterval?: string; rpc?: string; expect?: string }) => {
+    .action(async (intentId: string, opts: { timeout?: string; pollInterval?: string; rpc?: string; expect?: string; transaction?: string }) => {
       assertIntentId(intentId);
       receiptPath(intentId);
       const budget = parseWaitBudget(opts.timeout, opts.pollInterval, TX_WAIT);
@@ -164,6 +177,7 @@ export function registerReceiptCommands(program: Command): void {
       const loaded = loadReceipt(intentId);
       const previous = loaded.state === 'ok' ? loaded.receipt : null;
       if (loaded.state === 'unusable') unusable(loaded);
+      const signedTransaction = signedFrom(opts.transaction, previous);
 
       const client = await getClient();
       // One read decides whether there is anything to wait for: an intent that has already finished is not announced as "waiting".
@@ -174,7 +188,7 @@ export function registerReceiptCommands(program: Command): void {
       const followed = await followIntent({
         client, intentId, gateway: getApiUrl(), wait: true, budget, transaction,
         previous, request: previous?.request ?? null, signedWith: previous?.signed_with ?? null, snapshot: previous?.recipient_snapshot ?? null,
-        rpc, expect, sender: senderOf(previous), resumeCommand: `certen watch ${intentId}`,
+        signedTransaction, rpc, expect, sender: senderOf(previous), resumeCommand: `certen watch ${intentId}`,
         persist: loaded.state !== 'unusable',
       });
       // A watch with no node of yours does not replace a saved receipt that was checked against one.

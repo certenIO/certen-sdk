@@ -139,6 +139,8 @@ const USAGE_CODES = [
   'KERNEL_PLAN_CHANGED',
   // The same change waits on Accumulate with conditions in its header that nobody asked for: whoever made it has to answer for it.
   'KERNEL_WAITING_DIFFERS',
+  // Which payments a change of control takes away is not known: the message names the flag.
+  'KERNEL_VOIDS_UNKNOWN',
   // The gateway's list of evidence files is not one, or a file is larger than any evidence file.
   'EVIDENCE_LIST_UNREADABLE', 'EVIDENCE_FILE_TOO_LARGE',
 ] as const;

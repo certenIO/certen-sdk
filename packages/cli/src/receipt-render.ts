@@ -49,6 +49,7 @@ export function nextCommand(r: Receipt): string | undefined {
     if (codes.has('NODE_NOT_CONSULTED') && (r.proof.legs?.length ?? 0) > 1) return `certen proof verify ${id} --rpc <a node you trust on each chain>`;
     if (codes.has('PROOF_NOT_FETCHED') || codes.has('PROOF_PENDING')) return `certen receipt ${id}`;
     if (codes.has('NODE_NOT_CONSULTED') || codes.has('EFFECT_UNCHECKED') || codes.has('EFFECT_UNREADABLE')) return `certen receipt ${id} --rpc <a node you trust on ${r.ids.destination_chain ?? 'the chain'}>`;
+    if (codes.has('PAYMENT_NOT_TIED')) return `certen receipt ${id} --transaction <the hash that you signed>`;
     return `certen receipt ${id} --explain`;
   }
   if (r.verdict === 'verified') return `certen receipt ${id} --share`;
@@ -96,7 +97,7 @@ export function receiptLines(r: Receipt, opts: { savedTo?: string; explain?: boo
 
   const dest = r.ids.destination_chain ?? 'destination';
   lines.push(rowOf('Receipt', `intent          ${r.ids.intent_id}`));
-  if (r.ids.accumulate_tx) lines.push(cont(`accumulate tx   ${r.ids.accumulate_tx}`));
+  if (r.ids.accumulate_tx) lines.push(cont(`accumulate tx   ${r.ids.accumulate_tx}${r.ids.accumulate_tx_source === 'gateway' ? '   (as the gateway names it)' : ''}`));
   if (r.ids.destination_tx) {
     const from = r.ids.destination_tx_source === 'proof' ? 'from the verified proof' : 'the validators\' record, not yet proved';
     lines.push(cont(`${`${dest} tx`.padEnd(15)} ${r.ids.destination_tx}   (${from})`));

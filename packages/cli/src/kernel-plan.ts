@@ -55,11 +55,23 @@ export function confirmed(yes: boolean, details: Record<string, unknown>, questi
   return prompter.confirm(question, false);
 }
 
-/** Show what a change of control voids. The first yes was to the change itself; a payment that it takes away is news, so that is asked for again. */
-export function askBeforeVoids(yes: boolean, prompter: Prompter) {
+export const ACCEPT_VOIDS_OPTION = ['--accept-unlisted-voids', 'Sign a change of who controls a kernel account although CERTEN did not say which payments it takes away: you have looked yourself'] as const;
+
+/**
+ * Show what a change of control voids. The first yes was to the change itself; a payment that it takes away is news, so that is asked for again, and so is a change of which CERTEN
+ * did not say what it takes away: only a list that is there and empty needs no second yes, and none counts as the first where nothing was asked before (`first`). `--yes` was given before anybody could know, so it does not answer for a list that is missing.
+ */
+export function askBeforeVoids(yes: boolean, prompter: Prompter, acceptUnlisted = false, first = false) {
   return async ({ lines, payments }: { lines: string[]; payments: string[] | null }): Promise<boolean> => {
     hint(['', ...lines, ''].map((l) => `  ${l}`).join('\n'));
-    return !payments?.length || confirmed(yes, { voids: lines }, 'Sign it all the same?', prompter);
+    if ((payments?.length === 0 && !first) || (payments === null && acceptUnlisted)) return true;
+    if (payments === null && yes) {
+      throw new CliError(
+        'Nothing was signed: CERTEN did not say which payments of this account the change takes away, and --yes does not answer for that. Look which payments are open, then run it again with --accept-unlisted-voids.',
+        'KERNEL_VOIDS_UNKNOWN', EXIT.USAGE, false, { voids: lines },
+      );
+    }
+    return confirmed(yes, { voids: lines }, first ? 'This changes who controls a kernel account, and CERTEN signs it now. Go on?' : 'Sign it all the same?', prompter);
   };
 }
 

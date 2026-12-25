@@ -354,7 +354,7 @@ export function registerTransactionCommands(program: Command): void {
       }
 
       const final = await waitForTransaction(client, intentId, budget);
-      process.exitCode = exitForEnd(final);
+      process.exitCode = exitForEnd(final, summary.hashes.transaction);
       printTransaction(final);
       emitTerminalHints(final, intentId);
     });

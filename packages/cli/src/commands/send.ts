@@ -237,7 +237,7 @@ export function registerSendCommands(program: Command): void {
       // ── the outcome ────────────────────────────────────────────────────────────────────────────────────
       const followed = await followIntent({
         client, intentId: sent.intentId, gateway: getApiUrl(), wait, budget, request,
-        signedWith: { key: keyFrom!.value, public_key_hash: signer.publicKeyHash },
+        signedWith: { key: keyFrom!.value, public_key_hash: signer.publicKeyHash }, signedTransaction: sent.accumTxHash,
         snapshot: snapshot ?? null, rpc, sender: { address: fromAddress, before: senderBefore },
         resumeCommand: `certen watch ${sent.intentId}`,
       });

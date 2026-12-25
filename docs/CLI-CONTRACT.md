@@ -764,8 +764,8 @@ error carries only what it already had. Ctrl-C stops the **wait**, not the inten
 #### `certen receipt` and `certen watch`
 
 ```
-certen receipt [<intent>] [--list] [--explain] [--rpc <url>] [--expect <address:topic0[:topic1]>] [--share] [--offline] [--refresh]
-certen watch <intent> [--timeout <duration>] [--poll-interval <interval>] [--rpc <url>] [--expect <address:topic0[:topic1]>]
+certen receipt [<intent>] [--list] [--explain] [--rpc <url>] [--transaction <hash>] [--expect <address:topic0[:topic1]>] [--share] [--offline] [--refresh]
+certen watch <intent> [--timeout <duration>] [--poll-interval <interval>] [--rpc <url>] [--transaction <hash>] [--expect <address:topic0[:topic1]>]
 ```
 
 **`receipt`** with no argument shows the most recent saved receipt (it says which, on stderr; `NO_RECEIPTS`, exit `2`, when there is none). With an intent id it reads the intent,
@@ -778,6 +778,10 @@ shown, not only one this machine sent; a receipt for one it did not send has no 
 - **`--explain`**: the human receipt also lists the proof layer by layer (stdout in table mode, stderr with `--json`). The envelope always carries the layers in `receipt.proof.layers`.
 - **`--rpc <url>`** (or `CERTEN_RPC_URL`): a node you trust on the execution chain. The bundle's receipts root and block hash are compared with the header it returns (closing the proof's execution layer), and the recipient's balance is read from it.
   With no snapshot saved before signing, the balance at the block before the execution block is the baseline (a node that no longer holds that state makes the effect `unreadable`, not `not_observed`).
+- **`--transaction <hash>`**: for a payment from a kernel account, the hash of the Accumulate transaction that was **signed**, by your own record. The gateway only says which transaction belongs to
+  an intent, and it could name somebody else's payment. `send` and `call` save the hash that this machine signed, so their receipts need no flag (`ids.accumulate_tx_source: "signed"`,
+  `proof.tied_by: "signed"`). Without it the evidence is compared with the order that was saved: payer, chain, recipient, asset and amount (`tied_by: "request"`); another payment is `failed`. With
+  neither, the gap `PAYMENT_NOT_TIED` is named and the verdict is at most `partial` (exit `4`). When the gateway names another transaction than the one that was signed the receipt is `failed`.
 - **`--expect <address:topic0[:topic1]>`**: an event the execution receipt must contain, as in `proof verify`. For a contract-call receipt it decides `effect.expected_event`.
 - **`--share`**: `proof.share` on the receipt's `ids.proof_id`: a link a counterparty opens to verify the proof with no CERTEN account. `data.share` is `{ "url", "expires_at" }`.
   A payment from a kernel account has no proof id: the link is to its evidence, by the intent. With neither, `NOTHING_TO_SHARE` (exit `1`).
@@ -874,6 +878,7 @@ not hold is `failed`. Everything else is `partial`: a proof with a layer not est
 | `NODE_NOT_CONSULTED` | The execution layer rests on the validators' own statement of the block until it is compared with a header from a node you trust (or the node you gave could not be used, and `text` says why) |
 | `EFFECT_UNCHECKED` · `EFFECT_UNREADABLE` · `EFFECT_NOT_OBSERVED` | The three non-confirming states of `effect`, with its `detail` |
 | `LEG_NOT_EXECUTED` | Payment from a kernel account: the evidence proves that a leg did **not** run |
+| `PAYMENT_NOT_TIED` | Payment from a kernel account: the gateway named the transaction, and nothing here ties it to your order. Never `verified` then. `--transaction <hash>` of the transaction that you signed settles it |
 
 **A payment from a kernel account** has no proof id. Its evidence is checked here instead, and `proof.legs` (present only then) has one entry for each leg:
 `{ leg_index, chain_id, chain, verdict, outcome, target_tx, finality_level, basis, reason, stated_tx }`. `verdict` is `verified` · `failed` · `not_established` · `pending`; `outcome` is what
@@ -911,7 +916,7 @@ hashes, verdicts, the gateway's address and a node's **host**; it holds no key, 
 (a failed intent, a timeout and Ctrl-C included; the first reading of a wait is saved at once). `RECEIPT_NOT_SAVED` (exit `1`) says the transaction is unaffected and names the intent id to keep. Tests and tools point `HOME` / `USERPROFILE` at a
 temporary directory.
 
-**`call` in table mode.** `call --wait` (not `--json`) ends with the same receipt after its usual output, and saves it; a receipt that cannot be built is a hint on stderr, never a failed call. Its `--json` envelope (the transaction) and its exit code are unchanged; `certen receipt <intent> --json` is the receipt.
+**`call` in table mode.** `call --wait` (not `--json`) ends with the same receipt after its usual output, and saves it; a receipt that cannot be built is a hint on stderr, never a failed call. Its `--json` envelope (the transaction) and its exit code are unchanged; `certen receipt <intent> --json` is the receipt. One exception, in both modes and for `tx create --wait`: when the gateway tells of another Accumulate transaction than the one that was signed here for a payment from a kernel account, the exit is `1`.
 
 #### New error codes
 
@@ -919,6 +924,7 @@ temporary directory.
 |---|:--:|---|
 | `CONFIRMATION_REQUIRED` | 2 | `send` with no terminal, no `--yes`, no `--json`; `kernel create`, `separate-control`, `own-authority`, `send` and `register`, and `setup` where it opens a kernel account, without `--yes` when there is no terminal **or with `--json`** |
 | `SIGNING_DECLINED` | 1 | a person answered no to the card (any signing command); `details.intent_id` when an intent was opened |
+| `KERNEL_VOIDS_UNKNOWN` | 2 | `kernel send`, `pending sign` with `--yes`: CERTEN did not say which payments a change of control takes away, and `--yes` does not answer for that. `--accept-unlisted-voids` does; `details.voids` has the words |
 | `INVALID_ADDRESS` | 2 | `send --to` is not an EVM address, or its EIP-55 checksum does not hold |
 | `UNSUPPORTED_ASSET` | 2 | `send`: the asset is not the chain's native token |
 | `UNSUPPORTED_CHAIN` | 2 | `send`: the chain is not one the CLI can state the native token of |

@@ -335,6 +335,46 @@ describe('pending sign --sign-with', () => {
   }, 120000);
 });
 
+describe('pending sign where CERTEN keeps the key', () => {
+  const [A, B] = ['0a'.repeat(32), '0b'.repeat(32)];
+  const said = (...p: string[]) => ({ as_of: 'x', chain_id: 84532, kernel: `0x${'ab'.repeat(20)}`, payments: p.map((tx_hash) => ({ tx_hash })), message: 'm' });
+  const go = async (list: object, flags: string[], json = true) => {
+    const g = await stub((e) => {
+      if (e.path !== '/v1/sign') return { status: 404, body: { error: 'x', code: 'NOT_FOUND' } };
+      const seen = (e.body as any).control_voids_seen as string[] | undefined;
+      const all = ((list as any).payments ?? []) as { tx_hash: string }[];
+      if (!seen || all.some((p) => !seen.includes(p.tx_hash))) return { status: 409, body: { error: 'x', code: 'CONTROL_VOIDS_UNSEEN', control_voids: list } };
+      return { status: 201, body: { sign_request_id: 'r1', status: 'submitted', signing_mode: 'provider', tx_hash: 'cd'.repeat(32) } };
+    });
+    const { home } = await homeWithKey();
+    try {
+      const r = await certen([...(json ? ['--json'] : []), 'pending', 'sign', '7c1e3b0a-5d2f-4c6e-9a1b-0e8f2d4a6b13', ...flags], g.url, home);
+      return { r, sent: g.seen.filter((e) => e.path === '/v1/sign').map((e) => (e.body as any).control_voids_seen) };
+    } finally { await g.close(); }
+  };
+  it('shows what a change of control takes away and signs nothing without a yes; then it sends exactly the list', async () => {
+    const first = await go(said(A, B), []);
+    expect([first.r.code, first.sent]).toEqual([2, [undefined]]);
+    expect(first.r.stdout).toContain('CONFIRMATION_REQUIRED');
+    for (const h of [A, B, 'chain 84532']) expect(first.r.stderr + first.r.stdout).toContain(h);
+    // Nobody has said yes to anything here before, so an empty list is asked about too.
+    const none = await go(said(), []);
+    expect([none.r.code, none.sent]).toEqual([2, [undefined]]);
+    expect((await go(said(), ['--yes'])).sent).toEqual([undefined, []]);
+    const yes = await go(said(A, B), ['--yes']);
+    expect([yes.r.code, yes.sent], yes.r.stdout + yes.r.stderr).toEqual([0, [undefined, [A, B]]]);
+    expect(yes.r.stderr).toContain(A);
+  }, 60_000);
+  it('--yes does not answer for a list that CERTEN cannot give; --accept-unlisted-voids does', async () => {
+    const unread = { listed: false, message: 'm' };
+    const no = await go(unread, ['--yes']);
+    expect([no.r.code, no.sent]).toEqual([2, [undefined]]);
+    expect(no.r.stdout).toContain('KERNEL_VOIDS_UNKNOWN');
+    const own = await go(unread, ['--accept-unlisted-voids']);
+    expect([own.r.code, own.sent]).toEqual([0, [undefined, []]]);
+  }, 60_000);
+});
+
 describe('keys sign', () => {
   it('refuses a bare hash by name, exit 2', async () => {
     const { home } = await homeWithKey();

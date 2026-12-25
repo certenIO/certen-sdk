@@ -206,6 +206,17 @@ describe('a payment from a kernel account that the gateway has closed', () => {
     } finally { await g.close(); }
   }, 60_000);
 
+  it('exits 4 when what was declared of a leg is not there or cannot be shown, and says which', async () => {
+    for (const [more, words] of [[{ effects: 'unmet' }, /leg 0 ran, and what was declared of it is NOT there/], [{ expected_state: [{ account: '0x1', slot: '0x2', value: '0x3', result: 'not_met', found: '0x4' }] }, /NOT there/], [{ effects: 'unprovable' }, /cannot be shown/]] as const) {
+      const g = await gateway([closed({ evidence_url: '/e', legs: [{ ...leg(0, 'executed', 'ab'), ...more }] })]);
+      try {
+        const r = await certen(['--json', ...WAIT], g.url);
+        expect(r.code).toBe(EXIT.PARTIAL);
+        expect(envelope(r.stdout)).toMatchObject({ ok: true, data: { evidence_note: expect.stringMatching(words) } });
+      } finally { await g.close(); }
+    }
+  }, 90_000);
+
   it('a retired one is a failure, and an unknown state is named at the end of the wait', async () => {
     for (const [step, code, words] of [
       [closed({ status: 'failed', reason_code: 'generation_retired' }), 'TX_FAILED', /former CERTEN validators/],

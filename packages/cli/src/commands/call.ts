@@ -310,7 +310,7 @@ export function registerCallCommands(program: Command): void {
       }
 
       const final = withOutcomeFields(await waitForTransaction(client, opened.intentId, budget));
-      process.exitCode = exitForEnd(final);
+      process.exitCode = exitForEnd(final, opened.accumTxHash);
 
       // The receipt: the ids to keep, whether the proof holds HERE, and what is not established, saved to ~/.certen/receipts.
       //  - At a terminal it is always built, and a call that has always returned what it returned keeps doing so (a receipt is a second look).
@@ -328,7 +328,7 @@ export function registerCallCommands(program: Command): void {
               amount: null, asset: null,
               contract_call: { target: opts.to, function_signature: contractCall.functionSignature, value_wei: opts.value },
             },
-            signedWith: { key: keyFrom.value, public_key_hash: signer.publicKeyHash },
+            signedWith: { key: keyFrom.value, public_key_hash: signer.publicKeyHash }, signedTransaction: opened.accumTxHash,
             expect: expectEvent,
             resumeCommand: `certen watch ${opened.intentId}`,
           });

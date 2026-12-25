@@ -1,8 +1,8 @@
 import type { CertenClient, Identity, ReadinessCheck, TransactionResponse } from '@certen.io/sdk';
-import { CertenError, CertenIntentFailedError, CertenWaitTimeoutError, checkGas, describeKernelEnd, describeReasonCode, intentOutcome } from '@certen.io/sdk';
+import { CertenError, CertenIntentFailedError, CertenWaitTimeoutError, checkGas, describeKernelEnd, describeReasonCode, intentOutcome, kernelEffectsOpen } from '@certen.io/sdk';
 import { CliError, EXIT, type ExitCode } from './errors.js';
 import { uuidArg } from './next-step.js';
-import { human, isJsonMode } from './output.js';
+import { hint, human, isJsonMode } from './output.js';
 import { parseSpanMs } from './duration.js';
 
 /**
@@ -286,9 +286,17 @@ export async function waitForTransaction(
   }
 }
 
-/** The exit code of a wait that ended without an error: 4 when only a part of a payment from a kernel account ran, so that no script takes it for paid. */
-export function exitForEnd(tx: Record<string, unknown>): ExitCode {
-  return intentOutcome(tx).partial ? EXIT.PARTIAL : EXIT.OK;
+/**
+ * The exit code of a wait that ended without an error: 4 when only a part of a payment from a kernel account ran, or when an event or storage slot that was declared of it is not
+ * there or cannot be shown, so that no script takes it for done. 1 when `signed` was signed for it here and the gateway tells of another transaction.
+ */
+export function exitForEnd(tx: Record<string, unknown>, signed?: string): ExitCode {
+  const named = tx.execution_mode === 'kernel' && signed ? /[0-9a-f]{64}/i.exec(String(tx.accum_tx_hash ?? ''))?.[0].toLowerCase() : undefined;
+  if (named && named !== signed!.toLowerCase()) {
+    hint(`WARNING: what the gateway says is about transaction ${named}, and the one that was signed here is ${signed}. What became of yours is not known.`);
+    return EXIT.FAILED;
+  }
+  return intentOutcome(tx).partial || kernelEffectsOpen(tx).length > 0 ? EXIT.PARTIAL : EXIT.OK;
 }
 
 /**

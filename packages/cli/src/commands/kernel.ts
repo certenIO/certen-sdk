@@ -12,7 +12,7 @@ import { resolveSigner } from '../signer.js';
 import { commandPrompter } from '../prompt.js';
 import { parseRpc } from '../flag-parsers.js';
 import { signingDeclined } from '../card.js';
-import { askBeforeKernelSign, askBeforeVoids, confirmed } from '../kernel-plan.js';
+import { ACCEPT_VOIDS_OPTION, askBeforeKernelSign, askBeforeVoids, confirmed } from '../kernel-plan.js';
 import { controlParams, withControlOptions, type ControlFlags } from '../control-keys.js';
 
 /**
@@ -245,8 +245,9 @@ export function registerKernelCommands(program: Command): void {
     .requiredOption('--release <file>', 'The release list you trust: a change to a verifier that is not on it is refused')
     .requiredOption('--key-page <url>', 'The page your key is on, of a key book that holds the control account, e.g. acc://org.acme/control-book/1')
     .requiredOption('--sign-with <key>', 'Local key on that page')
+    .option(...ACCEPT_VOIDS_OPTION)
     .option('--context <file>', 'Review context JSON (currentVerifiers, pendingControlIntents, authorities, kernelHasCode)'))
-    .action(async (file: string, opts: { release: string; keyPage: string; signWith: string; context?: string } & SignFlags) => {
+    .action(async (file: string, opts: { release: string; keyPage: string; signWith: string; context?: string; acceptUnlistedVoids?: boolean } & SignFlags) => {
       const raw = readJson(file, 'intent') as Record<string, unknown>;
       const review = reviewContext(opts);
       // The window is judged by the clock of this computer, whatever the file says: a signature given after its end is lost.
@@ -273,7 +274,7 @@ export function registerKernelCommands(program: Command): void {
           if (!(await confirmed(opts.yes === true, { text: lines.join('\n'), changes: text, findings }, 'Sign this?', prompter))) throw signingDeclined();
           return true;
         },
-        beforeVoids: askBeforeVoids(opts.yes === true, prompter),
+        beforeVoids: askBeforeVoids(opts.yes === true, prompter, opts.acceptUnlistedVoids === true),
       });
       if (!isJsonMode()) human('  Signed and sent. If its key book needs more signatures, it waits for them: certen pending list.');
       printOutput({ account: intent.account, changes: describeKernelControl(intent, review.release), ...done } as unknown as Record<string, unknown>);
