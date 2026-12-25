@@ -14,7 +14,7 @@
  * `X-Certen-Event` header, which the signature does NOT cover. See `ReceivedWebhook`.
  */
 
-import type { KernelLegCorrection, StatedApprovers, WebhookEndpoint } from './types.js';
+import type { KernelLegCorrection, StatedApprovers, StatedSlot, WebhookEndpoint } from './types.js';
 
 export const WEBHOOK_EVENTS = {
   TransactionCompleted: 'transaction.completed',
@@ -25,7 +25,7 @@ export const WEBHOOK_EVENTS = {
   TransactionEvidencePending: 'transaction.evidence_pending',
   /** The action executed and its proof can never be produced (an operator declared it, with the evidence). Terminal. */
   TransactionProofUnavailable: 'transaction.proof_unavailable',
-  /** A payment from a kernel account ran, and an event that its contract call was to cause is not shown. The payment stays executed. */
+  /** A payment from a kernel account ran, and an event that its contract call was to cause is not shown, or a storage slot that it was to set holds another value. The payment stays executed. */
   TransactionEffectNotShown: 'transaction.effect_not_shown',
   /** The evidence of a leg of a payment from a kernel account now shows who approved it, and CERTEN's separate verifier confirmed the names. It can come long after the outcome, and changes nothing of it. */
   TransactionApproversShown: 'transaction.approvers_shown',
@@ -168,9 +168,11 @@ export interface WebhookEventPayloads {
     leg_index: number;
     chain_id: number;
     execute_tx: string;
-    /** `unmet`: the event is not in the receipt. `unprovable`: the execution came inside a transaction of somebody else, who could have planted it. `effects_why` says more. */
+    /** `unmet`: the event is not in the receipt, or a storage slot holds another value (`effects_why` is then `expected_state`). `unprovable`: the execution came inside a transaction of somebody else, who could have planted it. `effects_why` says more. */
     effects: 'unmet' | 'unprovable';
-    effects_why: string;
+    effects_why: 'expected_state' | (string & {});
+    /** With `effects_why` `expected_state`: each slot that holds another value than declared, with the value `found`. */
+    expected_state?: StatedSlot[];
   };
   /** Once for each leg and evidence, and never for names that are not checked. */
   'transaction.approvers_shown': {

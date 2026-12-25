@@ -1,4 +1,4 @@
-import { isLegEntry, isZkev, PORTABLE_FORMAT, withoutApproval, withStanding, type StandingAnswer, type ZkevOptions } from '@certen.io/proof-verify';
+import { isLegEntry, isZkev, PORTABLE_FORMAT, slotLines, slotsNotShown, withoutApproval, withStanding, type StandingAnswer, type ZkevOptions } from '@certen.io/proof-verify';
 import { CertenError } from './errors.js';
 import { judgeWithNodes, nodesOf, subjectOfFile, transactionHashOf, type FileSubject, type PaymentEvidenceVerdict, type VerifyPaymentEvidenceOptions } from './payment-evidence.js';
 import { readResultsAccount, type ResultsAccountOptions } from './results-account.js';
@@ -66,10 +66,11 @@ export async function verifyEvidenceFile(raw: Uint8Array, options: VerifyEvidenc
   // The verifier gives no action key while a part is missing (a state proof), and still has hashed the transaction: the right payment is then not established.
   const is = subjectOfFile(v, raw);
   const answer: EvidenceFileVerdict = { ...v, standing: null, about: is, file_sha256: Array.from(sha256(raw), (x) => x.toString(16).padStart(2, '0')).join('') };
+  const expectedState = slotsNotShown(v.expectedState);
   const refuse = (reason: string, detail: string): EvidenceFileVerdict => ({
-    ...answer, verdict: 'refused', reason, detail, intentProven: null, outcome: null, effects: null, approvers: 'not_shown', trust: [], notShown: [], summary: [`Refused: ${reason}. ${detail}`],
+    ...answer, expectedState, verdict: 'refused', reason, detail, intentProven: null, outcome: null, effects: null, approvers: 'not_shown', trust: [], notShown: [], summary: [`Refused: ${reason}. ${detail}`, ...slotLines(expectedState)],
   });
-  if (v.verdict === 'refused') return file.json ? answer : { ...answer, detail: 'the file is not JSON', summary: ['Refused: the file is not JSON.'] };
+  if (v.verdict === 'refused') return file.json ? answer : { ...answer, detail: 'the file is not JSON', summary: ['Refused: the file is not JSON.', ...slotLines(expectedState)] };
   if (want !== null && is !== null && is.tx !== want) return refuse('other_payment', `The file is about Accumulate transaction ${is.tx}, not about ${want}.`);
   if (contradiction) return refuse('other_block', `${contradiction[0]!.toUpperCase()}${contradiction.slice(1)}.`);
   const told = withStanding(answer, read);

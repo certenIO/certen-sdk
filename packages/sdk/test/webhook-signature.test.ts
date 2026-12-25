@@ -573,6 +573,8 @@ describe('the event registry', () => {
     const leg = { intent_id: 'i', identity_id: null, tx_hash: 't', leg_index: 1, chain_id: 84532, execute_tx: '0x1' };
     const pending: WebhookEventPayloads['transaction.evidence_pending'] = { ...leg, status: 'processing', reason: 'r', execution_mode: 'kernel' };
     const effect: WebhookEventPayloads['transaction.effect_not_shown'] = { ...leg, execution_mode: 'kernel', effects: 'unprovable', effects_why: 'w' };
+    const slot: WebhookEventPayloads['transaction.effect_not_shown'] = { ...effect, effects: 'unmet', effects_why: 'expected_state', expected_state: [{ account: '0xa', slot: '0x1', value: '0x2', result: 'not_met', found: '0x3' }] };
+    expect(slot.expected_state![0]!.found).toBe('0x3');
     const shown: WebhookEventPayloads['transaction.approvers_shown'] = { ...leg, status: 'completed', execution_mode: 'kernel', evidence_sha256: 'ab', evidence_url: '/v1/transaction/i/evidence',
       approvers: { state: 'checked', authorities: [{ authority: 'acc://a.acme/book', page: 'acc://a.acme/book/1', version: 1, threshold: 1, signers: [{ delegate: 'acc://b.acme/book', page: 'acc://b.acme/book/1', version: 1, threshold: 1, signers: [{ key: '0x11', type: 'ed25519' }] }] }] } };
     expect(shown.approvers.state).toBe('checked');

@@ -254,6 +254,11 @@ export interface ContractCall {
   args?: unknown[];
   /** Events the call MUST emit for validators to attest success — proof of effect, not just non-revert. */
   expectedEvents?: Array<{ contract: string; topic0: string; dataHash?: string }>;
+  /**
+   * Storage slots that must hold a value after the block in which the call ran (20, 32 and 32 bytes as hex). In a kernel payment: beside at least one event, at most 16 on
+   * one chain, each once. The leg says in `expected_state` what became of each; the payment is `executed` either way.
+   */
+  expectedState?: Array<{ account: string; slot: string; value: string }>;
 }
 
 export interface TransactionLeg {
@@ -581,7 +586,7 @@ export interface TransactionResponse {
   /** Kernel payment: why a leg did not run. */
   kernel_reason?: string | null;
   /** Kernel payment: each leg with its outcome, as CERTEN recorded it. The outcome is the one that holds now; `corrections` is there when another one was told before. */
-  legs?: Array<Record<string, unknown> & { corrections?: KernelLegCorrection[]; /** Who approved the payment, as the gateway says it. Absent: nothing is stated. */ approvers?: StatedApprovers }>;
+  legs?: Array<Record<string, unknown> & { corrections?: KernelLegCorrection[]; /** Who approved the payment, as the gateway says it. Absent: nothing is stated. */ approvers?: StatedApprovers; /** The storage slots of `expectedState`, as the gateway says it. */ expected_state?: StatedSlot[] | null }>;
   /** Kernel payment: the address of its evidence files, or null while there are none. `loadPaymentEvidence` reads them. Absent from an older gateway. */
   evidence_url?: string | null;
   /** What the validators recorded for this intent. Null until first observed. */
@@ -1994,6 +1999,12 @@ export interface ApprovingPage {
   /** `key`: the hash of the key as the page has it. A key is not a person. */
   signers: ({ key: string; type: string } | ({ delegate: string } & ApprovingPage))[];
 }
+/**
+ * A storage slot that you named in `expectedState`, as the gateway says it: the state after the whole block in which the leg ran. `met`: it held `value`; `not_met`: it held
+ * `found`; `not_read`: nothing is proven of it yet. `verifyEvidenceFile(file, { expectedState })` (`@certen.io/sdk/verify`) checks it from the evidence file, without the gateway.
+ */
+export interface StatedSlot { account: string; slot: string; value: string; result: 'met' | 'not_met' | 'not_read'; found?: string }
+
 /**
  * Who approved a kernel payment, as the gateway says it. `checked`: CERTEN's separate verifier confirmed the names from the signatures in the evidence. `stated`: only the file says
  * so, and `reason` says why they are not confirmed: do not show them as checked. `not_shown`: no names, and why. `verifyPaymentEvidence` checks them itself (`legs[].approvers`).
