@@ -384,6 +384,10 @@ certen pending sign <id> --identity <adi> --vote approve
 certen pending sign <id> --identity <adi> --vote approve --sign-with dev   # rebuilds and shows the transaction first, then asks (at a terminal)
 ```
 
+A yes to a change of who controls a kernel account needs the release list that you trust (`--release <file>`). The change voids every payment of the account that has not run: `certen pending sign`
+and `certen kernel send` show the ones that CERTEN knows of and ask once more. When CERTEN does not say which there are, `--yes` does not answer for that (`KERNEL_VOIDS_UNKNOWN`, exit `2`): look
+yourself which payments are open, then give `--accept-unlisted-voids`.
+
 `--vote` takes `approve`, `reject`, or `abstain` — lowercase strings. Not `accept`, and not a
 number.
 

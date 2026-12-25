@@ -17,7 +17,7 @@ import { finishReadiness, refuseUnlessReady, signingKeyCheck } from '../readines
 import { commandPrompter } from '../prompt.js';
 import { assertCanConfirm, confirmSigning, contextValues, feeLine, signingDeclined } from '../card.js';
 import { renderReceipt } from '../receipt-render.js';
-import { followIntent } from '../receipt-flow.js';
+import { followIntent, keepSigned } from '../receipt-flow.js';
 import {
   assertTransferInputs, estimateClient, estimateJson, estimateLines, fetchEstimate, nativeAssetFor, transferIntent,
 } from '../estimate.js';
@@ -194,6 +194,11 @@ export function registerSendCommands(program: Command): void {
       ]);
 
       let intentSeen: string | undefined;
+      let signedHash: string | undefined;
+      const signedWith = { key: keyFrom!.value, public_key_hash: signer.publicKeyHash };
+      const keep = (status: 'signing_required' | 'submitted'): void => {
+        if (execution && intentSeen && signedHash) keepSigned({ intentId: intentSeen, gateway: getApiUrl(), request, signedWith, signedTransaction: signedHash, snapshot: snapshot ?? null }, status);
+      };
       let sent;
       try {
         sent = await client.execute.send({
@@ -206,7 +211,7 @@ export function registerSendCommands(program: Command): void {
           adiUrl,
           fromAddress,
           publicKey: signer.publicKey,
-          sign: (hashHex) => signer.sign(hashHex),
+          sign: (hashHex) => { const signature = signer.sign(hashHex); keep('signing_required'); return signature; },
           proofClass: opts.proofClass,
           idempotencyKey: opts.idempotencyKey,
           // After the passphrase and the checks, so none of that time comes out of the deadline.
@@ -215,6 +220,7 @@ export function registerSendCommands(program: Command): void {
           skipFundingCheck: true,
           beforeSign: (summary) => {
             intentSeen = summary.intentId;
+            signedHash = summary.hashes.transaction;
             return confirmSigning({
               headline: `Send ${amount} ${symbol} on ${chain}`,
               rows: [
@@ -230,6 +236,7 @@ export function registerSendCommands(program: Command): void {
         if (err instanceof CertenError && err.code === 'SIGNING_DECLINED') throw signingDeclined(intentSeen);
         throw err;
       }
+      keep('submitted');
 
       hint('');
       hint(`  Signed. Intent ${sent.intentId}.${wait ? '' : ' The proof cycle runs now (it takes minutes, not seconds).'}`);
@@ -237,7 +244,7 @@ export function registerSendCommands(program: Command): void {
       // ── the outcome ────────────────────────────────────────────────────────────────────────────────────
       const followed = await followIntent({
         client, intentId: sent.intentId, gateway: getApiUrl(), wait, budget, request,
-        signedWith: { key: keyFrom!.value, public_key_hash: signer.publicKeyHash }, signedTransaction: sent.accumTxHash,
+        signedWith, signedTransaction: sent.accumTxHash,
         snapshot: snapshot ?? null, rpc, sender: { address: fromAddress, before: senderBefore },
         resumeCommand: `certen watch ${sent.intentId}`,
       });

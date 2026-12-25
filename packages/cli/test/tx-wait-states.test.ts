@@ -207,7 +207,7 @@ describe('a payment from a kernel account that the gateway has closed', () => {
   }, 60_000);
 
   it('exits 4 when what was declared of a leg is not there or cannot be shown, and says which', async () => {
-    for (const [more, words] of [[{ effects: 'unmet' }, /leg 0 ran, and what was declared of it is NOT there/], [{ expected_state: [{ account: '0x1', slot: '0x2', value: '0x3', result: 'not_met', found: '0x4' }] }, /NOT there/], [{ effects: 'unprovable' }, /cannot be shown/]] as const) {
+    for (const [more, words] of [[{ effects: 'unmet' }, /leg 0 ran, and what was declared of it is NOT there/], [{ expected_state: [{ account: '0x1', slot: '0x2', value: '0x3', result: 'not_met', found: '0x4' }] }, /NOT there/], [{ expected_state: [{ account: '0x1', slot: '0x2', value: '0x3', result: 'not_read', reason: 'state_gone' }] }, /cannot be shown: .*state of that block/], [{ effects: 'unprovable' }, /cannot be shown/]] as const) {
       const g = await gateway([closed({ evidence_url: '/e', legs: [{ ...leg(0, 'executed', 'ab'), ...more }] })]);
       try {
         const r = await certen(['--json', ...WAIT], g.url);
@@ -216,6 +216,14 @@ describe('a payment from a kernel account that the gateway has closed', () => {
       } finally { await g.close(); }
     }
   }, 90_000);
+
+  it('a storage slot that is still asked for is said to be open, and is no exit 4', async () => {
+    const g = await gateway([closed({ evidence_url: '/e', legs: [{ ...leg(0, 'executed', 'ab'), expected_state: [{ account: '0x1', slot: '0x2', value: '0x3', result: 'not_read' }] }] })]);
+    try {
+      const r = await certen(['--json', ...WAIT], g.url);
+      expect([r.code, envelope(r.stdout).data.evidence_note]).toEqual([EXIT.OK, expect.stringContaining('not proven yet')]);
+    } finally { await g.close(); }
+  }, 60_000);
 
   it('a retired one is a failure, and an unknown state is named at the end of the wait', async () => {
     for (const [step, code, words] of [

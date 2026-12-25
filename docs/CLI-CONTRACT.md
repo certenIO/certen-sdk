@@ -102,6 +102,7 @@ Check the intent again; do not open a second one.
 | `executed` | **no** | — | The action ran on its chain; the proof bundle is still being produced. The wait keeps going and prints it as progress. |
 | `executed` of a payment from a kernel account, with `data.completed_at` | yes | `0` | The payment ran, and the gateway has closed it: no record on Accumulate will come. |
 | any of these with `data.partial: true` (kernel account) | yes | `4` | Only a part of the payment ran. `data.legs[].outcome` says which. |
+| any of these where a leg of a kernel account ran without what was declared of it | yes | `4` | An event or a storage slot is not there, or cannot be shown: also a slot that is `not_read` with a `reason` (`state_gone`, `not_proven_in_time`), which is final. `data.evidence_note` says which leg and why. A slot that is `not_read` without a `reason` is still asked for: the note says "not proven yet", and it changes no exit code. |
 | `failed`, `expired` | yes | `1` | `TX_FAILED`; will not execute. |
 | any other word | **no** | `1` at the end of `--timeout` | A status this CLI does not know. It is named, never taken for done: `TX_WAIT_TIMEOUT`, `last_class: "unknown"`. |
 
@@ -779,9 +780,10 @@ shown, not only one this machine sent; a receipt for one it did not send has no 
 - **`--rpc <url>`** (or `CERTEN_RPC_URL`): a node you trust on the execution chain. The bundle's receipts root and block hash are compared with the header it returns (closing the proof's execution layer), and the recipient's balance is read from it.
   With no snapshot saved before signing, the balance at the block before the execution block is the baseline (a node that no longer holds that state makes the effect `unreadable`, not `not_observed`).
 - **`--transaction <hash>`**: for a payment from a kernel account, the hash of the Accumulate transaction that was **signed**, by your own record. The gateway only says which transaction belongs to
-  an intent, and it could name somebody else's payment. `send` and `call` save the hash that this machine signed, so their receipts need no flag (`ids.accumulate_tx_source: "signed"`,
+  an intent, and it could name somebody else's payment. `send`, `call` and `tx create --sign-with` save the hash as the key signs, so their receipts need no flag, whatever became of the command: `--no-wait`, `--json`, a wait that ran out, a lost answer (`ids.accumulate_tx_source: "signed"`,
   `proof.tied_by: "signed"`). Without it the evidence is compared with the order that was saved: payer, chain, recipient, asset and amount (`tied_by: "request"`); another payment is `failed`. With
   neither, the gap `PAYMENT_NOT_TIED` is named and the verdict is at most `partial` (exit `4`). When the gateway names another transaction than the one that was signed the receipt is `failed`.
+  A receipt that an older certen saved has no such hash: that is said on stderr, and is no failure.
 - **`--expect <address:topic0[:topic1]>`**: an event the execution receipt must contain, as in `proof verify`. For a contract-call receipt it decides `effect.expected_event`.
 - **`--share`**: `proof.share` on the receipt's `ids.proof_id`: a link a counterparty opens to verify the proof with no CERTEN account. `data.share` is `{ "url", "expires_at" }`.
   A payment from a kernel account has no proof id: the link is to its evidence, by the intent. With neither, `NOTHING_TO_SHARE` (exit `1`).

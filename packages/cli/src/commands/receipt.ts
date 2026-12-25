@@ -9,7 +9,7 @@ import { parseWaitBudget, TX_WAIT } from '../wait.js';
 import { parseNodeRpc, parseExpectEvent } from '../flag-parsers.js';
 import { listReceipts, loadReceipt, receiptPath, type LoadedReceipt } from '../receipt-store.js';
 import { exitCodeFor, renderReceipt } from '../receipt-render.js';
-import { followIntent } from '../receipt-flow.js';
+import { followIntent, sayIfOlder } from '../receipt-flow.js';
 
 /**
  * `certen receipt` and `certen watch`: the record of an intent, and picking a wait back up.
@@ -128,6 +128,7 @@ export function registerReceiptCommands(program: Command): void {
       // A read that establishes less than the saved receipt (no node this time) is shown, and does NOT replace the saved one.
       const savedTo = followed.path ?? (followed.kept && loaded.state === 'ok' ? loaded.path : null);
       if (followed.kept) hint(`  The saved receipt was left as it is: ${followed.kept}. Run it again with --rpc <node> to refresh that one.`);
+      sayIfOlder(previous, followed.receipt);
 
       let share: { url: string | null; expires_at: string | null } | undefined;
       if (opts.share) {
@@ -194,6 +195,7 @@ export function registerReceiptCommands(program: Command): void {
       // A watch with no node of yours does not replace a saved receipt that was checked against one.
       const savedTo = followed.path ?? (followed.kept && loaded.state === 'ok' ? loaded.path : null);
       if (followed.kept) hint(`  The saved receipt was left as it is: ${followed.kept}. Run it again with --rpc <node> to refresh that one.`);
+      sayIfOlder(previous, followed.receipt);
       renderReceipt(followed.receipt, { savedTo: savedTo ?? undefined, destination: followed.destination });
       printOutput({
         receipt: followed.receipt, saved_to: savedTo, destination: followed.destination, ...(followed.kept ? { saved_receipt_kept: followed.kept } : {}),

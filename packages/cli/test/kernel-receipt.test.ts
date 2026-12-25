@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { verifyZkevFile } from '@certen.io/sdk/verify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { honestKernel, ADI, KERNEL } from '../../sdk/test/helpers/honest-kernel.js';
@@ -35,7 +36,7 @@ async function gateway(o: { status?: string; evidence?: boolean; closed?: boolea
   servers.push(s);
   const apiUrl = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
   const home = newHome();
-  return { shared, run: (args: string[]) => certen(args, { home, apiUrl, env: { CERTEN_API_KEY: 'ck_test_fictional' } }) };
+  return { shared, home, run: (args: string[]) => certen(args, { home, apiUrl, env: { CERTEN_API_KEY: 'ck_test_fictional' } }) };
 }
 
 describe('certen receipt of a kernel payment', () => {
@@ -91,34 +92,12 @@ describe('certen receipt binds a kernel payment to the transaction that was sign
     // These answer with the transaction and save no receipt.
     ['call --json', ['--json', 'call', '--to', `0x${'11'.repeat(20)}`, '--fn', 'poke()', '--chain', 'base-sepolia', '--wait']],
     ['tx create', ['--json', 'tx', 'create', '--from-chain', 'base-sepolia', '--to-chain', 'base-sepolia', '--execution', 'kernel', '--to', `0x${'11'.repeat(20)}`, '--amount', '0.001', '--wait']],
-  ])('what %s signed is what its end is held to, when the gateway names another transaction', async (name, args) => {
-    let signed = '';
-    const s = http.createServer(async (q, r) => {
-      let raw = '';
-      for await (const c of q) raw += c;
-      const path = q.url!.split('?')[0]!;
-      const send = (status: number, body: unknown) => void r.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
-      const kernel = { chain: 'base-sepolia', chain_id: 84532, account: `${ADI}/kernel`, control_account: `${ADI}/control`, address: KERNEL, kernel: KERNEL, state: 'deployed' };
-      if (path === `/v1/identity/${ID}`) return send(200, { id: ID, adi_url: ADI, key_page_url: `${ADI}/book/1`, status: 'active', can_sign: true, credit_balance: 500, chain_accounts: [], kernels: [kernel] });
-      if (path === '/v1/chains') return send(200, { chains: [{ id: 'base-sepolia', chainId: 84532, family: 'evm', displayName: 'Base Sepolia', environment: 'testnet', explorer: 'https://x', status: 'live', contracts: {}, enabled: true, kernel: { partitions: ['bvn1'], required: true } }] });
-      if (path.endsWith('/balance')) return send(200, { balance: '1', currency: 'USD', available_usd: '5', spendable_usd: '5', status: 'active' });
-      if (path.includes('kernel')) return send(200, { data: [kernel] });
-      if (path === '/v1/transaction' && q.method === 'POST') {
-        const a = await honestKernel(JSON.parse(raw));
-        signed = a.body.signing_data.transaction_hash;
-        return send(a.status, { ...a.body, intent_id: ID });
-      }
-      if (path.endsWith('/signature')) return send(200, { status: 'submitted' });
-      if (path === `/v1/transaction/${ID}`) return send(200, { intent_id: ID, identity_id: ID, execution_mode: 'kernel', status: 'completed', proof_id: null, accum_tx_hash: other, created_at: '2026-12-20T10:00:00Z', legs: [] });
-      return send(404, { error: 'x', code: 'NOT_FOUND' });
-    });
-    await new Promise<void>((ok) => s.listen(0, '127.0.0.1', ok));
-    servers.push(s);
-    const apiUrl = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
-    const at = { home: newHome(), apiUrl, env: { CERTEN_API_KEY: 'ck_test_fictional' } };
-    await certen(['--json', 'keys', 'generate', '--name', 'dev', '--no-passphrase'], at);
-    // The node is named here for both: without it `call` reads the public one.
-    const r = await certen([...args, '--identity', ID, '--sign-with', 'dev', '--yes', ...(name === 'tx create' ? [] : ['--accumulate-rpc', `${apiUrl}/v3`])], at);
+  ])('what %s signed is what its end is held to, when the gateway names another transaction', async (_n, args) => {
+    const w = await signing();
+    Object.assign(w.now, { names: other, status: 'completed' });
+    const { at } = w;
+    const r = await w.pay(args);
+    const { signed } = w.now;
     expect(signed, r.stdout + r.stderr).toMatch(/^[0-9a-f]{64}$/);
     if (args[0] === '--json') {
       expect(r.code, r.stdout + r.stderr).toBe(1);
@@ -128,6 +107,65 @@ describe('certen receipt binds a kernel payment to the transaction that was sign
     const saved = await certen(['--json', 'receipt', ID, '--offline'], at);
     const seen = envelope(saved).data?.receipt;
     expect([r.code, seen?.verdict, seen?.ids.accumulate_tx_hash, seen?.ids.accumulate_tx_source], r.stdout + r.stderr).toEqual([1, 'failed', signed, 'signed']);
+  }, 120_000);
+  it.each([
+    ['call', CALL], ['call --json', ['--json', ...CALL]], ['tx create', ['--json', ...CREATE]], ['send', SEND],
+  ])('what %s signed is known to a later watch and receipt after --no-wait', async (_n, args) => {
+    const w = await signing();
+    const r = await w.pay([...args, '--no-wait']);
+    expect(r.code, r.stdout + r.stderr).toBe(0);
+    const seen = async (cmd: string[]) => { const x = await certen(['--json', ...cmd], w.at); return { code: x.code, receipt: envelope(x).data?.receipt, stderr: x.stderr }; };
+    const offline = await seen(['receipt', ID, '--offline']);
+    expect([offline.receipt?.verdict, offline.receipt?.ids.accumulate_tx_hash, offline.receipt?.ids.accumulate_tx_source, offline.receipt?.request?.to]).toEqual(['pending', w.now.signed, 'signed', `0x${'11'.repeat(20)}`]);
+    if (_n !== 'send') expect(offline.receipt?.status.gateway_status).toBe('submitted');
+    w.now.status = 'completed';
+    for (const cmd of [['watch', ID], ['receipt', ID], ['receipt', ID, '--refresh']]) {
+      const x = await seen(cmd);
+      expect([x.receipt?.ids.accumulate_tx_hash, x.receipt?.ids.accumulate_tx_source, x.receipt?.gaps.some((g: { code: string }) => g.code === 'PAYMENT_NOT_TIED')], x.stderr).toEqual([w.now.signed, 'signed', false]);
+      expect(x.receipt?.verdict).not.toBe('failed');
+    }
+    w.now.names = other;
+    const lie = await seen(['receipt', ID, '--refresh']);
+    expect([lie.code, lie.receipt?.verdict]).toEqual([1, 'failed']);
+  }, 120_000);
+  it.each([['call', CALL], ['call --json', ['--json', ...CALL, '--wait']], ['tx create', ['--json', ...CREATE, '--wait']], ['send', SEND]])('what %s signed is kept when the wait runs out, and when the answer to the signature is lost', async (_n, args) => {
+    for (const lost of [false, true]) {
+      const w = await signing();
+      w.now.lost = lost;
+      const r = await w.pay([...args, '--timeout', '1s', '--poll-interval', '0.2']);
+      expect(r.code, r.stdout + r.stderr).not.toBe(0);
+      const got = envelope(await certen(['--json', 'receipt', ID, '--offline'], w.at)).data?.receipt;
+      expect([got?.verdict, got?.ids.accumulate_tx_hash, got?.ids.accumulate_tx_source], r.stderr).toEqual(['pending', w.now.signed, 'signed']);
+    }
+  }, 120_000);
+  it('a receipt that cannot be saved does not stop the signature', async () => {
+    const w = await signing();
+    mkdirSync(join(w.at.home, '.certen'), { recursive: true });
+    writeFileSync(join(w.at.home, '.certen', 'receipts'), 'a file where the folder belongs');
+    const r = await w.pay(['--json', ...CALL, '--no-wait']);
+    expect([r.code, w.now.submitted], r.stdout + r.stderr).toEqual([0, 1]);
+    expect(r.stderr).toContain(w.now.signed);
+    expect(r.stderr).toMatch(/could not be saved.*--transaction/s);
+  }, 120_000);
+  it('a receipt that an older certen saved without the hash is said to be one, and is not failed', async () => {
+    const g = await gateway();
+    const n = await node((await verifyZkevFile(FILE, { trustedBlocks: [] })).blocks);
+    await g.run(['--json', 'receipt', ID, '--rpc', n]);
+    const file = join(g.home, '.certen', 'receipts', `${ID}.json`);
+    const old = JSON.parse(readFileSync(file, 'utf8'));
+    delete old.ids.accumulate_tx_source;
+    delete old.proof.tied_by;
+    old.gaps = [];
+    const leg = { kind: 'contract_call', chain: 'base-sepolia', chain_id: 84532, identity_id: ID, adi_url: null, from: null, to: null, amount: null, asset: null, contract_call: null };
+    for (const cmd of ['receipt', 'watch']) {
+      writeFileSync(file, JSON.stringify({ ...old, request: leg }));
+      const r = await g.run([cmd, ID, '--rpc', n]);
+      expect([r.code, /older certen.*did not record.*signed/s.test(r.stderr), r.stderr.includes('--transaction <hash>')], r.stdout + r.stderr).toEqual([4, true, true]);
+      expect(r.stdout).not.toContain('FAILED');
+    }
+    // With the hash there is nothing to say.
+    writeFileSync(file, JSON.stringify({ ...old, request: leg }));
+    expect((await g.run(['receipt', ID, '--rpc', n, '--transaction', TX0])).stderr).not.toContain('older certen');
   }, 120_000);
   it('evidence that holds names the gap and the way to settle it, and the hash settles it for good', async () => {
     const v = await verifyZkevFile(FILE, { trustedBlocks: [] });
@@ -148,6 +186,42 @@ describe('certen receipt binds a kernel payment to the transaction that was sign
     expect([later.proof.tied_by, later.ids.accumulate_tx_source]).toEqual(['signed', 'signed']);
   }, 120_000);
 });
+
+const CALL = ['call', '--to', `0x${'11'.repeat(20)}`, '--fn', 'poke()', '--chain', 'base-sepolia'];
+const SEND = ['send', '0.001', 'ETH', '--to', `0x${'11'.repeat(20)}`, '--chain', 'base-sepolia'];
+const CREATE = ['tx', 'create', '--from-chain', 'base-sepolia', '--to-chain', 'base-sepolia', '--execution', 'kernel', '--to', `0x${'11'.repeat(20)}`, '--amount', '0.001'];
+
+/** A gateway that takes a payment from a kernel account, and a home with a key. `now` is what it says and what it saw. */
+async function signing() {
+  const now = { signed: '', names: null as string | null, status: 'anchoring', lost: false, submitted: 0 };
+  const s = http.createServer(async (q, r) => {
+    let raw = '';
+    for await (const c of q) raw += c;
+    const path = q.url!.split('?')[0]!;
+    const send = (status: number, body: unknown) => void r.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    const kernel = { chain: 'base-sepolia', chain_id: 84532, account: `${ADI}/kernel`, control_account: `${ADI}/control`, address: KERNEL, kernel: KERNEL, state: 'deployed' };
+    if (path === `/v1/identity/${ID}`) return send(200, { id: ID, adi_url: ADI, key_page_url: `${ADI}/book/1`, status: 'active', can_sign: true, credit_balance: 500, chain_accounts: [], kernels: [kernel] });
+    if (path === '/v1/chains') return send(200, { chains: [{ id: 'base-sepolia', chainId: 84532, family: 'evm', displayName: 'Base Sepolia', environment: 'testnet', explorer: 'https://x', status: 'live', contracts: {}, enabled: true, kernel: { partitions: ['bvn1'], required: true } }] });
+    if (path.endsWith('/balance')) return send(200, { balance: '1', currency: 'USD', available_usd: '5', spendable_usd: '5', status: 'active' });
+    if (path.includes('kernel')) return send(200, { data: [kernel] });
+    if (path === '/v1/transaction' && q.method === 'POST') {
+      const a = await honestKernel(JSON.parse(raw));
+      now.signed = a.body.signing_data.transaction_hash;
+      return send(a.status, { ...a.body, intent_id: ID });
+    }
+    if (path.endsWith('/signature')) { now.submitted += 1; return now.lost ? send(500, { error: 'x', code: 'INTERNAL_ERROR' }) : send(200, { status: 'submitted' }); }
+    if (path === `/v1/transaction/${ID}`) return send(200, { intent_id: ID, identity_id: ID, execution_mode: 'kernel', status: now.status, proof_id: null, accum_tx_hash: now.names ?? now.signed, created_at: '2026-12-20T10:00:00Z', legs: [] });
+    return send(404, { error: 'x', code: 'NOT_FOUND' });
+  });
+  await new Promise<void>((ok) => s.listen(0, '127.0.0.1', ok));
+  servers.push(s);
+  const apiUrl = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
+  const at = { home: newHome(), apiUrl, env: { CERTEN_API_KEY: 'ck_test_fictional' } };
+  await certen(['--json', 'keys', 'generate', '--name', 'dev', '--no-passphrase'], at);
+  // The node is named here for `call` too: without it `call` reads the public one.
+  const pay = (args: string[]) => certen([...args, '--identity', ID, '--sign-with', 'dev', '--yes', ...(args.includes('create') ? [] : ['--accumulate-rpc', `${apiUrl}/v3`])], at);
+  return { now, at, apiUrl, pay };
+}
 
 /** A node of Base Sepolia that has these blocks, all final. */
 async function node(blocks: readonly { number: string; hash: string }[]): Promise<string> {

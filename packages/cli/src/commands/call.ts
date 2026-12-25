@@ -1,10 +1,10 @@
 import { Command, Option } from 'commander';
-import { CertenClient, chainInfo, estimateFee, formatUnits, type TransactionResponse } from '@certen.io/sdk';
+import { CertenClient, chainInfo, estimateFee, formatUnits, type ReceiptRequest, type SigningSummary, type TransactionResponse } from '@certen.io/sdk';
 import { getApiKey, getApiUrl, getPortalUrl } from '../config.js';
 import { printOutput, hint, human, isJsonMode } from '../output.js';
 import { confirmBeforeSigning, contextValues } from '../card.js';
 import { commandPrompter } from '../prompt.js';
-import { followIntent } from '../receipt-flow.js';
+import { followIntent, keepSigned } from '../receipt-flow.js';
 import { parseExpectEvent, parseRpc } from '../flag-parsers.js';
 import { renderReceipt } from '../receipt-render.js';
 import { printTransaction } from '../destination.js';
@@ -260,6 +260,17 @@ export function registerCallCommands(program: Command): void {
       const prompter = commandPrompter();
       const fee = !opts.yes && !isJsonMode() && prompter.interactive ? await estimateFee(client, chain) : undefined;
 
+      const request: ReceiptRequest = {
+        kind: 'contract_call', chain, chain_id: chainId ?? null, identity_id: who.id!, adi_url: adiUrl, from: fromAddress, to: opts.to,
+        amount: null, asset: null,
+        contract_call: { target: opts.to, function_signature: contractCall.functionSignature, value_wei: opts.value },
+      };
+      const signedWith = { key: keyFrom.value, public_key_hash: signer.publicKeyHash };
+      let seen: SigningSummary | undefined;
+      const keep = (status: 'signing_required' | 'submitted'): void => {
+        if (execution && seen?.intentId) keepSigned({ intentId: seen.intentId, gateway: getApiUrl(), request, signedWith, signedTransaction: seen.hashes.transaction }, status);
+      };
+
       const opened = await client.execute.contractCall({
         ...(execution ? { execution } : {}),
         identityId: who.id!,
@@ -280,7 +291,7 @@ export function registerCallCommands(program: Command): void {
         expiresAt: parseExpiresIn(opts.expiresIn),
         // The SDK has rebuilt the transaction and matched it to this request by the time this runs; a person reads it, and says yes, before the
         // signature. Piped, or with --yes or --json, the card is shown and the call goes on, as it always has.
-        beforeSign: (summary) => confirmBeforeSigning({
+        beforeSign: (summary) => { seen = summary; return confirmBeforeSigning({
           headline: `Call ${contractCall.functionSignature} on ${chain}`,
           rows: [
             ['contract', opts.to],
@@ -294,13 +305,15 @@ export function registerCallCommands(program: Command): void {
             { field: 'chain', resolved: ctx.chain, shown: chain },
             { field: 'key', resolved: ctx.key, shown: keyFrom.value },
           ]),
-        }, { yes: opts.yes, intentId: summary.intentId }),
-        sign: (hashHex) => signer.sign(hashHex),
+        }, { yes: opts.yes, intentId: summary.intentId }); },
+        sign: (hashHex) => { const signature = signer.sign(hashHex); keep('signing_required'); return signature; },
         // The SDK runs the same guard. It is skipped here because the check above already ran and
         // produces the better refusal — it names the faucet for this chain and the --force flag —
         // and letting both run would cost a second portfolio lookup for an answer already known.
         skipFundingCheck: true,
       });
+
+      keep('submitted');
 
       if (!wait) {
         printOutput(opened as unknown as Record<string, unknown>);
@@ -323,12 +336,7 @@ export function registerCallCommands(program: Command): void {
         try {
           followed = await followIntent({
             client, intentId: opened.intentId, gateway: getApiUrl(), wait: false, budget, transaction: final as unknown as TransactionResponse,
-            request: {
-              kind: 'contract_call', chain, chain_id: chainId ?? null, identity_id: who.id!, adi_url: adiUrl, from: fromAddress, to: opts.to,
-              amount: null, asset: null,
-              contract_call: { target: opts.to, function_signature: contractCall.functionSignature, value_wei: opts.value },
-            },
-            signedWith: { key: keyFrom.value, public_key_hash: signer.publicKeyHash }, signedTransaction: opened.accumTxHash,
+            request, signedWith, signedTransaction: opened.accumTxHash,
             expect: expectEvent,
             resumeCommand: `certen watch ${opened.intentId}`,
           });

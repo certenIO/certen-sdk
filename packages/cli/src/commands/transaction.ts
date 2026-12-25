@@ -1,7 +1,8 @@
 import { Command, Option } from 'commander';
 import { checkIntentSigning, inspectSigningData, estimateFee, type IdentityResponse } from '@certen.io/sdk';
 import { readFileSync } from 'node:fs';
-import { CertenClient, describeKernelEnd, intentOutcome } from '@certen.io/sdk';
+import { CertenClient, chainInfo, describeKernelEnd, intentOutcome, type ReceiptRequest } from '@certen.io/sdk';
+import { keepSigned } from '../receipt-flow.js';
 import { getApiKey, getApiUrl } from '../config.js';
 import { printOutput, hint, human, isJsonMode } from '../output.js';
 import { printTransaction } from '../destination.js';
@@ -341,10 +342,18 @@ export function registerTransactionCommands(program: Command): void {
         ]),
       }, { yes: opts.yes, intentId });
 
-      const signed = await client.transaction.submitSignature(intentId, {
-        signature: signer.sign(summary.hashes.toSign),
-        publicKey: signer.publicKey,
-      });
+      // What a file with an intent asks for is not told in one line: its receipt is tied by the hash alone.
+      const request: ReceiptRequest | null = opts.intent ? null : {
+        kind: 'transfer', chain: String(toChain), chain_id: chainInfo(String(toChain))?.chainId ?? null, identity_id: who.id!, adi_url: adiUrl, from: fromAddress ?? null, to: opts.to,
+        amount: String(opts.amount), asset: opts.token ?? null, contract_call: null,
+      };
+      const keep = (status: 'signing_required' | 'submitted'): void => {
+        if (kernel) keepSigned({ intentId, gateway: getApiUrl(), request, signedWith: { key: opts.signWith!, public_key_hash: signer.publicKeyHash }, signedTransaction: summary.hashes.transaction }, status);
+      };
+      const signature = signer.sign(summary.hashes.toSign);
+      keep('signing_required');
+      const signed = await client.transaction.submitSignature(intentId, { signature, publicKey: signer.publicKey });
+      keep('submitted');
 
       if (!wait) {
         printOutput(signed as unknown as Record<string, unknown>);
