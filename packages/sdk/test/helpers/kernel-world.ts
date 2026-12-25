@@ -39,6 +39,8 @@ export class World {
   signatures = 0;
   /** The power goes at this signature: before it reaches Accumulate, or just after. */
   cut: { at: number; after: boolean } | null = null;
+  /** The answer to this signature, though it was taken: the gateway cannot say what became of it. */
+  unsure: { at: number; status: number; code?: string } | null = null;
   dead = false;
   stopAt?: string;
   fail = false;
@@ -268,6 +270,7 @@ export class World {
       if (this.cut && this.signatures + 1 === this.cut.at && !this.cut.after) { this.dead = true; return no(503, 'DOWN'); }
       this.take(m[1]!, q.public_key, q.signature);
       if (this.cut && this.signatures === this.cut.at) { this.dead = true; return no(503, 'DOWN'); }
+      if (this.unsure && this.signatures === this.unsure.at) return { status: this.unsure.status, body: { error: 'x', ...(this.unsure.code ? { code: this.unsure.code } : {}) } };
       return { status: 200, body: { status: 'submitted', tx_hash: `acc://${this.prepared.get(m[1]!).hash}@${this.adi.slice(6)}` } };
     }
     if (path === '/v1/identity/i1/kernels/check') {

@@ -1,6 +1,7 @@
 import axios, { AxiosError } from 'axios';
 import { DEFAULT_BASE_URL } from './client.js';
 import { CertenError } from './errors.js';
+import { leavesWriteOpen } from './retry-safety.js';
 import type { SignupChallenge, RedeemedRegistration } from './types.js';
 
 /**
@@ -33,7 +34,7 @@ function fail(err: unknown, fallbackCode: string): never {
     `certen: ${payload?.error ?? e.message}`,
     status,
     payload?.code ?? (status ? fallbackCode : 'NETWORK_ERROR'),
-    { body: payload },
+    { body: payload, outcomeUnknown: leavesWriteOpen(status, payload?.code, e.code) },
   );
 }
 

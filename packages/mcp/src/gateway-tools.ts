@@ -132,6 +132,7 @@ const OUTCOME_UNKNOWN =
 function guidanceFor(error: CertenError): string | undefined {
   const known = GUIDANCE[error.code];
   if (known) return known;
+  if (error.code === 'WRITE_NOT_SEEN') return undefined;
   if (NOTHING_DONE.has(error.code)) return undefined;
   // A transport failure (no answer at all), a timeout, or a server error: the call may well have been made.
   return error.code === 'NETWORK_ERROR' || error.status === 408 || error.status >= 500 ? OUTCOME_UNKNOWN : undefined;
@@ -143,14 +144,16 @@ function guidanceFor(error: CertenError): string | undefined {
  */
 class KeyedCertenError extends CertenError {
   readonly idempotencyKey: string;
-  readonly guidance?: string;
+  private readonly advice?: string;
 
   constructor(from: CertenError, key: string) {
-    super(from.message, from.status, from.code, { requestId: from.requestId, details: from.details, body: from.body });
+    super(from.message, from.status, from.code, { requestId: from.requestId, details: from.details, body: from.body, outcomeUnknown: from.outcomeUnknown });
     this.idempotencyKey = key;
-    this.guidance = guidanceFor(from);
+    this.advice = guidanceFor(from) ?? from.guidance;
     if (from.stack) this.stack = from.stack;
   }
+
+  override get guidance(): string | undefined { return this.advice; }
 }
 
 const withKey = (error: unknown, key: string): unknown => (error instanceof CertenError ? new KeyedCertenError(error, key) : error);

@@ -1,0 +1,727 @@
+{
+  "source": "api-gateway src/utils/error-codes.ts, ERROR_CODES",
+  "gateway_commit": "8f85057",
+  "sha256": "2247f2d8c92cfbcebacd42e3f36b4ed0361050e57e8e6fdfcb12887fb85aa5ab",
+  "codes": {
+    "ACCOUNT_BUSY": {
+      "status": 409,
+      "retryable": true,
+      "audience": "caller"
+    },
+    "ACCOUNT_UNREADABLE": {
+      "status": 502,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "ACCUMULATE_UNREADABLE": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "ADDITIONAL_AUTHORITIES_INVALID": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "ADDITIONAL_AUTHORITY_IS_PRINCIPAL_BOOK": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "BAD_GATEWAY": {
+      "status": 502,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "BAD_REQUEST": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "BALANCE_UNREADABLE": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "BILLING_DISABLED": {
+      "status": 503,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "CAPACITY_EXHAUSTED": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "CHAIN_NOT_ENABLED": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "CHAIN_NOT_PRICEABLE": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "CHAIN_SUSPENDED": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "CHAIN_UNRESOLVED": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "COMMITMENT_EXCEEDED": {
+      "status": 402,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "CONFLICT": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "CONTRACT_IDENTITY_UNAVAILABLE": {
+      "status": 502,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "COST_HISTORY_ASSET_MISMATCH": {
+      "status": 503,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "CREDIT_TOPUP_DISABLED": {
+      "status": 503,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "CREDIT_TOPUP_LIMIT": {
+      "status": 429,
+      "retryable": true,
+      "audience": "caller"
+    },
+    "DATA_ACCOUNT_EXISTS": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "DATA_ACCOUNT_UNREADABLE": {
+      "status": 502,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "DATA_ACCOUNT_URL_INVALID": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "DATA_ENTRY_INVALID": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "DATA_ENTRY_TOO_LARGE": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "DATA_OPERATION_MALFORMED": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "DATA_OPERATION_SINGLE": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "DB_BUSY": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "DB_CONNECTION_LOST": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "DRIP_DISABLED": {
+      "status": 503,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "DRIP_LIMIT": {
+      "status": 429,
+      "retryable": true,
+      "audience": "caller"
+    },
+    "DRIP_RECIPIENT_REJECTS": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "DRIP_TESTNET_ONLY": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "DRIP_UNAVAILABLE": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "EFFECT_REQUIRED": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "EFFECT_UNPROVABLE": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "ENTITLEMENT_UNAVAILABLE": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "EXPIRES_AT_INVALID": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "EXPIRES_AT_OUT_OF_RANGE": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "FORBIDDEN": {
+      "status": 403,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "FX_MANUAL_NOT_ALLOWED": {
+      "status": 422,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "FX_NOT_CORROBORATED": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "FX_UNAVAILABLE": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "GRANT_REF_MALFORMED": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "HEADER_AUTHORITY_NOT_EXECUTABLE": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "IDEMPOTENCY_KEY_IN_FLIGHT": {
+      "status": 409,
+      "retryable": true,
+      "audience": "caller"
+    },
+    "IDEMPOTENCY_KEY_MISMATCH": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "IDEMPOTENCY_KEY_REQUIRED": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "IDENTITY_BOOK_INVALID": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "IDENTITY_KEY_PAGE_FOREIGN": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "IDENTITY_KEY_PAGE_MISSING": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "IDENTITY_NOT_ACTIVE": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "INSUFFICIENT_BALANCE": {
+      "status": 402,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "INTENT_EXPIRED": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "INTERNAL_ERROR": {
+      "status": 500,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "INVALID_ADDRESS": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_ACCOUNTS_INVALID": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_ACCOUNTS_NOT_READY": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_ACCOUNT_AMBIGUOUS": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_ACCOUNT_MISMATCH": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_ACCOUNT_UNSAFE": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_AUTHORITIES_ON_ACCOUNT": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_CHAIN_UNREADABLE": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "KERNEL_CHAIN_UNSUPPORTED": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_CLAIMS_UNSUPPORTED": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_DEPLOY_LIMIT": {
+      "status": 429,
+      "retryable": true,
+      "audience": "caller"
+    },
+    "KERNEL_DEPLOY_UNAVAILABLE": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "KERNEL_ENTRY_UNPROVABLE": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_EVIDENCE_BUSY": {
+      "status": 503,
+      "retryable": true,
+      "audience": "caller"
+    },
+    "KERNEL_EVIDENCE_ELSEWHERE": {
+      "status": 404,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_EVIDENCE_NOT_FOUND": {
+      "status": 404,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_EVIDENCE_UNAVAILABLE": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "KERNEL_INTENT_INVALID": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_INTENT_REFUSED": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_LIGHT_CLIENT_OLD": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "KERNEL_LIST_UNAVAILABLE": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "KERNEL_NAME_TAKEN": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_NOT_DEPLOYED": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_NOT_GENUINE": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_NOT_LISTED": {
+      "status": 404,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_ORDERED_ELSEWHERE": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_ORDER_CHANGED": {
+      "status": 409,
+      "retryable": true,
+      "audience": "caller"
+    },
+    "KERNEL_OUTCOME_CONFLICT": {
+      "status": 409,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "KERNEL_PARTITION_UNSUPPORTED": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_QUOTE_UNSUPPORTED": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_REGISTRATION_REFUSED": {
+      "status": 403,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_REPORT_INVALID": {
+      "status": 422,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "KERNEL_STATUS_CONFLICT": {
+      "status": 409,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "KERNEL_TICKETS_UNCONFIGURED": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "KERNEL_WRITER_DEADLINE_AHEAD": {
+      "status": 409,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "KEY_BOOK_AUTHORITY_UNREADABLE": {
+      "status": 502,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "KEY_BOOK_EXISTS": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KEY_BOOK_INVALID": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KEY_BOOK_NOT_GOVERNED": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KEY_PAGE_LAST_KEY": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KEY_PAGE_URL_INVALID": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "LEDGER_ACCOUNT_NOT_LOCKED": {
+      "status": 500,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "LEDGER_MISSING_ORG": {
+      "status": 500,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "LEDGER_NEGATIVE_HOLD": {
+      "status": 500,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "LEDGER_UNBALANCED": {
+      "status": 500,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "LEDGER_UNEXPECTED_ORG": {
+      "status": 500,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "LEDGER_ZERO_LEG": {
+      "status": 500,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "LEGACY_INTAKE_CLOSED": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "LOG_DIVERGENCE": {
+      "status": 500,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "LOG_NODES_INCOMPLETE": {
+      "status": 500,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "MIDNIGHT_CONTRACT_RECIPIENT": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "NATIVE_ASSET_MISMATCH": {
+      "status": 422,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "NATIVE_ASSET_UNKNOWN": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "NOT_FOUND": {
+      "status": 404,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "NO_PRICE_BOOK": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "ORDER_NEEDS_LINKED_INTENTS": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "ORDER_NOT_UNDERSTOOD": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "ORDER_WINDOW_TOO_SHORT": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "PAYMENT_REQUIRED": {
+      "status": 402,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "PLAN_QUOTA_EXCEEDED": {
+      "status": 429,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "POLICY_HASH_MALFORMED": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "PROOFS_TENANT_KEY_ORG_REQUIRED": {
+      "status": 500,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "PROOFS_TENANT_KEY_SECRET_MISSING": {
+      "status": 500,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "PROOF_V2_BODY_UNFRAMED": {
+      "status": 502,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "PROOF_V2_BUSY": {
+      "status": 503,
+      "retryable": true,
+      "audience": "caller"
+    },
+    "PROOF_V2_FINALITY_UNUSABLE": {
+      "status": 502,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "PROOF_V2_NOT_AVAILABLE": {
+      "status": 404,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "PROOF_V2_TOO_LARGE": {
+      "status": 502,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "QUOTE_EXPIRED": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "QUOTE_MISMATCH": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "RATE_LIMIT_EXCEEDED": {
+      "status": 429,
+      "retryable": true,
+      "audience": "caller"
+    },
+    "RATE_UNAVAILABLE": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "RECEIPT_COMPUTATION_MISMATCH": {
+      "status": 500,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "RECEIPT_KEY_NOT_REGISTERED": {
+      "status": 500,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "RECEIPT_KEY_UNAVAILABLE": {
+      "status": 500,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "SCHEMA_CONSTRAINT": {
+      "status": 500,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "SERVICE_TOKEN_UNCONFIGURED": {
+      "status": 503,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "SHARE_NO_LONGER_VALID": {
+      "status": 410,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "SIGNER_KEY_PAGE_INVALID": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "SLOW_DOWN": {
+      "status": 429,
+      "retryable": true,
+      "audience": "caller"
+    },
+    "SPONSOR_KEY_PRESENT": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "SUBJECT_GRANT_REF_REQUIRED": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "SUBJECT_UNPROVEN": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "TIMESTAMP_SERVICE_UNAVAILABLE": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform"
+    },
+    "TOO_MANY_REQUESTS": {
+      "status": 429,
+      "retryable": true,
+      "audience": "caller"
+    },
+    "UNAUTHORIZED": {
+      "status": 401,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "UNKNOWN_CHAIN": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "VALIDATION_ERROR": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "WRITE_NOT_SEEN": {
+      "status": 504,
+      "retryable": false,
+      "audience": "platform"
+    }
+  }
+}

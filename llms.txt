@@ -82,9 +82,10 @@ if (isWebhookEvent(hook, 'transaction.completed')) await settle(hook.payload.int
 - **`contract_addresses` is an OBJECT, not a list**, and you almost never set it. It names the CERTEN
   deployment (`anchor`, `abstractAccount`, …), not your call target; the gateway supplies the right
   defaults. Passing an array is rejected with `/contract_addresses must be object`.
-- **Errors are typed:** catch `CertenError` and branch on `.code`. **Retry ONLY the codes whose `retryable`
-  is yes** — `RATE_LIMIT_EXCEEDED`, `INTERNAL_ERROR`, `BAD_GATEWAY`, `NETWORK_ERROR`. The SDK already retries
-  those with backoff, so a second retry loop around it is wrong. Every other code is a condition that will
+- **Errors are typed:** catch `CertenError` and branch on `.code`. **Retry ONLY when `.isRetryable`
+  is true** — the gateway's word for each code, not the HTTP status. A write whose outcome is not known (`outcomeUnknown`:
+  no answer, no code, an unknown code) and `WRITE_NOT_SEEN` are never retryable: a second one could pay twice. `.guidance`
+  says how to ask for its status first. The SDK already repeats, with backoff, what can be repeated without harm, so a second retry loop around it is wrong. Every other code is a condition that will
   not change on its own. Full table: the **Error catalog** in `llms-full.txt`.
 - **A receipt's `verdict` is the weakest honest reading, and PARTIAL is not verified.** `verified` needs the proof to verify HERE (never a flag in a bundle) and the value to have arrived;
   the proof's execution layer stays `not_checked` until its receipts root is compared with a block header from a node you trust (`rpc`), and the recipient's balance is only ever read from that

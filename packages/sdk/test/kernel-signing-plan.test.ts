@@ -64,6 +64,22 @@ describe('the plan before the first signature', () => {
     await expect(openKernelAccounts(client, { ...open, beforeSign: no(seen) })).rejects.toMatchObject({ code: 'SIGNING_DECLINED' });
     expect(seen[0]).toMatchObject({ steps: [], registers: ['base-sepolia'], keys: [{ page: base.page, publicKeys: [payer.publicKey] }] });
   });
+  it.each([{ status: 504, code: 'WRITE_NOT_SEEN' }, { status: 502 }])('a signature of which nobody knows what became is not given again: %o', async (answer) => {
+    const setUp = () => setupKernelAccounts(client, { ...base, beforeSign: () => true });
+    await start(); await setUp();
+    const all = world.signatures;
+    expect(all).toBeGreaterThan(3);
+    // Each signature of the set-up in turn, the further keys of a page among them: those are given in a loop.
+    for (let at = 1; at <= all; at++) {
+      world.stop(); await start();
+      world.unsure = { at, ...answer };
+      await expect(setUp()).rejects.toMatchObject({ isRetryable: false });
+      expect(world.signatures).toBe(at);
+      world.unsure = null;
+      await setUp();
+      expect((await kernelSetupPlan(client, base, 'accounts')).steps).toEqual([]);
+    }
+  });
   it('a book that changed after it was shown is not signed for', async () => {
     await start(); world.oneBook();
     const swap = () => { world.book(`${ADI}/book`, 1, payer.publicKey, '5a'.repeat(32)); world.accounts[`${ADI}/kernel`].authorities = []; return true; };

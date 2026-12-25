@@ -39,8 +39,10 @@ export interface Signed { tx?: string; signedBy: 'principal' | 'provider' }
 export const pause = (ms: number) => new Promise((r) => { setTimeout(r, ms); });
 const hashIn = (tx: unknown): string | undefined => /[0-9a-f]{64}/i.exec(String(tx ?? ''))?.[0]?.toLowerCase();
 
-/** What the gateway answers while a transaction that was just sent is not to be seen yet, or its account is busy. */
-const notYet = (e: unknown): boolean => e instanceof CertenError && (e.status >= 500 || e.status === 404 || e.code === 'ACCOUNT_BUSY');
+/** What the gateway answers while a transaction that was just sent is not to be seen yet, or its account is busy. Asking for the data to sign sends nothing. */
+const notYet = (e: unknown): boolean => e instanceof CertenError && (e.status >= 500 || refused(e));
+/** The same once a signature was given: only an answer that says it was not sent. After any other the next call looks at what waits on Accumulate first. */
+const refused = (e: unknown): boolean => e instanceof CertenError && (e.status === 404 || e.code === 'ACCOUNT_BUSY' || e.code === 'ACCUMULATE_UNREADABLE');
 
 const plain = (u: unknown): string => String(u ?? '').toLowerCase().replace(/\/+$/, '');
 export const bookOf = (page: string): string => page.slice(0, page.lastIndexOf('/'));
@@ -199,14 +201,17 @@ async function more(r: Run, s: Step, hash: string | undefined, context: Paramete
   if (keys.length > 0 && !hash) kernelFail(KERNEL_SETUP_WAITING, `the gateway did not name the transaction that ${second(s)[0]?.[0] ?? s.by.page} must sign too; the same call tries it again`);
   for (const [page, key] of keys) {
     for (let n = 1; ; n++) {
+      let given = false;
       try {
         const open = await r.client.sign.create({ type: 'pending_tx', targetId: hash!, identity: r.identity, signerUrl: page, publicKey: key.publicKey, vote: 'approve' });
         const seen = await checkGovernanceSigning(open.signing_data, { ...context, signerPublicKey: key.publicKey, signerKeyPage: page }, { transactionHash: hash! });
         onlyOurHeader(open.signing_data);
-        await r.client.sign.submitSignature(open.sign_request_id, { signature: await key.sign(seen.hashes.toSign), publicKey: key.publicKey });
+        const signature = await key.sign(seen.hashes.toSign);
+        given = true;
+        await r.client.sign.submitSignature(open.sign_request_id, { signature, publicKey: key.publicKey });
         break;
       } catch (e) {
-        if (!notYet(e) || n >= 12 || Date.now() >= r.until) throw e;
+        if (!(given ? refused(e) : notYet(e)) || n >= 12 || Date.now() >= r.until) throw e;
         await pause(r.poll);
       }
     }

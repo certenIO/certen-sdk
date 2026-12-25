@@ -1,6 +1,7 @@
 import axios, { AxiosError } from 'axios';
 import { DEFAULT_BASE_URL } from './client.js';
 import { CertenError } from './errors.js';
+import { leavesWriteOpen } from './retry-safety.js';
 import type { OAuthTokens } from './types.js';
 
 /**
@@ -43,7 +44,7 @@ async function post<T>(path: string, body: unknown, options: Endpoint): Promise<
       `certen: ${message}`,
       status,
       payload?.code ?? payload?.error ?? (status ? 'OAUTH_ERROR' : 'NETWORK_ERROR'),
-      { body: payload },
+      { body: payload, outcomeUnknown: leavesWriteOpen(status, payload?.code, e.code) },
     );
   }
 }

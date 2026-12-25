@@ -2,7 +2,8 @@ import axios, { AxiosInstance, AxiosError, AxiosRequestConfig } from 'axios';
 import { randomHex } from './random.js';
 import { DEFAULT_BASE_URL } from './defaults.js';
 import { SDK_VERSION } from './version.js';
-import { CertenError, CertenForeignOriginError } from './errors.js';
+import { CertenError, CertenForeignOriginError, canSucceedLater } from './errors.js';
+import { leavesWriteOpen, retrySafetyOf, type RetrySafety } from './retry-safety.js';
 import { assertOwnOrigin, redirectStaysOnOrigin } from './origin.js';
 import { IdentityResource } from './resources/identity.js';
 import { TransactionResource } from './resources/transaction.js';
@@ -89,6 +90,8 @@ const CODE_BY_STATUS: Record<number, string> = {
 
 interface RetryConfig extends AxiosRequestConfig {
   __retryCount?: number;
+  /** An earlier send of this write may have been done, and nothing said so. */
+  __outcomeUnknown?: boolean;
   /** Set once the request has been resent after a reset on a reused keep-alive connection, so it is resent at most once for that cause. */
   __staleSocketResent?: boolean;
 }
@@ -115,16 +118,30 @@ function idempotentMethod(cfg: AxiosRequestConfig): boolean {
   return IDEMPOTENT_METHODS.has((cfg.method ?? 'GET').toUpperCase());
 }
 
-/**
- * Whether sending this request twice is safe: an idempotent method, or a write the gateway deduplicates by its Idempotency-Key (the gateway's
- * retry-safety verdict `idempotent-with-key`). A write without a key is never safe to repeat once it may have reached the gateway.
- */
-function safeToResend(cfg: AxiosRequestConfig): boolean {
-  if (idempotentMethod(cfg)) return true;
+/** The Idempotency-Key this request carries, or undefined. */
+function keyOf(cfg: AxiosRequestConfig): string | undefined {
   const headers = (cfg.headers ?? {}) as Record<string, unknown> & { get?: (name: string) => unknown };
   const key = typeof headers.get === 'function' ? headers.get('Idempotency-Key') : headers['Idempotency-Key'] ?? headers['idempotency-key'];
-  return typeof key === 'string' && key.length > 0;
+  return typeof key === 'string' && key.length > 0 ? key : undefined;
 }
+
+/**
+ * Whether this client sends a failed request again by itself.
+ *
+ * A request that changes nothing the second time: when it can succeed later. A write: when the gateway refused it before doing anything (429) or no
+ * connection was made; otherwise only with an Idempotency-Key on a route where the gateway says that a second one does no harm, and then only for a
+ * failure the gateway itself calls retryable, or for a lost connection. Never after an answer nobody can read, or none in time: such a write may have
+ * been done, and a failed one is not remembered by its key, so the same key would do it again.
+ */
+function repeats(cfg: AxiosRequestConfig, harmless: boolean, safety: RetrySafety | undefined, f: { status: number; code: string; open: boolean; transport?: string }): boolean {
+  if (!canSucceedLater(f.status, f.code)) return false;
+  if (harmless || f.status === 429 || (f.status === 0 && !f.open)) return true;
+  if (!safety || !keyOf(cfg)) return false;
+  if (f.open) return f.status === 0 && LOST_CONNECTION.has(f.transport ?? '');
+  // The answer to a key is kept, refusals too: only the one that says "still running" changes under it.
+  return f.status !== 409 || safety !== 'idempotent-with-key' || f.code === 'IDEMPOTENCY_KEY_IN_FLIGHT';
+}
+const LOST_CONNECTION = new Set(['ECONNRESET', 'EPIPE', 'ERR_SOCKET_CLOSED']);
 
 interface RateLimitState {
   // Last-seen rate-limit reset, in ms-since-epoch. When the SDK gets a 429
@@ -525,14 +542,19 @@ export class CertenClient {
         // only regex. Only objects are passed on: a string body (HTML error page)
         // would give typed accessors something meaningless to read.
         const parsedBody = typeof body === 'object' && body !== null ? body : undefined;
+        const safety = cfg ? retrySafetyOf(method, path) : undefined;
+        const harmless = (cfg ? idempotentMethod(cfg) : false) || safety === 'idempotent';
+        const open = !harmless && leavesWriteOpen(status, sentCode, error.code);
+        if (cfg && open) cfg.__outcomeUnknown = true;
+        // What a later send was told ("too many requests", "no connection") does not say what became of an earlier one.
+        const outcomeUnknown = open || (cfg?.__outcomeUnknown === true && canSucceedLater(status, code));
         const wrapped = CertenError.fromAxios(message, status, code, {
-          requestId, details, body: parsedBody,
+          requestId, details, body: parsedBody, outcomeUnknown,
+          ...(cfg && outcomeUnknown && safety === 'idempotent-with-key' ? { idempotencyKey: keyOf(cfg) } : {}),
         });
 
-        // Retry transient failures with exponential backoff + jitter: only a request that is safe to send twice (an idempotent method, or a
-        // write carrying an Idempotency-Key), or one the gateway refused before doing anything (429). A write without a key that failed with no
-        // answer, a 5xx or a 408 may have been done, and repeating it could do it twice (EWA-F126).
-        if (cfg && wrapped.isRetryable && (safeToResend(cfg) || status === 429)) {
+        // Retry transient failures with exponential backoff + jitter, where a repeat can do no harm (EWA-F126).
+        if (cfg && repeats(cfg, harmless, safety, { status, code, open, transport: error.code })) {
           cfg.__retryCount = (cfg.__retryCount ?? 0) + 1;
           if (cfg.__retryCount <= this.maxRetries) {
             // The server's own `Retry-After` wins over the local curve.

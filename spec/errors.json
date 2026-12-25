@@ -1,6 +1,29 @@
 {
   "errors": [
     {
+      "code": "ACCOUNT_BUSY",
+      "status": 409,
+      "retryable": true,
+      "audience": "caller",
+      "meaning": "Another write of the same data account is on its way to a block, so this signature was not sent.",
+      "action": "Send the same signature again in a few seconds."
+    },
+    {
+      "code": "ACCOUNT_UNREADABLE",
+      "status": 502,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "An Accumulate account could not be read, so what depends on it was not decided."
+    },
+    {
+      "code": "ACCUMULATE_UNREADABLE",
+      "status": 503,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "Accumulate could not be read, so the signature was not sent.",
+      "action": "Send the same signature again."
+    },
+    {
       "code": "ADDITIONAL_AUTHORITIES_INVALID",
       "status": 400,
       "retryable": false,
@@ -44,6 +67,14 @@
       "retryable": false,
       "audience": "platform",
       "meaning": "Billing is switched off on this deployment; billing endpoints are unavailable."
+    },
+    {
+      "code": "CAPACITY_EXHAUSTED",
+      "status": 503,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "The prover queue cannot prove the payment before its window closes. Nothing was signed or stored.",
+      "action": "Try again later, or give the payment a later expires_at."
     },
     {
       "code": "CHAIN_NOT_ENABLED",
@@ -91,6 +122,14 @@
       "meaning": "The resource already exists, or its state has moved on since you read it."
     },
     {
+      "code": "CONTRACT_IDENTITY_UNAVAILABLE",
+      "status": 502,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "GET /v1/proof/{id}/contract-identity could not read the contract-identity member from the proof service in its one attempt (15 s): the proof service was unreachable, did not answer in time, answered an error other than 404, or sent a member above the 8,392,704 bytes the gateway reads. A 404 from the proof service is not this error: it is the state \"absent\". Nothing the proof service said is repeated in the answer, and the gateway has not stated a contract-identity state it could not read.",
+      "action": "Retry the same request shortly: it is a read and changes nothing. If it keeps failing, report it to the platform operators with the proof id."
+    },
+    {
       "code": "COST_HISTORY_ASSET_MISMATCH",
       "status": 503,
       "retryable": false,
@@ -112,6 +151,70 @@
       "audience": "caller",
       "meaning": "This identity or organization has drawn its daily limit of credits. The limits count everything drawn in the last 24 hours, including a top-up whose outcome was not known; the message states how many credits remain.",
       "action": "Retry later, once earlier draws are more than 24 hours old, or ask for a higher limit. The message gives the figures."
+    },
+    {
+      "code": "DATA_ACCOUNT_EXISTS",
+      "status": 409,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "create_data_account names an account that already exists; it is not created again and its authority set is left as it is.",
+      "action": "Write to the existing account with write_data, or name another account."
+    },
+    {
+      "code": "DATA_ACCOUNT_UNREADABLE",
+      "status": 502,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "The gateway could not read the account a create_data_account names, so whether it exists is unknown; nothing was prepared.",
+      "action": "Retry; the account is read again."
+    },
+    {
+      "code": "DATA_ACCOUNT_URL_INVALID",
+      "status": 400,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "account_url of a create_data_account or write_data operation is not an account under the identity's own ADI (create_data_account: a direct child of it).",
+      "action": "Name an account of the identity's own ADI, e.g. acc://<adi>/certen-mandates."
+    },
+    {
+      "code": "DATA_ENTRY_INVALID",
+      "status": 400,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "write_data entries is not a list of 1 to 64 elements, each hex of whole bytes.",
+      "action": "Send each element of the entry as even-length hex; the bytes are written unchanged."
+    },
+    {
+      "code": "DATA_ENTRY_TOO_LARGE",
+      "status": 400,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The write_data entry is over 20480 bytes across its elements, the bound on one Accumulate data entry.",
+      "action": "Write a smaller entry."
+    },
+    {
+      "code": "DATA_OPERATION_MALFORMED",
+      "status": 400,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "A create_data_account names entries, or an authority_url that is not a key book of the same ADI that is there; or a write_data names an authority.",
+      "action": "Send create_data_account with account_url, and with authority_url only for another key book of the identity (made before with create_key_book); send write_data with account_url and entries only."
+    },
+    {
+      "code": "DATA_OPERATION_SINGLE",
+      "status": 400,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "A request carries more than one create_data_account or write_data operation.",
+      "action": "Send one data operation per request."
+    },
+    {
+      "code": "DB_BUSY",
+      "status": 503,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "No database connection came free in time, so nothing the request asked for was done.",
+      "action": "Retry after a few seconds, with the SAME Idempotency-Key where the operation accepts one."
     },
     {
       "code": "DB_CONNECTION_LOST",
@@ -162,6 +265,22 @@
       "action": "Retry later, or fund the account from a faucet."
     },
     {
+      "code": "EFFECT_REQUIRED",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "A contract call names no event that would show its effect.",
+      "action": "Add contractCall.expectedEvents."
+    },
+    {
+      "code": "EFFECT_UNPROVABLE",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The stated effect cannot be shown by the logs of the transaction.",
+      "action": "State an event that the call causes, instead of a storage value, a dataHash of zeros or the Executed event of the kernel itself."
+    },
+    {
       "code": "ENTITLEMENT_UNAVAILABLE",
       "status": 503,
       "retryable": true,
@@ -203,7 +322,7 @@
       "status": 503,
       "retryable": true,
       "audience": "platform",
-      "meaning": "The chain pays gas in an asset rated only from two independent sources (CoinGecko and CoinPaprika; ETH and TEL), and no fresh rate on which both agreed within the configured tolerance exists: a source is failing or stale, or they disagree. No single-source or fallback rate is used, so nothing on the chain is quoted or priced until they agree again.",
+      "meaning": "The chain pays gas in an asset rated only from independent sources that agree (CoinGecko and CoinPaprika, and CoinMarketCap where configured, when two of the three must agree; ETH, TEL and NIGHT), and no fresh agreed rate within the configured tolerance exists: too few sources are fresh, or they disagree. No single-source or fallback rate is used, so nothing on the chain is quoted or priced until they agree again.",
       "action": "Retry later; operators see the reason in certen_gateway_fx_feed_failures_total (status label SYMBOL:reason) and the FX feed log."
     },
     {
@@ -214,12 +333,20 @@
       "meaning": "No signed FX observation is available, so a gas-priced charge cannot be converted to USD."
     },
     {
+      "code": "GRANT_REF_MALFORMED",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "intent.grantRef is not exactly {grantId, version, grantHash}: grantId matching [a-z0-9][a-z0-9._-]{0,62}, version an integer from 1 up to 2^53-1 (a number, not a string), grantHash 0x and 64 lower-case hex. The message names the member. The bridge refuses the same shapes by the same name. A producer with no Grant omits the member.",
+      "action": "Send grantRef inside intent as {\"grantId\":\"...\",\"version\":1,\"grantHash\":\"0x...\"}, or omit it."
+    },
+    {
       "code": "HEADER_AUTHORITY_NOT_EXECUTABLE",
       "status": 422,
       "retryable": false,
       "audience": "caller",
-      "meaning": "This deployment refuses additional_authorities on intents: CERTEN validators do not yet count signatures from transaction-header authorities (gap G-18), so such an intent would be delivered on Accumulate and then never execute.",
-      "action": "Make the party an account-level authority instead: add its key book to the principal's <adi>/data account with POST /v1/governance add_authority, and omit additional_authorities."
+      "meaning": "This deployment has turned off additional_authorities on intents (INTENT_HEADER_AUTHORITIES=reject). CERTEN validators count and prove transaction-header authorities; the operator has opted out of them.",
+      "action": "Ask the operator to set INTENT_HEADER_AUTHORITIES=allow, or make the party an account-level authority instead: add its key book to the principal's <adi>/data account with POST /v1/governance add_authority, and omit additional_authorities."
     },
     {
       "code": "IDEMPOTENCY_KEY_IN_FLIGHT",
@@ -244,6 +371,38 @@
       "audience": "caller",
       "meaning": "This operation spends the platform's funds, and a repeated request must never be a second draw, so it cannot be sent without an Idempotency-Key header. Most routes only protect a retry when the header is present; this one refuses to run without it.",
       "action": "Send an Idempotency-Key (1 to 255 characters from A-Z a-z 0-9 _ . : -). Resend the SAME key to retry; a new key is a new draw."
+    },
+    {
+      "code": "IDENTITY_BOOK_INVALID",
+      "status": 400,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The identity has no key book of its own that holds its key page, so a data account cannot be given the identity's own book as its sole authority.",
+      "action": "Set the identity's book_url to its own key book."
+    },
+    {
+      "code": "IDENTITY_KEY_PAGE_FOREIGN",
+      "status": 400,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The identity's key page is not in its own ADI; a data operation is signed by the identity's own page only.",
+      "action": "Set the identity's key_page_url to a page of its own key book."
+    },
+    {
+      "code": "IDENTITY_KEY_PAGE_MISSING",
+      "status": 400,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The identity has no key page configured; a data operation is signed by the identity's own page only.",
+      "action": "Set the identity's key_page_url."
+    },
+    {
+      "code": "IDENTITY_NOT_ACTIVE",
+      "status": 409,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The identity is not active yet, and its kernel accounts are created after it is.",
+      "action": "Wait until the identity is active, then send the request again."
     },
     {
       "code": "INSUFFICIENT_BALANCE",
@@ -275,6 +434,312 @@
       "audience": "caller",
       "meaning": "The address is not an EVM address: 0x followed by 40 hexadecimal characters. Or it mixes upper and lower case and its EIP-55 checksum does not match, which means a character is mistyped (the message says which).",
       "action": "Correct the address. An address written all in lower case carries no checksum and skips that check."
+    },
+    {
+      "code": "KERNEL_ACCOUNT_AMBIGUOUS",
+      "status": 409,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "More than one kernel account could make the payment.",
+      "action": "Name it with intent.account, or with fromAddress on the legs."
+    },
+    {
+      "code": "KERNEL_ACCOUNT_MISMATCH",
+      "status": 400,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "fromAddress is not a kernel account of one data account of this identity on every chain of the payment, or the Midnight kernel named for registration obeys other accounts."
+    },
+    {
+      "code": "KERNEL_ACCOUNT_UNSAFE",
+      "status": 409,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The kernel account could be lost or taken over as it is set up, and nobody can rescue it later. `rules` names every rule it breaks.",
+      "action": "Do what the text says for each rule, then send the request again."
+    },
+    {
+      "code": "KERNEL_ACCOUNTS_INVALID",
+      "status": 400,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The two data accounts named for the kernel cannot be used: they are one account, or no direct accounts of the identity.",
+      "action": "Name two different data accounts of the identity."
+    },
+    {
+      "code": "KERNEL_ACCOUNTS_NOT_READY",
+      "status": 409,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "A data account that the kernel would obey is of another type, or its authorities are not its own. The text names it.",
+      "action": "Set the account up as the text says, then send the request again."
+    },
+    {
+      "code": "KERNEL_AUTHORITIES_ON_ACCOUNT",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "A kernel payment carries no additional authorities of its own.",
+      "action": "Add the key book to the data account of the kernel."
+    },
+    {
+      "code": "KERNEL_CHAIN_UNREADABLE",
+      "status": 503,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "No two providers gave the same answer about the chain, so nothing was prepared."
+    },
+    {
+      "code": "KERNEL_CHAIN_UNSUPPORTED",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "There are no kernel accounts on this chain."
+    },
+    {
+      "code": "KERNEL_CLAIMS_UNSUPPORTED",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "subject, grantRef and policyHash cannot be carried in a kernel payment yet."
+    },
+    {
+      "code": "KERNEL_DEPLOY_LIMIT",
+      "status": 429,
+      "retryable": true,
+      "audience": "caller",
+      "meaning": "An organisation that has not been approved yet has ordered its kernel accounts for today.",
+      "action": "Try again tomorrow, or ask CERTEN to approve the organisation."
+    },
+    {
+      "code": "KERNEL_DEPLOY_UNAVAILABLE",
+      "status": 503,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "This deployment does not create kernel accounts now, so nothing was ordered."
+    },
+    {
+      "code": "KERNEL_ENTRY_UNPROVABLE",
+      "status": 400,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "A write_data entry whose first element is a kernel intent index (CERTEN-KERNEL-INDEX) has a shape no verifier can certify: an element of exactly 64 bytes, an index that is not 96 + 256 n bytes with 1 to 16 legs, or an element count other than one index plus one payload per leg.",
+      "action": "Build the entry with @certen.io/sdk buildKernelIntent (or buildKernelIntentForA for the ZK light client): [index, payload 1, ..., payload n], no 64-byte element."
+    },
+    {
+      "code": "KERNEL_EVIDENCE_BUSY",
+      "status": 503,
+      "retryable": true,
+      "audience": "caller",
+      "meaning": "The gateway already holds the most evidence files it sends at once (6), or this organisation, with the holders of its share links, already has its share of them (2). A download that outlasts its window (30 s + 1 s per MiB) is closed.",
+      "action": "Retry after the Retry-After seconds. Download the files one after the other."
+    },
+    {
+      "code": "KERNEL_EVIDENCE_ELSEWHERE",
+      "status": 404,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "A payment from a kernel account has evidence files and no proof artifact, so the proof routes have nothing of it.",
+      "action": "Read evidence_url of the answer; while it is null there is no evidence, and transaction_url says how far the payment has come."
+    },
+    {
+      "code": "KERNEL_EVIDENCE_NOT_FOUND",
+      "status": 404,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The transaction is no kernel payment of this organisation with evidence, or the file does not belong to it.",
+      "action": "Evidence exists when a leg states evidence_sha256."
+    },
+    {
+      "code": "KERNEL_EVIDENCE_UNAVAILABLE",
+      "status": 503,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "The evidence files of a kernel payment cannot be read now, or what was read is not the file with that hash."
+    },
+    {
+      "code": "KERNEL_INTENT_INVALID",
+      "status": 400,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "A member of the kernel payment is missing, malformed, or has no meaning there.",
+      "action": "The message names it."
+    },
+    {
+      "code": "KERNEL_INTENT_REFUSED",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The payment breaks a rule of the kernel, so it could never run.",
+      "action": "The message names the rule."
+    },
+    {
+      "code": "KERNEL_LIGHT_CLIENT_OLD",
+      "status": 503,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "The light client on this chain, which a new kernel account would trust, was not brought up to date for 7 days.",
+      "action": "Wait until CERTEN has updated it."
+    },
+    {
+      "code": "KERNEL_LIST_UNAVAILABLE",
+      "status": 503,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "The list of checked kernel accounts cannot be read, so no account can be registered now."
+    },
+    {
+      "code": "KERNEL_NAME_TAKEN",
+      "status": 409,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "Another Midnight kernel account ends in the same 20 bytes, by which CERTEN's services name it. The second is not served."
+    },
+    {
+      "code": "KERNEL_NOT_DEPLOYED",
+      "status": 409,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The identity has no kernel account on that chain.",
+      "action": "Deploy one on the chain the message names. Send no money to an address before that."
+    },
+    {
+      "code": "KERNEL_NOT_GENUINE",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The contract at that Midnight address is not the released kernel, or is bound to another network.",
+      "action": "Check chain and address. Send it nothing."
+    },
+    {
+      "code": "KERNEL_NOT_LISTED",
+      "status": 404,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "That address is not in the list of checked kernel accounts on this chain.",
+      "action": "Check chain and address. A new account is listed a few minutes after its deployment is final."
+    },
+    {
+      "code": "KERNEL_ORDER_CHANGED",
+      "status": 409,
+      "retryable": true,
+      "audience": "caller",
+      "meaning": "The order for this kernel account ended while it was asked for again.",
+      "action": "Send the request again."
+    },
+    {
+      "code": "KERNEL_ORDERED_ELSEWHERE",
+      "status": 409,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The kernel of these data accounts was ordered by another organisation."
+    },
+    {
+      "code": "KERNEL_OUTCOME_CONFLICT",
+      "status": 409,
+      "retryable": false,
+      "audience": "platform",
+      "meaning": "A different outcome is already recorded for this kernel leg."
+    },
+    {
+      "code": "KERNEL_PARTITION_UNSUPPORTED",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "CERTEN has no verifier on this chain for the part of Accumulate that the identity is on.",
+      "action": "Choose a chain that GET /v1/chains names for this partition."
+    },
+    {
+      "code": "KERNEL_QUOTE_UNSUPPORTED",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "A kernel payment is priced when it is admitted and takes no quote.",
+      "action": "Leave quote_id out."
+    },
+    {
+      "code": "KERNEL_REGISTRATION_REFUSED",
+      "status": 403,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The challenge, its signature, or the authority of the signing key over the kernel's principal does not hold.",
+      "action": "Ask for a new challenge and sign its text with a key that is on a page of a key book of the principal."
+    },
+    {
+      "code": "KERNEL_REPORT_INVALID",
+      "status": 422,
+      "retryable": false,
+      "audience": "platform",
+      "meaning": "The report of a deployment names an address where there is none to name, or lacks it on a Midnight network."
+    },
+    {
+      "code": "KERNEL_STATUS_CONFLICT",
+      "status": 409,
+      "retryable": false,
+      "audience": "platform",
+      "meaning": "This kernel leg is recorded with other facts, or with another final outcome."
+    },
+    {
+      "code": "KERNEL_TICKETS_UNCONFIGURED",
+      "status": 503,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "This deployment has no key to sign admission tickets with."
+    },
+    {
+      "code": "KERNEL_WRITER_DEADLINE_AHEAD",
+      "status": 409,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "The deadline given for the writer of this Midnight leg has not passed, or is shorter than the writer's schedule allows."
+    },
+    {
+      "code": "KEY_BOOK_AUTHORITY_UNREADABLE",
+      "status": 502,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "A key book could not be read, so whether it is there, or whether this identity governs it, is unknown; nothing was prepared.",
+      "action": "Retry; the key book is read again."
+    },
+    {
+      "code": "KEY_BOOK_EXISTS",
+      "status": 409,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "create_key_book names an account that already exists; it is not created again.",
+      "action": "Use the book as it is, or name another one."
+    },
+    {
+      "code": "KEY_BOOK_INVALID",
+      "status": 400,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "A create_key_book is not one operation with book_url, a direct child of the identity, and public_key_hash, the SHA-256 of its first key.",
+      "action": "Name both, and nothing else but credits_acme. The other keys and the threshold follow with add_key and set_threshold, signed by that first key."
+    },
+    {
+      "code": "KEY_BOOK_NOT_GOVERNED",
+      "status": 400,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "A remove_key names a key page of another ADI's book, and this identity's own book is not an explicit authority of that book.",
+      "action": "Name a page of your own book, or have your book added as an authority of the agent's key book first."
+    },
+    {
+      "code": "KEY_PAGE_LAST_KEY",
+      "status": 400,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The key-page operations would leave the page with no key. Nobody could sign for it, and Accumulate refuses to delete the last key of a book's page 1.",
+      "action": "Add the replacement key in the same request, before the remove (e.g. an owner-held revocation key)."
+    },
+    {
+      "code": "KEY_PAGE_URL_INVALID",
+      "status": 400,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "key_page_url is not a key page URL (acc://<adi>/<book>/<n>).",
+      "action": "Name the key page, e.g. acc://agent-7.example.acme/book/1."
     },
     {
       "code": "LEDGER_ACCOUNT_NOT_LOCKED",
@@ -319,6 +784,14 @@
       "meaning": "A ledger leg of zero was refused."
     },
     {
+      "code": "LEGACY_INTAKE_CLOSED",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "This gateway no longer accepts payments or accounts in the validator-settled format, or an approval of a payment already written in it. Nothing was charged, signed or written.",
+      "action": "Use a kernel account. Rejecting a waiting payment is still possible."
+    },
+    {
       "code": "LOG_DIVERGENCE",
       "status": 500,
       "retryable": false,
@@ -331,6 +804,14 @@
       "retryable": false,
       "audience": "platform",
       "meaning": "A stored transparency-log tree node needed for this proof is missing. No proof is served rather than one that could not be built."
+    },
+    {
+      "code": "MIDNIGHT_CONTRACT_RECIPIENT",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "A Midnight leg pays a contract (targetKind \"contract\"). A Midnight contract receives unshielded tokens only through its own circuit in the same transaction, which an account transfer does not make, so the transfer could never settle and the validators refuse it. Refused before anything is prepared or signed.",
+      "action": "Pay a user address (targetKind \"user\", the default): a Midnight wallet address or its 64 hex digits; or, for a shielded token, a shielded address (targetKind \"shielded\", mn_shield-addr...)."
     },
     {
       "code": "NATIVE_ASSET_MISMATCH",
@@ -348,6 +829,13 @@
       "action": "Add the native asset of the chain to certen-contracts networks.json and regenerate the gateway catalogue."
     },
     {
+      "code": "NO_PRICE_BOOK",
+      "status": 503,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "No price book is in effect, so nothing can be priced."
+    },
+    {
       "code": "NOT_FOUND",
       "status": 404,
       "retryable": false,
@@ -355,11 +843,28 @@
       "meaning": "No such resource for this organization. Ids are org-scoped, so another org's id reads as missing."
     },
     {
-      "code": "NO_PRICE_BOOK",
-      "status": 503,
-      "retryable": true,
-      "audience": "platform",
-      "meaning": "No price book is in effect, so nothing can be priced."
+      "code": "ORDER_NEEDS_LINKED_INTENTS",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "All or nothing between chains was asked for (executionMode `atomic`); no relayer can undo a leg that has run on another chain.",
+      "action": "Ask for executionMode `sequential` (served in order), or send the later part as its own payment when the first is `executed`."
+    },
+    {
+      "code": "ORDER_NOT_UNDERSTOOD",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The metadata of the header begins with certen-order but is neither certen-order/1;on-failure=stop nor certen-order/1;on-failure=continue; no relayer would run it.",
+      "action": "Use one of the two texts, or other metadata."
+    },
+    {
+      "code": "ORDER_WINDOW_TOO_SHORT",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The legs run one after the other, and the window is shorter than the time they take as CERTEN measures it now.",
+      "action": "Set expires_at to the time the message names, or later."
     },
     {
       "code": "PAYMENT_REQUIRED",
@@ -378,6 +883,54 @@
       "action": "Waiting will not clear this within the period. Raise the plan limit."
     },
     {
+      "code": "POLICY_HASH_MALFORMED",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "intent.policyHash is not 0x followed by 64 lower-case hex digits. A producer that declares no policy hash omits the member.",
+      "action": "Send policyHash inside intent as 0x and 64 lower-case hex, or omit it."
+    },
+    {
+      "code": "PROOF_V2_BODY_UNFRAMED",
+      "status": 502,
+      "retryable": false,
+      "audience": "platform",
+      "meaning": "The proof service answered the v2 document without a declared length, or encoded, so the gateway could not bound it or pass its exact bytes through. It does not buffer such a body.",
+      "action": "Report it to the platform operators: the proof service predates the version that declares the length of this document (deploy it before this gateway)."
+    },
+    {
+      "code": "PROOF_V2_BUSY",
+      "status": 503,
+      "retryable": true,
+      "audience": "caller",
+      "meaning": "The gateway is already streaming the most proof v2 documents it serves at once (8), or this organisation already holds its share of them (2), or the proof service is serving its limit of large documents. A document is streamed at the pace its reader takes it, so the number of open streams is bounded, and a stream that makes no progress for 30 s, or outlasts its window (30 s + 1 s per MiB), is closed to give its slot back. Nothing was requested from the proof service by the gateway-side refusals.",
+      "action": "Retry after the Retry-After seconds. Reading the document at once, and from fewer concurrent requests, frees a slot sooner."
+    },
+    {
+      "code": "PROOF_V2_FINALITY_UNUSABLE",
+      "status": 502,
+      "retryable": false,
+      "audience": "platform",
+      "meaning": "The proof service holds this proof but refused to serve its v2 document because of its staged finality evidence; the message names which of seven states (finality_evidence_too_large, finality_leg_mismatch, finality_addendum_header_mismatch, finality_addendum_header_malformed, finality_addendum_row_invalid, finality_member_stored_in_document, portable_member_name_case). The document is refused whole, by design: nothing is dropped to fit.",
+      "action": "Report it to the platform operators with the proof id. finality_evidence_too_large means the stored evidence is above the proof service's bound (two 64 MiB containers); raising it is a change of that bound and this gateway's PROOF_V2_MAX_BYTES together; the others mean the stored evidence rows need repair."
+    },
+    {
+      "code": "PROOF_V2_NOT_AVAILABLE",
+      "status": 404,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The proof service answered 404 for this proof's v2 portable document: it has none for this proof id. The route maps every upstream 404 here, so it does not say whether the id is unknown or the proof simply has no v2 document.",
+      "action": "Check the proof id against GET /v1/proof/{id}. A proof with no v2 document cannot be verified through this route."
+    },
+    {
+      "code": "PROOF_V2_TOO_LARGE",
+      "status": 502,
+      "retryable": false,
+      "audience": "platform",
+      "meaning": "The proof service declared a v2 document larger than the gateway passes through (285,212,672 bytes: the hex of the largest evidence the proof service serves, two stored levels of at most 64 MiB each, plus room for the rest of the document). The gateway refused it before reading it; nothing was truncated.",
+      "action": "Report it to the platform operators with the proof id: the proof service and this gateway were deployed with different bounds."
+    },
+    {
       "code": "PROOFS_TENANT_KEY_ORG_REQUIRED",
       "status": 500,
       "retryable": false,
@@ -392,14 +945,6 @@
       "audience": "platform",
       "meaning": "The gateway has no PROOFS_TENANT_KEY_SECRET (or one shorter than 32 bytes), so it cannot derive the API key the proof service requires for a tenant. The proof request was not sent.",
       "action": "Platform operators: set PROOFS_TENANT_KEY_SECRET on the gateway and its worker. Callers cannot fix this."
-    },
-    {
-      "code": "PROOF_V2_NOT_AVAILABLE",
-      "status": 404,
-      "retryable": false,
-      "audience": "caller",
-      "meaning": "The proof service answered 404 for this proof's v2 portable document: it has none for this proof id. The route maps every upstream 404 here, so it does not say whether the id is unknown or the proof simply has no v2 document.",
-      "action": "Check the proof id against GET /v1/proof/{id}. A proof with no v2 document cannot be verified through this route."
     },
     {
       "code": "QUOTE_EXPIRED",
@@ -423,6 +968,13 @@
       "audience": "caller",
       "meaning": "Too many requests in the current window.",
       "action": "Wait `retry_after_seconds`, which is also the Retry-After header. Retrying sooner cannot succeed and still counts against the limit."
+    },
+    {
+      "code": "RATE_UNAVAILABLE",
+      "status": 503,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "There is no current price for what a chain takes its gas in, so a cost could not be stated."
     },
     {
       "code": "RECEIPT_COMPUTATION_MISMATCH",
@@ -468,12 +1020,44 @@
       "action": "Ask the sender for a fresh link. This is NOT \"the proof does not exist\"."
     },
     {
+      "code": "SIGNER_KEY_PAGE_INVALID",
+      "status": 400,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "signer_key_page is a page of another key book of the identity, and this operation cannot be signed by it, or its key was not named.",
+      "action": "Name signer_public_key. Such a page signs changes of its own book's pages (key_page_url) and write_data; everything else is signed by the identity's own page."
+    },
+    {
       "code": "SLOW_DOWN",
       "status": 429,
       "retryable": true,
       "audience": "caller",
       "meaning": "Polling faster than the endpoint allows, on the device-authorization flow.",
       "action": "Increase the poll interval to the value the flow published."
+    },
+    {
+      "code": "SPONSOR_KEY_PRESENT",
+      "status": 409,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "A key page of the identity still holds the key CERTEN created it with, which could move what the kernel account holds.",
+      "action": "Wait until the identity is active, or remove that key."
+    },
+    {
+      "code": "SUBJECT_GRANT_REF_REQUIRED",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "A subject was named without intent.grantRef. A Grant's subject resolves only through the registry of the Grant's grantor, so the grantor cannot be known without the Grant; the request is refused before anything is read or prepared.",
+      "action": "Send intent.grantRef {grantId, version, grantHash} with the subject (and subject.grantor when the grantor is not the submitter)."
+    },
+    {
+      "code": "SUBJECT_UNPROVEN",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The subject named in `subject` is not established by the chain, so the intent was refused before anything was prepared. The subject is resolved ONLINE (GR-58 to GR-62): through the registry of the grantor of the Grant named by intent.grantRef, with the subject itself accepting it, and reading no key page and no past state. The body carries `state: \"subject_unproven\"` and a `reason` from the closed set of GRANT.md GR-30. The request: asserted_malformed, expect_type_malformed (no valid type was stated). The registry: registry_unreadable (the gateway could not read, or has no, registry; it may clear later), not_registered, registry_owner_mismatch, registry_ambiguous, registration_schema_mixed, registration_unverified, registration_malformed, registration_principal_mismatch, registration_fork, registration_version_gap, registration_prior_mismatch, registration_principal_changed, registration_type_changed, registration_time_regress, registration_status_transition_invalid, principal_is_subject, subject_suspended, subject_retired, submitter_not_authorized, subject_type_mismatch. The acceptance: subject_acceptance_missing (the subject never accepted, or the acceptance was not in force when the registration was written), subject_acceptance_revoked, acceptance_account_not_subject, acceptance_malformed. The accounts the Grant, the registry and the acceptance live in must be owner-only and written only after creation: account_authority_not_owner_only, account_authority_includes_subject, account_authority_changed, account_authority_unreadable, account_history_unreadable, account_history_incomplete, account_owner_mismatch, and account_entry_undecodable (one bad entry refuses the whole account). The Grant lineage: lineage_empty (no such Grant on the chain), lineage_unreadable, lineage_unverified_version, lineage_fork, lineage_version_gap, lineage_prior_mismatch, lineage_time_regress, lineage_subject_changed, lineage_grantor_changed, grant_hash_mismatch, as the core names them.",
+      "action": "Register the subject in the registry of the grantor (a data entry in <grantor-adi>/certen-subjects written by the grantor, naming this submitter or the grantor as the submitter) and have the subject accept it (certen.acceptance/v1 in <subject-adi>/certen-acceptances), then send intent.grantRef and `subject` with its ADI, its type and, when the submitter is not the grantor, subject.grantor {adi, key_book}."
     },
     {
       "code": "TIMESTAMP_SERVICE_UNAVAILABLE",
@@ -511,6 +1095,14 @@
       "audience": "caller",
       "meaning": "A field failed schema validation. The message names the field and what it expected.",
       "action": "Fix the named field. `details` carries the per-field entries for programmatic use."
+    },
+    {
+      "code": "WRITE_NOT_SEEN",
+      "status": 504,
+      "retryable": false,
+      "audience": "platform",
+      "meaning": "A signed write was sent several times and Accumulate never showed it.",
+      "action": "Sign it again."
     }
   ]
 }

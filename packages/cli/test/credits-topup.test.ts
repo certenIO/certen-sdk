@@ -206,7 +206,7 @@ describe('an outcome nobody knows is not a success', () => {
     expect(r.code).toBe(3);
     const key = String(posts(g)[0]!.headers['idempotency-key']);
     const e = envelope(r);
-    expect(e.error).toMatchObject({ code: 'NETWORK_ERROR', retryable: true });
+    expect(e.error).toMatchObject({ code: 'NETWORK_ERROR', retryable: false });
     expect(e.error!.details).toMatchObject({ idempotency_key: key });
     expect(e.error!.message).toContain('the credits may have been added');
     expect(e.error!.message).toContain('Repeating it with the same key can never draw twice');

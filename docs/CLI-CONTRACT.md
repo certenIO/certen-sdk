@@ -149,7 +149,7 @@ parsing prose:
 | `0` | Success | Continue. |
 | `1` | The gateway answered, and the operation did not succeed | Read `error.code`. Do not retry unless `retryable` is true. |
 | `2` | Usage error — bad invocation, unknown command, missing flag, no API key configured | Fix the invocation. Never retry. |
-| `3` | The gateway could not be reached | **Nothing was submitted.** Safe to retry. |
+| `3` | The gateway could not be reached | **Nothing was submitted.** Safe to retry. (A write whose connection was lost, or that got no answer in time, may be there: exit `1`, `retryable: false`, with `error.guidance`.) |
 | `4` | `proof verify`: **partial** — the layers the proof carries were checked and one is not established. `send`, `receipt` and `watch` (section 10): the receipt is **PARTIAL** (something is not established; `data.receipt.gaps` names each) or still **pending** | Read `data.layers` (`proof verify`) or `data.receipt.gaps` (section 10): every layer with `verdict: not_checked` names why. This is not a verified proof, and not a failure either. |
 | `5` | `proof verify`: **no evidence** — nothing the Accumulate side can be checked from (`data.evidence.code`: `PROOF_V2_EVIDENCE_NOT_SERVED`, or `PROOF_SERVICE_UNAVAILABLE`). `send`, `receipt` and `watch`: the same, as `data.receipt.proof.verdict: "no_evidence"` | The gateway serves no proof v2 document for this proof (yet). Do not treat the gateway's own receipt as verification. |
 | `130` | `setup`, `gas`, `send` and `watch`: **stopped with Ctrl-C while waiting** (`error.code` `INTERRUPTED`): for funds in `setup` and `gas`, for the proof cycle in `send` and `watch` | Nothing was left half-done. For `setup` and `gas`, run the same command again to continue. For `send` and `watch` **the intent keeps running** (nothing was cancelled): `error.details.resume` is the command that picks it back up, and the receipt so far is saved. Never a failure of the operation. |
@@ -163,7 +163,7 @@ accepted, so a retry cannot double-execute.
 > draw. A retry with a new key can. These two commands also exit `1` with `CREDIT_TOPUP_UNCONFIRMED` / `DRIP_UNCONFIRMED` when the gateway itself does not
 > know whether it acted (section 16). No other command's exit codes change.
 
-Exit `3` is exactly the SDK's `NETWORK_ERROR`. Other SDK errors also carry `status: 0` because they were
+Exit `3` is the SDK's `NETWORK_ERROR`, except for a write that may have been done (`outcomeUnknown`), which exits `1`. Other SDK errors also carry `status: 0` because they were
 raised locally, and they are **not** "unreachable": `WAIT_TIMEOUT`, `INTENT_FAILED` and `PROOF_NOT_ASSIGNED`
 are about an intent the gateway already holds, so they exit `1`; retrying the command by opening the
 intent again would be wrong. (Before, any status-0 error exited `3`.)
@@ -245,8 +245,9 @@ the answer is the same on both paths. The catalog lives in
 [`tools/agentgen/lib/errors.mjs`](../tools/agentgen/lib/errors.mjs) and is reconciled against the
 SDK by test.
 
-Retryable: `RATE_LIMIT_EXCEEDED`, `INTERNAL_ERROR`, `BAD_GATEWAY`, `NETWORK_ERROR`. Everything else
-is a condition that will not change on its own.
+For a code of the gateway it is what the gateway says of that code (`certen errors --retryable` lists them), not what the
+HTTP status suggests: `WRITE_NOT_SEEN` is a 504 and not retryable. A write whose outcome is not known (no answer, no
+code, a code the SDK does not know) is never retryable: `error.guidance` says how to find out, and `next` where to look.
 
 ### 5. `certen --help --json` returns the whole command tree
 
@@ -1153,7 +1154,7 @@ run them without an `Idempotency-Key`. What the CLI does about that is a contrac
    `error.details` with the gateway's whole answer (`result`, or `drip`) and `idempotency_key`, and `error.next` the command that settles it: `certen identity readiness <id>` to read the credits
    back, `certen gas --chain <chain> --wait` to watch for the gas. A status the CLI does not know is treated the same way for `credits topup`. With `gas --drip --wait` an unconfirmed drip is instead
    reported and the existing wait for the gas decides: exit `0` only if the gas arrived.
-6. **Exit `3` here does not promise that nothing was submitted** (the exception in section 3). A dropped connection says the spend **may** have happened and hands over the key; repeat with it.
+6. **Exit `3` here does not promise that nothing was submitted** (the exception in section 3), and `retryable` is then `false`. A dropped connection says the spend **may** have happened and hands over the key; repeat with it.
 
 `credits topup` `data` on success (exit `0`, `status: "submitted"`: accepted, **not yet confirmed**): the gateway's answer (`topup_id`, `identity_id`, `key_page_url`, `credits`, `status`, `tx_id`, `credits_before`,
 `note`) plus `idempotency_key`.

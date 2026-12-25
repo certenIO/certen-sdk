@@ -4,6 +4,9 @@
 
 Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
 
+### Changed
+- A write that may have been done is never `retryable`: the error has `guidance` (ask for its status first) and a note not to call the tool again. `retryable` follows the gateway's word for each code.
+
 ### Added
 - **`certen_kernel_setup_plan`** (read tier) shows what setting up a kernel account will have signed, in order and by which key page, and refuses by name
   what no kernel account may have: control keys nobody named, too few of them, or a key or key book that can also pay. Public keys only. `accounts` says who holds each account

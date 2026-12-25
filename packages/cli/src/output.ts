@@ -1,4 +1,5 @@
 import {
+  CertenError,
   CertenPaymentRequiredError,
   CertenHeaderAuthorityNotExecutableError,
   HEADER_AUTHORITY_NOT_EXECUTABLE,
@@ -171,7 +172,8 @@ export function emitFailure(err: unknown): ExitCode {
     ? err.guidance
     : code === HEADER_AUTHORITY_NOT_EXECUTABLE
       ? new CertenHeaderAuthorityNotExecutableError(message, e.status ?? 422, code).guidance
-      : undefined;
+      // A write that may have been done: how to find out, instead of sending it again.
+      : err instanceof CertenError ? err.guidance : undefined;
 
   if (jsonMode) {
     flushed = true;
@@ -208,7 +210,7 @@ export function emitFailure(err: unknown): ExitCode {
     if (guidance) {
       console.error('');
       console.error(`  ${guidance}`);
-      console.error('  Nothing was opened, signed or charged.');
+      if (code === HEADER_AUTHORITY_NOT_EXECUTABLE) console.error('  Nothing was opened, signed or charged.');
     }
     // The LAST line, whatever else was said above it: the thing to type.
     console.error(`  next: ${next}`);
@@ -262,6 +264,8 @@ function resolveExitCode(e: ErrorLike): ExitCode {
   // `INTENT_FAILED` and `PROOF_NOT_ASSIGNED` are raised about an intent the gateway already holds; reporting them as unreachable
   // would tell a script it is safe to open the intent again. They are a failed operation: exit 1. (A status-0 error with no code
   // at all is still treated as unreachable.)
+  // A write whose connection was lost, or that got no answer in time, may be there already: that is a failure to look into, not exit 3.
+  if (e instanceof CertenError && e.outcomeUnknown) return EXIT.FAILED;
   if (e.code === 'NETWORK_ERROR' || (e.status === 0 && e.code === undefined)) return EXIT.UNREACHABLE;
 
   // Falling through to FAILED is correct for a genuine operation failure and WRONG for a plain

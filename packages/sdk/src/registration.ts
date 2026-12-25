@@ -1,6 +1,7 @@
 import axios, { AxiosError } from 'axios';
 import { DEFAULT_BASE_URL } from './client.js';
 import { CertenError } from './errors.js';
+import { leavesWriteOpen } from './retry-safety.js';
 import type { RedeemedRegistration } from './types.js';
 
 /**
@@ -61,7 +62,7 @@ export async function redeemRegistrationToken(
       status === 404 ? message : `certen: ${message}`,
       status,
       payload?.code ?? (status ? 'REGISTRATION_FAILED' : 'NETWORK_ERROR'),
-      { body: payload },
+      { body: payload, outcomeUnknown: leavesWriteOpen(status, payload?.code, e.code) },
     );
   }
 }

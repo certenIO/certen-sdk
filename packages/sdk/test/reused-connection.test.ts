@@ -73,7 +73,7 @@ describe('a request on a pooled connection the gateway closed for idleness', () 
     expect(s.seen).toEqual(['GET /v1/chains']);
   });
 
-  it('a POST carrying an Idempotency-Key is NOT resent beyond maxRetries 0: one attempt, and the reset surfaces as a retryable NETWORK_ERROR', async () => {
+  it('a POST carrying an Idempotency-Key is NOT resent beyond maxRetries 0: one attempt, and the reset surfaces as a NETWORK_ERROR whose outcome is unknown', async () => {
     const s = await idleClosingServer();
     const c = new CertenClient({ apiKey: 'k', baseUrl: s.baseUrl, maxRetries: 0 });
     await c.chains.list();
@@ -81,7 +81,7 @@ describe('a request on a pooled connection the gateway closed for idleness', () 
     const err = await c.identity.create({ adi_name: 'x' } as never).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(CertenError);
     expect((err as CertenError).code).toBe('NETWORK_ERROR');
-    expect((err as CertenError).isRetryable).toBe(true);
+    expect(err).toMatchObject({ isRetryable: false, outcomeUnknown: true });
     expect(s.seen).toEqual(['GET /v1/chains']);
   });
 
@@ -98,7 +98,7 @@ describe('a request on a pooled connection the gateway closed for idleness', () 
 });
 
 /** A gateway that answers every request with one status (EWA-F126). */
-async function failingServer(status: number): Promise<{ baseUrl: string; seen: string[]; keys: (string | undefined)[] }> {
+async function failingServer(status: number, code?: string): Promise<{ baseUrl: string; seen: string[]; keys: (string | undefined)[] }> {
   const seen: string[] = [];
   const keys: (string | undefined)[] = [];
   const server = http.createServer((req, res) => {
@@ -106,7 +106,7 @@ async function failingServer(status: number): Promise<{ baseUrl: string; seen: s
     keys.push(req.headers['idempotency-key'] as string | undefined);
     res.statusCode = status;
     res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify({ error: 'refused for the test' }));
+    res.end(JSON.stringify({ error: 'refused for the test', ...(code ? { code } : {}) }));
   });
   servers.push(server);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
@@ -122,8 +122,15 @@ describe('the counted retry never repeats a write that carries no Idempotency-Ke
     expect(s.seen).toEqual(['POST /v1/identity']);
   });
 
-  it('a 500 on a POST WITH a key is repeated inside maxRetries, always with the same key', async () => {
+  it('a 500 without a code of the gateway is sent once, with a key too', async () => {
     const s = await failingServer(500);
+    const c = new CertenClient({ apiKey: 'k', baseUrl: s.baseUrl, maxRetries: 2, baseBackoffMs: 1 });
+    await c.identity.create({ adi_name: 'x' } as never).catch(() => undefined);
+    expect(s.seen).toEqual(['POST /v1/identity']);
+  });
+
+  it('a 500 that the gateway names INTERNAL_ERROR, on a POST WITH a key, is repeated inside maxRetries, always with the same key', async () => {
+    const s = await failingServer(500, 'INTERNAL_ERROR');
     const c = new CertenClient({ apiKey: 'k', baseUrl: s.baseUrl, maxRetries: 2, baseBackoffMs: 1 });
     await c.identity.create({ adi_name: 'x' } as never).catch(() => undefined);
     expect(s.seen).toEqual(['POST /v1/identity', 'POST /v1/identity', 'POST /v1/identity']);

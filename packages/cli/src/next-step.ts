@@ -351,6 +351,12 @@ export function nextStepFor(err: unknown, command: readonly string[] = active): 
     if (explicit) return explicit;
   }
 
+  // A write that may have been done: look before anything is sent again.
+  if (code === 'WRITE_NOT_SEEN' || (e instanceof CertenError && e.outcomeUnknown)) {
+    if (command[0] === 'governance' && command[1] === 'sign') return 'certen governance inspect <governance-op-id>';
+    return command[0] === 'governance' || command[0] === 'pending' ? 'certen pending list' : 'certen tx list';
+  }
+
   // 2. The table.
   const step = STEPS[code];
   if (step !== undefined) {

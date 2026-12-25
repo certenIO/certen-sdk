@@ -274,7 +274,7 @@ describe('off, limited, or refused: a plain message, one request, and the manual
     expect(r.code).toBe(3);
     const key = String(drips(g)[0]!.headers['idempotency-key']);
     const e = envelope(r);
-    expect(e.error).toMatchObject({ code: 'NETWORK_ERROR', retryable: true });
+    expect(e.error).toMatchObject({ code: 'NETWORK_ERROR', retryable: false });
     expect(e.error!.message).toContain('the drip may have been sent');
     expect(e.error!.message).toContain(`--idempotency-key ${key}`);
     expect(e.error!.details).toMatchObject({ idempotency_key: key, drip: { requested: true, idempotency_key: key } });
