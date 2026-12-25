@@ -31,6 +31,7 @@ describe('a write of which nobody knows what became', () => {
   const topUp = ['certen_credits_topup', { identity_id: ID, credits: 3, confirm: true }] as const;
   it.each([
     [...sign, 504, { error: 'x', code: 'WRITE_NOT_SEEN' }],
+    [...sign, 409, { error: 'x', code: 'PREPARED_REQUEST_GONE' }],
     [...sign, 502, {}],
     [...sign, 502, { error: 'x', code: 'BAD_GATEWAY' }],
     [...sign, 500, { error: 'x', code: 'INTERNAL_ERROR' }],
@@ -44,7 +45,7 @@ describe('a write of which nobody knows what became', () => {
     expect(answer.error.sent).toMatchObject([{ id: ID }]);
     expect(answer.error.retryable).toBe(false);
     const notSeen = 'code' in body && body.code === 'WRITE_NOT_SEEN';
-    expect(answer.error.guidance).toMatch(notSeen ? /^Sign the same request again, by the same id.*Never create a new request/ : /ask for its status first|first read the state/i);
+    expect(answer.error.guidance).toMatch(notSeen ? /^Sign the same request again, by the same id.*Never create a new request/ : 'code' in body && body.code === 'PREPARED_REQUEST_GONE' ? /First read the transaction by its hash/ : /ask for its status first|first read the state/i);
     expect(answer.note).toMatch(notSeen ? /^Do NOT create a new request.*SAME request may be signed again/ : /^Do NOT call this again/);
   });
 });

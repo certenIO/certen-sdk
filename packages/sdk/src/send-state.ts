@@ -8,7 +8,8 @@ import { neverSent, retrySafetyOf } from './retry-safety.js';
  *   whatever its code or status, and also when it is a later read that failed. It says that it may have been sent, by which id, and that the status is
  *   to be asked for first.
  *
- * It is judged by what left and what came back, never by a list of error codes. The SDK's client and its longer calls, the CLI and the MCP server all
+ * It is judged by what left and what came back, never by a list of error codes; the one answer that is read is the refusal that itself speaks of an
+ * earlier send (`SPEAKS_OF_AN_EARLIER_ONE`). The SDK's client and its longer calls, the CLI and the MCP server all
  * take it from here.
  */
 export type SendState = 'nothing_left' | 'may_have_left';
@@ -39,12 +40,19 @@ export function changesNothingFurther(method: string, url: string): boolean {
 }
 
 /**
+ * The gateway's refusal of a prepared request that was used already or is too old: an earlier signature of it may still have arrived. This request did
+ * nothing, and yet another one, prepared anew, can run beside the first.
+ */
+export const SPEAKS_OF_AN_EARLIER_ONE = 'PREPARED_REQUEST_GONE';
+
+/**
  * The state after this failure of this one request. A 4xx is a refusal, and 408 is not one: it says that time ran out. A 5xx says that something went
  * wrong, and not before or after what. No answer at all leaves it open unless no connection was made.
  */
-export function stateAfterFailure(method: string, url: string, status: number, transportCode: string | undefined): SendState {
+export function stateAfterFailure(method: string, url: string, status: number, transportCode: string | undefined, code?: string): SendState {
   if (changesNothingFurther(method, url)) return 'nothing_left';
   if (status === 0) return neverSent(transportCode) ? 'nothing_left' : 'may_have_left';
+  if (code === SPEAKS_OF_AN_EARLIER_ONE) return 'may_have_left';
   return status >= 400 && status < 500 && status !== 408 ? 'nothing_left' : 'may_have_left';
 }
 

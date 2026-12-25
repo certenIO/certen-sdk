@@ -780,7 +780,14 @@ export const ERROR_CODES = [
     status: 504,
     retryable: false,
     meaning: 'A signed write was sent several times and Accumulate never showed it.',
-    fix: 'Sign the same request again, by its id: its transaction stays the same, so it cannot run twice. Do not create a new request; that would be a second one.',
+    fix: 'Sign the same request again, by its id: its transaction stays the same, so it cannot run twice. Do not create a new request; that would be a second one. If the answer is PREPARED_REQUEST_GONE, follow that code.',
+  },
+  {
+    code: 'PREPARED_REQUEST_GONE',
+    status: 409,
+    retryable: false,
+    meaning: 'The prepared request was already used for a send, or is older than an hour, so it cannot be signed any more. An earlier signature of it may still have arrived.',
+    fix: 'First read the transaction by its hash. Create a new request only when that one was never signed, or is not on Accumulate and its window (expires_at) has passed: before that, a new one can run beside it.',
   },
 ];
 

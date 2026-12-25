@@ -158,8 +158,8 @@ The distinction between `2` and `3` is the one that matters most: `3` guarantees
 accepted, so a retry cannot double-execute.
 
 **One rule for every command that writes.** One run is one thing. As long as nothing has left (nothing was sent, no connection was made, or the
-gateway refused with a 4xx) a failure is what its code says. From the moment a signature or a write **may** have left (it was taken, or got a 5xx, a 408
-or no answer), no failure of that run is retryable and none exits `3`, whichever later request it was and whatever its code: the exit is `1`,
+gateway refused with a 4xx) a failure is what its code says. From the moment a signature or a write **may** have left (it was taken, or got a 5xx, a 408,
+no answer, or `PREPARED_REQUEST_GONE`, which speaks of an earlier one), no failure of that run is retryable and none exits `3`, whichever later request it was and whatever its code: the exit is `1`,
 `error.guidance` says that it may have been sent, `error.sent` lists what left (`request`, `kind`, `id`, `transaction`), and `error.next` asks for its
 status (`certen watch <intent-id>` for a payment). `credits topup` and `gas --drip` follow it too and add their key: `error.details.idempotency_key`. The
 safe repeat of those is the SAME key (`--idempotency-key`), which can never be a second draw. They also exit `1` with `CREDIT_TOPUP_UNCONFIRMED` /

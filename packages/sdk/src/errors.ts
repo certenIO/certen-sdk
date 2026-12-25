@@ -1,6 +1,6 @@
 import type { IntentStatusClass } from './intent-states.js';
 import { RETRYABLE_ERROR_CODES, VENDORED_ERROR_CODES } from './error-codes.js';
-import { askFirst, sentInWords, type SentWrite } from './send-state.js';
+import { askFirst, sentInWords, SPEAKS_OF_AN_EARLIER_ONE, type SentWrite } from './send-state.js';
 
 export interface CertenErrorOptions {
   requestId?: string;
@@ -82,7 +82,12 @@ export class CertenError extends Error {
     const by = sentInWords(this.sent ?? []);
     if (this.code === 'WRITE_NOT_SEEN') {
       return `Sign the same request again, by the same id${by ? ` (${by})` : ''}: its transaction and hash stay the same, so it cannot run twice. Never create a new request for it: that `
-        + 'is another transaction, and could be a second payment. The status, by that id or by the transaction\'s hash, says how far it is.';
+        + 'is another transaction, and could be a second payment. The status, by that id or by the transaction\'s hash, says how far it is. If the answer is '
+        + `${SPEAKS_OF_AN_EARLIER_ONE}, read the transaction by its hash first.`;
+    }
+    if (this.code === SPEAKS_OF_AN_EARLIER_ONE) {
+      return `An earlier signature of this may have been sent${by ? ` (${by})` : ''}. First read the transaction by its hash, or ask for the status by that id. Make a new request only `
+        + 'when that transaction was never signed, or is not on Accumulate and its window (expires_at) has passed: before that, a new one can run beside it.';
     }
     if (!this.outcomeUnknown) return undefined;
     if (this.again) return `This may have been sent${by ? ` (${by})` : ''}. ${this.again}`;

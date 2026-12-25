@@ -549,7 +549,7 @@ export class CertenClient {
         const parsedBody = typeof body === 'object' && body !== null ? body : undefined;
         const safety = cfg ? retrySafetyOf(method, path) : undefined;
         const harmless = changesNothingFurther(method, path);
-        const open = stateAfterFailure(method, path, status, error.code) === 'may_have_left';
+        const open = stateAfterFailure(method, path, status, error.code, sentCode) === 'may_have_left';
         if (cfg && open) cfg.__outcomeUnknown = true;
         // What a later send was told does not say what became of an earlier one. "Too many requests" and "no connection" do not, and neither does a
         // refusal: "this was signed already" may be what the first one did.

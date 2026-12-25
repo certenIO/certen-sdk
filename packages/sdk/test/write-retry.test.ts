@@ -52,7 +52,7 @@ describe('the gateway\'s catalogue', () => {
     expect(createHash('sha256').update(JSON.stringify(pinned.codes)).digest('hex')).toBe(pinned.sha256);
     const ours = Object.fromEntries(CATALOGUE.map((e) => [e.code, { status: e.status, retryable: e.retryable, audience: e.audience }]));
     expect(ours).toEqual(pinned.codes);
-    expect(Object.keys(ours)).toHaveLength(144);
+    expect(Object.keys(ours)).toHaveLength(145);
   });
 
   it('is what isRetryable follows, code by code, whatever the status says', () => {
@@ -83,6 +83,21 @@ describe('a write that may have been done is never sent again blindly', () => {
       expect(g.seen).toHaveLength(1);
       expect(e.guidance).toMatch(/^Sign the same request again, by the same id.*Never create a new request/);
     }
+  });
+
+  it('PREPARED_REQUEST_GONE: a refusal that speaks of an earlier send; read that one first, also at the end of a longer call', async () => {
+    const g = await gateway({ status: 409, code: 'PREPARED_REQUEST_GONE' });
+    const told: unknown[] = [];
+    const end = onWriteLeft((w) => { told.push(w); });
+    const e = await failure(sign(client(g.baseUrl))).finally(end);
+    expect(e).toMatchObject({ code: 'PREPARED_REQUEST_GONE', isRetryable: false, outcomeUnknown: true, sent: [{ kind: 'intent', id: ID }] });
+    expect(told).toMatchObject([{ id: ID }]);
+    expect(g.seen).toHaveLength(1);
+    const says = /^An earlier signature of this may have been sent \(intent .*First read the transaction by its hash.*new request only when that transaction was never signed, or is not on Accumulate and its window/;
+    expect(e.guidance).toMatch(says);
+    expect(e.followsSending([], 'Run it again.').guidance).toMatch(says);
+    // A read is only a read.
+    expect(await failure(client(g.baseUrl).identity.get(ID))).toMatchObject({ outcomeUnknown: false, isRetryable: false });
   });
 
   it.each<[string, Answer]>([

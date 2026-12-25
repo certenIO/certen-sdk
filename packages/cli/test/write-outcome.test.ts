@@ -14,6 +14,7 @@ const SIGN = ['tx', 'sign', ID, '--signature', 'ab'.repeat(64), '--public-key', 
 describe('a signature of which nobody knows what became', () => {
   it.each<[string, Reply]>([
     ['WRITE_NOT_SEEN', { status: 504, body: { error: 'Accumulate never showed this write', code: 'WRITE_NOT_SEEN' } }],
+    ['PREPARED_REQUEST_GONE', { status: 409, body: { error: 'x', code: 'PREPARED_REQUEST_GONE' } }],
     ['a code this CLI does not know', { status: 503, body: { error: 'x', code: 'NEW_AND_UNKNOWN' } }],
     ['BAD_GATEWAY', { status: 502, body: { error: 'x', code: 'BAD_GATEWAY' } }],
     ['INTERNAL_ERROR', { status: 500, body: { error: 'x', code: 'INTERNAL_ERROR' } }],
@@ -24,10 +25,10 @@ describe('a signature of which nobody knows what became', () => {
     expect(r.code, r.stderr).toBe(1);
     const e = envelope(r).error as Record<string, unknown>;
     expect(e).toMatchObject({ retryable: false, next: `certen watch ${ID}`, sent: [{ kind: 'intent', id: ID }] });
-    expect(String(e.guidance)).toMatch(name === 'WRITE_NOT_SEEN' ? /^Sign the same request again, by the same id.*Never create a new request/ : /ask for its status first/i);
+    expect(String(e.guidance)).toMatch(name === 'WRITE_NOT_SEEN' ? /^Sign the same request again, by the same id.*Never create a new request/ : name === 'PREPARED_REQUEST_GONE' ? /First read the transaction by its hash/ : /ask for its status first/i);
     // A lost connection: the same signature again changes nothing, and the gateway says so of this route. An answer is never argued with.
     const posts = stub.calls().filter((c) => c.method === 'POST');
-    if (['WRITE_NOT_SEEN', 'a code this CLI does not know'].includes(name)) expect(posts).toHaveLength(1);
+    if (['WRITE_NOT_SEEN', 'PREPARED_REQUEST_GONE', 'a code this CLI does not know'].includes(name)) expect(posts).toHaveLength(1);
     expect(new Set(posts.map((c) => JSON.stringify(c.body))).size).toBe(1);
   }, 60_000);
 });

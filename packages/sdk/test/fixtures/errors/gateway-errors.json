@@ -1,7 +1,7 @@
 {
   "source": "api-gateway src/utils/error-codes.ts, ERROR_CODES",
-  "gateway_commit": "0dcf923",
-  "sha256": "2247f2d8c92cfbcebacd42e3f36b4ed0361050e57e8e6fdfcb12887fb85aa5ab",
+  "gateway_commit": "3832fa0",
+  "sha256": "52a0560bc0ca3f6af1ea2e28461648d7c640dee49d32e5f62483a82f051fe5e2",
   "codes": {
     "ACCOUNT_BUSY": {
       "status": 409,
@@ -580,6 +580,11 @@
     },
     "POLICY_HASH_MALFORMED": {
       "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "PREPARED_REQUEST_GONE": {
+      "status": 409,
       "retryable": false,
       "audience": "caller"
     },
