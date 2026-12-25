@@ -400,6 +400,43 @@ describe('writeKernelIntent', () => {
       } finally { gw.close(); }
     }
   });
+  it('where CERTEN keeps the key: shows the list first, sends exactly what was shown, and shows a list that has grown again', async () => {
+    const intent = await buildKernelIntent({ principalOrControlUrl: CONTROL, evm: fakeEvm().evm, now: NOW, legs: [{ chainId: SEPOLIA, kernel: K1, ops: [{ kind: 'add', addr: VERIFIER_A, codeHash: VERIFIER_A_CODE }], salt: '0x' + '01'.repeat(32) }] } as any);
+    const [a, b] = ['0a'.repeat(32), '0b'.repeat(32)];
+    const said = (...payments: string[]) => ({ as_of: 'x', chain_id: Number(SEPOLIA), kernel: K1.toLowerCase(), payments: payments.map((tx_hash) => ({ tx_hash })), message: 'm' });
+    const unread = { listed: false, message: 'no kernel account that your organisation ordered' };
+    // Each step: what the gateway says when the request names too little; it signs when the request names everything.
+    const go = async (steps: object[], ask: ((payments: string[] | null) => boolean) | null) => {
+      const shown: (string[] | null)[] = [];
+      let n = 0;
+      const gw = await gateway((e) => {
+        const now = steps[Math.min(n, steps.length - 1)] as { payments?: { tx_hash: string }[] };
+        n += 1;
+        const seen = (e.body as any).control_voids_seen as string[] | undefined;
+        if (!seen || (now.payments ?? []).some((p) => !seen.includes(p.tx_hash))) return { status: 409, body: { error: 'x', code: 'CONTROL_VOIDS_UNSEEN', control_voids: now } };
+        return { status: 201, body: { governance_op_id: 'g1', status: 'submitted', signing_mode: 'provider', tx_hash: 'cd'.repeat(32) } };
+      });
+      try {
+        const done = await writeKernelIntent(clientFor(gw.url), {
+          intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: ed25519Signer(), review: { now: NOW, release },
+          ...(ask ? { beforeVoids: (v: { payments: string[] | null }) => { shown.push(v.payments); return ask(v.payments); } } : {}),
+        }).catch((e) => e);
+        return { done, shown, sent: gw.seen.map((e) => (e.body as any).control_voids_seen) };
+      } finally { gw.close(); }
+    };
+    const yes = () => true;
+    expect(await go([said(a)], yes)).toMatchObject({ done: { signedBy: 'provider', voidedPayments: [a] }, shown: [[a]], sent: [undefined, [a]] });
+    expect(await go([said(a), said(a, b)], yes)).toMatchObject({ done: { voidedPayments: [a, b] }, shown: [[a], [a, b]], sent: [undefined, [a], [a, b]] });
+    expect(await go([said()], yes)).toMatchObject({ done: { voidedPayments: [] }, shown: [[]], sent: [undefined, []] });
+    expect(await go([unread], yes)).toMatchObject({ done: { voidedPayments: null }, shown: [null], sent: [undefined, []] });
+    // A no, at the first list or at the longer one, sends nothing more.
+    expect(await go([said(a)], () => false)).toMatchObject({ done: { code: 'SIGNING_DECLINED' }, sent: [undefined] });
+    expect(await go([said(a), said(a, b)], (p) => p!.length === 1)).toMatchObject({ done: { code: 'SIGNING_DECLINED' }, sent: [undefined, [a]] });
+    // Nobody to ask: the refusal comes as it is, with the list, and nothing is filled in.
+    expect(await go([said(a)], null)).toMatchObject({ done: { code: 'CONTROL_VOIDS_UNSEEN', body: { control_voids: said(a) } }, sent: [undefined] });
+    // A list about another account is not shown as this one's, and what is refused again with nothing new to show ends.
+    expect(await go([{ ...said(a), kernel: VERIFIER_A }], yes)).toMatchObject({ done: { code: 'CONTROL_VOIDS_UNSEEN' }, shown: [null], sent: [undefined, []] });
+  });
   it('a window that ends while the person reads is noticed after the yes', async () => {
     const end = Math.floor(Date.now() / 1000) + 1;
     const intent = await pay({ now: end - 100, notBefore: end - 160, notAfter: end });

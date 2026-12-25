@@ -789,6 +789,13 @@ export const ERROR_CODES = [
     meaning: 'The prepared request was already used for a send, or is too old (10 minutes to an hour, by its kind), so it cannot be signed any more. An earlier signature of it may still have arrived.',
     fix: 'First read the transaction by its hash. Create a new request only when that one was never signed, or is not on Accumulate and its window (expires_at), when it has one, has passed: before that, a new one can run beside it.',
   },
+  {
+    code: 'CONTROL_VOIDS_UNSEEN',
+    status: 409,
+    retryable: false,
+    meaning: 'CERTEN keeps the key of this identity and would sign a change of who controls a kernel account at once. It voids payments that have not run, and the request does not name all of them. Nothing was signed.',
+    fix: 'Show the person what `control_voids` in the answer lists, or that it cannot be listed. Only after their yes send the same request again with exactly the hashes that were shown (`controlVoidsSeen`; [] when none was). `certen kernel send` and `certen pending sign` ask by themselves.',
+  },
 ];
 
 /**

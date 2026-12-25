@@ -214,18 +214,40 @@ export function describeKernelControl(intent: KernelIntent, release?: KernelRele
  * kernel itself. Which payments those are is the gateway's word (`signing_data.control_voids`): it is not part of what is signed, and an answer about another account, or in
  * another form, counts as none.
  */
-export function describeControlVoids(intent: KernelIntent, said: unknown): { lines: string[]; payments: string[] | null } {
-  const v = said !== null && typeof said === 'object' ? said as { chain_id?: unknown; kernel?: unknown; payments?: unknown } : {};
+export function describeControlVoids(intent: KernelIntent, said: unknown): ControlVoidsShown {
+  const v = voidsSaid(said);
   const leg = intent.legs.find((l) => l.kind === KERNEL_KIND_CONTROL);
   if (!leg) return { lines: [], payments: null };
   const kernel = leg.midnight?.address ?? leg.kernel;
   const bare = (x: unknown): string => String(x).toLowerCase().replace(/^0x/, '');
-  const listed = Array.isArray(v.payments) ? v.payments.map((p) => bare((p as { tx_hash?: unknown } | null)?.tx_hash)) : null;
-  const payments = listed && listed.every((h) => /^[0-9a-f]{64}$/.test(h)) && String(v.chain_id) === String(leg.chainId) && bare(v.kernel) === bare(kernel) ? listed : null;
+  const listed = hashesOf(v.payments);
+  const payments = listed && String(v.chain_id) === String(leg.chainId) && bare(v.kernel) === bare(kernel) ? listed : null;
+  return voidsInWords(kernel, leg.midnight !== undefined, payments);
+}
+
+/** What a change of control voids, as a person is shown it. `payments`: the ones that are listed; null when none are listed in a form that can be read, which is not "none". */
+export interface ControlVoidsShown { lines: string[]; payments: string[] | null }
+
+const voidsSaid = (said: unknown): { chain_id?: unknown; kernel?: unknown; payments?: unknown } => (said !== null && typeof said === 'object' ? said : {});
+function hashesOf(payments: unknown): string[] | null {
+  if (!Array.isArray(payments)) return null;
+  const all = payments.map((p) => String((p as { tx_hash?: unknown } | null)?.tx_hash).toLowerCase().replace(/^0x/, ''));
+  return all.every((h) => /^[0-9a-f]{64}$/.test(h)) ? all : null;
+}
+
+/** The same for a transaction that is not at hand, where CERTEN keeps the key and signs it: which account it is about is then the gateway's word too. */
+export function describeUnseenVoids(said: unknown): ControlVoidsShown {
+  const v = voidsSaid(said);
+  const named = /^0x([0-9a-f]{40}|[0-9a-f]{64})$/i.test(String(v.kernel)) && /^\d+$/.test(String(v.chain_id));
+  const payments = named ? hashesOf(v.payments) : null;
+  return voidsInWords(named ? `kernel account ${String(v.kernel).toLowerCase()} on chain ${String(v.chain_id)}` : 'the kernel account that it changes', named && String(v.kernel).length === 66, payments);
+}
+
+function voidsInWords(kernel: string, midnight: boolean, payments: string[] | null): ControlVoidsShown {
   return {
     payments,
     lines: [
-      `When it runs, every payment of ${kernel} that was signed before and has not run is void${leg.midnight ? '' : ', and so is every digest the account approved before (EIP-1271, for example an order or a permit)'}.`,
+      `When it runs, every payment of ${kernel} that was signed before and has not run is void${midnight ? '' : ', and so is every digest the account approved before (EIP-1271, for example an order or a permit)'}.`,
       ...(payments === null ? ['CERTEN did not say which payments of this account have not run.']
         : payments.length === 0 ? ['CERTEN knows of no payment of this account that has not run. One that another organisation prepared is not counted.']
           : [`CERTEN knows of ${payments.length} that ${payments.length === 1 ? 'has' : 'have'} not run, and there can be more:`, ...payments.map((h) => `  ${h}`)]),

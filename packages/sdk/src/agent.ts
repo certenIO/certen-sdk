@@ -18,6 +18,8 @@ import type {
   TransactionResponse,
 } from './types.js';
 import { CertenError } from './errors.js';
+import type { Receipt } from './receipt.js';
+import type { BuildReceiptOptions } from './verify.js';
 import { asOneWrite, sentWrite, type Left } from './send-state.js';
 
 /**
@@ -351,8 +353,9 @@ export class CertenAgent {
     if (kernel) {
       const notes = await this.kernelReady(p.chain, kernel, p.amount, p.skipFundingCheck);
       const { intentId, signing, accumTxHash, signingMode, status, warnings } = await this.client.execute.send({
-        execution: 'kernel', chain: p.chain, toAddress: p.to, amount: p.amount, fromChain: p.chain, ...this.common(p, kernel.address),
+        execution: 'kernel', chain: p.chain, toAddress: p.to, amount: p.amount, fromChain: p.chain, ...this.common(p, kernel),
       });
+      this.signed.set(intentId, accumTxHash);
       return { intentId, signing, accumTxHash, signingMode, status, warnings: [...(warnings ?? []), ...notes], execution: 'kernel', fromAddress: kernel.address };
     }
     return this.client.execute.transfer({
@@ -375,9 +378,13 @@ export class CertenAgent {
     });
   }
 
-  private common(p: ActionOpts, fromAddress: string) {
+  /** The transactions that this object signed from a kernel account, by intent id. */
+  private readonly signed = new Map<string, string | undefined>();
+
+  /** `account` is the one that `kernelReady` checked the owner's limits for: an entry on another one is not signed. */
+  private common(p: ActionOpts, kernel: AgentKernelAccount) {
     return {
-      identityId: this.state.identityId, adiUrl: this.state.adiUrl, fromAddress, sign: this.signer.sign, publicKey: this.signer.publicKey, signerKeyPage: p.signerKeyPage,
+      identityId: this.state.identityId, adiUrl: this.state.adiUrl, fromAddress: kernel.address, account: kernel.account, sign: this.signer.sign, publicKey: this.signer.publicKey, signerKeyPage: p.signerKeyPage,
       proofClass: p.proofClass, idempotencyKey: p.idempotencyKey, additionalAuthorities: p.additionalAuthorities, expiresAt: p.expiresAt, beforeSign: p.beforeSign,
     };
   }
@@ -393,7 +400,8 @@ export class CertenAgent {
     if (kernel) {
       const value = nativeAmountOf(p.chain, { amount: p.call.value ?? '0', amountUnit: 'base' });
       const notes = await this.kernelReady(p.chain, kernel, value, p.skipFundingCheck);
-      const opened = await this.client.execute.contractCall({ execution: 'kernel', chain: chainSlug(p.chain), chainId: p.chainId, contractCall: p.call, ...this.common(p, kernel.address) });
+      const opened = await this.client.execute.contractCall({ execution: 'kernel', chain: chainSlug(p.chain), chainId: p.chainId, contractCall: p.call, ...this.common(p, kernel) });
+      this.signed.set(opened.intentId, opened.accumTxHash);
       return { ...opened, warnings: [...(opened.warnings ?? []), ...notes], execution: 'kernel', fromAddress: kernel.address };
     }
     return this.client.execute.contractCall({
@@ -465,6 +473,17 @@ export class CertenAgent {
   /** The proof of an intent — a CERTEN proof artifact, or the anchored Accumulate receipt if none exists yet. */
   proof(intentId: string, opts?: Parameters<CertenClient['execute']['proof']>[1]) {
     return this.client.execute.proof(intentId, opts);
+  }
+
+  /**
+   * The receipt of an intent, checked here (`buildReceipt` of `@certen.io/sdk/verify`; needs `@certen.io/proof-verify`). For a payment from a kernel account it is held to the
+   * transaction that this agent signed: one that the gateway names in its place is `failed`. The hash is known for what this object opened; after a restart give the `accumTxHash`
+   * that opened it as `signedTransaction`, or the receipt from before as `previous`. Without either the receipt is not `verified` (`PAYMENT_NOT_TIED`).
+   */
+  async receipt(intentId: string, opts: BuildReceiptOptions = {}): Promise<Receipt> {
+    const { buildReceipt } = await import('./verify.js');
+    const signedTransaction = opts.signedTransaction ?? this.signed.get(intentId);
+    return buildReceipt(this.client, intentId, { ...opts, ...(signedTransaction ? { signedTransaction } : {}) });
   }
 
   /**

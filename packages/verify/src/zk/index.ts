@@ -3,7 +3,7 @@
  * know for himself is in the options: which blocks he trusts, when the file has no finality proof for them.
  */
 import type { Approvers, Decided } from './authority/index.js';
-import { hex, sha256, type Hex } from './bytes.js';
+import { hex, sha256, unhex, type Hex } from './bytes.js';
 import { RISC0_KEY_DIGEST, SP1_VERIFIER_HASH } from './groth16/index.js';
 import { builtInFinality } from './finality.js';
 import { canonical } from './json.js';
@@ -11,6 +11,7 @@ import { checkReleaseList } from './release.js';
 import { RELEASE_LIST_TEXT } from './release-list.js';
 import { verifyZkev, type Options, type Verdict } from './run.js';
 import { slotLines } from './slots.js';
+import { decodeTransaction } from './statement/transaction.js';
 
 export type { Approvers, Signer } from './authority/index.js';
 export { slotLines, slotsMet, slotsNotShown, withoutSlots, type ExpectedSlot, type SlotAnswer } from './slots.js';
@@ -107,6 +108,16 @@ export function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseLis
     ...v.trust.map((x) => `Trusted: ${trust[x]}`),
     ...v.finality.map((x) => `Trusted: for block ${v.blocks.find((b) => b.hash === x.block)!.number} being final (level ${x.level}): ${x.restsOn}.`),
   ];
+}
+
+/**
+ * What the payment in an evidence file says, read from the bytes of its Accumulate transaction: the hash of them, the data account they write to, and the items of the
+ * entry (the index, then one payload for each leg). It judges nothing: `verifyZkevFile` says whether the file holds. Throws where there is no such transaction.
+ */
+export function zkevEntry(file: unknown): { txHash: Hex; account: string; items: Hex[] } {
+  const doc = (file instanceof Uint8Array ? JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(file)) : file) as { core?: unknown };
+  const t = decodeTransaction(unhex(((doc.core ?? doc) as { intent: { transaction: Hex } }).intent.transaction));
+  return { txHash: t.hash, account: t.principal, items: t.items.map((i) => hex(i)) };
 }
 
 /** Judges one file of zkev/1. Throws only when there is no answer: a release list that is none, an unknown requirement, or a fault in this program. */

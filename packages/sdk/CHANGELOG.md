@@ -11,11 +11,19 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
   another transaction than the one shown. It now signs only the hash that was recomputed here, and two different hashes are refused. Every earlier version is affected.
 - `selfSignup` signed the 32 bytes that the gateway sent as a nonce, which could have been the hash of a transaction. It now signs `signupMessage(publicKey, nonce)`, a text made here, and refuses a gateway
   that does not send the same text (`SIGNUP_GATEWAY_TOO_OLD`, `SIGNUP_MESSAGE_MISMATCH`). `completeSignup` takes a signature on that text. A key that has signed for an older version is not affected, unless a gateway lied.
+- The receipt of a payment from a kernel account is held to your order. The gateway names the transaction, so evidence that holds could be of somebody else's payment. `buildReceipt` takes
+  `signedTransaction`, the hash that you signed: another one is `failed`. Without it the evidence is compared with `request` (payer, chain, recipient, asset, amount), and a difference is `failed`. With
+  neither, the new gap `PAYMENT_NOT_TIED` is named and the verdict is at most `partial`. `proof.tied_by` and `ids.accumulate_tx_source` say what holds. `agent.receipt(id)` uses what the agent signed.
+- `CertenAgent` pays only from the data account that it checked the owner's limits for: an entry on another one is refused before signing. `execute.send`, `transfer` and `contractCall` take `account`.
+- A payment to the zero address is refused before signing too, also when the gateway built the entry (`SIGNING_DATA_MISMATCH`, rule `zero_target`).
 - A helper that the release list does not name (`helpers`) is refused like an unknown verifier (`helper_not_released`), for the first signer too.
 
 ### Changed
 - Types for what the gateway adds: `kernel.new_accounts` and the contracts' `status` in the chain registry, `control_voids` in the signing data and in the answer to a signature, and the
   kernel account rule `chains_not_provable`.
+- Where CERTEN keeps the key, a change of control is refused with `CONTROL_VOIDS_UNSEEN` and the payments that it voids. `writeKernelIntent` shows them to `beforeVoids` and, after a yes, sends exactly
+  that list (`controlVoidsSeen`); a list that has grown is shown again. Without `beforeVoids` the refusal is thrown. `sendWithVoidsSeen` does the same for `governance.create` and `sign.create`.
+- `describeKernelEnd` names effects that were not met or cannot be shown; `kernelEffectsOpen(tx)` lists them.
 - `writeKernelIntent({ beforeVoids })` asks with what a change of control voids, before the key signs; `describeControlVoids(intent, control_voids)` has the words. `checkCosigning` says the same
   to everybody who adds a signature.
 - `execute.wait()` ends when the gateway has closed a payment from a kernel account at `executed` (no record on Accumulate will come); before, it ran to its limit. `intentOutcome(tx)` is then
@@ -39,7 +47,7 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
   that needs more than one signature or a second key book can finish or refuse them. Before, every such vote ended in `SIGNING_DATA_MISMATCH` at the memo. The summary names the account,
   the chain, each payment or change and the end of the window. A yes is refused when the entry cannot be read whole, when its header has 64 bytes and when its window is over; a no and
   an abstention always pass and say what was wrong.
-- `VENDORED_ERROR_CODES` has all 145 codes of the gateway; it lacked 76.
+- `VENDORED_ERROR_CODES` has all 146 codes of the gateway; it lacked 76.
 - What a kernel tool signs next is read from `accumulateRpc`, by default `DEFAULT_ACCUMULATE_RPC` (the public Kermit node), and never from the node that the gateway names.
 - `giveKernelOwnAuthority` signs only after `beforeSign(plan)` returned true. Without it the answer is `{ state: 'planned', plan }` and nothing is signed. A change that waits on
   Accumulate already is signed, and no second one is made. `setupKernelAccounts`, `warmUpKernelAccounts`, `separateKernelControl` and `openKernelAccounts` take `beforeSign` too;

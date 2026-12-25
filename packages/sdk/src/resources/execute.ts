@@ -41,6 +41,8 @@ export interface ProofGatedCallParams extends HeaderFields {
   adiUrl: string;
   /** The identity's abstract account — `msg.sender` on the destination chain. Required, except for a kernel payment. */
   fromAddress?: string;
+  /** For a kernel payment: the data account that must pay, e.g. `acc://your-org.acme/kernel`. An entry on another one is refused before anything is signed. */
+  account?: string;
   chain: string;
   chainId?: number;
   contractCall: ContractCall;
@@ -97,6 +99,8 @@ export interface TransferParams extends HeaderFields {
   toChain: string;
   /** Required, except for a kernel payment. */
   fromAddress?: string;
+  /** For a kernel payment: the data account that must pay, e.g. `acc://your-org.acme/kernel`. An entry on another one is refused before anything is signed. */
+  account?: string;
   toAddress: string;
   /**
    * WHOLE UNITS as a decimal STRING: `"0.001"` is a thousandth of an ETH, `"1"` is one ETH.
@@ -167,6 +171,8 @@ export interface SendParams extends HeaderFields {
   adiUrl?: string;
   /** Skip the lookup of the abstract account (`msg.sender` on the chain). */
   fromAddress?: string;
+  /** See TransferParams. */
+  account?: string;
   fromChain?: string;
   sign: SignFn;
   publicKey: string;
@@ -443,6 +449,7 @@ export class ExecuteResource {
       fromChain: p.fromChain ?? 'accumulate',
       toChain: info.slug,
       fromAddress,
+      account: p.account,
       toAddress,
       amount: p.amount,
       sign: p.sign,
@@ -654,7 +661,7 @@ export class ExecuteResource {
   private openKernel(p: ProofGatedCallParams | TransferParams, leg: Record<string, unknown>, header: Record<string, unknown>): Promise<OpenedIntent> {
     const publicKey = p.signerPublicKey ?? p.publicKey;
     return this.open({
-      identity_id: p.identityId, execution: 'kernel', intent: { adiUrl: p.adiUrl, legs: [omitUndefined(leg)] },
+      identity_id: p.identityId, execution: 'kernel', intent: { adiUrl: p.adiUrl, ...(p.account ? { account: p.account } : {}), legs: [omitUndefined(leg)] },
       signer_public_key: publicKey, signer_key_page: p.signerKeyPage, proof_class: p.proofClass, ...header,
     }, p.sign, publicKey, p.idempotencyKey, p.beforeSign);
   }
@@ -707,7 +714,8 @@ export class ExecuteResource {
     const opened: OpenedIntent = {
       signing: summary,
       intentId: (prep as { intent_id: string }).intent_id,
-      accumTxHash: sd.transaction_hash,
+      // Recomputed here for a kernel payment: a receipt is held to it.
+      accumTxHash: kernel ? summary.hashes.transaction : sd.transaction_hash,
       signingMode: (prep as { signing_mode?: string }).signing_mode,
       ...(kernel ? { status: (prep as { status?: string }).status, warnings: (prep as { warnings?: KernelPaymentWarning[] }).warnings ?? [] } : {}),
     };

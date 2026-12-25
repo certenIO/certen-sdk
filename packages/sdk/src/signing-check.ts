@@ -382,6 +382,12 @@ async function checkKernelPayment(signingData: unknown, c: IntentSigningContext)
   const order = kernelOrderFromIntent(c.intent);
   try {
     const account = c.intent.account as string | undefined;
+    for (const [i, x] of chains.entries()) {
+      // The rule of the builder and of the review: the kernel lets such a call through, nobody holds that address, and what is sent there is lost.
+      if (x.calls.some((call) => /^0x0{40}$/i.test(call.target))) {
+        throw new CertenSigningDataError(`certen: refusing to sign: the payment on chain ${x.chainId} goes to the zero address. Nobody holds it, and what is sent there is lost.`, SIGNING_DATA_MISMATCH, { rule: 'zero_target', leg: i });
+      }
+    }
     const intent = matchKernelPayment(signingData, { adiUrl: c.adiUrl, chains, ...(account ? { account } : {}), ...(end ? { expiresAt: end } : {}), ...(order ? { order } : {}) });
     const s = await checkGovernanceSigning(signingData, {
       adiUrl: c.adiUrl,

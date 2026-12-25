@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
-import { CertenClient, CertenWaitTimeoutError, REASON_CODE_DESCRIPTIONS, classifyIntentStatus, describeKernelEnd, intentOutcome } from '../src/index.js';
+import { CertenClient, CertenWaitTimeoutError, REASON_CODE_DESCRIPTIONS, classifyIntentStatus, describeKernelEnd, intentOutcome, kernelEffectsOpen } from '../src/index.js';
 
 /**
  * The states in which the gateway can leave a payment, taken from the gateway's own source by scripts/refresh-gateway-states.mjs (the file names the commit). A state
@@ -66,6 +66,23 @@ describe('the states of the gateway', () => {
     expect(intentOutcome(tx('completed'))).not.toHaveProperty('partial');
     expect(describeKernelEnd(tx('executed', { evidence_url: '/e', legs: [leg(0, 'executed')] }))).toBe('The payment ran. The gateway has closed it: no record on Accumulate will come. Its evidence is there.');
     expect(describeKernelEnd(tx('completed', { evidence_url: undefined }))).toBe('The payment ran. The gateway does not say whether its evidence is there yet.');
+  });
+
+  it('names a leg whose declared event or storage slot is not there, or cannot be shown', async () => {
+    const slot = { account: '0x1', slot: '0x2', value: '0x3' };
+    for (const [more, words] of [
+      [{ effects: 'unmet' }, /leg 0 ran, and what was declared of it is NOT there/],
+      [{ effects: 'unprovable' }, /leg 0 ran, and what was declared of it cannot be shown/],
+      [{ expected_state: [{ ...slot, result: 'met' }, { ...slot, result: 'not_met', found: '0x4' }] }, /leg 0 ran, and what was declared of it is NOT there/],
+    ] as const) {
+      const got = tx('executed', { evidence_url: '/e', legs: [{ ...leg(0, 'executed'), ...more }, leg(1, 'executed')] });
+      expect(describeKernelEnd(got)).toMatch(words);
+      expect(kernelEffectsOpen(got)).toHaveLength(1);
+      expect(intentOutcome(got).partial).toBeUndefined();
+    }
+    for (const more of [{ effects: 'met' }, { effects: null }, { expected_state: [{ ...slot, result: 'met' }, { ...slot, result: 'not_read' }] }]) {
+      expect(kernelEffectsOpen(tx('executed', { evidence_url: '/e', legs: [{ ...leg(0, 'executed'), ...more }] }))).toEqual([]);
+    }
   });
 
   it('a leg without declared slots reads the same with an empty list and with none', async () => {

@@ -1,7 +1,7 @@
 {
   "source": "api-gateway src/utils/error-codes.ts, ERROR_CODES",
-  "gateway_commit": "83dcaed",
-  "sha256": "fe04a4a59bfa396a3294c1c43fb230dbaea4868ef7b01ec1ec73d1f496cefa42",
+  "gateway_commit": "d58754f",
+  "sha256": "a90542800ebc405c42f89c79487cba31322b0f4bcfaeca24f318b5553cba2330",
   "codes": {
     "ACCOUNT_BUSY": {
       "status": 409,
@@ -93,6 +93,11 @@
       "status": 502,
       "retryable": true,
       "audience": "platform"
+    },
+    "CONTROL_VOIDS_UNSEEN": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
     },
     "COST_HISTORY_ASSET_MISMATCH": {
       "status": 503,

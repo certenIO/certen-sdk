@@ -27,6 +27,7 @@ import {
   type Verification,
   type VerifyOptions,
   verifyMidnightExecutionProof,
+  zkevEntry,
   type MidnightExecutionVerdict,
 } from '@certen.io/proof-verify';
 import { compareMidnightWithChain, midnightComponentOf, observeMidnightTransaction, readMidnightFinality, type MidnightChainCheck } from './midnight-evidence.js';
@@ -36,8 +37,9 @@ import { checkEvmRpcEndpoint, readEvmBlockHeader } from './evm-rpc.js';
 import { checkNativeTransferEffect, type ReceiptEffect, type RecipientSnapshot } from './effect.js';
 import { chainSlug } from './chains.js';
 import { kernelClosed, intentOutcome } from './intent-states.js';
-import { loadPaymentEvidence, verifyPaymentEvidence, type VerifyPaymentEvidenceOptions } from './payment-evidence.js';
-import { assembleReceipt, type Receipt, type ReceiptProofInput, type ReceiptRequest, type ReceiptSigner } from './receipt.js';
+import { loadPaymentEvidence, readEvidenceFile, transactionHashOf, verifyPaymentEvidence, type PaymentEvidenceSource, type PaymentEvidenceVerdict, type VerifyPaymentEvidenceOptions } from './payment-evidence.js';
+import { matchOrder, type VerifiedEntry } from './payment-order.js';
+import { assembleReceipt, boundTransaction, type Receipt, type ReceiptProofInput, type ReceiptRequest, type ReceiptSigner } from './receipt.js';
 import type { CertenClient } from './client.js';
 import type { ChainReceipt, ChainsListResponse, TransactionResponse } from './types.js';
 
@@ -468,6 +470,12 @@ export interface BuildReceiptOptions {
   signedWith?: ReceiptSigner | null;
   /** The receipt as it was last saved: its creation time, request and pre-signing snapshot are kept. */
   previous?: Receipt | null;
+  /**
+   * For a payment from a kernel account: the hash of the Accumulate transaction that YOU signed (`accumTxHash` of what opened it). The gateway only says which transaction belongs to an
+   * intent, and it could name somebody else's: without this hash, or an order (`request`) that says who pays whom how much, the receipt is never `verified` (`PAYMENT_NOT_TIED`).
+   * It is kept in the receipt, so a later one with `previous` is held to it too.
+   */
+  signedTransaction?: string;
   /** The intent as the caller last read it (a wait ends holding one), so it is not read again. */
   transaction?: TransactionResponse;
   /** The chain registry, when the caller holds it (for explorer links). Read once if omitted; a registry that cannot be read only costs the links. */
@@ -524,6 +532,12 @@ export async function buildReceipt(client: CertenClient, intentId: string, optio
     }
     assertComparableHeader(options.header);
   }
+  const signed = options.signedTransaction === undefined ? null : transactionHashOf(options.signedTransaction);
+  if (options.signedTransaction !== undefined && !signed) throw new CertenError('certen: signedTransaction is no Accumulate transaction hash (64 hex digits).', 0, 'INVALID_ARGUMENT');
+  const before = options.previous?.ids;
+  if (signed && before?.accumulate_tx_source === 'signed' && before.accumulate_tx_hash !== signed) {
+    throw new CertenError(`certen: the saved receipt is about the transaction ${before.accumulate_tx_hash}, which was signed for this intent, and signedTransaction is ${signed}. One intent has one transaction: name the right one.`, 0, 'CONFLICTING_OPTIONS');
+  }
   const transaction = options.transaction ?? (await client.transaction.get(intentId));
   const outcome = intentOutcome(transaction);
   const request = options.request ?? options.previous?.request ?? null;
@@ -532,7 +546,7 @@ export async function buildReceipt(client: CertenClient, intentId: string, optio
   let verification: (BundleVerification & { nodeConsulted: boolean }) | null = null;
   const kernel = transaction.execution_mode === 'kernel';
   if (kernel && (outcome.outcome === 'completed' || outcome.outcome === 'executed')) {
-    proof = await kernelProofInput(client, intentId, transaction, options);
+    proof = await kernelProofInput(client, intentId, transaction, options, request);
   } else if (outcome.outcome === 'completed') {
     let evidence: LoadedEvidence | null = null;
     let unavailable: string | null = null;
@@ -595,18 +609,19 @@ export async function buildReceipt(client: CertenClient, intentId: string, optio
 
   return assembleReceipt({
     intentId, transaction, request, signedWith: options.signedWith, gateway: options.gateway, registry, proof, effect,
-    snapshot: options.snapshot, previous: options.previous, now: options.now,
+    snapshot: options.snapshot, signedTransaction: signed, previous: options.previous, now: options.now,
   });
 }
 
 /** The evidence of a kernel payment, checked here. A node that cannot be used costs its word and not the check; a list or file that cannot be had is `unavailable`. */
-async function kernelProofInput(client: CertenClient, intentId: string, transaction: TransactionResponse, o: BuildReceiptOptions): Promise<ReceiptProofInput> {
+async function kernelProofInput(client: CertenClient, intentId: string, transaction: TransactionResponse, o: BuildReceiptOptions, request: ReceiptRequest | null): Promise<ReceiptProofInput> {
   const words = (err: unknown): string => {
     if (!(err instanceof CertenError)) throw err;
     return err.message.replace(/^certen: /, '').replace(/\.$/, '');
   };
   try {
-    const src = await loadPaymentEvidence(client, intentId, undefined, transaction);
+    // Evidence of another transaction than the one that was signed, or that the saved receipt is about, is no evidence of this payment.
+    const src = await loadPaymentEvidence(client, intentId, boundTransaction(transaction, o.previous, o.signedTransaction).hash ?? undefined, transaction);
     const waiting = (src.evidence.evm_legs ?? []).filter((l) => l.file === null).map((l) => l.leg_index);
     const { rpc: more = [], trustedBlocks = [], ...rest } = o.evidence ?? {};
     const rpc = [...new Set([...(o.rpc ? [o.rpc] : []), ...more])];
@@ -621,10 +636,23 @@ async function kernelProofInput(client: CertenClient, intentId: string, transact
     });
     // Level 1 rests on a block that somebody vouched for: here the caller, or the caller's node.
     const mine = evidence.legs.some((l) => l.finality_level === 1) && ((rpc.length > 0 && nodeError === null) || hash !== undefined);
-    return { verification: null, kernel: { evidence, waiting }, nodeConsulted: mine, nodeError };
+    const entry = await verifiedEntry(src, evidence);
+    return { verification: null, kernel: { evidence, waiting, order: entry && await matchOrder(entry, request) }, nodeConsulted: mine, nodeError };
   } catch (err) {
     return { verification: null, unavailable: words(err) };
   }
+}
+
+/** The entry that the first verified leg proves. All verified legs are of one transaction. */
+async function verifiedEntry(src: PaymentEvidenceSource, seen: PaymentEvidenceVerdict): Promise<VerifiedEntry | null> {
+  const holds = (l: { leg_index: number; chain_id: number }): boolean => seen.legs.some((x) => x.state === 'verified' && x.leg_index === l.leg_index && x.chain_id === l.chain_id);
+  const evm = (src.evidence.evm_legs ?? []).find((l) => l.file !== null && holds(l));
+  if (evm) return zkevEntry(await readEvidenceFile(src, evm.file!.sha256));
+  const midnight = src.evidence.legs.find(holds);
+  if (!midnight) return null;
+  const doc = JSON.parse(new TextDecoder().decode(await readEvidenceFile(src, midnight.entry.sha256))) as { core: { authorization: { evidence: { items: string[] } } } };
+  // An entry of the attestors does not name the data account.
+  return { account: null, items: doc.core.authorization.evidence.items };
 }
 
 /** The block of the leg on this chain, by the gateway's word: only where the evidence proves the transaction that it names. The balance is read from the caller's node. */

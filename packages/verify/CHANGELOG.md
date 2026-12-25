@@ -9,6 +9,7 @@
 
 ### Added
 - `withoutSlots`: a summary without the lines that say what a storage slot holds.
+- `zkevEntry(bytes)` reads the transaction hash, the data account and the items of the entry in an evidence file. It checks nothing: ask it only about a file that `verifyZkevFile` verified.
 - `verifyZkevFile(bytes, options)` judges an evidence file of format `zkev/1` (`spec/ZKEV1.md`): both zero-knowledge proofs (SP1 and RISC Zero), the
   kernel's address and release, the run on the target chain or the proof that the leg can never run, and the finality of the blocks. No network.
 - `certen-verify FILE` does the same on a command line, for these files and for proof v2 documents and bundles. Exit 0 verified, 1 refused,

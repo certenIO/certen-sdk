@@ -498,7 +498,7 @@ export interface IntentSigningData {
   /** Sign the RAW BYTES of this hex. Do not hash it again; do not sign its ASCII. */
   hash_to_sign: string;
   /** Only for a change of who controls a kernel account: what it voids, as the gateway knows it. It is not part of what is signed. `describeControlVoids` says it in words. */
-  control_voids?: ControlVoids;
+  control_voids?: ControlVoids | ControlVoidsUnread;
 }
 
 /**
@@ -514,7 +514,7 @@ export interface ControlVoids {
   approvals?: { voided: 'all'; listed: false };
   message: string;
 }
-/** The gateway could not read what the waiting transaction writes, and has no record of it. This is not an empty list. */
+/** The gateway could not read what the transaction writes, or the kernel account is none of your organisation's. This is not an empty list. */
 export interface ControlVoidsUnread { listed: false; message: string }
 
 /** Signing data from `POST /v1/sign` — co-signing something that already exists. */
@@ -682,6 +682,11 @@ export interface GovernanceParams {
   keyPageUrl?: string;
   signerKeyPage?: string;
   signerPublicKey?: string;
+  /**
+   * Only where CERTEN keeps the key and a change of who controls a kernel account is signed at once: the transaction hash of every payment that the person was shown as void with it
+   * (`[]` when none was listed). Without it the gateway signs nothing and answers `CONTROL_VOIDS_UNSEEN` with the list. Never fill it in from the answer unseen: `sendWithVoidsSeen` asks.
+   */
+  controlVoidsSeen?: readonly string[];
 }
 
 /** Response to `POST /v1/governance` — the operation was opened, not executed. */
@@ -691,6 +696,8 @@ export interface CreateGovernanceResponse {
   tx_hash?: string;
   signing_mode?: 'external' | 'provider';
   signing_data?: IntentSigningData;
+  /** In provider mode, where there is no signing data: what the signed change of control voids, when the gateway says it. */
+  control_voids?: ControlVoids | ControlVoidsUnread;
   submit_url?: string;
 }
 
@@ -713,7 +720,7 @@ export interface SubmitGovernanceSignatureResponse {
   status: string;
   tx_hash?: string;
   /** What a change of control voids, as of the moment it was sent. */
-  control_voids?: ControlVoids;
+  control_voids?: ControlVoids | ControlVoidsUnread;
 }
 
 export interface SubmitGovernanceSignatureParams {
@@ -808,6 +815,8 @@ export type SignRequestParams =
       identity?: string;
       signerUrl?: string;
       vote?: string;
+      /** As `GovernanceParams.controlVoidsSeen`: for a yes to a change of control that CERTEN signs with the key it keeps. */
+      controlVoidsSeen?: readonly string[];
       signature?: string;
       publicKey?: string;
     }
@@ -818,6 +827,8 @@ export type SignRequestParams =
       signerUrl: string;
       publicKey: string;
       vote?: string;
+      /** As `GovernanceParams.controlVoidsSeen`: for a yes to a change of control that CERTEN signs with the key it keeps. */
+      controlVoidsSeen?: readonly string[];
       signature?: string;
     }
   | {

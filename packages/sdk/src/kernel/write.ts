@@ -17,7 +17,7 @@ import type { PrincipalSigner } from '../principal-entries.js';
 import { KERNEL_ERROR_CODES, kernelFail } from './wire.js';
 import { checkKernelSigningData } from './signing.js';
 import type { KernelIntent } from './build.js';
-import { describeControlVoids, describeKernelControl, kernelReviewRefuses, reviewKernelIntent, type KernelReviewContext, type KernelReviewFinding } from './review.js';
+import { describeControlVoids, describeKernelControl, describeUnseenVoids, type ControlVoidsShown, kernelReviewRefuses, reviewKernelIntent, type KernelReviewContext, type KernelReviewFinding } from './review.js';
 import { checkKernelIntentForA, type KernelAOptions } from './lightclient.js';
 
 export { checkKernelSigningData };
@@ -38,14 +38,40 @@ export interface KernelWriteResult {
 }
 
 /**
- * Have the gateway prepare a kernel intent, and check what it returns. Nothing is signed here; but a gateway that holds the key signs at once, so review and ask
+ * Send a request that CERTEN may sign at once with the key it keeps (`POST /v1/governance`, `POST /v1/sign`). For a change of who controls a kernel account the gateway refuses the first
+ * time (`CONTROL_VOIDS_UNSEEN`) and says which payments it voids. `ask` is asked with that; after a yes the request goes again with exactly the payments that were shown. When one more
+ * payment came in between, the new list is shown and `ask` is asked again. Without `ask` the refusal is thrown as it came: nothing answers for the caller. `describe` puts what the
+ * gateway says in words (`describeUnseenVoids`).
+ */
+export async function sendWithVoidsSeen<T>(
+  send: (seen: string[] | undefined) => Promise<T>, ask: ((voids: ControlVoidsShown) => boolean | Promise<boolean>) | undefined, describe: (said: unknown) => ControlVoidsShown = describeUnseenVoids,
+): Promise<{ answer: T; shown: ControlVoidsShown | null }> {
+  let shown: ControlVoidsShown | null = null;
+  for (;;) {
+    const seen: string[] | undefined = shown === null ? undefined : shown.payments ?? [];
+    try {
+      return { answer: await send(seen), shown };
+    } catch (err) {
+      if (!(err instanceof CertenError) || err.code !== 'CONTROL_VOIDS_UNSEEN' || !ask) throw err;
+      const next = describe((err.body as { control_voids?: unknown } | null | undefined)?.control_voids);
+      // Refused again without anything new to show: asking once more would never end.
+      if (seen && (next.payments ?? []).every((h) => seen.includes(h))) throw err;
+      if (!(await ask(next))) throw new CertenError('certen: signing was declined. Nothing was signed.', 0, 'SIGNING_DECLINED');
+      shown = next;
+    }
+  }
+}
+
+/**
+ * Have the gateway prepare a kernel intent, and check what it returns. Where CERTEN keeps the key, a change of control is refused with `CONTROL_VOIDS_UNSEEN` until
+ * `controlVoidsSeen` names the payments that the person was shown. Nothing is signed here; but a gateway that holds the key signs at once, so review and ask
  * first. `check` refuses signing data that is anything else than this intent.
  */
-export async function openKernelIntent(client: CertenClient, a: { intent: KernelIntent; identity: string; page: string; signerPublicKey: string }) {
+export async function openKernelIntent(client: CertenClient, a: { intent: KernelIntent; identity: string; page: string; signerPublicKey: string; controlVoidsSeen?: readonly string[] }) {
   const identity = a.identity.toLowerCase().replace(/\/+$/, '');
   const page = a.page.toLowerCase();
   const op = { type: 'write_data' as const, account_url: a.intent.account, entries: a.intent.items.map((h) => h.toLowerCase().replace(/^0x/, '')) };
-  const created = await client.governance.create({ identity, operations: [op], signerKeyPage: page, signerPublicKey: a.signerPublicKey });
+  const created = await client.governance.create({ identity, operations: [op], signerKeyPage: page, signerPublicKey: a.signerPublicKey, ...(a.controlVoidsSeen ? { controlVoidsSeen: a.controlVoidsSeen } : {}) });
   return {
     created,
     check: async () => {
@@ -70,8 +96,8 @@ function checked(a: { intent: KernelIntent; review?: KernelReviewContext; lightC
  * `identity` is the ADI the data account belongs to; `page` the signing key page. `lightClient` (verifier A's options, `KernelAOptions`):
  * when given, `checkKernelIntentForA` must pass first (KERNEL_A_REFUSED otherwise). `beforeSign` is asked before anything reaches the gateway,
  * which may sign itself: `text` is a CONTROL's changes in plain words (empty for a payment). Without a yes, `SIGNING_DECLINED`. The checks then run again.
- * `beforeVoids`, for a CONTROL that is signed here: what it voids in plain words, asked once the gateway has said which payments that are and before the key signs. Without a
- * yes, `SIGNING_DECLINED`: the operation is then prepared at the gateway and has no signature. A gateway that holds the key has signed by then, and `beforeVoids` is not asked.
+ * `beforeVoids`, for a CONTROL: what it voids in plain words, asked once the gateway has said which payments that are and before any key signs, also the one that CERTEN keeps; when that
+ * list grows meanwhile, it is asked again. Without a yes, `SIGNING_DECLINED`: nothing is signed. Without `beforeVoids` a change that CERTEN would sign ends in `CONTROL_VOIDS_UNSEEN`.
  */
 export async function writeKernelIntent(client: CertenClient, a: { intent: KernelIntent; identity: string; page: string; signer: Pick<PrincipalSigner, 'publicKey'> & { sign: (hashHex: string) => string | Promise<string> }; review?: KernelReviewContext; lightClient?: KernelAOptions; beforeVoids?: (voids: { lines: string[]; payments: string[] | null }) => boolean | Promise<boolean>; beforeSign?: (seen: { text: string[]; findings: KernelReviewFinding[] }) => boolean | Promise<boolean> }): Promise<KernelWriteResult> {
   let findings = checked(a);
@@ -80,9 +106,13 @@ export async function writeKernelIntent(client: CertenClient, a: { intent: Kerne
     // A person may take their time, and the window does not wait.
     findings = checked(a);
   }
-  const { created, check } = await openKernelIntent(client, { intent: a.intent, identity: a.identity, page: a.page, signerPublicKey: a.signer.publicKey });
+  const { answer: { created, check }, shown } = await sendWithVoidsSeen((seen) => {
+    // The answer may have taken its time too.
+    if (seen) findings = checked(a);
+    return openKernelIntent(client, { intent: a.intent, identity: a.identity, page: a.page, signerPublicKey: a.signer.publicKey, ...(seen ? { controlVoidsSeen: seen } : {}) });
+  }, a.intent.kind === 'control' ? a.beforeVoids : undefined, (said) => describeControlVoids(a.intent, said));
   if (created.signing_mode === 'provider' || !created.signing_data) {
-    return { operationId: created.governance_op_id, ...(created.tx_hash ? { txHash: created.tx_hash } : {}), signedBy: 'provider', findings };
+    return { operationId: created.governance_op_id, ...(created.tx_hash ? { txHash: created.tx_hash } : {}), signedBy: 'provider', findings, ...(shown ? { voidedPayments: shown.payments } : {}) };
   }
   // The hash that is signed is the one recomputed here, never a field of the answer.
   const k = await check();

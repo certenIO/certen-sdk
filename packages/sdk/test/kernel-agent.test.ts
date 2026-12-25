@@ -165,6 +165,31 @@ describe('an agent pays from its kernel account', () => {
     await expect(pay()).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH' });
     expect(world.asked('/v1/transaction/intent-1/signature')).toEqual([]);
   });
+  it('names the data account that its limits were checked for, and signs no entry on another one', async () => {
+    const agent = await ready();
+    for (const [make, pay] of [
+      [() => prepare(undefined, { change: (p) => { p.principalOrControlUrl = 'acc://harbor.acme/loose'; } }), () => agent.transfer({ chain: 'base-sepolia', to: BEEF, amount: '0.001' })],
+      [() => prepare({ target: USDC, functionSignature: 'poke()', args: [], value: '0' }, { change: (p) => { p.principalOrControlUrl = 'acc://harbor.acme/loose'; } }),
+        () => agent.call({ chain: 'base-sepolia', call: { target: USDC, functionSignature: 'poke()', args: [], value: '0' } })],
+    ] as const) {
+      await make();
+      await expect(pay()).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH', details: { field: 'the account', expected: 'acc://harbor.acme/kernel', actual: 'acc://harbor.acme/loose' } });
+    }
+    expect(world.asked('/v1/transaction').map((b) => b.intent.account)).toEqual(['acc://harbor.acme/kernel', 'acc://harbor.acme/kernel']);
+    expect(world.asked('/v1/transaction/intent-1/signature')).toEqual([]);
+  });
+  it('gives a receipt that is bound to the transaction it signed, also after a restart when it is told the hash', async () => {
+    const agent = await ready();
+    await prepare();
+    const sent = await agent.transfer({ chain: 'base-sepolia', to: BEEF, amount: '0.001' });
+    expect(sent.accumTxHash).toBe(sent.signing!.hashes.transaction);
+    // The gateway names abab... for the intent now.
+    const r = await agent.receipt('intent-1');
+    expect([r.verdict, r.ids.accumulate_tx_hash, r.ids.accumulate_tx_source]).toEqual(['failed', sent.accumTxHash, 'signed']);
+    const later = new CertenAgent(client, signer, agent.state);
+    expect((await later.receipt('intent-1')).ids.accumulate_tx_source).toBe('gateway');
+    expect((await later.receipt('intent-1', { signedTransaction: sent.accumTxHash })).verdict).toBe('failed');
+  });
   it('has a link to the evidence of such a payment', async () => {
     expect(await (await ready()).share('intent-1', { label: 'x' })).toMatchObject({ id: 's1', url: 'https://g.example/e' });
     expect(world.asked('/v1/transaction/intent-1/evidence/share')[0]).toMatchObject({ label: 'x', expires_in_hours: 72 });

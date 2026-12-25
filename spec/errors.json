@@ -136,6 +136,14 @@
       "action": "Retry the same request shortly: it is a read and changes nothing. If it keeps failing, report it to the platform operators with the proof id."
     },
     {
+      "code": "CONTROL_VOIDS_UNSEEN",
+      "status": 409,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "CERTEN keeps the key of this identity and would sign a change of control of a kernel account at once. It voids every payment of that account that has not run, and the request does not name all of them. Nothing was signed. The body carries control_voids: the payments, or why they cannot be listed.",
+      "action": "Read control_voids. Then send the same request with control_voids_seen, the tx_hash of every payment listed ([] when none is), or let the payments run first."
+    },
+    {
       "code": "COST_HISTORY_ASSET_MISMATCH",
       "status": 503,
       "nothing_done": true,
@@ -288,8 +296,8 @@
       "status": 422,
       "retryable": false,
       "audience": "caller",
-      "meaning": "The stated effect cannot be shown by the logs of the transaction.",
-      "action": "State an event that the call causes, instead of a storage value, a dataHash of zeros or the Executed event of the kernel itself."
+      "meaning": "The stated effect would show nothing of what the call did.",
+      "action": "State an event that the call causes, instead of a dataHash of zeros or the Executed event of the kernel itself, and in expectedState a slot of another contract than the kernel."
     },
     {
       "code": "ENTITLEMENT_UNAVAILABLE",

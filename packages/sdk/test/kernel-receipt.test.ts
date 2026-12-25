@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CertenClient, type ReceiptRequest } from '../src/index.js';
+import { assembleReceipt, CertenClient, type Receipt, type ReceiptRequest } from '../src/index.js';
+import { zkevEntry } from '@certen.io/proof-verify';
+import { decodeKernelCalls } from '../src/kernel/wire.js';
 import { buildReceipt, verifyZkevFile } from '../src/verify.js';
 
 /** The receipt of a payment from a kernel account: its evidence is checked here, leg by leg. Real evidence: 7c69d584, leg 0 of 4 on Base Sepolia, and cfdc0555, of one leg. */
@@ -20,7 +22,13 @@ const about = async (name: string) => {
   const doc = JSON.parse(file.toString());
   const at = (doc.core ?? doc).leg;
   const v = await verifyZkevFile(file, known(name));
-  return { file, tx: String(at.txHash).slice(2), leg: at.legIndex as number, chain: Number(at.chainId), core: v.evidenceHash!.slice(2), ran: v.outcome! };
+  return { file, tx: String(at.txHash).slice(2), leg: at.legIndex as number, chain: Number(at.chainId), kernel: String(at.kernel), core: v.evidenceHash!.slice(2), ran: v.outcome! };
+};
+/** The first call of the file's own leg, read from the words of its transaction. */
+const firstCall = (doc: { core?: unknown }): { target: string; value: bigint } => {
+  const core = (doc.core ?? doc) as { intent: { transaction: string }; leg: { legIndex: number } };
+  const payload = decodeKernelCalls(zkevEntry(core).items[1 + core.leg.legIndex]!);
+  return { target: payload[0]!.target, value: payload[0]!.value };
 };
 type About = Awaited<ReturnType<typeof about>>;
 
@@ -52,7 +60,8 @@ describe('the receipt of a kernel payment', () => {
   it('is verified by its evidence, with the verdict, the transaction and the finality level of the leg', async () => {
     const a = await about('executed-cfdc0555');
     const g = await gateway({ status: 'completed', accum_tx_hash: a.tx, legs: [stated(a, { write_back_tx: 'cd'.repeat(32) })] }, [200, { intent_id: ID, legs: [], evm_legs: [listed(a)] }], [a.file]);
-    const r = await buildReceipt(g.client, ID, { request: call, registry: null, evidence: known('executed-cfdc0555') });
+    const r = await buildReceipt(g.client, ID, { request: call, registry: null, evidence: known('executed-cfdc0555'), signedTransaction: a.tx });
+    expect([r.proof.tied_by, r.ids.accumulate_tx_source]).toEqual(['signed', 'signed']);
     expect([r.receipt_version, r.verdict, r.gaps, r.proof.verdict, r.proof.checked_here]).toEqual([1, 'verified', [], 'verified', true]);
     expect(r.proof.legs).toEqual([expect.objectContaining({ leg_index: a.leg, chain_id: a.chain, chain: 'base-sepolia', verdict: 'verified', outcome: 'executed', target_tx: a.ran.transaction, finality_level: 1, basis: 'proof', reason: null })]);
     expect(r.ids).toMatchObject({ destination_tx: a.ran.transaction, destination_tx_source: 'proof', proof_id: null, write_back_tx: 'cd'.repeat(32) });
@@ -100,7 +109,7 @@ describe('the receipt of a kernel payment', () => {
   it('evidence that holds, and the record on Accumulate still to be written: pending, with the evidence shown', async () => {
     const a = await about('executed-cfdc0555');
     const g = await gateway({ status: 'executed', accum_tx_hash: a.tx, legs: [stated(a)] }, [200, { intent_id: ID, legs: [], evm_legs: [listed(a)] }], [a.file]);
-    const r = await buildReceipt(g.client, ID, { registry: null, evidence: known('executed-cfdc0555') });
+    const r = await buildReceipt(g.client, ID, { registry: null, evidence: known('executed-cfdc0555'), signedTransaction: a.tx });
     expect([r.verdict, r.proof.verdict, r.gaps.map((x) => x.code)]).toEqual(['pending', 'verified', ['INTENT_NOT_TERMINAL']]);
   });
   it('fails for the evidence of another payment', async () => {
@@ -112,7 +121,7 @@ describe('the receipt of a kernel payment', () => {
   it('proof that the payment did NOT run is no verified receipt', async () => {
     const a = await about('not-executed-window-cfdc0555');
     const g = await gateway({ status: 'completed', accum_tx_hash: a.tx, legs: [stated(a, { outcome: 'executed' })] }, [200, { intent_id: ID, legs: [], evm_legs: [listed(a)] }], [a.file]);
-    const r = await buildReceipt(g.client, ID, { registry: null, evidence: known('not-executed-window-cfdc0555') });
+    const r = await buildReceipt(g.client, ID, { registry: null, evidence: known('not-executed-window-cfdc0555'), signedTransaction: a.tx });
     expect(r.proof.legs![0]).toMatchObject({ verdict: 'verified', outcome: 'not_executed', target_tx: null });
     expect([r.verdict, r.gaps.map((x) => x.code), r.ids.destination_tx]).toEqual(['failed', ['LEG_NOT_EXECUTED'], null]);
   });
@@ -125,7 +134,128 @@ describe('the receipt of a kernel payment', () => {
   it('a transfer whose recipient nobody looked at stays partial', async () => {
     const a = await about('executed-cfdc0555');
     const g = await gateway({ status: 'completed', accum_tx_hash: a.tx, legs: [stated(a)] }, [200, { intent_id: ID, legs: [], evm_legs: [listed(a)] }], [a.file]);
-    const r = await buildReceipt(g.client, ID, { registry: null, evidence: known('executed-cfdc0555'), request: { ...call, kind: 'transfer', to: `0x${'22'.repeat(20)}`, amount: '0.001', asset: 'ETH' }, sender: { address: '0x1', before: '1', after: '0' } });
+    const r = await buildReceipt(g.client, ID, { registry: null, evidence: known('executed-cfdc0555'), request: { ...call, kind: 'transfer', to: `0x${'22'.repeat(20)}`, amount: '0.000000000000000001', asset: 'ETH' }, signedTransaction: a.tx, sender: { address: '0x1', before: '1', after: '0' } });
     expect([r.verdict, r.gaps.map((x) => x.code), r.effect.detail.includes('abstract')]).toEqual(['partial', ['EFFECT_UNCHECKED'], false]);
+  });
+});
+
+/**
+ * The gateway names the transaction of an intent. cfdc0555 pays 1 wei from the kernel 0xe20a4b... of acc://zklc-kt-79009d.acme/kernel to 0x2222.... It stands here for a payment that
+ * somebody made: the evidence is right, and whose order it is has to come from the caller.
+ */
+describe('whose payment a receipt is about', () => {
+  const OPTS = { registry: null, evidence: known('executed-cfdc0555') } as const;
+  const ACC = 'acc://zklc-kt-79009d.acme';
+  const paid = { ...call, contract_call: null, kind: 'transfer' as const, to: `0x${'22'.repeat(20)}`, amount: '0.000000000000000001', asset: 'ETH' };
+  const world = async (tx: object = {}, name = 'executed-cfdc0555') => {
+    const a = await about(name);
+    return { a, ...(await gateway({ status: 'completed', accum_tx_hash: a.tx, legs: [stated(a)], ...tx }, [200, { intent_id: ID, legs: [], evm_legs: [listed(a)] }], [a.file])) };
+  };
+  const codes = (r: Receipt) => r.gaps.map((x) => x.code);
+
+  it('without the hash that was signed and without the order, it is a named gap and never VERIFIED', async () => {
+    const { client, a } = await world();
+    for (const request of [undefined, call, { ...paid, to: null }]) {
+      const r = await buildReceipt(client, ID, { ...OPTS, request });
+      expect([r.verdict, r.proof.verdict, r.proof.tied_by, codes(r).includes('PAYMENT_NOT_TIED'), r.ids.accumulate_tx_source]).toEqual(['partial', 'partial', null, true, 'gateway']);
+      expect(r.gaps.find((x) => x.code === 'PAYMENT_NOT_TIED')!.text).toMatch(/The gateway named this transaction.*nothing here ties it to your order/);
+      expect(r.stages.find((x) => x.id === 'proof_verified')!.state).toBe('unknown');
+      // What was seen is still told.
+      expect(r.proof.legs![0]).toMatchObject({ verdict: 'verified', target_tx: a.ran.transaction });
+      expect(r.headline).not.toMatch(/^VERIFIED/);
+    }
+  });
+  it('a second look does not turn the hash that the gateway named into yours', async () => {
+    const { client } = await world();
+    const first = await buildReceipt(client, ID, { ...OPTS });
+    const again = await buildReceipt(client, ID, { ...OPTS, previous: first });
+    expect([again.verdict, codes(again)]).toEqual(['partial', ['PAYMENT_NOT_TIED']]);
+    const mine = await buildReceipt(client, ID, { ...OPTS, signedTransaction: `0x${first.ids.accumulate_tx_hash!.toUpperCase()}` });
+    const later = await buildReceipt(client, ID, { ...OPTS, previous: mine });
+    expect([mine.verdict, later.verdict, later.ids.accumulate_tx_source]).toEqual(['verified', 'verified', 'signed']);
+  });
+  it('fails when the gateway names another transaction than the one that was signed, with evidence and without', async () => {
+    const other = 'ab'.repeat(32);
+    const { client, a } = await world();
+    const r = await buildReceipt(client, ID, { ...OPTS, request: call, signedTransaction: other });
+    expect([r.verdict, r.proof.verdict, r.ids.accumulate_tx_hash, r.ids.accumulate_tx_source, r.ids.destination_tx]).toEqual(['failed', 'failed', other, 'signed', null]);
+    expect(JSON.stringify(r.gaps)).toContain(a.tx);
+    for (const tx of [{ status: 'executed' }, { status: 'completed' }, { status: 'executed', completed_at: '2026-12-01T01:00:00Z' }]) {
+      const g = await gateway({ ...tx, accum_tx_hash: a.tx, legs: [stated(a)] }, NOT_YET);
+      const none = await buildReceipt(g.client, ID, { registry: null, signedTransaction: other });
+      expect([none.verdict, none.ids.accumulate_tx_hash, none.headline.includes(a.tx) && none.headline.includes(other)]).toEqual(['failed', other, true]);
+    }
+    // Before it ran, the difference is told and the hash that was signed is kept.
+    const early = assembleReceipt({ intentId: ID, transaction: { intent_id: ID, identity_id: 'i1', execution_mode: 'kernel', status: 'submitted', accum_tx_hash: a.tx, created_at: 'x' } as never, signedTransaction: other });
+    expect([early.verdict, codes(early), early.ids.accumulate_tx_hash]).toEqual(['pending', ['INTENT_NOT_TERMINAL', 'PAYMENT_NOT_TIED'], other]);
+  });
+  it('evidence of the transaction that was signed holds, whatever else the gateway names', async () => {
+    const { client, a } = await world({ accum_tx_hash: 'ab'.repeat(32) });
+    const r = await buildReceipt(client, ID, { ...OPTS, signedTransaction: a.tx });
+    expect([r.verdict, r.ids.accumulate_tx_hash, r.ids.destination_tx]).toEqual(['verified', a.tx, a.ran.transaction]);
+  });
+  it('fails when the gateway names another transaction than in the receipt that was saved', async () => {
+    const { client, a } = await world();
+    const saved = { ...(await buildReceipt(client, ID, { ...OPTS })) };
+    const other = { ...saved, ids: { ...saved.ids, accumulate_tx: 'cd'.repeat(32), accumulate_tx_hash: 'cd'.repeat(32) } };
+    expect((await buildReceipt(client, ID, { ...OPTS, previous: other })).verdict).toBe('failed');
+    // One saved while nothing was signed yet was only prepared: the gateway may have prepared it again.
+    const prepared = { ...other, status: { ...other.status, gateway_status: 'signing_required' } };
+    const r = await buildReceipt(client, ID, { ...OPTS, previous: prepared });
+    expect([r.verdict, r.ids.accumulate_tx_hash]).toEqual(['partial', a.tx]);
+  });
+  it('is tied by the order when the account, the chain, the recipient, the asset and the amount are the same', async () => {
+    const { client, a } = await world();
+    for (const who of [{ from: a.kernel }, { from: a.kernel.toUpperCase().replace('0X', '0x') }, { adi_url: ACC }]) {
+      const r = await buildReceipt(client, ID, { ...OPTS, request: { ...paid, ...who } });
+      expect([r.proof.verdict, r.proof.tied_by, codes(r)]).toEqual(['verified', 'request', ['EFFECT_UNCHECKED']]);
+    }
+  });
+  it.each([
+    ['the account', { from: `0x${'99'.repeat(20)}` }, /the account/],
+    ['the identity', { adi_url: 'acc://harbor.acme' }, /the account/],
+    ['an identity whose name only begins the same', { adi_url: 'acc://zklc-kt-79009d.acm' }, /the account/],
+    ['the chain', { chain: 'arbitrum-sepolia', chain_id: 421614 }, /arbitrum-sepolia/],
+    ['the recipient', { to: `0x${'23'.repeat(20)}` }, /0x2323/],
+    ['the amount', { amount: '0.001' }, /1000000000000000/],
+  ])('fails for an order that differs in %s', async (_n, more, words) => {
+    const { client, a } = await world();
+    for (const signedTransaction of [undefined, a.tx]) {
+      const r = await buildReceipt(client, ID, { ...OPTS, signedTransaction, request: { ...paid, adi_url: ACC, ...more } });
+      expect([r.verdict, r.proof.verdict, r.proof.legs![0]!.verdict, r.ids.destination_tx]).toEqual(['failed', 'failed', 'failed', null]);
+      expect(r.headline).toMatch(words);
+    }
+  });
+  it('a payer, an asset or a call that is not on record is not tied', async () => {
+    const { client } = await world();
+    for (const request of [paid, { ...paid, adi_url: ACC, asset: 'USDC' }, { ...call, adi_url: ACC, contract_call: { target: paid.to, function_signature: 'x()', value_wei: '1' } }]) {
+      const r = await buildReceipt(client, ID, { ...OPTS, request });
+      expect([r.verdict, r.proof.tied_by, codes(r).includes('PAYMENT_NOT_TIED')]).toEqual(['partial', null, true]);
+    }
+    const r = await buildReceipt(client, ID, { ...OPTS, request: { ...call, adi_url: ACC, contract_call: { target: `0x${'23'.repeat(20)}`, function_signature: 'x()', value_wei: '1' } } });
+    expect(r.verdict).toBe('failed');
+  });
+  it('an order that is only a part of the payment is not tied by it', async () => {
+    const a = await about('executed-7c69d584');
+    const g = await gateway({ status: 'completed', accum_tx_hash: a.tx, legs: [stated(a)] }, [200, { intent_id: ID, legs: [], evm_legs: [listed(a)] }], [a.file]);
+    const doc = JSON.parse(a.file.toString());
+    const { target, value } = firstCall(doc);
+    const amount = `${value / 10n ** 18n}.${String(value % 10n ** 18n).padStart(18, '0')}`;
+    const r = await buildReceipt(g.client, ID, { registry: null, evidence: known('executed-7c69d584'), request: { ...paid, from: a.kernel, to: target, amount } });
+    expect([r.verdict, r.proof.tied_by, r.gaps.find((x) => x.code === 'PAYMENT_NOT_TIED')?.text]).toEqual(['partial', null, expect.stringMatching(/more than/)]);
+  });
+  it('that a payment did NOT run is not said of yours while nothing ties it to your order', async () => {
+    const { client } = await world({}, 'not-executed-window-cfdc0555');
+    const r = await buildReceipt(client, ID, { registry: null, evidence: known('not-executed-window-cfdc0555') });
+    expect([r.verdict, codes(r)]).toEqual(['partial', ['PAYMENT_NOT_TIED', 'LEG_NOT_EXECUTED']]);
+    expect(r.headline).toMatch(/nothing here ties it to your order/);
+  });
+  it('refuses a hash that is none, and one that the saved receipt contradicts, before it asks anybody', async () => {
+    const { client, a, asked } = await world();
+    await expect(buildReceipt(client, ID, { ...OPTS, signedTransaction: 'abc' })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    const mine = await buildReceipt(client, ID, { ...OPTS, signedTransaction: a.tx });
+    asked.length = 0;
+    await expect(buildReceipt(client, ID, { ...OPTS, previous: mine, signedTransaction: 'ab'.repeat(32) })).rejects.toMatchObject({ code: 'CONFLICTING_OPTIONS' });
+    expect(asked).toEqual([]);
   });
 });

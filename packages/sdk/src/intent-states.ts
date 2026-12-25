@@ -83,6 +83,19 @@ export interface IntentReading {
 export const kernelClosed = (tx: IntentReading): boolean => tx.execution_mode === 'kernel' && tx.status === 'executed' && Boolean(tx.completed_at);
 
 /**
+ * The legs of a payment from a kernel account that ran without all that was declared of them: an event or a storage slot is not there (`not_there`), or it cannot be shown
+ * (`not_shown`). By the gateway's word. Empty for any other intent.
+ */
+export function kernelEffectsOpen(tx: IntentReading | null | undefined): { leg_index: number; state: 'not_there' | 'not_shown' }[] {
+  if (tx?.execution_mode !== 'kernel' || !Array.isArray(tx.legs)) return [];
+  return (tx.legs as { leg_index?: unknown; effects?: unknown; expected_state?: unknown }[]).flatMap((l) => {
+    const slot = Array.isArray(l.expected_state) && l.expected_state.some((s: { result?: unknown } | null) => s?.result === 'not_met');
+    const state = l.effects === 'unmet' || slot ? 'not_there' as const : l.effects === 'unprovable' ? 'not_shown' as const : null;
+    return state ? [{ leg_index: Number(l.leg_index), state }] : [];
+  });
+}
+
+/**
  * How a payment from a kernel account ended, and whether its evidence is there yet, in a sentence or two. null for any other intent, and while it has not ended.
  * It is what the gateway says, and nothing was checked: `verifyPaymentEvidence` checks.
  */
@@ -101,7 +114,8 @@ export function describeKernelEnd(tx: IntentReading | null | undefined): string 
     : shown.length === 0 ? 'Its evidence is not there yet.'
       : missing.length === 0 ? 'Its evidence is there.'
         : `Its evidence is there for ${named(shown)}, and not yet for ${named(missing)}.`;
-  return `${end}${closed} ${evidence}`;
+  const effects = kernelEffectsOpen(tx).map((l) => ` But leg ${l.leg_index} ran, and what was declared of it ${l.state === 'not_there' ? 'is NOT there: an event is missing or a storage slot holds another value' : 'cannot be shown'}.`).join('');
+  return `${end}${effects}${closed} ${evidence}`;
 }
 
 /** What happened to the action itself, which is what a caller usually wants to branch on. */
