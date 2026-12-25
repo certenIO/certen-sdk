@@ -12,6 +12,7 @@ import {
   parseKernelIntentStatement, parseKernelLegReasons, reviewKernelIntent, summarizeKernelLegs, writeKernelIntent, kernelKeccak,
   kernelEvmReaderFromRpc, type KernelEvmReader, type KernelIntent, type KernelReleaseList, type KernelReviewFinding,
 } from '../src/index.js';
+import { toNobody } from './helpers/kernel-pending.js';
 
 const NOW = 1_800_000_000;
 const PRINCIPAL = 'acc://harbor.acme/intents';
@@ -123,6 +124,13 @@ describe('buildKernelIntent', () => {
     await expect(pay({ legs: [{ chainId: SEPOLIA, kernel: K1, ops: Array.from({ length: 5 }, () => ({ kind: 2, addr: VERIFIER_V })) }] })).rejects.toMatchObject({ code: 'KERNEL_BUILD_INVALID' });
     await expect(pay({ legs: [{ chainId: SEPOLIA, kernel: K1, calls: [{ target: K1, data: '0x12345678' }] }] })).rejects.toMatchObject({ code: 'KERNEL_BUILD_INVALID', details: { rule: 'self_call' } });
   });
+  it('refuses a call to the zero address: the kernel lets it through, and the coin is gone', async () => {
+    const zero = '0x' + '00'.repeat(20);
+    for (const call of [{ target: zero, value: 1n }, { target: zero, data: '0x12345678' }]) {
+      await expect(pay({ legs: [{ chainId: SEPOLIA, kernel: K1, calls: [{ target: RECIPIENT, value: 1n }, call] }] })).rejects
+        .toMatchObject({ code: 'KERNEL_BUILD_INVALID', message: expect.stringContaining('legs[0].calls[1].target must not be the zero address'), details: { rule: 'zero_target' } });
+    }
+  });
   it('a self-call approveHash gets minGas 0 and checkReturn false', async () => {
     const data = '0x' + Buffer.from(kernelKeccak(new TextEncoder().encode('approveHash(bytes32,address,uint64)')).slice(2, 10), 'hex').toString('hex') + '00'.repeat(96);
     const intent = await pay({ legs: [{ chainId: SEPOLIA, kernel: K1, calls: [{ target: K1, data }] }] });
@@ -138,6 +146,12 @@ describe('buildKernelIntent', () => {
 });
 
 describe('reviewKernelIntent: every rule fires, and does not fire', () => {
+  it('a payment to the zero address from elsewhere is read whole, and refused by name', async () => {
+    const read = decodeKernelIntent({ account: PRINCIPAL, items: toNobody((await pay()).items, RECIPIENT) });
+    expect(read.legs[0]!.calls).toMatchObject([{ target: '0x' + '00'.repeat(20), value: 10n ** 15n }]);
+    expect(reviewKernelIntent(read, { now: NOW, release }).filter((f) => f.level === 'refuse')).toEqual([{ rule: 'zero_target', level: 'refuse', leg: 0, call: 0, message: expect.stringMatching(/zero address.*1000000000000000 wei.*nobody/) }]);
+  });
+
   it('a plain payment with a release list and room in the window: no finding', async () => {
     expect(reviewKernelIntent(await pay(), { now: NOW, release })).toEqual([]);
   });

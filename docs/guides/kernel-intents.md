@@ -89,6 +89,7 @@ The encoder writes the bytes of the validators' Go code and refuses what that co
 | `account_busy` | another write to the same data account is open, or its authorities are being changed (the validators refuse a write that shares its block with another, or whose account's authorities change before they read it) | warn |
 | `moment_sensitive` | an ERC-20/721 approval, or a swap with no minimum output (`KERNEL_MOMENT_SENSITIVE` lists the selectors) | warn |
 | `control_authorities_equal` | the control account's authorities equal the principal's | warn |
+| `zero_target` | a call to the zero address: the kernel lets it through, and the coin is lost (the builder refuses it, `KERNEL_BUILD_INVALID`) | refuse |
 | `kernel_no_code` | the kernel is known to hold no code | warn |
 | `shielded_amount` | a shielded payment on Midnight of more than 2^64 - 1 | refuse |
 | `window` | less than 1 h of the window left / at or after `notAfter` | warn / refuse |

@@ -15,6 +15,7 @@
  *   authority change before they read it | warn |
  * | `moment_sensitive` | a call whose effect depends on the moment and carries no bound of its own (selector list below) | warn |
  * | `control_authorities_equal` | the control account's authorities equal the principal's | warn |
+ * | `zero_target` | a call to the zero address, which the builder never writes: nobody holds it | refuse |
  * | `kernel_no_code` | a leg's kernel has no code on its chain (the builder refuses such a leg; review shows it) | warn |
  * | `window` | less than 1 h of a leg's window left: warn; after notAfter: refuse | warn / refuse |
  * | `header_forbidden` | header fields D-2 forbids | refuse |
@@ -43,7 +44,7 @@ import { CertenError } from '../errors.js';
 export type KernelReviewRule =
   | 'control_change' | 'verifier_not_released' | 'helper_not_released' | 'release_list_missing' | 'call_defaults' | 'control_pending' | 'moment_sensitive'
   | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules' | 'account_busy' | 'own_authority' | 'shielded_amount'
-  | 'leg_order';
+  | 'leg_order' | 'zero_target';
 
 export interface KernelReviewFinding {
   rule: KernelReviewRule;
@@ -342,6 +343,9 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
     if (leg.kind === KERNEL_KIND_EXECUTE) {
       for (const [k, call] of (leg.calls ?? []).entries()) {
         const c = call as KernelIntentCall;
+        if (c.target === '0x' + '00'.repeat(20)) {
+          out.push({ rule: 'zero_target', level: 'refuse', leg: i, call: k, message: `call ${k} goes to the zero address with ${c.value} wei: the kernel lets it through, nobody holds that address, and what is sent there is lost` });
+        }
         if (c.target !== leg.kernel) {
           const loose: string[] = [];
           if (c.minGas === 0n && !c.explicit?.minGas) loose.push('minGas 0');

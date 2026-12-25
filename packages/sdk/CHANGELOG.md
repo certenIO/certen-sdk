@@ -14,6 +14,7 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
 - A helper that the release list does not name (`helpers`) is refused like an unknown verifier (`helper_not_released`), for the first signer too.
 
 ### Changed
+- A kernel payment or call to the zero address is refused: by the builder (`KERNEL_BUILD_INVALID`), and as the finding `zero_target` in an entry from elsewhere, which can still be read and voted down.
 - `writeKernelIntent` takes `beforeSign`: asked before the gateway hears of the intent, with a CONTROL's changes in plain words (`describeKernelControl`). After the yes
   the review runs again. Its signer may be asynchronous, and the result has the gateway's `status`. `openKernelIntent` prepares and checks one without signing.
 - The receipt of a payment from a kernel account is built from its evidence, checked here leg by leg: `Receipt.proof.legs` has the verdict, the outcome, the target transaction and the

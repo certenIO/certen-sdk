@@ -51,6 +51,15 @@ export const votes = { approve: 'accept', reject: 'reject', abstain: 'abstain' }
 export const cosignData = (tx: { transaction: any }, vote: keyof typeof votes, page = SECOND.page, publicKey = SECOND.publicKey) =>
   honestCosign({ transaction: tx.transaction, txid: '' }, { publicKey, signer: page, vote: votes[vote] }).body.signing_data;
 
+/** The items of a payment to `payee` as another builder would write them when nobody is paid: the zero address, and an index that names the payload. */
+export function toNobody(items: string[], payee = PAYEE): string[] {
+  const [index, item] = items.map((i) => i.toLowerCase().replace(/^0x/, '')) as [string, string];
+  const hash = (hex: string) => String(kernelKeccak(Buffer.from(hex, 'hex'))).replace(/^0x/, '');
+  const burnt = item.replace(payee.slice(2), '00'.repeat(20));
+  if (burnt === item || !index.includes(hash(item))) throw new Error('fixture: not a payment to this payee');
+  return [index.replace(hash(item), hash(burnt)), burnt];
+}
+
 /** The same transaction with one byte of an item changed: its index then names another payload, and nobody can read it. */
 export function broken(tx: Pending): Pending {
   const data = [...tx.transaction.body.entry.data];

@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { CertenClient, KERNEL_MIDNIGHT_ATTESTATION, cancelByRejectVote, checkCosigning, ed25519Signer, inspectSigningData, type ControlVoteOptions } from '../src/index.js';
 import { honestCosign } from './helpers/honest-gateway.js';
 import { ADI, KERNEL } from './helpers/honest-kernel.js';
-import { ACCOUNT, CODE, CONTROL, MIDNIGHT, PAYEE, SECOND, VERIFIER, broken, control, cosignData, midnight, now, payment, pending, votes, type Pending } from './helpers/kernel-pending.js';
+import { ACCOUNT, CODE, CONTROL, MIDNIGHT, PAYEE, SECOND, VERIFIER, broken, control, cosignData, midnight, now, payment, pending, toNobody, votes, type Pending } from './helpers/kernel-pending.js';
 
 /** A payment or a control change of a kernel account that waits for a second signature: read from its own bytes, said in words, voted on. */
 type Vote = keyof typeof votes;
@@ -123,6 +123,12 @@ describe('a second signature on a kernel payment', () => {
     for (const odd of [`0xa9059cbb${'01'.padEnd(24, '0')}${PAYEE.slice(2)}${w(5n)}`, `0xa9059cbb${w(PAYEE)}${w(5n)}00`, `0xdeadbeef${w(PAYEE)}`]) {
       expect(await said(odd)).toContain(`what this call does is not known here; all of its bytes: ${odd}`);
     }
+  });
+
+  it('a payment to the zero address gets no yes; it is still said in words, and can be turned down', async () => {
+    const tx = pending(ACCOUNT, toNobody((await payment()).transaction.body.entry.data));
+    expect(await refusal(vote(tx, 'approve'))).toMatch(/^SIGNING_DATA_MISMATCH certen: refusing to sign: .*zero address.*Nothing was signed/);
+    for (const v of ['reject', 'abstain'] as const) expect((await vote(tx, v)).text.join('\n')).toMatch(/plain transfer to 0x0{40}, value 1000 wei[^]*  note .*zero address/);
   });
 
   it('what the first signer would not have asked for is said', async () => {
