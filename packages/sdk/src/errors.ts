@@ -87,7 +87,7 @@ export class CertenError extends Error {
     }
     if (this.code === SPEAKS_OF_AN_EARLIER_ONE) {
       return `An earlier signature of this may have been sent${by ? ` (${by})` : ''}. First read the transaction by its hash, or ask for the status by that id. Make a new request only `
-        + 'when that transaction was never signed, or is not on Accumulate and its window (expires_at) has passed: before that, a new one can run beside it.';
+        + 'when that transaction was never signed, or is not on Accumulate and its window (expires_at), when it has one, has passed: before that, a new one can run beside it.';
     }
     if (!this.outcomeUnknown) return undefined;
     if (this.again) return `This may have been sent${by ? ` (${by})` : ''}. ${this.again}`;
