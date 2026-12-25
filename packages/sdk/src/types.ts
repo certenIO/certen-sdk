@@ -514,6 +514,8 @@ export interface ControlVoids {
   approvals?: { voided: 'all'; listed: false };
   message: string;
 }
+/** The gateway could not read what the waiting transaction writes, and has no record of it. This is not an empty list. */
+export interface ControlVoidsUnread { listed: false; message: string }
 
 /** Signing data from `POST /v1/sign` — co-signing something that already exists. */
 export interface SignRequestSigningData {
@@ -523,6 +525,8 @@ export interface SignRequestSigningData {
   signer_url?: string;
   signer_version?: number;
   timestamp?: number;
+  /** Only for a change of who controls a kernel account: what it voids, as the gateway knows it. `checkCosigning` says it in the text of its summary. */
+  control_voids?: ControlVoids | ControlVoidsUnread;
 }
 
 /** Response to `POST /v1/transaction` — the intent was opened, not executed. */
@@ -613,7 +617,7 @@ export interface TransactionResponse {
   /** Kernel payment: why a leg did not run. */
   kernel_reason?: string | null;
   /** Kernel payment: each leg with its outcome, as CERTEN recorded it. The outcome is the one that holds now; `corrections` is there when another one was told before. */
-  legs?: Array<Record<string, unknown> & { corrections?: KernelLegCorrection[]; /** Who approved the payment, as the gateway says it. Absent: nothing is stated. */ approvers?: StatedApprovers; /** The storage slots of `expectedState`, as the gateway says it. An empty list or none at all: no slot was declared. */ expected_state?: StatedSlot[] | null }>;
+  legs?: Array<Record<string, unknown> & { corrections?: KernelLegCorrection[]; /** Who approved the payment, as the gateway says it. Absent: nothing is stated. */ approvers?: StatedApprovers; /** The storage slots of `expectedState`, as the gateway says it. An empty list: no slot was declared. Absent: the slots were not looked at yet, or the gateway is older. */ expected_state?: StatedSlot[] | null }>;
   /** Kernel payment: the address of its evidence files, or null while there are none. `loadPaymentEvidence` reads them. Absent from an older gateway. */
   evidence_url?: string | null;
   /** What the validators recorded for this intent. Null until first observed. */
@@ -829,6 +833,8 @@ export interface SignResponse {
   signature_count?: number;
   signing_mode?: 'external' | 'provider';
   signing_data?: SignRequestSigningData;
+  /** In provider mode, where there is no signing data: what the signed change of control voids. */
+  control_voids?: ControlVoids | ControlVoidsUnread;
   submit_url?: string;
   expires_at?: string;
 }

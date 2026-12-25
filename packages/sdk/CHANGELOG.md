@@ -16,7 +16,8 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
 ### Changed
 - Types for what the gateway adds: `kernel.new_accounts` and the contracts' `status` in the chain registry, `control_voids` in the signing data and in the answer to a signature, and the
   kernel account rule `chains_not_provable`.
-- `writeKernelIntent({ beforeVoids })` asks with what a change of control voids, before the key signs; `describeControlVoids(intent, control_voids)` has the words.
+- `writeKernelIntent({ beforeVoids })` asks with what a change of control voids, before the key signs; `describeControlVoids(intent, control_voids)` has the words. `checkCosigning` says the same
+  to everybody who adds a signature.
 - `execute.wait()` ends when the gateway has closed a payment from a kernel account at `executed` (no record on Accumulate will come); before, it ran to its limit. `intentOutcome(tx)` is then
   `terminal`, and has `partial: true` when only a part of the payment ran. `describeKernelEnd(tx)` says how it ended and whether its evidence is there yet. All reason codes of the gateway are described.
 - `verifyPaymentEvidence(src, { expectedState })` answers for storage slots in `legs[].expected_state`, as `verifyEvidenceFile` does for one file.

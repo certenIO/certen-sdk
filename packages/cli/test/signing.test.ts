@@ -281,6 +281,7 @@ describe('pending sign --sign-with', () => {
     const known = await vote(tx, ['--accept-unlisted-verifiers']);
     expect(known).toMatchObject({ code: 0, signed: 1 });
     expect(known.said).toContain(`WARNING: ${VERIFIER}`);
+    expect(known.said).toContain('that was signed before and has not run is void');
     const page = 'acc://panel.acme/book/1';
     const two = { hash_to_sign: cosignData(pay, 'approve', page, publicKey).data_for_signature, data_for_signature: cosignData(tx, 'approve', page, publicKey).data_for_signature };
     expect(await vote(pay, [], two)).toMatchObject({ code: 1, signed: 0, error: { code: 'SIGNING_DATA_MISMATCH' } });

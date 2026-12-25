@@ -18,7 +18,7 @@ import { KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_OP_ADD, KERNEL_OP_SET_
 import { hexToBytes as hexBytes } from './bytes.js';
 import { checkKernelSigningData, matchKernelPayment, readKernelEntry, type KernelPaymentChain } from './kernel/signing.js';
 import { describeKernelOrder, kernelOrderOf, type KernelLegOrder } from './kernel/order.js';
-import { describeKernelCall, describeKernelMidnightOps, describeKernelOps, reviewKernelIntent, type KernelReleaseList, type KernelReviewFinding } from './kernel/review.js';
+import { describeKernelCall, describeKernelMidnightOps, describeKernelOps, describeControlVoids, reviewKernelIntent, type KernelReleaseList, type KernelReviewFinding } from './kernel/review.js';
 import { KERNEL_DEFAULT_MIN_GAS, type KernelIntent, type KernelIntentLeg } from './kernel/build.js';
 import { KERNEL_MIDNIGHT_ATTESTATION, type KernelMidnightPayment } from './kernel/midnight.js';
 import type { Expectation, ExpectedLeg, ExpectedOperation, SigningSummary } from '@certen.io/proof-verify';
@@ -424,7 +424,7 @@ function describeMidnightPayment(leg: KernelIntentLeg, account: string, p: Kerne
 }
 
 
-function describeKernelEntry(s: SigningSummary, intent: KernelIntent, c: { what: string; intentId?: string; intent?: Record<string, unknown>; notes?: string[]; warning?: string }): SigningSummary {
+function describeKernelEntry(s: SigningSummary, intent: KernelIntent, c: { what: string; intentId?: string; intent?: Record<string, unknown>; notes?: string[]; warning?: string; voids?: string[] }): SigningSummary {
   const last = intent.legs.reduce((m, l) => (l.notAfter > m ? l.notAfter : m), 0n);
   const text = [`You are about to sign: ${c.what}${c.intentId ? ` (intent ${c.intentId})` : ''}`, ...(c.warning ? [c.warning] : []), ...s.text.filter((l) => /^  (written to|signed as) /.test(l))];
   const legs = intent.legs.flatMap((leg) => {
@@ -459,7 +459,7 @@ function describeKernelEntry(s: SigningSummary, intent: KernelIntent, c: { what:
   else if (intent.legs.length > 1) text.push('  each chain runs its part on its own: one may run and another not');
   const asked = ((c.intent?.legs ?? []) as Array<{ contractCall?: { expectedEvents?: unknown[] } }>).some((l) => l?.contractCall?.expectedEvents?.length);
   if (asked) text.push('  the events you expect are not part of what is signed; they are looked at after it has run');
-  text.push(...(c.notes ?? []).map((n) => `  note              ${n}`), `  signing hash      ${s.hashes.toSign}`);
+  text.push(...(c.voids ?? []).map((l) => `  ${l}`), ...(c.notes ?? []).map((n) => `  note              ${n}`), `  signing hash      ${s.hashes.toSign}`);
   const control = intent.legs.filter((l) => l.kind === KERNEL_KIND_CONTROL);
   return {
     ...s, kind: control.length ? 'kernel control change' : 'kernel payment', ...(c.intentId ? { intentId: c.intentId } : {}), expiresAt: isDate(last) ? moment(last) : undefined, legs,
@@ -523,7 +523,9 @@ async function checkKernelEntry(signingData: unknown, check: (v: Verifier) => Si
     ? `  WARNING: ${added.join(' and ')} will be able to move everything this account holds, and was NOT checked against a published list. If you do not know it, vote no.`
     : '  WARNING: this changes who controls the account, and was NOT checked against a published list. If you did not expect it, vote no.';
   try {
-    return describeKernelEntry(s, intent, { what: said(what), notes, ...(warning ? { warning } : {}) });
+    // Which payments a change of control voids is the gateway's word, and is said as that. It decides nothing here.
+    const { lines: voids } = describeControlVoids(intent, (signingData as { control_voids?: unknown }).control_voids);
+    return describeKernelEntry(s, intent, { what: said(what), notes, voids, ...(warning ? { warning } : {}) });
   } catch (e) {
     // Whatever cannot be put in words must not keep anybody from turning it down.
     if (yes) throw e;

@@ -149,6 +149,19 @@ describe('a second signature on other entries of a kernel account', () => {
     expect((await vote(await control(), 'reject')).text.join('\n')).toContain(`add verifier ${VERIFIER}`);
   });
 
+  it('a control change says what it voids: the payments as the gateway lists them, and never an empty list for one that it could not read', async () => {
+    const tx = await control(), open = '0a'.repeat(32);
+    const said = async (control_voids: unknown, v: Vote = 'approve', of: Pending = tx) => (await checkCosigning({ ...cosignData(of, v, SECOND.page), ...(control_voids ? { control_voids } : {}) },
+      { transactionHash: of.txid, signerPublicKey: SECOND.publicKey, signerKeyPage: SECOND.page, vote: v, ...KNOWN })).text.join('\n');
+    const voids = { as_of: 'x', chain_id: 84532, kernel: KERNEL, payments: [{ tx_hash: open }], message: 'm' };
+    for (const v of ['approve', 'reject'] as const) expect(await said(voids, v)).toContain(`CERTEN knows of 1 that has not run, and there can be more:\n    ${open}\n`);
+    expect(await said({ ...voids, payments: [] })).toContain('CERTEN knows of no payment of this account');
+    for (const none of [undefined, { listed: false, message: 'm' }]) {
+      expect(await said(none)).toMatch(/every payment of 0x[0-9a-f]{40} that was signed before and has not run is void, and so is every digest[^]*did not say which payments/i);
+    }
+    expect(await said(voids, 'approve', await payment())).not.toMatch(/void|knows of/);
+  });
+
   it('a yes to a control change needs the published list or the word of the signer; a no needs neither', async () => {
     const tx = await control(), listed = (address: string, codeHash = CODE) => ({ release: { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address, codeHash, name: 'V1' }] } } } });
     const yes = (more?: ControlVoteOptions) => vote(tx, 'approve', undefined, undefined, more);

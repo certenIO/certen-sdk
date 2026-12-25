@@ -78,7 +78,8 @@ describe('the browser entry, statically', () => {
     const full = readFileSync(join(SRC, 'index.ts'), 'utf8');
     expect(full).toMatch(/export \* from '\.\/browser\.js'/);
     const nodeOnly = [...full.matchAll(/export (?:type )?\{([^}]+)\} from '\.\/(?:shared-proof|agent)\.js'/g)].flatMap((m) => m[1].split(',').map((s) => s.trim()));
-    expect(nodeOnly.sort()).toEqual(['AgentSigner', 'CertenAgent', 'CertenAgentState', 'ProvisionParams', 'decodeSharedBundle', 'ed25519Signer', 'fetchSharedProof']);
+    expect(nodeOnly.sort()).toEqual([
+      'AgentIntent', 'AgentKernelAccount', 'AgentKernelSetup', 'AgentOptions', 'AgentSigner', 'AuthorityChange', 'CertenAgent', 'CertenAgentState', 'ProvisionParams', 'decodeSharedBundle', 'ed25519Signer', 'fetchSharedProof']);
   });
 });
 
