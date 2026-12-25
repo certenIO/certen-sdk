@@ -2,6 +2,7 @@
  * One step of a kernel account's set-up: opened through the gateway's governance route, rebuilt and matched to what was asked for, signed by as many
  * keys as its book needs, by a second book where Accumulate asks for one, and then looked for on Accumulate.
  */
+import { governanceSent, type Left } from '../send-state.js';
 import type { CertenClient } from '../client.js';
 import { CertenError } from '../errors.js';
 import { CertenSigningDataError, checkGovernanceSigning, SIGNING_DATA_MISMATCH, type ExpectedOperation } from '../signing-check.js';
@@ -20,7 +21,11 @@ export interface Run {
   step: (text: string) => void;
   /** Says what waits on Accumulate already, so that a step that was made before is signed and not made again. Without it every step is made. */
   node?: AccumulateNode;
+  /** Noted for every signature that was sent (send-state.ts). */
+  left: Left;
 }
+/** What a set-up that stopped after a signature says. */
+export const GOES_ON = 'The same call looks at what is on Accumulate first and goes on from there: make it again, and do not make its steps yourself.';
 export interface Step {
   /** Sent to the gateway, and what the transaction it returns must be. */
   operations: Record<string, unknown>[];
@@ -162,8 +167,12 @@ export async function act(r: Run, s: Step): Promise<Signed> {
     onlyOurHeader(made.signing_data);
     const sent = await r.client.governance.submitSignature(made.governance_op_id, { signature: await first.sign(seen.hashes.toSign), publicKey: first.publicKey });
     tx = sent.tx_hash ?? seen.hashes.transaction;
+    r.left(governanceSent(made.governance_op_id, tx));
     await more(r, s, seen.hashes.transaction, context, [...s.by.signers.slice(1).map((k) => [s.by.page, k] as const), ...second(s)]);
-  } else if (second(s).length > 0) await more(r, s, hashIn(tx), context, second(s));
+  } else {
+    r.left(governanceSent(made.governance_op_id, tx));
+    if (second(s).length > 0) await more(r, s, hashIn(tx), context, second(s));
+  }
   return { ...(tx ? { tx } : {}), signedBy: byGateway ? 'provider' : 'principal' };
 }
 
@@ -209,6 +218,7 @@ async function more(r: Run, s: Step, hash: string | undefined, context: Paramete
         const signature = await key.sign(seen.hashes.toSign);
         given = true;
         await r.client.sign.submitSignature(open.sign_request_id, { signature, publicKey: key.publicKey });
+        r.left({ request: 'POST /v1/sign', kind: 'sign', id: open.sign_request_id, transaction: hash! });
         break;
       } catch (e) {
         if (!(given ? refused(e) : notYet(e)) || n >= 12 || Date.now() >= r.until) throw e;

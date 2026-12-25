@@ -1,5 +1,3 @@
-import { VENDORED_ERROR_CODES } from './error-codes.js';
-
 /**
  * What the gateway says about sending a write a second time (`x-retry-safety` in `spec/openapi.json`):
  *
@@ -58,16 +56,6 @@ const PATTERNS = Object.entries(WRITE_RETRY_SAFETY).map(([route, safety]) => {
 /** What the transport says when no connection was made, so nothing left this process. Any other failure without an answer may have come after the send. */
 const NEVER_SENT = /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ERR_TLS_|CERT_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_)/;
 export const neverSent = (transportCode: string | undefined): boolean => NEVER_SENT.test(transportCode ?? '');
-
-/**
- * Whether this failure leaves open if the write was done: no answer after it may have left, or an answer that is no refusal and has no code of the
- * gateway's catalogue. A 4xx is a refusal, except 408.
- */
-export function leavesWriteOpen(status: number, gatewayCode: string | undefined, transportCode: string | undefined): boolean {
-  if (status === 0) return !neverSent(transportCode);
-  if (status >= 400 && status < 500 && status !== 408) return false;
-  return gatewayCode === undefined || !VENDORED_ERROR_CODES.includes(gatewayCode);
-}
 
 /** The gateway's word on repeating this POST or PATCH; undefined: unsafe, or not known. */
 export function retrySafetyOf(method: string, url: string): RetrySafety | undefined {

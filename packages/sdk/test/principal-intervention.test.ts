@@ -306,4 +306,23 @@ describe('AGT-F135: the seat record each intervention hands to the named person'
       expect([r.recordedAtSeat, r.seatRecordStatement]).toEqual([false, SEAT_RECORD_STATEMENT]);
     } finally { gw.close(); }
   });
+  it('replaceAgent that stops after its first write: the error names that write, and is not an invitation to start again', async () => {
+    const NEW = 'acc://agent-8.harbor-mfg.acme';
+    let n = 0;
+    // After the first signature the gateway refuses for being asked too often, which by itself may be repeated.
+    const gw = await gateway((e) => n > 0 ? { status: 429, body: { error: 'x', code: 'RATE_LIMIT_EXCEEDED' } } : e.path === '/v1/governance'
+      ? (e.body.operations[0].type === 'create_data_account' ? { status: 409, body: { error: 'exists', code: 'DATA_ACCOUNT_EXISTS' } } : honestGovernance(e.body.operations[0], PRINCIPAL, { publicKey: e.body.signer_public_key, keyPage: e.body.signer_key_page }))
+      : { body: { status: 'completed', tx_hash: H(['d', 'e', 'f'][n++]!) } });
+    try {
+      const e = await replaceAgent(clientFor(gw.url), {
+        principal: PRINCIPAL, page: PAGE, signer: ed25519Signer(), ...WHO,
+        retiredRegistration: { ...registration, status: 'retired' },
+        newRegistration: { ...registration, adi: NEW },
+        newGrant: { ...grant, grantId: 'agent8-vendor-pay', subject: { type: 'agent', adi: NEW } },
+      }).then(() => null, (x: any) => x);
+      expect(e).toMatchObject({ code: 'RATE_LIMIT_EXCEEDED', isRetryable: false, outcomeUnknown: true, sent: [{ kind: 'governance', transaction: H('d') }] });
+      expect(e.guidance).toContain(`transaction ${H('d')}`);
+      expect(signatures(gw.seen)).toHaveLength(1);
+    } finally { gw.close(); }
+  });
 });

@@ -21,6 +21,7 @@
  * `seatRecord.absent`, never a placeholder: the Console refuses a record without `txHash` (intervention_tx_invalid).
  */
 import { CertenError } from './errors.js';
+import { asOneWrite, governanceSent, type Left } from './send-state.js';
 import { checkCosigning, checkGovernanceSigning } from './signing-check.js';
 import { hashGrant } from './core/hashes.js';
 import { issueGrant, registerAgent, type PrincipalSigner, type PrincipalWriteResult } from './principal-entries.js';
@@ -263,7 +264,10 @@ export interface ReplaceResult extends SeatRecordPart { retired: PrincipalWriteR
  * its own Grant is issued (a new grantId: GR-22 keeps a lineage's subject). Each document is judged by the core before anything is signed.
  * `seatRecord`: act replace, subject the retired agent, txHash the retirement's write, replacedBy the new agent ADI.
  */
-export async function replaceAgent(client: CertenClient, a: { principal: string; page: string; signer: PrincipalSigner; retiredRegistration: unknown; newRegistration: unknown; newGrant: unknown; seat: string; reason: string }): Promise<ReplaceResult> {
+export function replaceAgent(client: CertenClient, a: { principal: string; page: string; signer: PrincipalSigner; retiredRegistration: unknown; newRegistration: unknown; newGrant: unknown; seat: string; reason: string }): Promise<ReplaceResult> {
+  return asOneWrite((left) => replaceAgentSteps(client, a, left));
+}
+async function replaceAgentSteps(client: CertenClient, a: { principal: string; page: string; signer: PrincipalSigner; retiredRegistration: unknown; newRegistration: unknown; newGrant: unknown; seat: string; reason: string }, left: Left): Promise<ReplaceResult> {
   const who = act(a);
   if (!isObj(a.retiredRegistration) || a.retiredRegistration.status !== 'retired') refuse('the old agent\'s registration must be its next version with status retired');
   if (!isObj(a.newRegistration) || !isObj(a.newGrant)) refuse('the new registration and the new Grant are required');
@@ -275,7 +279,9 @@ export async function replaceAgent(client: CertenClient, a: { principal: string;
   if (replacedBy === subject) refuse('the new agent must be another ADI than the retired one');
   if (!isObj(ng.subject) || ng.subject.adi !== nr.adi) refuse('the new Grant must name the new agent as its subject');
   const retired = await registerAgent(client, { principal: a.principal, page: a.page, registration: old, signer: a.signer });
+  left(governanceSent(retired.writeOperationId, retired.writeTx));
   const registered = await registerAgent(client, { principal: a.principal, page: a.page, registration: nr, signer: a.signer });
+  left(governanceSent(registered.writeOperationId, registered.writeTx));
   const grant = await issueGrant(client, { principal: a.principal, page: a.page, grant: ng, signer: a.signer });
   const part = seatPart({ act: 'replace', subject, ...who }, [['txHash', txOf('txHash', retired.writeTx, retired.writeSignedBy, `the retirement write (operation ${retired.writeOperationId})`)]], { replacedBy });
   return { retired, registered, grant, ...who, exposureWindow: EXPOSURE_WINDOW_STATEMENT, ...part };

@@ -80,6 +80,31 @@ describe('the plan before the first signature', () => {
       expect((await kernelSetupPlan(client, base, 'accounts')).steps).toEqual([]);
     }
   });
+  it('a request that fails after a signature went out: what was sent is named, and the same call goes on', async () => {
+    const steps: string[] = [];
+    await start();
+    await setupKernelAccounts(client, { ...base, beforeSign: () => true, onStep: (t) => { steps.push(t); } });
+    expect(steps.length).toBeGreaterThan(2);
+    for (let at = 1; at < steps.length; at++) {
+      world.stop(); await start();
+      let n = 0;
+      const e = await setupKernelAccounts(client, { ...base, beforeSign: () => true, onStep: () => { if (++n === at) world.stop(); } }).then(() => { throw new Error('it did not fail'); }, (x: any) => x);
+      expect(e.isRetryable, `after step ${at}: ${e.code}`).toBe(false);
+      expect(e.sent.length).toBeGreaterThan(0);
+      for (const w of e.sent) expect(w.transaction).toMatch(/^[0-9a-f]{64}$/);
+      if (e.outcomeUnknown) expect(e.guidance).toMatch(/^This may have been sent \(.*transaction [0-9a-f]{64}\)\. The same call looks at what is on Accumulate first and goes on from there/);
+      await start();
+    }
+    // The last signature of the last step: the ones before it on the same transaction are named too.
+    world.stop(); await start();
+    await setupKernelAccounts(client, { ...base, beforeSign: () => true });
+    const all = world.signatures;
+    world.stop(); await start();
+    world.unsure = { at: all, status: 502, code: 'BAD_GATEWAY' };
+    const last = await setupKernelAccounts(client, { ...base, beforeSign: () => true }).then(() => null, (x: any) => x);
+    expect(last).toMatchObject({ isRetryable: false, outcomeUnknown: true });
+    expect(last.sent.slice(-3).map((w: any) => w.kind)).toEqual(['governance', 'sign', 'sign']);
+  });
   it('a book that changed after it was shown is not signed for', async () => {
     await start(); world.oneBook();
     const swap = () => { world.book(`${ADI}/book`, 1, payer.publicKey, '5a'.repeat(32)); world.accounts[`${ADI}/kernel`].authorities = []; return true; };

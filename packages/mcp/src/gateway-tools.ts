@@ -122,9 +122,6 @@ const GUIDANCE: Record<string, string> = {
   IDEMPOTENCY_KEY_IN_FLIGHT: 'An identical request with this key is still running. Wait, then repeat it with the SAME idempotency_key; never a new one.',
 };
 
-/** Codes that are an answer to "did it happen": no. Everything else that did not come back as an answer is not known to have done nothing. */
-const NOTHING_DONE = new Set(['BALANCE_UNREADABLE', 'DRIP_UNAVAILABLE']);
-
 const OUTCOME_UNKNOWN =
   'The outcome is not known: the request may have been processed. Do not start a new one. Repeat THIS request with the same idempotency_key (the gateway never acts twice for one key), '
   + 'or first read the state: certen_identity_readiness for an identity\'s credits, certen_chain_balance for an account\'s balance.';
@@ -133,9 +130,8 @@ function guidanceFor(error: CertenError): string | undefined {
   const known = GUIDANCE[error.code];
   if (known) return known;
   if (error.code === 'WRITE_NOT_SEEN') return undefined;
-  if (NOTHING_DONE.has(error.code)) return undefined;
-  // A transport failure (no answer at all), a timeout, or a server error: the call may well have been made.
-  return error.code === 'NETWORK_ERROR' || error.status === 408 || error.status >= 500 ? OUTCOME_UNKNOWN : undefined;
+  // Whether it may have been made is the SDK's rule (send-state.ts), and not a matter of the code.
+  return error.outcomeUnknown ? OUTCOME_UNKNOWN : undefined;
 }
 
 /**
@@ -147,7 +143,9 @@ class KeyedCertenError extends CertenError {
   private readonly advice?: string;
 
   constructor(from: CertenError, key: string) {
-    super(from.message, from.status, from.code, { requestId: from.requestId, details: from.details, body: from.body, outcomeUnknown: from.outcomeUnknown });
+    super(from.message, from.status, from.code, { requestId: from.requestId, details: from.details, body: from.body, sent: from.sent,
+      // Where the gateway's own answer says what happened (GUIDANCE), that is not an open question.
+      outcomeUnknown: from.outcomeUnknown && !GUIDANCE[from.code] });
     this.idempotencyKey = key;
     this.advice = guidanceFor(from) ?? from.guidance;
     if (from.stack) this.stack = from.stack;

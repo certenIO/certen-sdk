@@ -1,5 +1,6 @@
 import type { IntentStatusClass } from './intent-states.js';
 import { RETRYABLE_ERROR_CODES, VENDORED_ERROR_CODES } from './error-codes.js';
+import { askFirst, sentInWords, type SentWrite } from './send-state.js';
 
 export interface CertenErrorOptions {
   requestId?: string;
@@ -7,6 +8,7 @@ export interface CertenErrorOptions {
   body?: unknown;
   outcomeUnknown?: boolean;
   idempotencyKey?: string;
+  sent?: readonly SentWrite[];
 }
 
 /**
@@ -29,10 +31,13 @@ export class CertenError extends Error {
    */
   public readonly body?: unknown;
   /**
-   * The request was a write, it may have reached the gateway, and nothing the gateway answered says whether it was done. Sending it again could do it
-   * twice: `guidance` says how to find out.
+   * A signature or a write may have left before this error, and the error does not say what became of it: the request itself was that write, or it was a
+   * later one of the same call. Making it again could do it twice: `guidance` says how to find out, and `sent` by which id. The rule is in `send-state.ts`.
    */
   public readonly outcomeUnknown: boolean;
+  /** The writes that have left, or may have, before this error, in their order. */
+  public readonly sent?: readonly SentWrite[];
+  private again?: string;
   /** With `outcomeUnknown`: the Idempotency-Key that write carried, where the gateway answers a repeat with the same key for the first one. */
   public readonly idempotencyKey?: string;
 
@@ -51,6 +56,14 @@ export class CertenError extends Error {
     this.body = opts.body;
     this.outcomeUnknown = opts.outcomeUnknown ?? false;
     this.idempotencyKey = opts.idempotencyKey;
+    this.sent = opts.sent;
+  }
+
+  /** The call that this error ended had sent these before it. What could be asked for again on its own no longer can: it would make them again. */
+  followsSending(sent: readonly SentWrite[], again?: string): this {
+    if (sent.length === 0 && !this.outcomeUnknown) return this;
+    const all = [...sent, ...(this.sent ?? []).filter((w) => !sent.some((s) => s.request === w.request && s.id === w.id))];
+    return Object.assign(this, { sent: all, outcomeUnknown: this.outcomeUnknown || canSucceedLater(this.status, this.code), again: this.again ?? again });
   }
 
   /**
@@ -66,13 +79,14 @@ export class CertenError extends Error {
 
   /** What to do instead of sending the request again, when that is not obvious. */
   get guidance(): string | undefined {
+    const by = sentInWords(this.sent ?? []);
     if (this.code === 'WRITE_NOT_SEEN') {
-      return 'Sign the same request again, by the same id: its transaction and hash stay the same, so it cannot run twice. Never create a new request for it: that '
+      return `Sign the same request again, by the same id${by ? ` (${by})` : ''}: its transaction and hash stay the same, so it cannot run twice. Never create a new request for it: that `
         + 'is another transaction, and could be a second payment. The status, by that id or by the transaction\'s hash, says how far it is.';
     }
     if (!this.outcomeUnknown) return undefined;
-    return 'Nobody said whether this write was done, so do not send it as a new request. Ask for its status first, by its id or by the transaction\'s hash'
-      + `${this.idempotencyKey ? `, or send exactly the same request with the same Idempotency-Key (${this.idempotencyKey}): the gateway then answers for the first one` : ', or in the list of what it makes'}.`;
+    if (this.again) return `This may have been sent${by ? ` (${by})` : ''}. ${this.again}`;
+    return askFirst(this.sent ?? [], this.idempotencyKey);
   }
 
   /** True for client-side input mistakes. Never auto-retry these. */

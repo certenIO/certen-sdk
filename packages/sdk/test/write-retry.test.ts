@@ -9,6 +9,7 @@ import { CertenError } from '../src/errors.js';
 import { RETRYABLE_ERROR_CODES } from '../src/error-codes.js';
 import { WRITE_RETRY_SAFETY, retrySafetyOf } from '../src/retry-safety.js';
 import { selfSignup } from '../src/self-signup.js';
+import { asOneWrite, changesNothingFurther, onWriteLeft, type SentWrite } from '../src/send-state.js';
 
 const json = (path: string) => JSON.parse(readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8'));
 type Entry = { code: string; status: number; retryable: boolean; audience: string };
@@ -134,6 +135,76 @@ describe('a write that may have been done is never sent again blindly', () => {
   });
 });
 
+describe('from the moment a write may have left', () => {
+  const spec = json('../../../spec/openapi.json').paths as Record<string, Record<string, Record<string, string>>>;
+  const writes = Object.entries(spec).flatMap(([path, ops]) => ['post', 'patch'].filter((m) => ops[m]).map((m) => [m, path.replace(/\{[^}]+\}/g, ID)] as const));
+
+  it.each([[502, 'BAD_GATEWAY'], [500, 'INTERNAL_ERROR'], [503, 'DB_BUSY'], [504, 'WRITE_NOT_SEEN'], [503, 'NEW_AND_UNKNOWN']])('%i %s is never retryable, on any route that makes something', async (status, code) => {
+    const g = await gateway({ status, code });
+    const c = client(g.baseUrl, { maxRetries: 0 }) as unknown as { http: Record<string, (path: string, body: object) => Promise<unknown>> };
+    expect(writes.length).toBeGreaterThan(50);
+    let made = 0;
+    for (const [m, path] of writes) {
+      const e = await failure(c.http[m]!(path, {}));
+      const harmless = changesNothingFurther(m, path);
+      if (!harmless) made += 1;
+      expect([path, e.outcomeUnknown], path).toEqual([path, !harmless]);
+      if (!harmless) expect(e.isRetryable, path).toBe(false);
+      if (!harmless && code !== 'WRITE_NOT_SEEN') expect(e.guidance, path).toMatch(/^This may have been sent.*Ask for its status first/);
+    }
+    expect(made).toBeGreaterThan(30);
+  });
+
+  it('a refusal of the repeat does not say what became of the first one', async () => {
+    for (const refusal of [{ status: 409, code: 'INVALID_STATE' }, { status: 400, code: 'VALIDATION_ERROR' }]) {
+      const g = await gateway('drop', refusal);
+      const e = await failure(sign(client(g.baseUrl)));
+      expect(g.seen).toHaveLength(2);
+      expect(e).toMatchObject({ code: refusal.code, isRetryable: false, outcomeUnknown: true, sent: [{ kind: 'intent', id: ID }] });
+      expect(e.guidance).toContain(`This may have been sent, and nobody said what became of it, so do not send it as a new request. Ask for its status first, by intent ${ID}`);
+      // The same refusal of the only send is a plain refusal.
+      const plain = await failure(sign(client((await gateway(refusal)).baseUrl)));
+      expect(plain).toMatchObject({ outcomeUnknown: false, guidance: undefined, sent: undefined });
+    }
+  });
+
+  it('a read that fails later in the same call says what was sent; before anything was sent it stays an ordinary failure', async () => {
+    const g = await gateway('drop');
+    const read = () => client(g.baseUrl, { maxRetries: 0 }).identity.get(ID);
+    expect(await failure(asOneWrite(read))).toMatchObject({ isRetryable: true, outcomeUnknown: false });
+    const after = await failure(asOneWrite(async (left) => { left({ request: 'POST /v1/x', kind: 'governance', id: 'op-1', transaction: 'ab'.repeat(32) }); return read(); }));
+    expect(after).toMatchObject({ code: 'NETWORK_ERROR', isRetryable: false, outcomeUnknown: true });
+    expect(after.guidance).toContain(`governance operation op-1, transaction ${'ab'.repeat(32)}`);
+  });
+
+  it('creating an identity and waiting for it: the id is in the error of a read that failed', async () => {
+    const c = client('http://127.0.0.1:9', { maxRetries: 0 });
+    c.identity.create = async () => ({ id: ID }) as never;
+    const e = await failure(c.identity.createAndWait({ name: 'x' } as never, { timeoutMs: 50, intervalMs: 100 }));
+    expect(e).toMatchObject({ code: 'NETWORK_ERROR', isRetryable: false, outcomeUnknown: true });
+    expect(e.guidance).toContain(`identity ${ID}`);
+  });
+
+  it('the listener is told of what has left, and not of what still waits for a signature or was refused', async () => {
+    const told: SentWrite[] = [];
+    const end = onWriteLeft((w) => told.push(w));
+    try {
+      const answers: [number, object][] = [[200, { intent_id: ID, signing_data: { hash_to_sign: 'aa' } }], [400, { code: 'VALIDATION_ERROR' }], [502, { code: 'BAD_GATEWAY' }], [200, { intent_id: ID, tx_hash: 'cd'.repeat(32) }]];
+      let n = 0;
+      const server = http.createServer((_q, res) => { const [s, b] = answers[n++]!; res.writeHead(s, { 'content-type': 'application/json' }).end(JSON.stringify(b)); });
+      servers.push(server);
+      await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+      const c = client(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, { maxRetries: 0 });
+      await c.transaction.create({ identityId: ID, intent: {} } as never);
+      await failure(sign(c));
+      expect(told).toEqual([]);
+      await failure(sign(c));
+      await sign(c);
+      expect(told.map((w) => [w.kind, w.id, w.transaction])).toEqual([['intent', ID, undefined], ['intent', ID, 'cd'.repeat(32)]]);
+    } finally { end(); }
+  });
+});
+
 describe('what did not happen may be repeated', () => {
   it('a gateway that nothing listens for: retryable, also for a write', async () => {
     const g = await gateway('ok');
@@ -150,8 +221,9 @@ describe('what did not happen may be repeated', () => {
   });
 
   it('the calls that need no client follow the same rule', async () => {
-    const g = await gateway({ status: 502 });
-    const e = await failure(selfSignup({ publicKey: 'aa'.repeat(32), sign: async () => 'bb' }, { baseUrl: g.baseUrl }));
-    expect(e).toMatchObject({ isRetryable: false, outcomeUnknown: true });
+    const up = (g: { baseUrl: string }) => failure(selfSignup({ publicKey: 'aa'.repeat(32), sign: async () => 'bb' }, { baseUrl: g.baseUrl }));
+    // The text to sign was not given: nothing was signed. After the signature it is another matter.
+    expect(await up(await gateway({ status: 502 }))).toMatchObject({ isRetryable: true, outcomeUnknown: false });
+    expect(await up(await gateway('ok', { status: 502, code: 'BAD_GATEWAY' }))).toMatchObject({ isRetryable: false, outcomeUnknown: true });
   });
 });

@@ -8,8 +8,8 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
 
 ### Changed
 - `isRetryable` is the gateway's own word for each of its codes, no longer the HTTP status: `WRITE_NOT_SEEN` (504) and 22 other codes with a 5xx or 429 are not retryable, `ACCOUNT_BUSY` and
-  three other 409s are. A write whose outcome is not known (no answer, no code, or a code this release does not know) has `outcomeUnknown: true` and is never retryable;
-  `guidance` says how to find out, `idempotencyKey` is the key to repeat it with. The client repeats a write by itself only where the gateway says that a second one does no harm,
+  three other 409s are. From the moment a signature or a write may have left (any 5xx or 408 to it, no answer, or a later read of the same call that failed) an error has
+  `outcomeUnknown: true` and is never retryable, whatever its code; `sent` names what left, by id and transaction, and `guidance` says how to find out, `idempotencyKey` is the key to repeat it with. The client repeats a write by itself only where the gateway says that a second one does no harm,
   and not after a timeout or an answer without a code. The kernel set-ups do not give a signature again of which nobody knows what became.
 - `VENDORED_ERROR_CODES` has all 144 codes of the gateway; it lacked 76.
 - What a kernel tool signs next is read from `accumulateRpc`, by default `DEFAULT_ACCUMULATE_RPC` (the public Kermit node), and never from the node that the gateway names.

@@ -14,10 +14,11 @@
  * One thing does change, and `KernelOwnAuthority.followed` says so: a later change of the identity's authorities no longer reaches the account.
  */
 import type { CertenClient } from '../client.js';
+import { asOneWrite, type Left } from '../send-state.js';
 import { keyHashOf, type KernelSigner } from './control.js';
 import { furthest, votesOn, type AccumulateNode, type PendingTransaction } from './node.js';
 import { KERNEL_AUTHORITY_REFUSED } from './lightclient.js';
-import { act, cosign, there, type Party, type Run, type Step } from './setup-steps.js';
+import { act, cosign, GOES_ON, there, type Party, type Run, type Step } from './setup-steps.js';
 import { approveKernelPlan, holdersOf, keysOf, planNode, type BeforeKernelSign, type KernelSigningPlan } from './signing-plan.js';
 import { kernelFail } from './wire.js';
 
@@ -154,7 +155,10 @@ async function planOf(j: Judged): Promise<KernelSigningPlan> {
   };
 }
 
-export async function giveKernelOwnAuthority(client: CertenClient, a: KernelOwnAuthorityParams): Promise<KernelOwnAuthority> {
+export function giveKernelOwnAuthority(client: CertenClient, a: KernelOwnAuthorityParams): Promise<KernelOwnAuthority> {
+  return asOneWrite((left) => giveKernelOwnAuthoritySteps(client, a, left), GOES_ON);
+}
+async function giveKernelOwnAuthoritySteps(client: CertenClient, a: KernelOwnAuthorityParams, left: Left): Promise<KernelOwnAuthority> {
   const j = await judge(a);
   if ('state' in j) return j;
   const { node, identity, account, books, order, parties, waitsFor, open } = j;
@@ -165,7 +169,7 @@ export async function giveKernelOwnAuthority(client: CertenClient, a: KernelOwnA
     return 'state' in now ? { node: node.host, identity, steps: [], keys: [], accounts: [] } : planOf(now);
   });
 
-  const r: Run = { client, node, identity, pay: parties[0]!, poll: a.pollMs ?? 10_000, until: Date.now() + (a.timeoutMs ?? 30 * 60_000), step: a.onStep ?? (() => undefined) };
+  const r: Run = { client, left, node, identity, pay: parties[0]!, poll: a.pollMs ?? 10_000, until: Date.now() + (a.timeoutMs ?? 30 * 60_000), step: a.onStep ?? (() => undefined) };
   const step: Step = { operations: operationsOf(j), expected: order.map((b) => ({ type: 'add_authority', authority_url: b })), principal: account, by: parties[0]!, also: parties.slice(1), kept: books };
   if (open) await cosign(r, step, open.hash, parties);
   const tx = open ? open.hash : (await act(r, step)).tx;

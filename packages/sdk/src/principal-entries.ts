@@ -16,6 +16,7 @@
  * PRINCIPAL_ENTRY_REFUSED_BY_CORE with the core's reason; nothing of the profile is re-implemented here.
  */
 import { CertenError } from './errors.js';
+import { asOneWrite, governanceSent, type Left } from './send-state.js';
 import { bytesToHex, concatBytes, hexToBytes, utf8 } from './bytes.js';
 import { sha256 } from './sha256.js';
 import { checkGovernanceSigning } from './signing-check.js';
@@ -232,7 +233,10 @@ async function signedOperation(client: CertenClient, a: { principal: string; pag
  * entry. Every signature is the principal's key on the principal's page. A gateway answer of DATA_ACCOUNT_EXISTS means the account is
  * there and is written to as it is (its authority set is judged by the readers of the entry, GRANT.md section 4a).
  */
-export async function writePrincipalEntry(client: CertenClient, a: { kind: PrincipalEntryKind; principal: string; page: string; document: unknown; signer: PrincipalSigner }): Promise<PrincipalWriteResult> {
+export function writePrincipalEntry(client: CertenClient, a: { kind: PrincipalEntryKind; principal: string; page: string; document: unknown; signer: PrincipalSigner }): Promise<PrincipalWriteResult> {
+  return asOneWrite((left) => writePrincipalEntrySteps(client, a, left));
+}
+async function writePrincipalEntrySteps(client: CertenClient, a: { kind: PrincipalEntryKind; principal: string; page: string; document: unknown; signer: PrincipalSigner }, left: Left): Promise<PrincipalWriteResult> {
   const entry = buildPrincipalEntry(a);
   const principal = a.principal.toLowerCase().replace(/\/+$/, '');
   const page = a.page.toLowerCase();
@@ -247,6 +251,7 @@ export async function writePrincipalEntry(client: CertenClient, a: { kind: Princ
     });
     accountCreated = true;
     createTx = c.tx;
+    left(governanceSent(c.id, c.tx));
   } catch (e) {
     if (!(e instanceof CertenError && e.code === 'DATA_ACCOUNT_EXISTS')) throw e;
   }

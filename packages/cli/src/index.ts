@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Command, CommanderError } from 'commander';
 import { CertenError } from '@certen.io/sdk';
 import { EXIT, type ExitCode } from './errors.js';
-import { setJsonMode, flushSuccess, emitFailure } from './output.js';
+import { setJsonMode, flushSuccess, emitFailure, noteWrites } from './output.js';
 import { commandTree } from './help-json.js';
 import { extractProfileFlag } from './global-flags.js';
 import { setProfileOverride } from './config.js';
@@ -177,6 +177,7 @@ export async function run(argv: string[]): Promise<ExitCode> {
   const json = argv.includes('--json');
   setJsonMode(json);
   setActiveCommand([]);
+  noteWrites();
   let cleanArgv = argv.filter((a) => a !== '--json');
 
   // `--profile` is global like `--json`: taken out of argv here so it works before or after the subcommand. A bad one is a usage

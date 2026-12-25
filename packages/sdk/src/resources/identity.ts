@@ -14,6 +14,7 @@ import type {
   UpdateIdentityParams,
 } from '../types.js';
 import { CertenError } from '../errors.js';
+import { asOneWrite, sentWrite, type Left } from '../send-state.js';
 
 /** Statuses provisioning is still in flight in. Anything else is treated as terminal. */
 const IN_FLIGHT = ['provisioning', 'pending', 'creating'];
@@ -197,20 +198,29 @@ export class IdentityResource {
    * `retrieveMnemonic()` immediately, then poll `get()`. If you do use this, the URL is carried
    * through on `mnemonic_retrieval` rather than dropped — but it may already have expired.
    */
-  async createAndWait(
+  createAndWait(
     params: CreateIdentityParams,
-    { timeoutMs = 300_000, intervalMs, onPoll }: {
+    options: {
       timeoutMs?: number;
       /** Overrides the cadence the gateway publishes. Leave unset to use it. */
       intervalMs?: number;
       onPoll?: (identity: Identity) => void;
     } = {},
   ): Promise<Identity & Pick<IdentityResponse, 'mnemonic_retrieval'>> {
+    return asOneWrite((left) => this.createThenWait(params, options, left));
+  }
+
+  private async createThenWait(
+    params: CreateIdentityParams,
+    { timeoutMs = 300_000, intervalMs, onPoll }: { timeoutMs?: number; intervalMs?: number; onPoll?: (identity: Identity) => void },
+    left: Left,
+  ): Promise<Identity & Pick<IdentityResponse, 'mnemonic_retrieval'>> {
     const created = await this.create(params);
     const id = created.id;
     if (!id) {
       throw new CertenError('certen: the gateway accepted the identity but returned no id', 0, 'NO_IDENTITY_ID');
     }
+    left(sentWrite('POST', '/v1/identity', created));
 
     // The gateway now publishes how to wait, so this stops guessing. It used to poll every 3s
     // starting IMMEDIATELY, against an operation that is a chain of anchored Accumulate

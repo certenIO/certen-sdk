@@ -5,7 +5,7 @@
 Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
 
 ### Changed
-- A write that may have been done is never `retryable`: the error has `guidance` (ask for its status first) and a note not to call the tool again. `retryable` follows the gateway's word for each code.
+- Once a write of a tool call may have left, its error is never `retryable`, whichever request failed: it has `sent` (the ids), `guidance` (ask for the status first) and a note not to call the tool again. `retryable` follows the gateway's word for each code.
 
 ### Added
 - **`certen_kernel_setup_plan`** (read tier) shows what setting up a kernel account will have signed, in order and by which key page, and refuses by name

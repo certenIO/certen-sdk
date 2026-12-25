@@ -12,6 +12,7 @@ import type {
   TransactionResponse,
 } from './types.js';
 import { CertenError } from './errors.js';
+import { asOneWrite, sentWrite, type Left } from './send-state.js';
 
 /**
  * CertenAgent — one identity, any chain, every verb an autonomous agent needs.
@@ -161,7 +162,11 @@ export class CertenAgent {
    * Create the agent's identity: an ADI bound to this signer's key, with an abstract account on each
    * chain in `chains`. Waits until the identity is active and every requested account has an address.
    */
-  async provision(p: ProvisionParams): Promise<CertenAgentState> {
+  provision(p: ProvisionParams): Promise<CertenAgentState> {
+    return asOneWrite((left) => this.provisionSteps(p, left));
+  }
+
+  private async provisionSteps(p: ProvisionParams, left: Left): Promise<CertenAgentState> {
     if (this.state.identityId) {
       throw new CertenError(`agent is already provisioned as ${this.state.adiUrl}`, 0, 'ALREADY_PROVISIONED');
     }
@@ -173,6 +178,7 @@ export class CertenAgent {
       credits: p.credits,
     }, { timeoutMs: p.timeoutMs, intervalMs: p.pollIntervalMs, onPoll: p.onPoll });
     this.state.identityId = identity.id;
+    left(sentWrite('POST', '/v1/identity', identity));
     this.state.adiUrl = identity.adi_url;
     this.state.keyPageUrl = identity.key_page_url;
     this.absorbAccounts((identity as Identity & { chain_accounts?: ChainAccount[] }).chain_accounts);

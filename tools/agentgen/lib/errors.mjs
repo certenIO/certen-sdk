@@ -65,14 +65,14 @@ export const ERROR_CODES = [
     status: 500,
     retryable: true,
     meaning: 'An unexpected server error.',
-    fix: 'Safe to retry — the SDK does, up to maxRetries.',
+    fix: 'Safe to retry for a read: the SDK does, up to maxRetries. A write that may have left is not retryable after it (`outcomeUnknown`): ask for its status first.',
   },
   {
     code: 'BAD_GATEWAY',
     status: 502,
     retryable: true,
     meaning: 'A downstream service (api-bridge, proofs service) returned an error.',
-    fix: 'Safe to retry. If it persists, the gateway is degraded, not your request.',
+    fix: 'Safe to retry for a read. A write that may have left is not retryable after it (`outcomeUnknown`): ask for its status first. If it persists, the gateway is degraded, not your request.',
   },
   {
     code: 'NETWORK_ERROR',
@@ -780,7 +780,7 @@ export const ERROR_CODES = [
     status: 504,
     retryable: false,
     meaning: 'A signed write was sent several times and Accumulate never showed it.',
-    fix: 'Sign the same request again, by the same id: its transaction and hash stay the same, so it cannot run twice. Never create a new request for it: that could be a second payment.',
+    fix: 'Sign the same request again, by its id: its transaction stays the same, so it cannot run twice. Do not create a new request; that would be a second one.',
   },
 ];
 

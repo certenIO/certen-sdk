@@ -445,7 +445,7 @@ certen --json portfolio
 - **Exactly one JSON object on stdout**, nothing else. Every human-facing line goes to stderr.
 - **Exit codes:** `0` ok · `1` operation failed · `2` usage error · `3` gateway unreachable. Branch on
   these instead of parsing text. `3` guarantees nothing was submitted, so a retry cannot
-  double-execute (except `credits topup` and `gas --drip`, whose request may have left: repeat those with the same `--idempotency-key`). `4` and `5` are the verdicts of `proof verify`, `send`, `receipt` and `watch` (partial or
+  double-execute; once a signature or a write may have left it is `1`, with `error.guidance` and `error.sent` (the ids to ask by). `4` and `5` are the verdicts of `proof verify`, `send`, `receipt` and `watch` (partial or
   pending; no evidence), and `130` is Ctrl-C while `setup`, `gas`, `send` or `watch` was waiting.
 - **`error.retryable`** comes from the SDK's own `CertenError.isRetryable`, so the CLI and the SDK
   give an identical retry decision.

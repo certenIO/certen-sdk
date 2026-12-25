@@ -1,7 +1,7 @@
 import axios, { AxiosError } from 'axios';
 import { DEFAULT_BASE_URL } from './client.js';
 import { CertenError } from './errors.js';
-import { leavesWriteOpen } from './retry-safety.js';
+import { sentWrite, stateAfterFailure } from './send-state.js';
 import type { SignupChallenge, RedeemedRegistration } from './types.js';
 
 /**
@@ -26,7 +26,7 @@ interface Endpoint {
   timeoutMs?: number;
 }
 
-function fail(err: unknown, fallbackCode: string): never {
+function fail(err: unknown, fallbackCode: string, path: string): never {
   const e = err as AxiosError<{ error?: string; code?: string }>;
   const status = e.response?.status ?? 0;
   const payload = e.response?.data;
@@ -34,7 +34,7 @@ function fail(err: unknown, fallbackCode: string): never {
     `certen: ${payload?.error ?? e.message}`,
     status,
     payload?.code ?? (status ? fallbackCode : 'NETWORK_ERROR'),
-    { body: payload, outcomeUnknown: leavesWriteOpen(status, payload?.code, e.code) },
+    { body: payload, ...(stateAfterFailure('POST', path, status, e.code) === 'may_have_left' ? { outcomeUnknown: true, sent: [sentWrite('POST', path)] } : {}) },
   );
 }
 
@@ -57,7 +57,7 @@ export async function requestSignupChallenge(
     );
     return data as SignupChallenge;
   } catch (err) {
-    return fail(err, 'SIGNUP_CHALLENGE_FAILED');
+    return fail(err, 'SIGNUP_CHALLENGE_FAILED', '/v1/signup/challenge');
   }
 }
 
@@ -89,7 +89,7 @@ export async function completeSignup(
     );
     return data as RedeemedRegistration;
   } catch (err) {
-    return fail(err, 'SIGNUP_FAILED');
+    return fail(err, 'SIGNUP_FAILED', '/v1/signup');
   }
 }
 

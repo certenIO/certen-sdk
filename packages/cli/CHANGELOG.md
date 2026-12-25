@@ -5,8 +5,8 @@
 Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
 
 ### Changed
-- A write that may have been done (lost connection, no answer in time, `WRITE_NOT_SEEN`, a server error without a known code) exits `1` with `retryable: false`, `error.guidance` and a `next`
-  that looks for it; before, a lost connection exited `3`, which promises that nothing was submitted. `credits topup` and `gas --drip` still exit `3` there, now with `retryable: false`.
+- From the moment a signature or a write may have left, every failure of the run (a 5xx, a lost answer, a later read: `send --no-wait` whose next read fails) exits `1` with `retryable: false`,
+  `error.guidance`, `error.sent` (the ids) and a `next` that asks for the status; before, it could exit `3`, which promises that nothing was submitted. `credits topup` and `gas --drip` too.
 - `certen kernel create`, `separate-control`, `own-authority` and `register`, and `certen setup` where it opens a kernel account, show what they will sign and who holds the accounts
   afterwards, and ask. Without a terminal, and with `--json`, they need `--yes`; before, `create` and `register` signed at once (`CONFIRMATION_REQUIRED`, exit 2). What is shown is read
   from `--accumulate-rpc <url>`, by default the public Kermit node, never from the node that the gateway names. `certen doctor` takes that flag too.

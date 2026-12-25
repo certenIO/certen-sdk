@@ -1,4 +1,4 @@
-import { CertenError, KERNEL_ERROR_CODES, VENDORED_ERROR_CODES } from '@certen.io/sdk';
+import { CertenError, KERNEL_ERROR_CODES, VENDORED_ERROR_CODES, type SentWrite } from '@certen.io/sdk';
 
 /**
  * The one command to run after a failure.
@@ -333,12 +333,29 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
+/** The command that says how far a write is that has a name of its own. */
+const ASK: Partial<Record<NonNullable<SentWrite['kind']>, (id: string) => string>> = {
+  intent: (id) => `certen watch ${uuidArg(id, '<intent-id>')}`,
+  governance: (id) => `certen governance inspect ${uuidArg(id, '<governance-op-id>')}`,
+  sign: () => 'certen pending list',
+  identity: (id) => `certen identity get ${uuidArg(id, '<identity-id>')}`,
+};
+/** Without a name: where the things that this command makes are listed. */
+const LISTS: Record<string, string> = {
+  governance: 'certen pending list', pending: 'certen pending list', agent: 'certen pending list', identity: 'certen identity list', setup: 'certen identity list',
+  kernel: 'certen kernel accounts', webhooks: 'certen webhooks list', 'oauth-clients': 'certen oauth-clients list', orgs: 'certen orgs list', admin: 'certen admin api-keys list',
+  proof: 'certen proof shares list', fund: 'certen balance', payers: 'certen payers list', credits: 'certen identity readiness', gas: 'certen gas', signup: 'certen whoami', auth: 'certen whoami',
+};
+function askFor(w: SentWrite | undefined, command: readonly string[]): string {
+  return (w?.id && ASK[w.kind ?? 'record']?.(w.id)) || LISTS[command[0] ?? ''] || 'certen tx list';
+}
+
 /**
  * The single command to run after this failure. Always returns one: see the ladder in the header.
  *
  * @param command the command that was running; defaults to the one recorded by `setActiveCommand`.
  */
-export function nextStepFor(err: unknown, command: readonly string[] = active): string {
+export function nextStepFor(err: unknown, command: readonly string[] = active, sent?: readonly SentWrite[]): string {
   const e = (err ?? {}) as ErrorLike;
   const code = typeof e.code === 'string' && e.code.length > 0 ? e.code : 'UNKNOWN_ERROR';
   const status = typeof e.status === 'number' ? e.status : undefined;
@@ -352,9 +369,9 @@ export function nextStepFor(err: unknown, command: readonly string[] = active): 
   }
 
   // A write that may have been done, or whose same request has to be signed again: find it, never make a new one.
-  if (code === 'WRITE_NOT_SEEN' || (e instanceof CertenError && e.outcomeUnknown)) {
-    if (command[0] === 'governance' && command[1] === 'sign') return 'certen governance inspect <governance-op-id>';
-    return command[0] === 'governance' || command[0] === 'pending' ? 'certen pending list' : 'certen tx list';
+  if (sent || code === 'WRITE_NOT_SEEN' || (e instanceof CertenError && e.outcomeUnknown)) {
+    const writes = sent ?? (e instanceof CertenError ? e.sent : undefined) ?? [];
+    return askFor([...writes].reverse().find((w) => w.id && ASK[w.kind ?? 'record']), command);
   }
 
   // 2. The table.

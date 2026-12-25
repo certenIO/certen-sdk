@@ -3,7 +3,9 @@ import { randomHex } from './random.js';
 import { DEFAULT_BASE_URL } from './defaults.js';
 import { SDK_VERSION } from './version.js';
 import { CertenError, CertenForeignOriginError, canSucceedLater } from './errors.js';
-import { leavesWriteOpen, retrySafetyOf, type RetrySafety } from './retry-safety.js';
+import { retrySafetyOf, type RetrySafety } from './retry-safety.js';
+import { VENDORED_ERROR_CODES } from './error-codes.js';
+import { changesNothingFurther, leftWith, sentWrite, stateAfterFailure, writeLeft } from './send-state.js';
 import { assertOwnOrigin, redirectStaysOnOrigin } from './origin.js';
 import { IdentityResource } from './resources/identity.js';
 import { TransactionResource } from './resources/transaction.js';
@@ -131,13 +133,14 @@ function keyOf(cfg: AxiosRequestConfig): string | undefined {
  * A request that changes nothing the second time: when it can succeed later. A write: when the gateway refused it before doing anything (429) or no
  * connection was made; otherwise only with an Idempotency-Key on a route where the gateway says that a second one does no harm, and then only for a
  * failure the gateway itself calls retryable, or for a lost connection. Never after an answer nobody can read, or none in time: such a write may have
- * been done, and a failed one is not remembered by its key, so the same key would do it again.
+ * been done, and a failed one is not remembered by its key, so the same key would do it again. Whether the caller may repeat it is another question,
+ * and `send-state.ts` answers it: this one is about the same bytes with the same key, straight away.
  */
-function repeats(cfg: AxiosRequestConfig, harmless: boolean, safety: RetrySafety | undefined, f: { status: number; code: string; open: boolean; transport?: string }): boolean {
+function repeats(cfg: AxiosRequestConfig, harmless: boolean, safety: RetrySafety | undefined, f: { status: number; code: string; open: boolean; stated: boolean; transport?: string }): boolean {
   if (!canSucceedLater(f.status, f.code)) return false;
   if (harmless || f.status === 429 || (f.status === 0 && !f.open)) return true;
   if (!safety || !keyOf(cfg)) return false;
-  if (f.open) return f.status === 0 && LOST_CONNECTION.has(f.transport ?? '');
+  if (f.open && !f.stated) return f.status === 0 && LOST_CONNECTION.has(f.transport ?? '');
   // The answer to a key is kept, refusals too: only the one that says "still running" changes under it.
   return f.status !== 409 || safety !== 'idempotent-with-key' || f.code === 'IDEMPOTENCY_KEY_IN_FLIGHT';
 }
@@ -451,6 +454,8 @@ export class CertenClient {
         if (remaining === '0' && typeof reset === 'string' && /^\d+$/.test(reset)) {
           this.rateLimit.resetAt = Date.now() + Number(reset) * 1000;
         }
+        const left = leftWith(response.config.method ?? 'GET', response.config.url ?? '', response.data);
+        if (left) writeLeft(left);
         return response;
       },
       async (error: AxiosError<{ error?: string; code?: string }> & { config?: RetryConfig }) => {
@@ -543,18 +548,20 @@ export class CertenClient {
         // would give typed accessors something meaningless to read.
         const parsedBody = typeof body === 'object' && body !== null ? body : undefined;
         const safety = cfg ? retrySafetyOf(method, path) : undefined;
-        const harmless = (cfg ? idempotentMethod(cfg) : false) || safety === 'idempotent';
-        const open = !harmless && leavesWriteOpen(status, sentCode, error.code);
+        const harmless = changesNothingFurther(method, path);
+        const open = stateAfterFailure(method, path, status, error.code) === 'may_have_left';
         if (cfg && open) cfg.__outcomeUnknown = true;
-        // What a later send was told ("too many requests", "no connection") does not say what became of an earlier one.
-        const outcomeUnknown = open || (cfg?.__outcomeUnknown === true && canSucceedLater(status, code));
+        // What a later send was told does not say what became of an earlier one. "Too many requests" and "no connection" do not, and neither does a
+        // refusal: "this was signed already" may be what the first one did.
+        const outcomeUnknown = open || cfg?.__outcomeUnknown === true;
+        const sent = outcomeUnknown ? [sentWrite(method, path)] : undefined;
         const wrapped = CertenError.fromAxios(message, status, code, {
-          requestId, details, body: parsedBody, outcomeUnknown,
+          requestId, details, body: parsedBody, outcomeUnknown, sent,
           ...(cfg && outcomeUnknown && safety === 'idempotent-with-key' ? { idempotencyKey: keyOf(cfg) } : {}),
         });
 
         // Retry transient failures with exponential backoff + jitter, where a repeat can do no harm (EWA-F126).
-        if (cfg && repeats(cfg, harmless, safety, { status, code, open, transport: error.code })) {
+        if (cfg && repeats(cfg, harmless, safety, { status, code, open, stated: VENDORED_ERROR_CODES.includes(sentCode ?? ''), transport: error.code })) {
           cfg.__retryCount = (cfg.__retryCount ?? 0) + 1;
           if (cfg.__retryCount <= this.maxRetries) {
             // The server's own `Retry-After` wins over the local curve.
@@ -575,6 +582,7 @@ export class CertenClient {
           }
         }
 
+        if (sent) writeLeft(sent[0]!);
         throw wrapped;
       },
     );

@@ -83,9 +83,9 @@ if (isWebhookEvent(hook, 'transaction.completed')) await settle(hook.payload.int
   deployment (`anchor`, `abstractAccount`, …), not your call target; the gateway supplies the right
   defaults. Passing an array is rejected with `/contract_addresses must be object`.
 - **Errors are typed:** catch `CertenError` and branch on `.code`. **Retry ONLY when `.isRetryable`
-  is true** — the gateway's word for each code, not the HTTP status. A write whose outcome is not known (`outcomeUnknown`:
-  no answer, no code, an unknown code) and `WRITE_NOT_SEEN` are never retryable: a second one could pay twice. `.guidance`
-  says what to do: ask for the status first; after `WRITE_NOT_SEEN` sign the SAME request again by its id, never create a new one. The SDK already repeats, with backoff, what can be repeated without harm, so a second retry loop around it is wrong. Every other code is a condition that will
+  is true** — the gateway's word for each code, not the HTTP status. Once a signature or a write may have left
+  (`outcomeUnknown`: any 5xx or 408, a lost answer, or a later read of the same call that failed) nothing is retryable, whatever its code: a second one could pay twice. `.guidance`
+  says what to do and `.sent` names the id: ask for the status first; after `WRITE_NOT_SEEN` sign the SAME request again by its id, never create a new one. The SDK already repeats, with backoff, what can be repeated without harm, so a second retry loop around it is wrong. Every other code is a condition that will
   not change on its own. Full table: the **Error catalog** in `llms-full.txt`.
 - **A receipt's `verdict` is the weakest honest reading, and PARTIAL is not verified.** `verified` needs the proof to verify HERE (never a flag in a bundle) and the value to have arrived;
   the proof's execution layer stays `not_checked` until its receipts root is compared with a block header from a node you trust (`rpc`), and the recipient's balance is only ever read from that
@@ -151,8 +151,7 @@ certen init                     # signing key, identity, funding; idempotent (se
 - **Two commands spend the PLATFORM's money, not yours, and need a person's say-so:** `certen credits topup --credits <n>` (credits for a key page; a count of credits, 1 credit = $0.01, never ACME) and
   `certen gas --drip` (testnet gas for a short account). Both are off unless the operator enables them (`CREDIT_TOPUP_DISABLED`, `DRIP_DISABLED`). With nobody at a terminal they exit `2` unless `--yes` is
   passed (`--json` is not consent), so do not pass it unasked. They print the Idempotency-Key they used: **repeat with the same `--idempotency-key`, never a new one** (a new key is a second draw), and treat
-  `CREDIT_TOPUP_UNCONFIRMED` / `DRIP_UNCONFIRMED` (exit `1`) as "may have been applied": read first (`certen identity readiness`, `certen gas --wait`). For them exit `3` does not mean nothing was
-  submitted. `send`, `receipt`, `watch` and `tx status` also show `destination`, the destination transaction **as recorded by the validators; not verified**: not proof. `docs/CLI-CONTRACT.md` section 16.
+  `CREDIT_TOPUP_UNCONFIRMED` / `DRIP_UNCONFIRMED` (exit `1`) as "may have been applied": read first (`certen identity readiness`, `certen gas --wait`). `send`, `receipt`, `watch` and `tx status` also show `destination`, the destination transaction **as recorded by the validators; not verified**: not proof. `docs/CLI-CONTRACT.md` section 16.
 - `--timeout` takes units: `90s`, `6m`, `1h` (a bare number is minutes).
 - **`--json` emits exactly one envelope object on stdout**, nothing else. Human output goes to stderr.
   Success is `{"ok":true,"data":{...}}`; failure is `{"ok":false,"error":{"code","message","retryable","next"}}`.

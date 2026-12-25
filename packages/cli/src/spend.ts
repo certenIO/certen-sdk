@@ -99,7 +99,7 @@ export function spendFailure(err: unknown, ctx: SpendFailureContext): unknown {
   const gateway = printable(err.message.replace(/^certen: /, ''), 240);
   const explained = EXPLAINED[err.code];
   // No response, a timeout or a server error: the request may have been acted on. (Another status-0 error is a refusal raised here, before anything left.)
-  const unknownOutcome = err.code === 'NETWORK_ERROR' || err.status >= 500 || err.status === 408;
+  const unknownOutcome = err.outcomeUnknown || err.code === 'NETWORK_ERROR';
   const inFlight = err.code === 'IDEMPOTENCY_KEY_IN_FLIGHT';
 
   let message: string;
@@ -109,14 +109,15 @@ export function spendFailure(err: unknown, ctx: SpendFailureContext): unknown {
   } else if (inFlight) {
     message = `The first request with this Idempotency-Key is still running, so its outcome is not known yet. Wait a moment, then repeat with the SAME key (${ctx.key}): ${ctx.repeat}. A new key would be a second draw.`;
   } else if (unknownOutcome) {
-    message = `${gateway}. The request may or may not have reached the gateway, so ${ctx.mayHave}. Repeating it with the same key can never draw twice: ${ctx.repeat}`;
+    message = `${gateway}. ${err.outcomeUnknown ? `The request may have been sent, so ${ctx.mayHave}` : 'The gateway was not reached, so nothing was sent'}. Repeating it with the same key can never draw twice: ${ctx.repeat}`;
   } else {
     return err;
   }
 
   const failure = new CliError(
-    message, err.code, err.code === 'NETWORK_ERROR' ? EXIT.UNREACHABLE : EXIT.FAILED, err.isRetryable,
+    message, err.code, err.code === 'NETWORK_ERROR' && !err.outcomeUnknown ? EXIT.UNREACHABLE : EXIT.FAILED, err.isRetryable,
     { idempotency_key: ctx.key, ...(ctx.chain ? { chain: ctx.chain } : {}) },
+    !explained && err.outcomeUnknown ? (ctx.what === 'credit top-up' ? 'certen identity readiness' : 'certen gas') : undefined,
   );
   // The gateway's status and request id stay on the envelope, as they do for any other failure.
   return Object.assign(failure, { status: err.status || undefined, requestId: err.requestId });

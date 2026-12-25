@@ -240,7 +240,7 @@ describe('off, limited, or refused: a plain message, one request, and the manual
     ['DRIP_DISABLED', err('DRIP_DISABLED', 503), false, /is not switched on at this gateway.*retrying will not.*Nothing was sent/s],
     ['DRIP_TESTNET_ONLY', err('DRIP_TESTNET_ONLY', 422), false, /for testnets only, and base-sepolia is not one.*Nothing was sent/s],
     ['DRIP_LIMIT', err('DRIP_LIMIT', 429, 'already dripped within the 24h cooldown'), true, /A drip limit was reached: already dripped within the 24h cooldown.*Nothing was sent/s],
-    ['DRIP_UNAVAILABLE', err('DRIP_UNAVAILABLE', 503, 'the sponsor wallet is below its floor'), true, /cannot send a drip on base-sepolia right now: the sponsor wallet is below its floor.*Nothing was sent/s],
+    ['DRIP_UNAVAILABLE', err('DRIP_UNAVAILABLE', 503, 'the sponsor wallet is below its floor'), false, /cannot send a drip on base-sepolia right now: the sponsor wallet is below its floor.*Nothing was sent/s],
     ['DRIP_RECIPIENT_REJECTS', err('DRIP_RECIPIENT_REJECTS', 422), false, /cannot receive a drip.*Nothing was sent.*Contact support/s],
   ];
 
@@ -268,10 +268,10 @@ describe('off, limited, or refused: a plain message, one request, and the manual
     }
   }, 60_000);
 
-  it('a connection that drops is exit 3, says the drip MAY have been sent, hands over the key, and shows no manual steps to mislead', async () => {
+  it('a connection that drops is exit 1, says the drip MAY have been sent, hands over the key, and shows no manual steps to mislead', async () => {
     const g = await serve({ drip: { destroy: true } });
     const r = await certen(['--json', ...DRIPPING], { home: homeFor(g.url), apiUrl: g.url });
-    expect(r.code).toBe(3);
+    expect(r.code).toBe(1);
     const key = String(drips(g)[0]!.headers['idempotency-key']);
     const e = envelope(r);
     expect(e.error).toMatchObject({ code: 'NETWORK_ERROR', retryable: false });

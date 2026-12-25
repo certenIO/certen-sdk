@@ -391,13 +391,23 @@ describe('certen_credits_topup', () => {
   });
 
   it('when the call may have been made (a dropped connection, a 5xx), the failure carries the key and says to repeat THAT request, never to start a new one', async () => {
-    const server = await gateway(() => ({ status: 200 }));
-    await server.close(); // nothing is listening: the SDK reports NETWORK_ERROR, and whether the request was seen is not knowable
-    const dead = new CertenClient({ apiKey: SECRET, baseUrl: server.url, maxRetries: 0 });
-    const handlers = createHandlers({ env: { CERTEN_API_KEY: SECRET, CERTEN_MCP_ALLOW_WRITES: '1' } as NodeJS.ProcessEnv, client: dead });
-    const response = await dispatch({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'certen_credits_topup', arguments: REQUEST_TOPUP, _meta: { [PV]: '2026-07-28', [CAPS]: {} } } }, handlers) as any;
-    const body = JSON.parse(response.result.content[0].text);
-    expect(response.result.isError).toBe(true);
+    const topUpAt = async (baseUrl: string) => {
+      const dead = new CertenClient({ apiKey: SECRET, baseUrl, maxRetries: 0 });
+      const handlers = createHandlers({ env: { CERTEN_API_KEY: SECRET, CERTEN_MCP_ALLOW_WRITES: '1' } as NodeJS.ProcessEnv, client: dead });
+      const response = await dispatch({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'certen_credits_topup', arguments: REQUEST_TOPUP, _meta: { [PV]: '2026-07-28', [CAPS]: {} } } }, handlers) as any;
+      expect(response.result.isError).toBe(true);
+      return JSON.parse(response.result.content[0].text);
+    };
+    const drops = http.createServer((q) => { q.resume(); q.on('end', () => q.socket.destroy()); });
+    await new Promise<void>((r) => drops.listen(0, '127.0.0.1', () => r()));
+    const at = `http://127.0.0.1:${(drops.address() as { port: number }).port}`;
+    const body = await topUpAt(at);
+    drops.close();
+    expect(body.error.retryable).toBe(false);
+    // Nothing listens there any more: no connection, so nothing left, and nothing is claimed to be open.
+    const refused = await topUpAt(at);
+    expect(refused.error).toMatchObject({ code: 'NETWORK_ERROR', retryable: true });
+    expect(refused.error).not.toHaveProperty('guidance');
     expect(body.error.code).toBe('NETWORK_ERROR');
     expect(body.error.idempotency_key).toMatch(/^[0-9a-f-]{36}$/);
     expect(body.error.guidance).toMatch(/outcome is not known/);

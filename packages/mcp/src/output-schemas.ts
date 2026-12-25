@@ -18,7 +18,6 @@ const str: Schema = { type: 'string' };
 const bool: Schema = { type: 'boolean' };
 const strOrNull: Schema = { type: ['string', 'null'] };
 
-/** An outcome as the results account says it (StandingOutcome in packages/verify/src/entries.ts). */
 /** A page that decided, as part of an answer on who approved. A delegate's own page is one level down, and may go on. */
 const page = (more: Schema, required: string[], signer: Schema): Schema => ({
   type: 'object',
@@ -29,6 +28,7 @@ const page = (more: Schema, required: string[], signer: Schema): Schema => ({
 const keySigner: Schema = { type: 'object', properties: { key: str, type: str }, required: ['key', 'type'], additionalProperties: false };
 const approvingPage = (more: Schema, required: string[]): Schema =>
   page(more, required, { anyOf: [keySigner, page({ delegate: str }, ['delegate'], { type: 'object' })] });
+/** An outcome as the results account says it (StandingOutcome in packages/verify/src/entries.ts). */
 const standingOutcome: Schema = {
   type: ['object', 'null'],
   properties: {
