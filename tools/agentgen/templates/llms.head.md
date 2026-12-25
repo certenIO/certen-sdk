@@ -84,7 +84,7 @@ if (isWebhookEvent(hook, 'transaction.completed')) await settle(hook.payload.int
   defaults. Passing an array is rejected with `/contract_addresses must be object`.
 - **Errors are typed:** catch `CertenError` and branch on `.code`. **Retry ONLY when `.isRetryable`
   is true** — the gateway's word for each code, not the HTTP status. Once a signature or a write may have left
-  (`outcomeUnknown`: any 5xx or 408, a lost answer, or a later read of the same call that failed) nothing is retryable, whatever its code: a second one could pay twice. `.guidance`
+  (`outcomeUnknown`: any 5xx but those marked `nothing_done` in `GET /v1/errors`, a 408, a lost answer, or a later read of the same call that failed) nothing is retryable, whatever its code: a second one could pay twice. `.guidance`
   says what to do and `.sent` names the id: ask for the status first; after `WRITE_NOT_SEEN` sign the SAME request again by its id, never create a new one; after `PREPARED_REQUEST_GONE` read the first transaction by its hash, and make a new request only when it was never signed, or is not on Accumulate and its window has passed. The SDK already repeats, with backoff, what can be repeated without harm, so a second retry loop around it is wrong. Every other code is a condition that will
   not change on its own. Full table: the **Error catalog** in `llms-full.txt`.
 - **A receipt's `verdict` is the weakest honest reading, and PARTIAL is not verified.** `verified` needs the proof to verify HERE (never a flag in a bundle) and the value to have arrived;

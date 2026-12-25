@@ -38,7 +38,8 @@ word for each code, not a reading of the HTTP status. It says whether the condit
 done. From the moment a signature or a write may have left, no error is retryable, whatever its code: after a 5xx or a
 408, after no answer, and also when a later read of the same call is what failed. Such an error has `outcomeUnknown: true`
 and `sent`, the writes with the ids to ask for them by, because a second one could pay twice. A 4xx to the only send is a
-refusal: nothing left. The one exception is `PREPARED_REQUEST_GONE`, which itself says that an earlier signature may have
+refusal: nothing left. So is a 5xx whose entry in `GET /v1/errors` has `nothing_done: true` (`CAPACITY_EXHAUSTED`, for one).
+The one exception is `PREPARED_REQUEST_GONE`, which itself says that an earlier signature may have
 arrived: read the transaction by its hash first, and do not prepare it again before that.
 After `WRITE_NOT_SEEN` sign the same request again, by the same id, and never create a new one.
 `CertenError.guidance` says what to do: ask for the status by its id or by the transaction's hash,
@@ -82,7 +83,7 @@ backoff — a second retry loop wrapped around it is wrong.
 | `CREDIT_TOPUP_DISABLED` | 503 | no | Credit top-up is not enabled on this deployment; an operator turns it on, so retrying changes nothing |
 | `CREDIT_TOPUP_LIMIT` | 429 | yes | This identity or organization has drawn its daily limit of credits; the message states how many remain |
 | `DRIP_DISABLED` | 503 | no | The gas drip is not enabled on this deployment; an operator turns it on, so retrying changes nothing |
-| `DRIP_UNAVAILABLE` | 503 | yes | The platform cannot send a drip on this chain right now (switched off for it, no amount set, or the sponsor wallet is too low); the message names which |
+| `DRIP_UNAVAILABLE` | 503 | no | The platform cannot send a drip on this chain right now (switched off for it, no amount set, or the sponsor wallet is too low); the message names which. Nothing was sent: ask again later with a new `Idempotency-Key`, or use a faucet |
 | `DRIP_LIMIT` | 429 | yes | A drip limit was reached: this account was already dripped within the cooldown, or the organization or the platform hit its daily ceiling; the message says which |
 | `DRIP_TESTNET_ONLY` | 422 | no | The chain is not a testnet; the gas drip is for testnets only |
 | `DRIP_RECIPIENT_REJECTS` | 422 | no | The account contract did not accept a plain transfer of the native token, so it cannot be dripped; nothing was sent |

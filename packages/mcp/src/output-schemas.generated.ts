@@ -586,6 +586,10 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
               ],
               "description": "`platform` means nothing the caller can change."
             },
+            "nothing_done": {
+              "type": "boolean",
+              "description": "Only on a 5xx, and only true: it is raised before the request changed or sent anything. Without it, a 5xx to a write may have had its effect."
+            },
             "action": {
               "type": "string"
             }

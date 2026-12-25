@@ -34,7 +34,7 @@ function fail(err: unknown, fallbackCode: string, path: string): never {
     `certen: ${payload?.error ?? e.message}`,
     status,
     payload?.code ?? (status ? fallbackCode : 'NETWORK_ERROR'),
-    { body: payload, ...(stateAfterFailure('POST', path, status, e.code) === 'may_have_left' ? { outcomeUnknown: true, sent: [sentWrite('POST', path)] } : {}) },
+    { body: payload, ...(stateAfterFailure('POST', path, status, e.code, payload?.code) === 'may_have_left' ? { outcomeUnknown: true, sent: [sentWrite('POST', path)] } : {}) },
   );
 }
 

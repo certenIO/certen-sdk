@@ -11,6 +11,7 @@
     {
       "code": "ACCOUNT_UNREADABLE",
       "status": 502,
+      "nothing_done": true,
       "retryable": true,
       "audience": "platform",
       "meaning": "An Accumulate account could not be read, so what depends on it was not decided."
@@ -18,6 +19,7 @@
     {
       "code": "ACCUMULATE_UNREADABLE",
       "status": 503,
+      "nothing_done": true,
       "retryable": true,
       "audience": "platform",
       "meaning": "Accumulate could not be read, so the signature was not sent.",
@@ -64,6 +66,7 @@
     {
       "code": "BILLING_DISABLED",
       "status": 503,
+      "nothing_done": true,
       "retryable": false,
       "audience": "platform",
       "meaning": "Billing is switched off on this deployment; billing endpoints are unavailable."
@@ -71,6 +74,7 @@
     {
       "code": "CAPACITY_EXHAUSTED",
       "status": 503,
+      "nothing_done": true,
       "retryable": true,
       "audience": "platform",
       "meaning": "The prover queue cannot prove the payment before its window closes. Nothing was signed or stored.",
@@ -87,6 +91,7 @@
     {
       "code": "CHAIN_NOT_PRICEABLE",
       "status": 503,
+      "nothing_done": true,
       "retryable": true,
       "audience": "platform",
       "meaning": "This chain has too little measured cost data to be priced safely. CERTEN refuses to guess rather than charge a number it cannot stand behind."
@@ -94,6 +99,7 @@
     {
       "code": "CHAIN_SUSPENDED",
       "status": 503,
+      "nothing_done": true,
       "retryable": true,
       "audience": "platform",
       "meaning": "Work on this chain is suspended."
@@ -132,6 +138,7 @@
     {
       "code": "COST_HISTORY_ASSET_MISMATCH",
       "status": 503,
+      "nothing_done": true,
       "retryable": false,
       "audience": "platform",
       "meaning": "The measured cost history of the chain holds costs recorded in an asset other than its native asset in the network catalogue, so no quote is derived from it."
@@ -139,6 +146,7 @@
     {
       "code": "CREDIT_TOPUP_DISABLED",
       "status": 503,
+      "nothing_done": true,
       "retryable": false,
       "audience": "platform",
       "meaning": "Credit top-up is not enabled on this deployment. It draws on the platform's sponsor account, so an operator turns it on explicitly (CREDIT_TOPUP_ENABLED).",
@@ -163,6 +171,7 @@
     {
       "code": "DATA_ACCOUNT_UNREADABLE",
       "status": 502,
+      "nothing_done": true,
       "retryable": true,
       "audience": "platform",
       "meaning": "The gateway could not read the account a create_data_account names, so whether it exists is unknown; nothing was prepared.",
@@ -227,6 +236,7 @@
     {
       "code": "DRIP_DISABLED",
       "status": 503,
+      "nothing_done": true,
       "retryable": false,
       "audience": "platform",
       "meaning": "The gas drip is not enabled on this deployment. It draws on the platform sponsor wallet that also pays for account deployments, so an operator turns it on explicitly (CHAIN_DRIP_ENABLED, and the bridge's own switches).",
@@ -259,10 +269,11 @@
     {
       "code": "DRIP_UNAVAILABLE",
       "status": 503,
-      "retryable": true,
+      "nothing_done": true,
+      "retryable": false,
       "audience": "platform",
       "meaning": "The platform cannot send a gas drip on this chain right now: the bridge has it switched off, or has no amount set for the chain, or the sponsor wallet is too low to send one and stay above the balance deployments need. The message names which.",
-      "action": "Retry later, or fund the account from a faucet."
+      "action": "Nothing was sent. Ask again later with a new Idempotency-Key (the same one is answered 409), or fund the account from a faucet."
     },
     {
       "code": "EFFECT_REQUIRED",
@@ -320,6 +331,7 @@
     {
       "code": "FX_NOT_CORROBORATED",
       "status": 503,
+      "nothing_done": true,
       "retryable": true,
       "audience": "platform",
       "meaning": "The chain pays gas in an asset rated only from independent sources that agree (CoinGecko and CoinPaprika, and CoinMarketCap where configured, when two of the three must agree; ETH, TEL and NIGHT), and no fresh agreed rate within the configured tolerance exists: too few sources are fresh, or they disagree. No single-source or fallback rate is used, so nothing on the chain is quoted or priced until they agree again.",
@@ -328,6 +340,7 @@
     {
       "code": "FX_UNAVAILABLE",
       "status": 503,
+      "nothing_done": true,
       "retryable": true,
       "audience": "platform",
       "meaning": "No signed FX observation is available, so a gas-priced charge cannot be converted to USD."
@@ -485,6 +498,7 @@
     {
       "code": "KERNEL_CHAIN_UNREADABLE",
       "status": 503,
+      "nothing_done": true,
       "retryable": true,
       "audience": "platform",
       "meaning": "No two providers gave the same answer about the chain, so nothing was prepared."
@@ -514,6 +528,7 @@
     {
       "code": "KERNEL_DEPLOY_UNAVAILABLE",
       "status": 503,
+      "nothing_done": true,
       "retryable": true,
       "audience": "platform",
       "meaning": "This deployment does not create kernel accounts now, so nothing was ordered."
@@ -576,6 +591,7 @@
     {
       "code": "KERNEL_LIGHT_CLIENT_OLD",
       "status": 503,
+      "nothing_done": true,
       "retryable": true,
       "audience": "platform",
       "meaning": "The light client on this chain, which a new kernel account would trust, was not brought up to date for 7 days.",
@@ -584,6 +600,7 @@
     {
       "code": "KERNEL_LIST_UNAVAILABLE",
       "status": 503,
+      "nothing_done": true,
       "retryable": true,
       "audience": "platform",
       "meaning": "The list of checked kernel accounts cannot be read, so no account can be registered now."
@@ -682,6 +699,7 @@
     {
       "code": "KERNEL_TICKETS_UNCONFIGURED",
       "status": 503,
+      "nothing_done": true,
       "retryable": true,
       "audience": "platform",
       "meaning": "This deployment has no key to sign admission tickets with."
@@ -696,6 +714,7 @@
     {
       "code": "KEY_BOOK_AUTHORITY_UNREADABLE",
       "status": 502,
+      "nothing_done": true,
       "retryable": true,
       "audience": "platform",
       "meaning": "A key book could not be read, so whether it is there, or whether this identity governs it, is unknown; nothing was prepared.",
@@ -823,6 +842,7 @@
     {
       "code": "NATIVE_ASSET_UNKNOWN",
       "status": 503,
+      "nothing_done": true,
       "retryable": true,
       "audience": "platform",
       "meaning": "The network catalogue gives the chain no native asset (networks.json \"nativeAsset\"), so its gas cannot be priced. CERTEN prices a chain only in its own native asset and never in a guessed one.",
@@ -831,6 +851,7 @@
     {
       "code": "NO_PRICE_BOOK",
       "status": 503,
+      "nothing_done": true,
       "retryable": true,
       "audience": "platform",
       "meaning": "No price book is in effect, so nothing can be priced."

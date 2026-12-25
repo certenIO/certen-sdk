@@ -79,7 +79,7 @@ const EXPLAINED: Record<string, (c: SpendFailureContext, gateway: string) => str
   CREDIT_TOPUP_LIMIT: (_c, g) => `A credit limit was reached (the most one request may add, or a daily limit for this identity or organization): ${g}. Nothing was added. Retrying now will not help: try again after the window, or ask for fewer credits.`,
   DRIP_LIMIT: (c, g) => `A drip limit was reached: ${g}. Nothing was sent. Retry after the window the message gives. ${c.instead}`,
   DRIP_TESTNET_ONLY: (c) => `The gas drip is for testnets only, and ${c.chain ?? 'this chain'} is not one. Nothing was sent. ${c.instead}`,
-  DRIP_UNAVAILABLE: (c, g) => `The platform cannot send a drip on ${c.chain ?? 'this chain'} right now: ${g}. Nothing was sent. Retry later. ${c.instead}`,
+  DRIP_UNAVAILABLE: (c, g) => `The platform cannot send a drip on ${c.chain ?? 'this chain'} right now: ${g}. Nothing was sent. Try again later with a new key. ${c.instead}`,
   DRIP_RECIPIENT_REJECTS: () => 'This account cannot receive a drip: its contract did not accept a plain transfer of the native token. Nothing was sent. Contact support with the account address.',
 };
 
@@ -97,7 +97,8 @@ const EXPLAINED: Record<string, (c: SpendFailureContext, gateway: string) => str
 export function spendFailure(err: unknown, ctx: SpendFailureContext): unknown {
   if (!(err instanceof CertenError)) return err;
   const gateway = printable(err.message.replace(/^certen: /, ''), 240);
-  const explained = EXPLAINED[err.code];
+  // After an earlier send that may have arrived, no refusal of a later one says that nothing was spent.
+  const explained = err.outcomeUnknown ? undefined : EXPLAINED[err.code];
   // No response, a timeout or a server error: the request may have been acted on. (Another status-0 error is a refusal raised here, before anything left.)
   const unknownOutcome = err.outcomeUnknown || err.code === 'NETWORK_ERROR';
   const inFlight = err.code === 'IDEMPOTENCY_KEY_IN_FLIGHT';

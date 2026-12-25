@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { CertenClient } from '../src/client.js';
 import { CertenError } from '../src/errors.js';
-import { RETRYABLE_ERROR_CODES } from '../src/error-codes.js';
+import { NOTHING_DONE_ERROR_CODES, RETRYABLE_ERROR_CODES } from '../src/error-codes.js';
 import { WRITE_RETRY_SAFETY, retrySafetyOf } from '../src/retry-safety.js';
 import { selfSignup } from '../src/self-signup.js';
 import { asOneWrite, changesNothingFurther, onWriteLeft, type SentWrite } from '../src/send-state.js';
@@ -50,7 +50,7 @@ describe('the gateway\'s catalogue', () => {
   it('has every code the gateway raises, with its status and its word on repeating', () => {
     const pinned = json('./fixtures/errors/gateway-errors.json') as { sha256: string; codes: Record<string, unknown> };
     expect(createHash('sha256').update(JSON.stringify(pinned.codes)).digest('hex')).toBe(pinned.sha256);
-    const ours = Object.fromEntries(CATALOGUE.map((e) => [e.code, { status: e.status, retryable: e.retryable, audience: e.audience }]));
+    const ours = Object.fromEntries(CATALOGUE.map((e) => [e.code, { status: e.status, retryable: e.retryable, audience: e.audience, ...(e.nothing_done ? { nothing_done: true } : {}) }]));
     expect(ours).toEqual(pinned.codes);
     expect(Object.keys(ours)).toHaveLength(145);
   });
@@ -168,6 +168,31 @@ describe('from the moment a write may have left', () => {
       if (!harmless && code !== 'WRITE_NOT_SEEN') expect(e.guidance, path).toMatch(/^This may have been sent.*Ask for its status first/);
     }
     expect(made).toBeGreaterThan(30);
+  });
+
+  it('a 5xx that the gateway marks nothing_done: nothing left, on any route; after a lost send it stays open', async () => {
+    expect([...NOTHING_DONE_ERROR_CODES]).toEqual(CATALOGUE.filter((e) => e.nothing_done).map((e) => e.code).sort());
+    expect(NOTHING_DONE_ERROR_CODES).toHaveLength(21);
+    for (const { code, status, retryable } of CATALOGUE.filter((e) => e.nothing_done)) {
+      const c = client((await gateway({ status, code })).baseUrl, { maxRetries: 0 }) as unknown as { http: Record<string, (path: string, body: object) => Promise<unknown>> };
+      const told: unknown[] = [];
+      const end = onWriteLeft((w) => { told.push(w); });
+      const e = await failure(c.http.post!(`/v1/transaction/${ID}/signature`, {})).finally(end);
+      expect(e, code).toMatchObject({ code, outcomeUnknown: false, isRetryable: retryable, sent: undefined });
+      expect(e.guidance ?? '', code).not.toMatch(/may have been sent/);
+      expect(told, code).toEqual([]);
+      const later = await failure(sign(client((await gateway('drop', { status, code })).baseUrl, { maxRetries: 1 })));
+      expect(later, code).toMatchObject({ code, outcomeUnknown: true, isRetryable: false, sent: [{ id: ID }] });
+      expect(later.guidance, code).toMatch(/^This may have been sent/);
+    }
+  });
+
+  it('DRIP_UNAVAILABLE: one request, nothing was sent, a later try takes a new key', async () => {
+    const g = await gateway({ status: 503, code: 'DRIP_UNAVAILABLE' });
+    const e = await failure(client(g.baseUrl).identity.drip(ID, 'base-sepolia'));
+    expect(g.seen).toHaveLength(1);
+    expect(e).toMatchObject({ isRetryable: false, outcomeUnknown: false, sent: undefined });
+    expect(e.guidance).toMatch(/^Nothing was sent\. Try later with a new Idempotency-Key.*faucet/);
   });
 
   it('a refusal of the repeat does not say what became of the first one', async () => {

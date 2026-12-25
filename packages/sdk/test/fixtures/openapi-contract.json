@@ -1524,6 +1524,7 @@
               "meaning",
               "retryable",
               "audience",
+              "nothing_done",
               "action"
             ]
           }

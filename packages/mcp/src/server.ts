@@ -306,7 +306,9 @@ function describeError(err: unknown, sent: readonly SentWrite[]): Record<string,
           ? 'Do NOT create a new request: that could be a second payment. Only the SAME request may be signed again, by its id. Follow `guidance`.'
         : err.outcomeUnknown
           ? 'Do NOT call this again: the write may have been done, and a second one could do it twice. Follow `guidance`.'
-          : 'Not retryable — this is a condition that will not change on its own.',
+          : err.code === 'DRIP_UNAVAILABLE'
+            ? 'Not retryable as it is, and nothing was sent. Follow `guidance`.'
+            : 'Not retryable — this is a condition that will not change on its own.',
     };
   }
   const error = { code: 'TOOL_ERROR', message: err instanceof Error ? err.message : String(err) };

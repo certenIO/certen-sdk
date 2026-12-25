@@ -240,7 +240,7 @@ describe('off, limited, or refused: a plain message, one request, and the manual
     ['DRIP_DISABLED', err('DRIP_DISABLED', 503), false, /is not switched on at this gateway.*retrying will not.*Nothing was sent/s],
     ['DRIP_TESTNET_ONLY', err('DRIP_TESTNET_ONLY', 422), false, /for testnets only, and base-sepolia is not one.*Nothing was sent/s],
     ['DRIP_LIMIT', err('DRIP_LIMIT', 429, 'already dripped within the 24h cooldown'), true, /A drip limit was reached: already dripped within the 24h cooldown.*Nothing was sent/s],
-    ['DRIP_UNAVAILABLE', err('DRIP_UNAVAILABLE', 503, 'the sponsor wallet is below its floor'), false, /cannot send a drip on base-sepolia right now: the sponsor wallet is below its floor.*Nothing was sent/s],
+    ['DRIP_UNAVAILABLE', err('DRIP_UNAVAILABLE', 503, 'the sponsor wallet is below its floor'), false, /cannot send a drip on base-sepolia right now: the sponsor wallet is below its floor.*Nothing was sent. Try again later with a new key/s],
     ['DRIP_RECIPIENT_REJECTS', err('DRIP_RECIPIENT_REJECTS', 422), false, /cannot receive a drip.*Nothing was sent.*Contact support/s],
   ];
 
@@ -252,6 +252,7 @@ describe('off, limited, or refused: a plain message, one request, and the manual
     const e = envelope(json);
     expect(e.error).toMatchObject({ code, retryable, status: reply.status });
     expect(e.error!.message).toMatch(message);
+    expect(e.error).not.toHaveProperty('sent');
     // The envelope carries the manual route, so a script can still show the address and the link.
     expect(e.error!.details).toMatchObject({ chain: 'base-sepolia', abstract_account: WHO.account, funded: false, drip: { requested: true } });
     expect(e.error!.details!.steps).toBeTruthy();

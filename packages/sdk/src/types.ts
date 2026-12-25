@@ -1074,6 +1074,8 @@ export interface ErrorCodeInfo {
   retryable: boolean;
   /** `platform` means there is nothing the caller can change. */
   audience: 'caller' | 'platform';
+  /** Only on a 5xx, and only true: it is raised before the request changed or sent anything. */
+  nothing_done?: boolean;
   /** What to do next, when there is something to do. */
   action?: string;
 }

@@ -1,3 +1,4 @@
+import { NOTHING_DONE_ERROR_CODES } from './error-codes.js';
 import { neverSent, retrySafetyOf } from './retry-safety.js';
 
 /**
@@ -8,8 +9,8 @@ import { neverSent, retrySafetyOf } from './retry-safety.js';
  *   whatever its code or status, and also when it is a later read that failed. It says that it may have been sent, by which id, and that the status is
  *   to be asked for first.
  *
- * It is judged by what left and what came back, never by a list of error codes; the one answer that is read is the refusal that itself speaks of an
- * earlier send (`SPEAKS_OF_AN_EARLIER_ONE`). The SDK's client and its longer calls, the CLI and the MCP server all
+ * It is judged by what left and what came back, never by a list of codes that is kept here. Two answers are read: the 5xx of which the
+ * gateway's own catalogue says that nothing was done, and the refusal that itself speaks of an earlier send (`SPEAKS_OF_AN_EARLIER_ONE`). The SDK's client and its longer calls, the CLI and the MCP server all
  * take it from here.
  */
 export type SendState = 'nothing_left' | 'may_have_left';
@@ -47,12 +48,13 @@ export const SPEAKS_OF_AN_EARLIER_ONE = 'PREPARED_REQUEST_GONE';
 
 /**
  * The state after this failure of this one request. A 4xx is a refusal, and 408 is not one: it says that time ran out. A 5xx says that something went
- * wrong, and not before or after what. No answer at all leaves it open unless no connection was made.
+ * wrong, and not before or after what, unless the catalogue says it of the code (`nothing_done`). No answer at all leaves it open unless no connection was made.
  */
 export function stateAfterFailure(method: string, url: string, status: number, transportCode: string | undefined, code?: string): SendState {
   if (changesNothingFurther(method, url)) return 'nothing_left';
   if (status === 0) return neverSent(transportCode) ? 'nothing_left' : 'may_have_left';
   if (code === SPEAKS_OF_AN_EARLIER_ONE) return 'may_have_left';
+  if (status >= 500 && code !== undefined && NOTHING_DONE_ERROR_CODES.includes(code)) return 'nothing_left';
   return status >= 400 && status < 500 && status !== 408 ? 'nothing_left' : 'may_have_left';
 }
 

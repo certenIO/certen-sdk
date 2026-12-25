@@ -89,7 +89,9 @@ export class CertenError extends Error {
       return `An earlier signature of this may have been sent${by ? ` (${by})` : ''}. First read the transaction by its hash, or ask for the status by that id. Make a new request only `
         + 'when that transaction was never signed, or is not on Accumulate and its window (expires_at), when it has one, has passed: before that, a new one can run beside it.';
     }
-    if (!this.outcomeUnknown) return undefined;
+    if (!this.outcomeUnknown) {
+      return this.code === 'DRIP_UNAVAILABLE' ? 'Nothing was sent. Try later with a new Idempotency-Key (the same one is refused), or fund the account from a faucet.' : undefined;
+    }
     if (this.again) return `This may have been sent${by ? ` (${by})` : ''}. ${this.again}`;
     return askFirst(this.sent ?? [], this.idempotencyKey);
   }

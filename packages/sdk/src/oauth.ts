@@ -47,7 +47,7 @@ async function post<T>(path: string, body: unknown, options: Endpoint): Promise<
       {
         body: payload,
         // A token got with the client's own credentials can be asked for again. A refresh token cannot: it is spent once the gateway has taken it.
-        ...((body as { grant_type?: unknown }).grant_type !== 'client_credentials' && stateAfterFailure('POST', path, status, e.code) === 'may_have_left'
+        ...((body as { grant_type?: unknown }).grant_type !== 'client_credentials' && stateAfterFailure('POST', path, status, e.code, payload?.code) === 'may_have_left'
           ? { outcomeUnknown: true, sent: [sentWrite('POST', path)] } : {}),
       },
     );

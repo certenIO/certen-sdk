@@ -177,7 +177,6 @@ export const RETRYABLE_ERROR_CODES: readonly string[] = [
   'DB_BUSY',
   'DB_CONNECTION_LOST',
   'DRIP_LIMIT',
-  'DRIP_UNAVAILABLE',
   'ENTITLEMENT_UNAVAILABLE',
   'FX_NOT_CORROBORATED',
   'FX_UNAVAILABLE',
@@ -203,4 +202,32 @@ export const RETRYABLE_ERROR_CODES: readonly string[] = [
   'SLOW_DOWN',
   'TIMESTAMP_SERVICE_UNAVAILABLE',
   'TOO_MANY_REQUESTS',
+];
+
+/**
+ * The 5xx codes that the gateway raises before a request changed or sent anything (`nothing_done` in `spec/errors.json`). Any other 5xx to a write leaves
+ * open whether it was done (`send-state.ts`). The same test keeps this list exact.
+ */
+export const NOTHING_DONE_ERROR_CODES: readonly string[] = [
+  'ACCOUNT_UNREADABLE',
+  'ACCUMULATE_UNREADABLE',
+  'BILLING_DISABLED',
+  'CAPACITY_EXHAUSTED',
+  'CHAIN_NOT_PRICEABLE',
+  'CHAIN_SUSPENDED',
+  'COST_HISTORY_ASSET_MISMATCH',
+  'CREDIT_TOPUP_DISABLED',
+  'DATA_ACCOUNT_UNREADABLE',
+  'DRIP_DISABLED',
+  'DRIP_UNAVAILABLE',
+  'FX_NOT_CORROBORATED',
+  'FX_UNAVAILABLE',
+  'KERNEL_CHAIN_UNREADABLE',
+  'KERNEL_DEPLOY_UNAVAILABLE',
+  'KERNEL_LIGHT_CLIENT_OLD',
+  'KERNEL_LIST_UNAVAILABLE',
+  'KERNEL_TICKETS_UNCONFIGURED',
+  'KEY_BOOK_AUTHORITY_UNREADABLE',
+  'NATIVE_ASSET_UNKNOWN',
+  'NO_PRICE_BOOK',
 ];

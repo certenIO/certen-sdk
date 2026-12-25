@@ -115,6 +115,9 @@ const GUIDANCE: Record<string, string> = {
   DRIP_LIMIT:
     'A limit on the platform\'s sponsor funds was reached (the message says which: this account\'s cooldown, or a daily ceiling). Do not retry before the window it names has passed, '
     + 'and do not change the key to get around it. If the account needs native token sooner, send it from another wallet.',
+  DRIP_UNAVAILABLE:
+    'Nothing was sent: the platform cannot send a drip on this chain right now (the message says why). Try later with a new idempotency_key (the same one is refused), or fund the account '
+    + 'from a faucet (certen_chains_enabled lists each chain\'s).',
   DRIP_TESTNET_ONLY: 'The gas drip is for testnets only and this chain is not one. Nothing was sent. Fund the account another way.',
   DRIP_RECIPIENT_REJECTS: 'The account contract did not accept a plain transfer of the native token, so it cannot be dripped. Nothing was sent. Do not retry.',
   IDEMPOTENCY_KEY_MISMATCH:
@@ -126,12 +129,13 @@ const OUTCOME_UNKNOWN =
   'The outcome is not known: the request may have been processed. Do not start a new one. Repeat THIS request with the same idempotency_key (the gateway never acts twice for one key), '
   + 'or first read the state: certen_identity_readiness for an identity\'s credits, certen_chain_balance for an account\'s balance.';
 
+/** The gateway knows this key, and says so: what to do does not depend on how the request before it ended. */
+const ABOUT_THE_KEY = (error: CertenError): boolean => error.code === 'IDEMPOTENCY_KEY_IN_FLIGHT' || error.code === 'IDEMPOTENCY_KEY_MISMATCH';
+
 function guidanceFor(error: CertenError): string | undefined {
-  const known = GUIDANCE[error.code];
-  if (known) return known;
-  if (error.code === 'WRITE_NOT_SEEN') return undefined;
-  // Whether it may have been made is the SDK's rule (send-state.ts), and not a matter of the code.
-  return error.outcomeUnknown ? OUTCOME_UNKNOWN : undefined;
+  // Whether it may have been made is the SDK's rule (send-state.ts). Then no answer to a later send says that nothing was drawn.
+  if (error.outcomeUnknown && !ABOUT_THE_KEY(error)) return error.code === 'WRITE_NOT_SEEN' ? undefined : OUTCOME_UNKNOWN;
+  return GUIDANCE[error.code];
 }
 
 /**
@@ -144,8 +148,7 @@ class KeyedCertenError extends CertenError {
 
   constructor(from: CertenError, key: string) {
     super(from.message, from.status, from.code, { requestId: from.requestId, details: from.details, body: from.body, sent: from.sent,
-      // Where the gateway's own answer says what happened (GUIDANCE), that is not an open question.
-      outcomeUnknown: from.outcomeUnknown && !GUIDANCE[from.code] });
+      outcomeUnknown: from.outcomeUnknown && !ABOUT_THE_KEY(from) });
     this.idempotencyKey = key;
     this.advice = guidanceFor(from) ?? from.guidance;
     if (from.stack) this.stack = from.stack;

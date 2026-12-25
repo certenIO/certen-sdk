@@ -158,7 +158,7 @@ The distinction between `2` and `3` is the one that matters most: `3` guarantees
 accepted, so a retry cannot double-execute.
 
 **One rule for every command that writes.** One run is one thing. As long as nothing has left (nothing was sent, no connection was made, or the
-gateway refused with a 4xx) a failure is what its code says. From the moment a signature or a write **may** have left (it was taken, or got a 5xx, a 408,
+gateway refused with a 4xx, or with a 5xx that its catalogue marks `nothing_done`) a failure is what its code says. From the moment a signature or a write **may** have left (it was taken, or got any other 5xx, a 408,
 no answer, or `PREPARED_REQUEST_GONE`, which speaks of an earlier one), no failure of that run is retryable and none exits `3`, whichever later request it was and whatever its code: the exit is `1`,
 `error.guidance` says that it may have been sent, `error.sent` lists what left (`request`, `kind`, `id`, `transaction`), and `error.next` asks for its
 status (`certen watch <intent-id>` for a payment). `credits topup` and `gas --drip` follow it too and add their key: `error.details.idempotency_key`. The
@@ -1150,7 +1150,7 @@ run them without an `Idempotency-Key`. What the CLI does about that is a contrac
 4. **One attempt; limits and switches are explained, not retried.** The client used here does not retry on its own. `CREDIT_TOPUP_DISABLED` and `DRIP_DISABLED` (not retryable: an operator turns them on),
    `CREDIT_TOPUP_LIMIT`, `DRIP_LIMIT`, `DRIP_UNAVAILABLE`, `DRIP_TESTNET_ONLY` and `DRIP_RECIPIENT_REJECTS` each fail with exit `1` and a plain message that says nothing was spent and what to do instead; for
    `gas --drip` the manual funding plan rides in `error.details` (section 9). `error.retryable` is still the SDK's (section 4): for the two limit codes it is `true` and means *after the window the message
-   gives*, not now; for `DRIP_UNAVAILABLE`, a 5xx, it is `false` like every 5xx to a write.
+   gives*, not now; for `DRIP_UNAVAILABLE` it is `false`, because the same key is refused: nothing was sent, and a later try takes a new key.
 5. **`unconfirmed` is not a success and is not hidden.** If the gateway does not know whether it acted, the answer is an **error**: `CREDIT_TOPUP_UNCONFIRMED` / `DRIP_UNCONFIRMED`, exit `1`
    (the `TX_WAIT_TIMEOUT` precedent: neither success nor failure), `retryable: false`, a message that says the credits (or gas) **MAY** already be there and not to repeat with a new key,
    `error.details` with the gateway's whole answer (`result`, or `drip`) and `idempotency_key`, and `error.next` the command that settles it: `certen identity readiness <id>` to read the credits

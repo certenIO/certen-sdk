@@ -488,6 +488,23 @@ describe('certen_gas_drip', () => {
     expect(r.body.error.idempotency_key).toBeDefined();
   });
 
+  it('a drip that cannot be sent now is asked for once, and a later try takes a new key; after a lost send nobody says that nothing was sent', async () => {
+    const h = await harness(() => failure('DRIP_UNAVAILABLE', 503), { maxRetries: 3 });
+    const r = await h.call('certen_gas_drip', REQUEST_DRIP);
+    expect(h.seen).toHaveLength(1);
+    expect(r.body.error).toMatchObject({ code: 'DRIP_UNAVAILABLE', retryable: false });
+    expect(r.body.error).not.toHaveProperty('sent');
+    expect(r.body.error.guidance).toMatch(/^Nothing was sent.*Try later with a new idempotency_key.*faucet/);
+    expect(r.body.note).toMatch(/nothing was sent/);
+    let n = 0;
+    const lost = await harness(() => (n++ === 0 ? failure('BAD_GATEWAY', 502) : failure('DRIP_UNAVAILABLE', 503)), { maxRetries: 3 });
+    const first = await lost.call('certen_gas_drip', REQUEST_DRIP);
+    expect(first.body.error).toMatchObject({ code: 'DRIP_UNAVAILABLE', retryable: false });
+    expect(first.body.error.guidance).toMatch(/outcome is not known/);
+    expect(first.body.error.sent).toHaveLength(1);
+    expect(first.body.note).toMatch(/^Do NOT call this again/);
+  });
+
   it('keeps the other refusals as refusals: testnets only, a cooldown, an account that cannot receive', async () => {
     for (const [code, status, guidance] of [['DRIP_TESTNET_ONLY', 422, /testnets only/], ['DRIP_LIMIT', 429, /cooldown/], ['DRIP_RECIPIENT_REJECTS', 422, /cannot be dripped/]] as const) {
       const h = await harness(() => failure(code, status));

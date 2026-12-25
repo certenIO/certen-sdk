@@ -8,10 +8,12 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
 
 ### Changed
 - `isRetryable` is the gateway's own word for each of its codes, no longer the HTTP status: `WRITE_NOT_SEEN` (504) and 22 other codes with a 5xx or 429 are not retryable, `ACCOUNT_BUSY` and
-  three other 409s are. From the moment a signature or a write may have left (any 5xx or 408 to it, no answer, or a later read of the same call that failed) an error has
+  three other 409s are. From the moment a signature or a write may have left (any 5xx to it but the 21 codes the gateway marks `nothing_done`, a 408, no answer, or a later read of the same call that failed) an error has
   `outcomeUnknown: true` and is never retryable, whatever its code; `sent` names what left, by id and transaction, and `guidance` says how to find out, `idempotencyKey` is the key to repeat it with. The client repeats a write by itself only where the gateway says that a second one does no harm,
   and not after a timeout or an answer without a code. `PREPARED_REQUEST_GONE` counts as such a failure: its `guidance` says to read the first transaction,
   not to prepare it again. The kernel set-ups do not give a signature again of which nobody knows what became.
+- `DRIP_UNAVAILABLE` is not retryable and not repeated: nothing was sent, and the same key is refused.
+- A kernel payment whose transaction header has exactly 64 bytes is not signed (`KERNEL_HEADER_FORBIDDEN`): no light client can prove it. The gateway adds the memo `CERTEN_KERNEL_V1` there.
 - `VENDORED_ERROR_CODES` has all 145 codes of the gateway; it lacked 76.
 - What a kernel tool signs next is read from `accumulateRpc`, by default `DEFAULT_ACCUMULATE_RPC` (the public Kermit node), and never from the node that the gateway names.
 - `giveKernelOwnAuthority` signs only after `beforeSign(plan)` returned true. Without it the answer is `{ state: 'planned', plan }` and nothing is signed. A change that waits on

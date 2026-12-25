@@ -33,6 +33,15 @@ describe('a signature of which nobody knows what became', () => {
   }, 60_000);
 });
 
+it('a 503 that comes before anything was done is a plain refusal: nothing is listed as sent', async () => {
+  stub = await startStub((r) => (r.method === 'POST' ? { status: 503, body: { error: 'Nothing was signed or stored', code: 'CAPACITY_EXHAUSTED' } } : undefined));
+  const r = await certen(['--json', ...SIGN], { home: homeFor(stub.url), apiUrl: stub.url });
+  const e = envelope(r).error as Record<string, unknown>;
+  expect(e).toMatchObject({ code: 'CAPACITY_EXHAUSTED', retryable: true });
+  expect(e).not.toHaveProperty('sent');
+  expect(JSON.stringify(e)).not.toMatch(/may have been sent/);
+}, 60_000);
+
 /** Passes everything on until the gateway has taken a signature, and is gone from then on: nothing listens on its port any more. */
 async function goneAfterTheSignature(gateway: string): Promise<{ url: string; close: () => void }> {
   const server = http.createServer((req, res) => {

@@ -62,7 +62,7 @@ export async function redeemRegistrationToken(
       status === 404 ? message : `certen: ${message}`,
       status,
       payload?.code ?? (status ? 'REGISTRATION_FAILED' : 'NETWORK_ERROR'),
-      { body: payload, ...(stateAfterFailure('POST', '/v1/registration-tokens/redeem', status, e.code) === 'may_have_left' ? { outcomeUnknown: true, sent: [sentWrite('POST', '/v1/registration-tokens/redeem')] } : {}) },
+      { body: payload, ...(stateAfterFailure('POST', '/v1/registration-tokens/redeem', status, e.code, payload?.code) === 'may_have_left' ? { outcomeUnknown: true, sent: [sentWrite('POST', '/v1/registration-tokens/redeem')] } : {}) },
     );
   }
 }

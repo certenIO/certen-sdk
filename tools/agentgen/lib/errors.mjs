@@ -295,9 +295,9 @@ export const ERROR_CODES = [
   {
     code: 'DRIP_UNAVAILABLE',
     status: 503,
-    retryable: true,
+    retryable: false,
     meaning: 'The platform cannot send a drip on this chain right now: switched off for it, no amount set, or the sponsor wallet is too low.',
-    fix: 'The message names which. Fund the account by hand if you cannot wait.',
+    fix: 'Nothing was sent; the message names which. Ask again later with a new Idempotency-Key (the same one is refused), or fund the account from a faucet.',
   },
   {
     code: 'DRIP_LIMIT',
