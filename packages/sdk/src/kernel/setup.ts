@@ -82,6 +82,17 @@ const planFail = (m: string): never => kernelFail(KERNEL_ACCOUNT_PLAN_INVALID, m
 
 /** The operations that set up a kernel's data accounts with their own authority. No network; refuses anything A could never prove, and a control account without keys of its own. */
 export function planKernelAccounts(p: KernelAccountPlanParams): KernelAccountPlan {
+  const plan = planOf(p);
+  plan.accounts.forEach(provable);
+  return plan;
+}
+/** An account made as planned is not one that the light client refuses for its length. One that is there already is judged by the authorities it has. */
+const provableProblem = (a: KernelAccountPlanned) => kernelStateLengthProblem(a.url, a.expected.authorities.map((url) => ({ url })));
+function provable(a: KernelAccountPlanned): void {
+  const length = provableProblem(a);
+  if (length) planFail(length);
+}
+function planOf(p: KernelAccountPlanParams): KernelAccountPlan {
   const identity = String(p?.identity ?? '');
   if (!/^acc:\/\/[a-z0-9][a-z0-9-]*(\.[a-z0-9-]+)*\.acme$/.test(identity)) planFail(`identity ${JSON.stringify(identity)} is not a lower-case ADI URL (acc://<name>.acme)`);
   const page = String(p.page ?? '');
@@ -92,8 +103,6 @@ export function planKernelAccounts(p: KernelAccountPlanParams): KernelAccountPla
   if (host) planFail(host);
   const warm = p.warmUp !== false;
   const make = (role: 'principal' | 'control', url: string, own: string): KernelAccountPlanned => {
-    const length = kernelStateLengthProblem(url, [{ url: own }]);
-    if (length) planFail(length);
     return {
       role, url,
       operation: { type: 'create_data_account', account_url: url, ...(own === book ? {} : { authority_url: own }) },
@@ -300,7 +309,7 @@ export function setupKernelAccounts(client: CertenClient, a: KernelSetupParams):
 }
 async function setupKernelAccountsSteps(client: CertenClient, a: KernelSetupParams, left: Left): Promise<KernelAccountSetupResult[]> {
   if (a.control === undefined || a.control === null) {
-    const pays = planKernelAccounts({ ...a, control: null });
+    const pays = planOf({ ...a, control: null });
     if (a.beforeSign) await approveKernelPlan(a.beforeSign, () => paymentPlan(pays, a));
     return [await paymentAccountOnly(run(client, left, pays.identity, pays.page, a), pays.accounts[0]!, pays, a)];
   }
@@ -321,6 +330,7 @@ async function paymentPlan(pays: KernelAccountPlan, a: KernelSetupParams): Promi
   const node = planNode(a);
   const acc = pays.accounts[0]!;
   const has = await ownBooks(node, acc.url);
+  if (!has) provable(acc);
   const all = has ? [] : [await showStep(node, creationShown(pays.identity, acc), [{ page: pays.page, signers: [a.signer, ...(a.moreSigners ?? [])], kept: true }], [...await identityBooks(node, pays.identity), ...acc.expected.authorities])];
   return {
     node: node.host, identity: pays.identity, ...gather(all, pays.page),
@@ -357,12 +367,13 @@ const plannedHolder = (c: KernelControlPlan): KernelHolder => ({ book: c.book, d
 type Judged = Omit<KernelSetupParams, 'signer' | 'moreSigners' | 'controlSigners' | 'control'> & { control: string };
 /** What is there, held against the rules together with what is planned. Refuses by name; signs nothing. `plan` is absent when the control account is there. */
 async function judged(client: CertenClient, a: Judged) {
-  const pays = planKernelAccounts({ ...a, control: null });
+  const pays = planOf({ ...a, control: null });
   const principal = pays.accounts[0]!;
   const control = controlUrlOf({ ...pays, principal: principal.url }, a.control);
   const { node, sponsors } = await network(client, a);
   const [payOwn, own] = [await ownBooks(node, principal.url), await ownBooks(node, control)];
-  refuseInherited(principal.url, payOwn, giveOwn(principal.url));
+  if (payOwn) refuseInherited(principal.url, payOwn, giveOwn(principal.url));
+  else provable(principal);
   refuseInherited(control, own, SEPARATE);
   const payers = await node.signers([pays.book, ...every(payOwn ?? [])]);
   const found: { node: AccumulateNode; principal: KernelAccountPlanned; payOwn: OwnBooks | null; control: string; own: OwnBooks | null; plan?: KernelAccountPlan; book?: Awaited<ReturnType<typeof lookControlBook>> } = { node, principal, payOwn, control, own };
@@ -371,7 +382,8 @@ async function judged(client: CertenClient, a: Judged) {
     insist(problem, problem?.code === KERNEL_CONTROL_BOOK_SHARED ? ` ${SEPARATE}` : '');
     return found;
   }
-  const plan = planKernelAccounts(a);
+  const plan = planOf(a);
+  provable(plan.accounts[1]!);
   const c = plan.control!;
   insist(kernelControlProblem(payers, plannedSigners(c), [c.book], sponsors));
   // A control book that is there already is held to the rules as it is: lookControlBook refuses it unless it holds the named keys alone, with the named
@@ -426,7 +438,7 @@ const sponsorKeysFrom = (a: { sponsorKeyHashes?: readonly string[] }): 'gateway'
 
 /** The URLs of the two accounts as the set-up names them, without any key. */
 export function kernelAccountUrls(a: Pick<KernelSetupParams, 'identity' | 'page' | 'principal'> & { control: string }): { account: string; control: string } {
-  const plan = planKernelAccounts({ ...a, control: null } as KernelAccountPlanParams);
+  const plan = planOf({ ...a, control: null } as KernelAccountPlanParams);
   const account = plan.accounts[0]!.url;
   return { account, control: controlUrlOf({ ...plan, principal: account }, a.control) };
 }
@@ -440,6 +452,9 @@ function refuseInherited(url: string, has: OwnBooks | null, remedy: string): voi
 }
 
 async function paymentAccountOnly(r: Run, acc: KernelAccountPlanned, plan: KernelAccountPlan, a: KernelSetupParams): Promise<KernelAccountSetupResult> {
+  const books = () => ownBooks(accumulateNode(a.accumulateRpc!, a.fetch ? { fetch: a.fetch } : {}), acc.url);
+  // The planned length matters only for an account that is still to be made.
+  if (provableProblem(acc) && !(a.accumulateRpc && await books())) provable(acc);
   try {
     // A caller who neither names a node nor looks at a plan gets what it always got: Accumulate is not read.
     const made = await act(a.accumulateRpc || a.beforeSign ? { ...r, node: planNode(a) } : r, creation(r, acc));
@@ -448,7 +463,7 @@ async function paymentAccountOnly(r: Run, acc: KernelAccountPlanned, plan: Kerne
     if (!(e instanceof CertenError && e.code === 'DATA_ACCOUNT_EXISTS')) throw e;
   }
   if (!a.accumulateRpc) return { role: acc.role, url: acc.url, state: 'exists', ownAuthority: 'unchecked' };
-  refuseInherited(acc.url, await ownBooks(accumulateNode(a.accumulateRpc, a.fetch ? { fetch: a.fetch } : {}), acc.url) ?? [], giveOwn(acc.url));
+  refuseInherited(acc.url, await books() ?? [], giveOwn(acc.url));
   return { role: acc.role, url: acc.url, state: 'exists', ownAuthority: 'own' };
 }
 
@@ -463,7 +478,7 @@ export function warmUpKernelAccount(
   return asOneWrite((left) => warmUpKernelAccountSteps(client, a, left), GOES_ON);
 }
 async function warmUpKernelAccountSteps(client: CertenClient, a: Pick<KernelSetupParams, 'identity' | 'page' | 'principal' | 'signer' | 'moreSigners' | 'pollMs' | 'timeoutMs'>, left: Left): Promise<{ url: string; tx?: string; signedBy: 'principal' | 'provider' }> {
-  const plan = planKernelAccounts({ identity: a.identity, page: a.page, ...(a.principal !== undefined ? { principal: a.principal } : {}), warmUp: true });
+  const plan = planOf({ identity: a.identity, page: a.page, ...(a.principal !== undefined ? { principal: a.principal } : {}), warmUp: true });
   const acc = plan.accounts[0]!;
   const r = run(client, left, plan.identity, plan.page, a);
   const w = await act(r, { operations: [acc.warmUp!], expected: [acc.warmUp!], principal: acc.url, by: r.pay });
@@ -477,7 +492,7 @@ export function warmUpKernelAccounts(client: CertenClient, a: KernelSetupParams 
   return asOneWrite((left) => warmUpKernelAccountsSteps(client, a, left), GOES_ON);
 }
 async function warmUpKernelAccountsSteps(client: CertenClient, a: KernelSetupParams & { control: string }, left: Left): Promise<string[]> {
-  const plan = planKernelAccounts({ ...a, control: null });
+  const plan = planOf({ ...a, control: null });
   const principal = plan.accounts[0]!.url;
   const control = controlUrlOf({ ...plan, principal }, a.control);
   if (a.beforeSign) await approveKernelPlan(a.beforeSign, () => kernelSetupPlan(client, a, 'entries'));
@@ -505,7 +520,7 @@ async function warmUpKernelAccountsSteps(client: CertenClient, a: KernelSetupPar
  * openKernelAccounts asks this before the set-up, whose signatures would otherwise come before the refusal of the warm-up.
  */
 export async function checkKernelWarmUpSigners(client: CertenClient, a: KernelSetupParams & { control: string }): Promise<void> {
-  const plan = planKernelAccounts({ ...a, control: null });
+  const plan = planOf({ ...a, control: null });
   const control = controlUrlOf({ ...plan, principal: plan.accounts[0]!.url }, a.control);
   const { node } = await network(client, a);
   if (await ownBooks(node, control) !== null && await node.entries(control) === 0) await writersOf(node, control, a.controlSigners ?? []);
@@ -613,7 +628,7 @@ export async function kernelSeparationPlan(client: CertenClient, a: KernelSetupP
 
 /** What is there, held against the rules together with the control book that is planned. Signs nothing. */
 async function separation(client: CertenClient, a: KernelSetupParams & { control: string }) {
-  const pays = planKernelAccounts({ ...a, control: null });
+  const pays = planOf({ ...a, control: null });
   const principal = pays.accounts[0]!.url;
   const url = controlUrlOf({ ...pays, principal }, a.control);
   const { node, sponsors } = await network(client, a);
@@ -621,19 +636,20 @@ async function separation(client: CertenClient, a: KernelSetupParams & { control
   if (own === null) return planFail(`${url} is not there. \`certen kernel create\` makes it with a key book of its own.`);
   const payers = await node.signers([pays.book, ...every(await ownBooks(node, principal) ?? [])]);
   const paying = (list: OwnBooks) => list.map((b) => b.url).filter((b) => payers.books.has(b));
+  const lengthOf = (list: readonly { url: string; disabled?: boolean }[]) => { const l = kernelStateLengthProblem(url, list); if (l) planFail(l); };
   if (own.length > 0 && paying(own).length === 0) {
+    lengthOf(own);
     insist(kernelControlProblem(payers, await node.signers(every(own)), enabled(own), sponsors));
     return { control: url, book: enabled(own)[0] ?? own[0]!.url, state: 'already', removed: [] } satisfies KernelControlSeparation as KernelControlSeparation;
   }
-  const c = planKernelAccounts(a).control!;
+  const c = planOf(a).control!;
   insist(kernelControlProblem(payers, plannedSigners(c), [c.book], sponsors));
   if (own.some((b) => b.url === c.book && b.disabled)) kernelFail(KERNEL_CONTROL_BOOK_DIFFERS, `${c.book} is an authority of ${url} and is disabled there. Enable it, then go on. Nothing was signed.`);
   // The account as it will be: the books that do not pay stay (disabled ones too), the new book comes, those that pay go. Judged now, before the first
   // signature; the same check runs again at the end, against what Accumulate then shows.
   const staying = own.filter((b) => b.url !== c.book && !payers.books.has(b.url));
+  lengthOf([...staying, { url: c.book }]);
   if (staying.length > 0) {
-    const length = kernelStateLengthProblem(url, [...staying, { url: c.book }]);
-    if (length) planFail(length);
     const kept = await node.signers(every(staying));
     const planned = plannedSigners(c);
     const after = { books: new Set([...kept.books, ...planned.books]), pages: [...kept.pages, ...planned.pages] };

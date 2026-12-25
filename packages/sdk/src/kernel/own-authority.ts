@@ -110,6 +110,8 @@ async function judge(a: KernelOwnAuthorityParams): Promise<Judged | KernelOwnAut
   if (has === null) return refuse(account, `${account} is not there.`);
   if (has.type !== 'dataAccount') return refuse(account, `${account} is a ${has.type}, not a data account.`);
   const enabled = has.list.filter((x) => !x.disabled).map((x) => x.url);
+  const now = kernelStateLengthProblem(account, has.list);
+  if (has.list.length > 0 && now) return refuse(account, `As it is, ${now}`);
   if (enabled.length > 0) return { account, state: 'already', books: enabled };
   if (has.list.length > 0) return refuse(account, `${account} has authorities of its own and all are disabled, so it obeys none. To enable one is to decide who holds it: do that by name.`);
 

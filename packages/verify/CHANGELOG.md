@@ -7,6 +7,9 @@
 ### Security
 - `verifySigningData` refuses an answer whose `hash_to_sign` and `data_for_signature` differ. It checked the first, and a caller that signed the second signed something unchecked.
 
+### Changed
+- Ready for Accumulate's KourouPatch1: `updateKey` raises the version of its page, the ledger of a partition has chains for block hashes and outcomes, and its root index names the executor's version. Histories from before the patch read as before. Proofs through a state tree of KourouPatch2, whose hashes carry a tag, are not read yet and are refused.
+
 ### Added
 - `withoutSlots`: a summary without the lines that say what a storage slot holds.
 - `zkevEntry(bytes)` reads the transaction hash, the data account and the items of the entry in an evidence file. It checks nothing: ask it only about a file that `verifyZkevFile` verified.
