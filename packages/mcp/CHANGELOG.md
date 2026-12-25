@@ -4,7 +4,14 @@
 
 Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
 
+### Security
+- `certen_receipt` never says `verified` of a kernel payment that nothing ties to the caller's order: it takes `transactionHash` (the hash that was signed) and `transfer.from`, names the gap
+  `PAYMENT_NOT_TIED` without them, and is `failed` for another payment. `proof.tied_by` says what holds.
+
 ### Changed
+- Where CERTEN keeps the key, a change of control is signed only with `controlVoidsSeen`: `certen_kernel_control_open` answers first with `voids_to_confirm`, and `certen_sign_create` with
+  `CONTROL_VOIDS_UNSEEN`; both have `voids` and `voided_payments` to show to the person. The server never fills the list in.
+- `certen_kernel_control_open` names what to sign, `signing.hashes.toSign`, and has `voids` where CERTEN signed too.
 - The receipt of a payment from a kernel account is built from its evidence, checked here leg by leg: `proof.legs` of `certen_receipt` has the verdict, the outcome, the target transaction and the
   finality level of each. Evidence that is not there yet is `pending`; before, every such receipt said that there was no evidence.
   The operator's nodes of all its chains are used. `destination_note` names CERTEN's outcome service where the validators recorded nothing.

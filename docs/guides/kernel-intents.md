@@ -186,7 +186,12 @@ certen kernel send intent.json --release release.json --key-page acc://harbor.ac
 ```
 
 Before the key signs, it shows what the change voids: every payment of the account that has not run, and on an EVM chain every digest that the account approved before (EIP-1271).
-CERTEN lists the payments it knows of. When there are any, the command asks once more.
+CERTEN lists the payments it knows of. When there are any, or when CERTEN does not say which, the command asks once more. `--yes` does not answer for a list that is missing
+(`KERNEL_VOIDS_UNKNOWN`): look yourself, then give `--accept-unlisted-voids`.
+
+Where CERTEN keeps the key it signs in the same call, so the gateway refuses first with `CONTROL_VOIDS_UNSEEN` and the list, and signs only a request that names every payment on it.
+The command shows the list, asks, and sends exactly what was shown; a list that has grown meanwhile is shown again. In the SDK `writeKernelIntent` does it with `beforeVoids`, and
+`sendWithVoidsSeen` for any other request; without either the refusal is thrown. In MCP the answer is `voids_to_confirm`, and the next call names the list in `controlVoidsSeen`.
 
 It demands the release list, reads from Accumulate which key books hold the account, reviews by its own clock, shows the changes in plain words and asks; a script
 needs `--yes`. `writeKernelIntent(client, { ..., beforeSign })` is the same in the SDK. The MCP tool `certen_kernel_control_open` answers first with that text and opens

@@ -4,6 +4,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import { CertenClient, buildKernelIntent, kernelIntentToJson } from '@certen.io/sdk';
 import { dispatch } from '../src/protocol.js';
 import { createHandlers } from '../src/server.js';
+import { ALL_TOOLS } from '../src/tools.js';
 import { outputSchemaFor } from '../src/output-schemas.js';
 import { honestGovernance } from '../../sdk/test/helpers/honest-gateway.js';
 import { CODE, CONTROL, VERIFIER, now } from '../../sdk/test/helpers/kernel-pending.js';
@@ -17,7 +18,7 @@ const evm = { getCode: async () => '0x6080', call: async () => `0x${'07'.repeat(
 const build = async (over: object = {}) => kernelIntentToJson(await buildKernelIntent({ principalOrControlUrl: CONTROL, evm, legs: [{ chainId: 84532, kernel: KERNEL, ops: [{ kind: 'add', addr: VERIFIER, codeHash: CODE }], salt: `0x${'01'.repeat(32)}` }], ...over } as any));
 const fits = new Ajv2020({ strict: false, allErrors: true }).compile(outputSchemaFor('certen_kernel_control_open')!);
 
-async function run(calls: (Record<string, unknown> | ((before: any) => Record<string, unknown>))[], o: { authorities?: object[]; entries?: (e: string[]) => string[]; provider?: boolean; voids?: object } = {}) {
+async function run(calls: (Record<string, unknown> | ((before: any) => Record<string, unknown>))[], o: { authorities?: object[]; entries?: (e: string[]) => string[]; provider?: boolean; voids?: object; unseen?: object; tool?: string } = {}) {
   const asked: string[] = [];
   const srv = http.createServer(async (req, res) => {
     let raw = '';
@@ -26,7 +27,9 @@ async function run(calls: (Record<string, unknown> | ((before: any) => Record<st
     const send = (status: number, body: unknown) => void res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
     if (req.url === '/acc') return send(200, { jsonrpc: '2.0', id: 1, result: { account: { type: 'dataAccount', url: q.params.scope, authorities: o.authorities ?? [{ url: `${ADI}/control-book` }] } } });
     asked.push(`${req.method} ${req.url}`);
-    if (o.provider) return send(201, { governance_op_id: 'g1', status: 'pending_signatures', signing_mode: 'provider', tx_hash: 'cd'.repeat(32) });
+    const missed = ((o.unseen as any)?.payments ?? []).some((p: any) => !(q.control_voids_seen ?? []).includes(p.tx_hash));
+    if (o.unseen && (!q.control_voids_seen || missed)) return send(409, { error: 'x', code: 'CONTROL_VOIDS_UNSEEN', control_voids: o.unseen });
+    if (o.provider) return send(201, { governance_op_id: 'g1', status: 'pending_signatures', signing_mode: 'provider', tx_hash: 'cd'.repeat(32), ...(o.voids ? { control_voids: o.voids } : {}) });
     const op = q.operations[0];
     const made = honestGovernance({ ...op, entries: o.entries ? o.entries(op.entries) : op.entries }, ADI, { publicKey: q.signer_public_key, keyPage: q.signer_key_page });
     const body = made.body as { signing_data: object };
@@ -40,9 +43,9 @@ async function run(calls: (Record<string, unknown> | ((before: any) => Record<st
     const out: any[] = [];
     for (const c of calls) {
       const args = typeof c === 'function' ? c(out.at(-1)) : c;
-      const res: any = (await dispatch({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'certen_kernel_control_open', arguments: { keyPage: PAGE, signerPublicKey: KEY, confirm: true, ...args } } }, handlers))?.result;
+      const res: any = (await dispatch({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: o.tool ?? 'certen_kernel_control_open', arguments: { ...(o.tool ? {} : { keyPage: PAGE, signerPublicKey: KEY }), confirm: true, ...args } } }, handlers))?.result;
       const body = JSON.parse(res.content[0].text);
-      if (!res.isError) expect(fits(body), JSON.stringify(fits.errors)).toBe(true);
+      if (!res.isError && !o.tool) expect(fits(body), JSON.stringify(fits.errors)).toBe(true);
       out.push(body);
     }
     return { out, asked };
@@ -73,6 +76,42 @@ describe('certen_kernel_control_open', () => {
       expect(out[1].signing.text).toEqual(expect.arrayContaining(out[1].voids));
       expect(out[1].how).toContain('Show `voids`');
     }
+  });
+  it('says it too where the gateway holds the key, and names the hash to sign as the answer does', async () => {
+    const intent = await build();
+    const voids = { as_of: 'x', chain_id: 84532, kernel: KERNEL, payments: [{ tx_hash: '0a'.repeat(32) }], message: 'm' };
+    for (const [o, words] of [[{ voids }, `  ${'0a'.repeat(32)}`], [{}, 'CERTEN did not say which payments of this account have not run.']] as const) {
+      const { out } = await run([{ intent, release }, (b) => ({ intent, release, acceptedText: b.text_hash })], { ...o, provider: true });
+      expect(out[1].voids).toContain(words);
+      expect(out[1].how).toContain('`voids`');
+    }
+    const { description } = ALL_TOOLS.find((t) => t.name === 'certen_kernel_control_open')!;
+    expect([description.includes('signing.hashes.toSign'), description.includes('hash_to_sign')]).toEqual([true, false]);
+  });
+  it('where CERTEN keeps the key nothing is signed before the person has seen what is lost, and the server never fills the list in', async () => {
+    const intent = await build();
+    const [a, b] = ['0a'.repeat(32), '0b'.repeat(32)];
+    const said = (...p: string[]) => ({ as_of: 'x', chain_id: 84532, kernel: KERNEL, payments: p.map((tx_hash) => ({ tx_hash })), message: 'm' });
+    const again = (more: object = {}) => (prev: any) => ({ intent, release, acceptedText: prev.text_hash, ...more });
+    const { out, asked } = await run([{ intent, release }, again(), again({ controlVoidsSeen: [a] }), again({ controlVoidsSeen: [a, `0x${b.toUpperCase()}`] })], { provider: true, unseen: said(a, b) });
+    expect(out.map((o) => [o.state, o.voided_payments])).toEqual([['to_confirm', undefined], ['voids_to_confirm', [a, b]], ['voids_to_confirm', [a, b]], ['opened', undefined]]);
+    expect(out[1].voids).toEqual(expect.arrayContaining([`  ${a}`, `  ${b}`]));
+    expect(out[1].how).toMatch(/NOTHING is signed yet.*THEIR yes.*controlVoidsSeen/);
+    expect(out[3].voids).toEqual(expect.arrayContaining([`  ${a}`, `  ${b}`]));
+    expect(asked).toHaveLength(3);
+    const unread = await run([{ intent, release }, again(), again({ controlVoidsSeen: [] })], { provider: true, unseen: { listed: false, message: 'm' } });
+    expect(unread.out.map((o) => [o.state, o.voided_payments])).toEqual([['to_confirm', undefined], ['voids_to_confirm', null], ['opened', undefined]]);
+    expect(unread.out[1].how).toContain('NOT known');
+    for (const bad of ['x', ['x'], {}]) expect((await run([{ intent, release, controlVoidsSeen: bad }])).out[0].error.code).toBe('INVALID_ARGUMENT');
+  });
+  it('certen_sign_create passes the refusal on with the list, and sends only what it was given', async () => {
+    const list = { as_of: 'x', chain_id: 84532, kernel: KERNEL, payments: [{ tx_hash: '0a'.repeat(32) }], message: 'm' };
+    const id = '7c1e3b0a-5d2f-4c6e-9a1b-0e8f2d4a6b13';
+    const o = { provider: true, unseen: list, tool: 'certen_sign_create' };
+    const [no] = (await run([{ targetId: id }], o)).out;
+    expect(no.error).toMatchObject({ code: 'CONTROL_VOIDS_UNSEEN', voided_payments: ['0a'.repeat(32)], voids: expect.arrayContaining([`  ${'0a'.repeat(32)}`]) });
+    expect(no.note).toMatch(/Nothing was signed.*PERSON/);
+    expect((await run([{ targetId: id, controlVoidsSeen: ['0a'.repeat(32)] }], o)).out[0]).toMatchObject({ status: 'pending_signatures' });
   });
   it('a yes to another change opens nothing, also where the gateway would sign by itself', async () => {
     const other = await build({ legs: [{ chainId: 84532, kernel: KERNEL, ops: [{ kind: 'remove', addr: VERIFIER }], salt: `0x${'01'.repeat(32)}` }] });

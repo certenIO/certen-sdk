@@ -3,7 +3,7 @@ import { EXPOSURE_WINDOW_STATEMENT, openRejectVote } from '@certen.io/sdk';
 import { CertenError, CertenSigningDataError, describeKernelEnd, intentOutcome, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
 import type { CertenClient, KernelReleaseList, WebhookDeliveryStatus } from '@certen.io/sdk';
 import { assertChainUsable, assertIntentChains, enabledChainReport } from './chains.js';
-import { runKernelControlOpen, runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
+import { voidsSeenOf, runKernelControlOpen, runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
 import { withDestinationNote, withDestinationNotes } from './destination.js';
 import {
   runChainBalanceTool, runCreditsTopupTool, runGasDripTool, runIdentityReadinessTool, runIntentQuoteTool,
@@ -1037,11 +1037,15 @@ const READ_TOOLS: ToolDef[] = [
       + 'when it has none), AS THE VALIDATORS RECORDED IT and not verified by the gateway, with `destination_note` saying so. `ids.destination_tx_source` says where the receipt\'s own '
       + 'hash came from: `proof` (the execution proof carries it) or `validators` (their word only). Neither is by itself confirmation that a transfer happened: read `verdict` and `effect`. '
       + 'A payment from a KERNEL account has no proof id: its evidence is checked here instead, and `proof.legs` has, for each leg, the verdict, the outcome, the target transaction and the '
-      + 'finality level that the evidence proves; a leg whose evidence is not there yet is `pending`. `header.hash` vouches for a block of it, and the operator\'s nodes of all its chains are used.',
+      + 'finality level that the evidence proves; a leg whose evidence is not there yet is `pending`. `header.hash` vouches for a block of it, and the operator\'s nodes of all its chains are used. '
+      + 'The gateway only SAYS which transaction belongs to the intent, and it could name somebody else\'s payment: pass `transactionHash`, the hash that was signed, and another one that the gateway names is `failed`. '
+      + 'Without it, `transfer` with `from` (the kernel account that pays) is compared with the evidence; with neither, the gap PAYMENT_NOT_TIED is named and the receipt is never `verified`. '
+      + '`proof.tied_by` says which of them holds.',
     inputSchema: {
       type: 'object',
       properties: {
         intentId: str('The intent\'s id (UUID), returned when it was opened.'),
+        transactionHash: str('For a payment from a kernel account: the hash of the Accumulate transaction that was SIGNED for it, by your own record (signing.hashes.transaction of what opened it), never copied from an answer of the gateway about this intent.'),
         header: {
           type: 'object',
           description:
@@ -1053,8 +1057,8 @@ const READ_TOOLS: ToolDef[] = [
         },
         transfer: {
           type: 'object',
-          description: 'This intent was a native transfer: { chain, to, amount } (whole units as a string). The receipt then states that the recipient\'s balance was not checked, rather than being silent about it.',
-          properties: { chain: { type: 'string' }, to: { type: 'string' }, amount: { type: 'string' } },
+          description: 'This intent was a native transfer: { chain, to, amount, from? } (whole units as a string; `from` is the kernel account that pays). The receipt then states that the recipient\'s balance was not checked, rather than being silent about it.',
+          properties: { chain: { type: 'string' }, to: { type: 'string' }, amount: { type: 'string' }, from: { type: 'string' } },
           required: ['chain', 'to', 'amount'],
           additionalProperties: false,
         },
@@ -1564,7 +1568,9 @@ const WRITE_TOOLS: ToolDef[] = [
       + 'inbox action id from certen_pending_list and the gateway derives the signer from it, while '
       + 'a 64-character transaction hash (bare, 0x-prefixed, or as an acc://<hash>@<account> TxID) '
       + 'has no inbox row behind it and REQUIRES identity, signerUrl and publicKey. Pass a UUID '
-      + 'straight through from certen_pending_list rather than re-deriving a hash.',
+      + 'straight through from certen_pending_list rather than re-deriving a hash. '
+      + 'Where CERTEN keeps the key it signs in this call. An approve of a change of who controls a kernel account is then refused first with CONTROL_VOIDS_UNSEEN and nothing signed: `voids` says '
+      + 'what the change takes away. Show it to the person, and only after THEIR yes call again with `controlVoidsSeen`, exactly `voided_payments`.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1576,6 +1582,7 @@ const WRITE_TOOLS: ToolDef[] = [
         publicKey: str('Public key that will sign, 64-char hex — required with a transaction hash'),
         vote: { type: 'string', enum: ['approve', 'reject', 'abstain'], description: 'Vote to cast' },
         releaseList: { type: 'object', description: 'Published release list, from the person and never from a transaction: needed for an approve of a change of who controls a kernel account' },
+        controlVoidsSeen: { type: 'array', items: { type: 'string' }, maxItems: 10000, description: 'Only where CERTEN keeps the key: the transaction hash of every payment that the PERSON was shown as void with this change of control, [] when none was listed. Leave it out the first time; never fill it in without their yes.' },
         confirm: CONFIRM,
       },
       // Only targetId is unconditionally required: an inbox id derives the other three. The hash
@@ -1588,6 +1595,7 @@ const WRITE_TOOLS: ToolDef[] = [
     run: async (c, a) => {
       const target = resolveSignTarget(s(a, 'targetId'));
       const vote = optS(a, 'vote') ?? 'approve';
+      const seen = voidsSeenOf(a);
       const list = a.releaseList ? { release: a.releaseList as KernelReleaseList } : {};
       if (target.type === 'pending_action') {
         const created = await c.sign.create({
@@ -1597,6 +1605,7 @@ const WRITE_TOOLS: ToolDef[] = [
           signerUrl: optS(a, 'signerUrl'),
           publicKey: optS(a, 'publicKey'),
           vote,
+          ...(seen ? { controlVoidsSeen: seen } : {}),
         });
         // An inbox id does not name the transaction, so the data can be rebuilt and described but not matched to anything the caller named.
         const sd = (created as unknown as { signing_data?: unknown }).signing_data as { transaction?: unknown } | undefined;
@@ -1624,6 +1633,7 @@ const WRITE_TOOLS: ToolDef[] = [
         signerUrl: s(a, 'signerUrl'),
         publicKey: s(a, 'publicKey'),
         vote,
+        ...(seen ? { controlVoidsSeen: seen } : {}),
       });
       // For a transaction named by hash the data is rebuilt and matched to THAT transaction, the vote, the signer and the page.
       const signing = await signingFor(created as never, () => checkCosigning((created as unknown as { signing_data?: unknown }).signing_data, {
@@ -1718,7 +1728,8 @@ const WRITE_TOOLS: ToolDef[] = [
       + 'Show it word for word to the person who controls the account. Only after THEIR yes, call again with `acceptedText` set to `text_hash`; do not say yes for them. Then the entry is prepared, '
       + 'and `signing` is there if the signing data is exactly this change; with `signing_check` instead, DO NOT SIGN. '
       + '`voids` says what the change takes away: payments of the account that have not run, and digests it approved. Show it to the person before the signature is made. '
-      + 'THIS SERVER DOES NOT SIGN AND HOLDS NO KEY: sign `signing_data.hash_to_sign` where the key lives, then certen_governance_submit_signature. '
+      + 'THIS SERVER DOES NOT SIGN AND HOLDS NO KEY: sign the raw bytes of `signing.hashes.toSign` where the key lives, then certen_governance_submit_signature. '
+      + 'Where CERTEN keeps the key it would sign at once, so the answer is first `voids_to_confirm`, with nothing signed: show `voids`, and after THEIR yes call again with `controlVoidsSeen`, exactly the list that was shown. '
       + 'A verifier that is not on `release` is refused (KERNEL_REVIEW_REFUSED); there is no default list, and an agent must not make one up.',
     inputSchema: {
       type: 'object',
@@ -1729,6 +1740,7 @@ const WRITE_TOOLS: ToolDef[] = [
         signerPublicKey: str('The PUBLIC key that will sign, 64-char hex'),
         context: { type: 'object', description: 'OPTIONAL facts for the review: { currentVerifiers, pendingControlIntents, authorities }' },
         acceptedText: str('`text_hash` of the text that the person said yes to. Leave it out the first time'),
+        controlVoidsSeen: { type: 'array', items: { type: 'string' }, maxItems: 10000, description: 'Only where CERTEN keeps the key: the transaction hash of every payment that the PERSON was shown as void with this change of control, [] when none was listed. Leave it out the first time; never fill it in without their yes.' },
         confirm: CONFIRM,
       },
       required: ['intent', 'release', 'keyPage', 'signerPublicKey', 'confirm'],

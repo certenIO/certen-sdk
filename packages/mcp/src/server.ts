@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { askFirst, CertenClient, CertenError, onWriteLeft, type SentWrite } from '@certen.io/sdk';
+import { askFirst, CertenClient, CertenError, describeUnseenVoids, onWriteLeft, type SentWrite } from '@certen.io/sdk';
 import {
   LATEST_LEGACY_PROTOCOL_VERSION,
   LEGACY_VERSIONS,
@@ -266,8 +266,14 @@ function redact(args: Record<string, unknown>): Record<string, unknown> {
 /** Codes whose `details` are the point of the error: what the last poll saw, or why there is no proof. */
 const DETAIL_CODES = new Set(['WAIT_TIMEOUT', 'PROOF_NOT_ASSIGNED', 'INTENT_FAILED']);
 
+/** What a change of control takes away that CERTEN would sign with the key it keeps: for the person, before the call is made again with `controlVoidsSeen`. */
+function unseenVoids(body: unknown): Record<string, unknown> {
+  const { lines, payments } = describeUnseenVoids((body as { control_voids?: unknown } | null | undefined)?.control_voids);
+  return { voids: lines, voided_payments: payments };
+}
+
 function extraErrorFields(err: unknown): Record<string, unknown> {
-  const e = err as { guidance?: unknown; reasonCode?: unknown; code?: unknown; details?: unknown; idempotencyKey?: unknown; sent?: unknown };
+  const e = err as { guidance?: unknown; reasonCode?: unknown; code?: unknown; details?: unknown; idempotencyKey?: unknown; sent?: unknown; body?: unknown };
   return {
     ...(typeof e.guidance === 'string' ? { guidance: e.guidance } : {}),
     // What had left before this error, with the ids to ask for it by.
@@ -275,6 +281,7 @@ function extraErrorFields(err: unknown): Record<string, unknown> {
     // The key a spending call (certen_credits_topup, certen_gas_drip) carried, on its failure too: a call that timed out may have been made, and the retry
     // that is safe is the one with this key.
     ...(typeof e.idempotencyKey === 'string' ? { idempotency_key: e.idempotencyKey } : {}),
+    ...(e.code === 'CONTROL_VOIDS_UNSEEN' ? unseenVoids(e.body) : {}),
     ...(e.reasonCode !== undefined ? { reason_code: e.reasonCode } : {}),
     // Read by shape, like the fields above: this package may run against an SDK that predates these errors.
     ...(typeof e.code === 'string' && DETAIL_CODES.has(e.code) && e.details && typeof e.details === 'object' ? { details: e.details } : {}),
@@ -308,6 +315,8 @@ function describeError(err: unknown, sent: readonly SentWrite[]): Record<string,
           ? 'Do NOT call this again: the write may have been done, and a second one could do it twice. Follow `guidance`.'
           : err.code === 'DRIP_UNAVAILABLE'
             ? 'Not retryable as it is, and nothing was sent. Follow `guidance`.'
+          : err.code === 'CONTROL_VOIDS_UNSEEN'
+            ? 'Nothing was signed. Show `voids` to the PERSON; only after their yes call again with controlVoidsSeen: exactly `voided_payments` ([] when that is null, which means NOT KNOWN and not none).'
             : 'Not retryable — this is a condition that will not change on its own.',
     };
   }

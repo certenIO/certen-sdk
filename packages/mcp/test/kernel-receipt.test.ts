@@ -18,7 +18,7 @@ const schema = new Ajv2020({ strict: false, allErrors: true }).compile(outputSch
 const stubs: Stub[] = [];
 afterEach(async () => { for (const s of stubs.splice(0)) await s.close(); });
 
-async function receipt(o: { evidence?: boolean; env?: Record<string, string> } = {}) {
+async function receipt(o: { evidence?: boolean; env?: Record<string, string>; args?: object } = {}) {
   const g = await serve((q, r) => {
     if (q.url!.endsWith(SHA)) return void r.end(file);
     if (q.url === `/v1/transaction/${ID}/evidence`) {
@@ -30,7 +30,7 @@ async function receipt(o: { evidence?: boolean; env?: Record<string, string> } =
       destination: { chain_id: 84532, tx_hash: `0x${'33'.repeat(32)}`, settlement: 'success', source: 'outcome_service' }, legs: [{ leg_index: 0, chain_id: 84532, outcome: 'executed' }] }));
   });
   stubs.push(g);
-  const answer = await ALL_TOOLS.find((t) => t.name === 'certen_receipt')!.run(new CertenClient({ apiKey: 'ck_live_test', baseUrl: g.url }), { intentId: ID }, { CERTEN_API_URL: g.url, ...o.env }) as any;
+  const answer = await ALL_TOOLS.find((t) => t.name === 'certen_receipt')!.run(new CertenClient({ apiKey: 'ck_live_test', baseUrl: g.url }), { intentId: ID, ...o.args }, { CERTEN_API_URL: g.url, ...o.env }) as any;
   expect(schema(JSON.parse(JSON.stringify(answer))), JSON.stringify(schema.errors)).toBe(true);
   return answer;
 }
@@ -41,6 +41,15 @@ describe('certen_receipt of a kernel payment', () => {
     expect([r.verdict, r.proof.verdict, r.proof.legs[0].verdict]).toEqual(['partial', 'partial', 'not_established']);
     expect(r.destination_note).toMatch(/outcome service; not verified by the gateway/);
     expect(r.destination_note).not.toContain('validators');
+  });
+  it('is bound to the transaction hash that the caller signed, and names the gap without one', async () => {
+    const other = await receipt({ args: { transactionHash: 'ab'.repeat(32) } });
+    expect([other.verdict, other.ids.accumulate_tx_hash, other.ids.accumulate_tx_source, other.proof.legs[0].target_tx]).toEqual(['failed', 'ab'.repeat(32), 'signed', null]);
+    expect((await receipt({ args: { transactionHash: TX } })).ids.accumulate_tx_source).toBe('signed');
+    await expect(receipt({ args: { transactionHash: 'abc' } })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    const t = ALL_TOOLS.find((x) => x.name === 'certen_receipt')!;
+    expect(t.description).toMatch(/PAYMENT_NOT_TIED/);
+    expect(t.description).toMatch(/transactionHash/);
   });
   it('is pending while the evidence is not there', async () => {
     const r = await receipt({ evidence: false });
@@ -59,5 +68,11 @@ describe('certen_receipt of a kernel payment', () => {
     const r = await receipt({ env: { CERTEN_RPC_URL_BASE_SEPOLIA: node.url } });
     expect(asked.length, JSON.stringify(r.gaps)).toBeGreaterThan(0);
     expect(r.proof.legs[0], JSON.stringify([r.gaps, seen.block, asked])).toMatchObject({ verdict: 'verified', outcome: 'executed', target_tx: seen.transaction, finality_level: 1 });
+    // The evidence is good, and whose order it is nobody here has said.
+    expect([r.proof.tied_by, r.gaps.map((g: { code: string }) => g.code)]).toEqual([null, expect.arrayContaining(['PAYMENT_NOT_TIED'])]);
+    // Another payer than the one that the caller names.
+    const transfer = { chain: 'base-sepolia', to: `0x${'22'.repeat(20)}`, amount: '1', from: `0x${'99'.repeat(20)}` };
+    const paid = await receipt({ env: { CERTEN_RPC_URL_BASE_SEPOLIA: node.url }, args: { transfer } });
+    expect([paid.verdict, paid.request.from]).toEqual(['failed', transfer.from]);
   });
 });

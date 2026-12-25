@@ -308,7 +308,7 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
   certen_kernel_control_open: {
     type: 'object',
     properties: {
-      state: { type: 'string', enum: ['to_confirm', 'opened'] }, account: str, how: str, text_hash: str,
+      state: { type: 'string', enum: ['to_confirm', 'voids_to_confirm', 'opened'] }, account: str, how: str, text_hash: str,
       text: { type: 'array', items: str }, changes: { type: 'array', items: str },
       findings: {
         type: 'array',
@@ -318,8 +318,8 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
         },
       },
       governance_op_id: str, status: str, tx_hash: str,
-      // What the change voids, in words; only beside `signing`.
-      voids: { type: 'array', items: str },
+      // What the change voids, in words; `voided_payments` are the ones to name in `controlVoidsSeen`, null when they are not known.
+      voids: { type: 'array', items: str }, voided_payments: { type: ['array', 'null'], items: str },
       signing_data: { type: 'object', additionalProperties: true },
       signing: { type: 'object', additionalProperties: true },
       signing_check: { type: 'object', properties: { ok: { type: 'boolean', enum: [false] }, code: str, message: str }, required: ['ok', 'code', 'message'], additionalProperties: false },
@@ -420,7 +420,7 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
       ids: {
         type: 'object',
         properties: {
-          intent_id: str, accumulate_tx: strOrNull, accumulate_tx_hash: strOrNull, destination_tx: strOrNull,
+          intent_id: str, accumulate_tx: strOrNull, accumulate_tx_hash: strOrNull, accumulate_tx_source: { type: ['string', 'null'], enum: ['signed', 'gateway', null] }, destination_tx: strOrNull,
           destination_tx_source: { type: ['string', 'null'], enum: ['proof', 'validators', null] },
           destination_chain: strOrNull, destination_block: { type: ['integer', 'null'] }, proof_id: strOrNull, write_back_tx: strOrNull,
         },
@@ -497,7 +497,8 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
             required: ['found'],
             additionalProperties: false,
           },
-          // Only for a payment from a kernel account: its evidence, leg by leg.
+          // Only for a payment from a kernel account: its evidence, leg by leg, and what ties it to the caller's order.
+          tied_by: { type: ['string', 'null'], enum: ['signed', 'request', null] },
           legs: {
             type: 'array',
             items: {
@@ -530,7 +531,7 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
               type: 'string',
               enum: [
                 'INTENT_NOT_TERMINAL', 'PROOF_PENDING', 'PROOF_NOT_FETCHED', 'PROOF_NO_EVIDENCE', 'PROOF_LAYER_NOT_ESTABLISHED', 'PROOF_LAYER_FAILED',
-                'NODE_NOT_CONSULTED', 'EFFECT_UNCHECKED', 'EFFECT_UNREADABLE', 'EFFECT_NOT_OBSERVED', 'LEG_NOT_EXECUTED',
+                'NODE_NOT_CONSULTED', 'EFFECT_UNCHECKED', 'EFFECT_UNREADABLE', 'EFFECT_NOT_OBSERVED', 'LEG_NOT_EXECUTED', 'PAYMENT_NOT_TIED',
               ],
             },
             text: str,
