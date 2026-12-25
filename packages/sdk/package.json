@@ -76,7 +76,7 @@
   },
   "//publishConfig": "Provenance is passed as --provenance by .github/workflows/release.yml. Setting it here instead would break every publish outside CI with an error that does not explain itself.",
   "peerDependencies": {
-    "@certen.io/proof-verify": "^0.6.0"
+    "@certen.io/proof-verify": "^0.7.0"
   },
   "peerDependenciesMeta": {
     "@certen.io/proof-verify": {
