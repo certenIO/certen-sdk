@@ -1,0 +1,188 @@
+import { describe, it, expect } from 'vitest';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { CertenClient, KERNEL_MIDNIGHT_ATTESTATION, cancelByRejectVote, checkCosigning, ed25519Signer, inspectSigningData } from '../src/index.js';
+import { honestCosign } from './helpers/honest-gateway.js';
+import { ADI, KERNEL } from './helpers/honest-kernel.js';
+import { ACCOUNT, CODE, CONTROL, MIDNIGHT, PAYEE, SECOND, VERIFIER, broken, control, cosignData, midnight, now, payment, pending, votes, type Pending } from './helpers/kernel-pending.js';
+
+/** A payment or a control change of a kernel account that waits for a second signature: read from its own bytes, said in words, voted on. */
+type Vote = keyof typeof votes;
+const EVIL = `0x${'dd'.repeat(20)}`;
+const vote = (tx: Pending, v: Vote, named: Pending = tx, page = SECOND.page) =>
+  checkCosigning(cosignData(tx, v, page), { transactionHash: named.txid, signerPublicKey: SECOND.publicKey, signerKeyPage: page, vote: v });
+const refusal = (p: Promise<unknown>) => p.then(() => 'passes', (e) => `${e.code} ${e.message}`);
+const withHeader = (tx: Pending, header: object): Pending => {
+  const transaction = { ...tx.transaction, header: { ...tx.transaction.header, ...header } };
+  return { transaction, txid: cosignData({ transaction }, 'approve').transaction_hash };
+};
+
+describe('a second signature on a kernel payment', () => {
+  it('says the account, the chain, the kernel, the payee, the value and the end of the window, and passes', async () => {
+    const tx = await payment();
+    const s = await vote(tx, 'approve');
+    const text = s.text.join('\n');
+    expect(s).toMatchObject({ kind: 'kernel payment', principal: ACCOUNT, legs: [{ from: KERNEL, target: PAYEE, valueWei: '1000', chainId: 84532 }], hashes: { transaction: tx.txid } });
+    expect(text).toMatch(/^You are about to sign: a kernel payment\n/);
+    expect(text).toContain(`written to        ${ACCOUNT}`);
+    expect(text).toContain(`on base-sepolia (chain 84532), all together or not at all, from kernel account ${KERNEL}, not after ${s.expiresAt}`);
+    expect(text).toContain(`plain transfer to ${PAYEE}, value 1000 wei`);
+    expect(text).not.toContain('  note ');
+  });
+
+  it('a no and an abstention pass too, and the text says which it is', async () => {
+    const tx = await payment();
+    expect((await vote(tx, 'reject')).text[0]).toBe('You are about to sign: a no to a kernel payment');
+    expect((await vote(tx, 'abstain')).text[0]).toBe('You are about to sign: an abstention on a kernel payment');
+    expect((await vote(tx, 'reject')).text.join('\n')).toContain(`plain transfer to ${PAYEE}, value 1000 wei`);
+  });
+
+  it('is read the same for a page of another key book', async () => {
+    const page = 'acc://auditor.acme/people/3';
+    expect(await vote(await payment(), 'approve', undefined, page)).toMatchObject({ kind: 'kernel payment', signer: { keyPage: page } });
+  });
+
+  it('every changed field is refused, whatever the gateway makes of the hashes, and whatever it says beside the transaction', async () => {
+    const at = now();
+    const base = { now: at, notBefore: at - 60, notAfter: at + 7200 };
+    const tx = await payment(base);
+    const changed: Record<string, Pending> = {
+      payee: await payment({ ...base, to: EVIL }), amount: await payment({ ...base, value: 1001n }), chain: await payment({ ...base, chainId: 421614 }),
+      window: await payment({ ...base, notAfter: at + 7201 }), operation: await payment({ ...base, data: '0xdeadbeef' }), account: await payment({ ...base, principalOrControlUrl: `${ADI}/other` }),
+      'control change': await control(),
+    };
+    for (const [what, other] of Object.entries(changed)) {
+      expect(other.txid, what).not.toBe(tx.txid);
+      for (const v of ['approve', 'reject'] as const) expect(await refusal(vote(other, v, tx)), `${what} ${v}`).toMatch(/^SIGNING_DATA_MISMATCH .*transaction_hash/);
+      // The hashes of the payment asked for over another transaction.
+      const lie = { ...cosignData(tx, 'approve'), transaction: other.transaction };
+      expect(await refusal(checkCosigning(lie, { transactionHash: tx.txid, signerPublicKey: SECOND.publicKey, signerKeyPage: SECOND.page, vote: 'approve' })), what).toMatch(/^SIGNING_DATA_MISMATCH /);
+    }
+    const told = { ...cosignData(changed.payee!, 'approve'), kernel: { account: ACCOUNT, items: tx.transaction.body.entry.data } };
+    expect((await inspectSigningData(told, { existing: true })).text.join('\n')).toContain(EVIL);
+    for (const wrong of [{ vote: 'reject' as const }, { signerPublicKey: '13'.repeat(32) }, { signerKeyPage: 'acc://bank.acme/book/2' }]) {
+      expect(await refusal(checkCosigning(cosignData(tx, 'approve'), { transactionHash: tx.txid, signerPublicKey: SECOND.publicKey, signerKeyPage: SECOND.page, vote: 'approve', ...wrong }))).toMatch(/^SIGNING_DATA_MISMATCH /);
+    }
+  });
+
+  it('an entry that cannot be read whole gets no yes; a no and an abstention pass and say why it could not be read', async () => {
+    for (const tx of [broken(await payment()), broken(await control()), pending(ACCOUNT, (await payment()).transaction.body.entry.data.slice(0, 1))]) {
+      expect(await refusal(vote(tx, 'approve'))).toMatch(/^SIGNING_DATA_MISMATCH certen: refusing to sign: this writes a kernel entry that cannot be read whole: .*Nothing was signed/);
+      expect(await refusal(inspectSigningData(cosignData(tx, 'approve'), { existing: true }))).toMatch(/cannot be read whole/);
+      for (const v of ['reject', 'abstain'] as const) expect((await vote(tx, v)).text.join('\n')).toMatch(/to a kernel entry|on a kernel entry/);
+      expect((await vote(tx, 'reject')).text.join('\n')).toMatch(/cannot be read whole\n[^]*  could not be read .*(payloadHash|items)/);
+    }
+  });
+
+  it('under a header of 64 bytes it gets no yes, since no light client can prove it; with the memo it does', async () => {
+    const tx = await payment({ principalOrControlUrl: `${ADI}/kernels` });
+    expect(await refusal(vote(tx, 'approve'))).toMatch(/^SIGNING_DATA_MISMATCH certen: refusing to sign: the header of the transaction has exactly 64 bytes, and no light client can prove.*Nothing was signed/);
+    for (const v of ['reject', 'abstain'] as const) expect((await vote(tx, v)).text.join('\n')).toMatch(/plain transfer to [^]*  note .*exactly 64 bytes/);
+    expect(await vote(withHeader(tx, { memo: 'CERTEN_KERNEL_V1' }), 'approve')).toMatchObject({ kind: 'kernel payment' });
+  });
+
+  it('after its window it gets no yes; in its last hour the text says so', async () => {
+    const at = now();
+    const over = await payment({ now: at - 9000, notBefore: at - 9000, notAfter: at - 10 });
+    expect(await refusal(vote(over, 'approve'))).toMatch(/^SIGNING_DATA_MISMATCH certen: refusing to sign: leg 0's window ended .*Nothing was signed/);
+    for (const v of ['reject', 'abstain'] as const) expect((await vote(over, v)).text.join('\n')).toMatch(/  note .*window ended/);
+    expect((await vote(await payment({ notAfter: at + 1200 }), 'approve')).text.join('\n')).toMatch(/  note .*less than 1 h/);
+  });
+
+  it('with anything in the header that a kernel intent does not have it gets no yes, and can still be turned down', async () => {
+    const tx = withHeader(await payment(), { authorities: ['acc://evil.acme/book'] });
+    expect(await refusal(vote(tx, 'approve'))).toMatch(/^SIGNING_DATA_MISMATCH .*carries authorities/);
+    expect((await vote(tx, 'reject')).text.join('\n')).toMatch(/  note .*carries authorities/);
+    const order = withHeader(await payment(), { metadata: Buffer.from('certen-order: sideways').toString('hex') });
+    expect(await refusal(vote(order, 'approve'))).toMatch(/^SIGNING_DATA_MISMATCH .*no relayer runs it/);
+    expect((await vote(order, 'abstain')).text.join('\n')).toMatch(/  note .*no relayer runs it/);
+  });
+  it('what the first signer would not have asked for is said', async () => {
+    const tx = await payment({ legs: [{ chainId: 84532, kernel: KERNEL, calls: [{ target: PAYEE, value: 5n, data: '0x', minGas: 0n, checkReturn: false }] }] } as never);
+    expect((await vote(tx, 'approve')).text.join('\n')).toMatch(/  note .*minGas 0 and checkReturn false/);
+  });
+});
+
+describe('a second signature on other entries of a kernel account', () => {
+  it('a control change names every change in words', async () => {
+    const s = await vote(await control(), 'approve');
+    expect(s).toMatchObject({ kind: 'kernel control change', principal: CONTROL, legs: [], operations: [{ type: 'kernelControl', chainId: 84532, kernel: KERNEL }] });
+    expect(s.text[0]).toBe('You are about to sign: a change of who controls a kernel account');
+    const text = s.text.join('\n');
+    expect(text).toContain(`on base-sepolia (chain 84532), who can move what kernel account ${KERNEL} holds is changed, not after ${s.expiresAt}`);
+    expect(text).toContain(`    add verifier ${VERIFIER} (code ${CODE})\n    remove verifier ${PAYEE}\n`);
+    expect(text).toMatch(/nobody compared them with a published list/);
+    expect((await vote(await control(), 'reject')).text.join('\n')).toContain(`add verifier ${VERIFIER}`);
+  });
+
+  it('payments and a change of attestors on Midnight are read too', async () => {
+    for (const kind of ['unshielded', 'shielded'] as const) {
+      const { tx, given } = midnight(kind);
+      const s = await vote(tx, 'approve');
+      const to = kind === 'shielded' ? given.payment.coinKey : given.payment.recipient;
+      expect(s).toMatchObject({ kind: 'kernel payment', legs: [{ from: MIDNIGHT, target: to.slice(2), valueWei: String(given.payment.amount) }] });
+      const text = s.text.join('\n');
+      expect(text).toContain(`${kind} payment of ${given.payment.amount} base units`);
+      expect(text).toContain(` to ${to}`);
+      expect(text).toContain(KERNEL_MIDNIGHT_ATTESTATION);
+    }
+    const { tx, given } = midnight('control');
+    const s = await vote(tx, 'approve');
+    expect(s.kind).toBe('kernel control change');
+    expect(s.text.join('\n')).toContain(`who can move what kernel account ${MIDNIGHT} holds is changed`);
+    for (const o of given.control.ops) expect(s.text.join('\n')).toContain(`${o.op === 1 ? 'add' : 'remove'} attestor record ${o.id}`);
+    expect(await refusal(vote(broken(tx), 'approve'))).toMatch(/cannot be read whole/);
+    expect((await vote(broken(tx), 'reject')).text[0]).toBe('You are about to sign: a no to a kernel entry that cannot be read whole');
+  });
+
+  it('the first entry that the set-up writes is named', async () => {
+    const first = pending(ACCOUNT, [Buffer.from('CERTEN kernel account warm-up').toString('hex')]);
+    expect((await vote(first, 'approve')).text.join('\n')).toMatch(/the first entry of a kernel account[^]*pays nothing and changes nothing/);
+  });
+
+  it('any other entry keeps the rules of an intent', async () => {
+    for (const v of ['approve', 'reject'] as const) expect(await refusal(vote(pending(ACCOUNT, ['ab'.repeat(20)]), v))).toMatch(/^SIGNING_DATA_MISMATCH .*transaction\.header\.memo/);
+  });
+});
+
+describe('the ways to vote', () => {
+  async function gateway(tx: Pending, publicKey: string) {
+    const signed: string[] = [];
+    const server = http.createServer(async (req, res) => {
+      let raw = '';
+      for await (const c of req) raw += c;
+      const b = JSON.parse(raw);
+      if (req.url!.endsWith('/signature')) signed.push(b.signature);
+      const out = req.url === '/v1/sign' ? honestCosign(tx, { publicKey, signer: SECOND.page, vote: votes[b.vote as Vote] }) : { status: 200, body: { status: 'submitted' } };
+      res.writeHead(out.status, { 'content-type': 'application/json' }).end(JSON.stringify(out.body));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    return { signed, client: new CertenClient({ apiKey: 'ck_live_test', baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, maxRetries: 0 }), close: () => server.close() };
+  }
+
+  it('execute.cosign signs a yes and a no, and nothing for another payment', async () => {
+    const tx = await payment();
+    const g = await gateway(tx, SECOND.publicKey);
+    try {
+      const P = { accumTxHash: tx.txid, identity: 'acc://bank.acme', signerUrl: SECOND.page, publicKey: SECOND.publicKey, sign: (h: string) => `sig:${h}` };
+      const read: string[] = [];
+      for (const v of ['approve', 'reject'] as const) await g.client.execute.cosign({ ...P, vote: v, beforeSign: (s) => { read.push(s.text[0]!); } });
+      expect(read).toEqual(['You are about to sign: a kernel payment', 'You are about to sign: a no to a kernel payment']);
+      expect(g.signed).toHaveLength(2);
+      expect(await refusal(g.client.execute.cosign({ ...P, accumTxHash: (await payment({ to: EVIL })).txid }))).toMatch(/^SIGNING_DATA_MISMATCH/);
+      expect(g.signed).toHaveLength(2);
+    } finally { g.close(); }
+  });
+
+  it('cancelByRejectVote turns a payment down, and one that nobody can read', async () => {
+    const signer = ed25519Signer('07'.repeat(32));
+    for (const tx of [await payment(), broken(await payment())]) {
+      const g = await gateway(tx, signer.publicKey);
+      try {
+        const r = await cancelByRejectVote(g.client, { identity: 'acc://bank.acme', subject: ADI, txHash: tx.txid, signerUrl: SECOND.page, signer, seat: 'seat:officer', reason: 'not a payment we know' });
+        expect(r).toMatchObject({ vote: 'reject', status: 'submitted' });
+        expect(g.signed).toHaveLength(1);
+      } finally { g.close(); }
+    }
+  });
+});

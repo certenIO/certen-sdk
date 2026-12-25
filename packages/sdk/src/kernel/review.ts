@@ -153,16 +153,24 @@ function setRow(names: string[]): string {
   return row ? `this is row "${row.set}" of table 3.4: controls the account besides the ADI: ${row.controls}; freezes it: ${row.freezes}` : 'table 3.4 has no row for this set';
 }
 
-function describeOps(ops: KernelOp[]): string {
-  return ops.map((o) => o.kind === KERNEL_OP_ADD ? `add verifier ${o.addr} (code ${o.codeHash})` : o.kind === KERNEL_OP_REMOVE ? `remove verifier ${o.addr}`
-    : o.kind === KERNEL_OP_SET_HELPER ? (o.addr === '0x' + '00'.repeat(20) ? 'clear the helper' : `set helper ${o.addr} (code ${o.codeHash})`) : `unknown op ${o.kind}`).join('; ') || 'no operations (the epoch changes)';
+/** Each change of a control entry, in words. */
+export function describeKernelOps(ops: KernelOp[]): string[] {
+  const said = ops.map((o) => o.kind === KERNEL_OP_ADD ? `add verifier ${o.addr} (code ${o.codeHash})` : o.kind === KERNEL_OP_REMOVE ? `remove verifier ${o.addr}`
+    : o.kind === KERNEL_OP_SET_HELPER ? (o.addr === '0x' + '00'.repeat(20) ? 'clear the helper' : `set helper ${o.addr} (code ${o.codeHash})`) : `unknown op ${o.kind}`);
+  return said.length ? said : ['no operations (the epoch changes)'];
+}
+
+/** The same for a change of attestors of a Midnight kernel. `name` says what a record is called, where a release list names it. */
+export function describeKernelMidnightOps(p: Extract<KernelMidnightPayload, { kind: 2 }>, name: (id: string) => string = (id) => id): string[] {
+  const said = p.ops.map((o) => `${o.op} attestor record ${name(o.id)}`
+    + (o.op === 'add' ? ` (${p.added!.powers.filter((x) => x > 0).length} attestors, ${p.added!.threshold} of ${p.added!.powers.reduce((a, b) => a + b, 0)} must sign)` : ''));
+  return said.length ? said : ['no operations (the epoch changes)'];
 }
 
 /** What a change of attestors of a Midnight kernel does, and whether each added record is released. */
 function reviewMidnightChange(p: Extract<KernelMidnightPayload, { kind: 2 }>, at: { i: number; key: string; chainId: bigint }, context: KernelReviewContext, out: KernelReviewFinding[]): void {
   const name = (id: string): string => nameOf(context.release, at.chainId, id);
-  const said = p.ops.map((o) => `${o.op} attestor record ${name(o.id)}`
-    + (o.op === 'add' ? ` (${p.added!.powers.filter((x) => x > 0).length} attestors, ${p.added!.threshold} of ${p.added!.powers.reduce((a, b) => a + b, 0)} must sign)` : '')).join('; ') || 'no operations (the epoch changes)';
+  const said = describeKernelMidnightOps(p, name).join('; ');
   const current = context.currentVerifiers?.[at.key]?.map((a) => a.toLowerCase());
   const set = current && [...new Set([...current, ...p.ops.filter((o) => o.op === 'add').map((o) => o.id)])].filter((id) => !p.ops.some((o) => o.op === 'remove' && o.id === id));
   const resulting = set ? ` Resulting set: {${set.map(name).join(', ')}}.` : ' The current set was not supplied, so the resulting set is not named.';
@@ -267,7 +275,7 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
       }
       if (leg.midnight?.kind === KERNEL_KIND_CONTROL) reviewMidnightChange(leg.midnight, { i, key, chainId: leg.chainId }, context, out);
       const table = KERNEL_SET_TABLE.map((r) => `${r.set}: controls ${r.controls}${r.freezes ? `; freezes: ${r.freezes}` : ''}`).join(' | ');
-      if (!leg.midnight) out.push({ rule: 'control_change', level: 'warn', leg: i, message: `verifier change on kernel ${leg.kernel}, chain ${leg.chainId}: ${describeOps(ops)}.${resulting} Table 3.4: ${table}` });
+      if (!leg.midnight) out.push({ rule: 'control_change', level: 'warn', leg: i, message: `verifier change on kernel ${leg.kernel}, chain ${leg.chainId}: ${describeKernelOps(ops).join('; ')}.${resulting} Table 3.4: ${table}` });
       for (const o of ops) {
         if (o.kind !== KERNEL_OP_ADD || !release) continue;
         if (!released(release, leg.chainId, o)) {

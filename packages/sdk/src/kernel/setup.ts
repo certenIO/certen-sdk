@@ -23,7 +23,7 @@ import type { CertenClient } from '../client.js';
 import { CertenError } from '../errors.js';
 import { asOneWrite, type Left } from '../send-state.js';
 import { bytesToHex, utf8 } from '../bytes.js';
-import { kernelFail, kernelUrlProblem } from './wire.js';
+import { KERNEL_WARM_UP_ITEM, kernelFail, kernelUrlProblem } from './wire.js';
 import { KERNEL_AUTHORITY_REFUSED, checkKernelAuthorityOperations, kernelNetworkHostProblem, kernelOwnAuthorityProblem } from './lightclient.js';
 import {
   KERNEL_CONTROL_BOOK_DIFFERS, KERNEL_CONTROL_BOOK_SHARED, KERNEL_CONTROL_SIGNERS_MISSING, KERNEL_SETUP_WAITING, KERNEL_SPONSOR_KEYS_UNKNOWN,
@@ -35,8 +35,7 @@ import { act, GOES_ON, pause, showStep, there, waitingAs, type Party, type Run, 
 
 /** A refusal of planKernelAccounts' inputs. */
 export const KERNEL_ACCOUNT_PLAN_INVALID = 'KERNEL_ACCOUNT_PLAN_INVALID';
-/** The single item of the warm-up entry. Not a kernel index, not 64 bytes, not four items (validators' CERTEN_INTENT recogniser). */
-export const KERNEL_WARM_UP_ITEM = 'CERTEN kernel account warm-up';
+export { KERNEL_WARM_UP_ITEM };
 
 export interface KernelAccountPlanParams {
   /** The identity (ADI), e.g. `acc://harbor.acme`. */

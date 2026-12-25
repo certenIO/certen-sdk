@@ -14,6 +14,10 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
   not to prepare it again. The kernel set-ups do not give a signature again of which nobody knows what became.
 - `DRIP_UNAVAILABLE` is not retryable and not repeated: nothing was sent, and the same key is refused.
 - A kernel payment whose transaction header has exactly 64 bytes is not signed (`KERNEL_HEADER_FORBIDDEN`): no light client can prove it. The gateway adds the memo `CERTEN_KERNEL_V1` there.
+- `checkCosigning` and `inspectSigningData` read the payments and control changes of kernel accounts, on EVM and on Midnight, from the transaction's own bytes, so an account
+  that needs more than one signature or a second key book can finish or refuse them. Before, every such vote ended in `SIGNING_DATA_MISMATCH` at the memo. The summary names the account,
+  the chain, each payment or change and the end of the window. A yes is refused when the entry cannot be read whole, when its header has 64 bytes and when its window is over; a no and
+  an abstention always pass and say what was wrong.
 - `VENDORED_ERROR_CODES` has all 145 codes of the gateway; it lacked 76.
 - What a kernel tool signs next is read from `accumulateRpc`, by default `DEFAULT_ACCUMULATE_RPC` (the public Kermit node), and never from the node that the gateway names.
 - `giveKernelOwnAuthority` signs only after `beforeSign(plan)` returned true. Without it the answer is `{ state: 'planned', plan }` and nothing is signed. A change that waits on
