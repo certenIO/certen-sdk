@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { inspectSigningData } from '@certen.io/sdk';
 import { printOutput, human, hint } from '../output.js';
 import { UsageError } from '../errors.js';
+import { ACCEPT_UNLISTED_OPTION, RELEASE_OPTION, controlVoteOptions } from '../control-vote.js';
 import { resolvePassphrase, resolveNewPassphrase, PASSPHRASE_ENV_VAR } from '../passphrase.js';
 import {
   assertUnlockEnabled, keyUnlockEnabled, lockSessions, sessionSigner, unlockedUntil, unlockSession, unlockSpanMs,
@@ -101,7 +102,9 @@ export function registerKeysCommands(program: Command): void {
     .option('--signing-data <@file|->', "The gateway's signing_data JSON (as 'tx inspect --json' or the open response shows it); '-' reads stdin")
     .option('--existing', 'The transaction already exists on the network (a co-signature)')
     .option('--hash <hex>', 'REFUSED: a bare hash says nothing about what a signature on it authorises')
-    .action(async (opts: { name: string; signingData?: string; existing?: boolean; hash?: string }) => {
+    .option(...RELEASE_OPTION)
+    .option(...ACCEPT_UNLISTED_OPTION)
+    .action(async (opts: { name: string; signingData?: string; existing?: boolean; hash?: string; release?: string; acceptUnlistedVerifiers?: boolean }) => {
       if (opts.hash) {
         throw new UsageError(
           'Refusing to sign a bare hash: it says nothing about what the signature would authorise. Pass --signing-data (the signing_data the gateway returned): '
@@ -122,7 +125,7 @@ export function registerKeysCommands(program: Command): void {
       const info = getKeyInfo(opts.name);
       // Offline and with nothing to compare it with: every hash is recomputed and must agree, the signature metadata must name THIS key, and the
       // summary says what the signature would authorise. Whether that is what you meant is for the person reading it.
-      const summary = await inspectSigningData(sd, { signerPublicKey: info.publicKey, ...(opts.existing ? { existing: true } : {}) });
+      const summary = await inspectSigningData(sd, { signerPublicKey: info.publicKey, ...(opts.existing ? { existing: true } : {}), ...controlVoteOptions(opts) });
       hint(summary.text.join(String.fromCharCode(10)));
       // A key unlocked for a while signs without a prompt (only with the experimental switch on); the summary above was shown either way.
       const session = await sessionSigner(opts.name, info);

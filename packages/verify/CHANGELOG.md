@@ -4,6 +4,9 @@
 
 0.6.0 does not know these files. It never calls one verified, but its answer (`verifyProofDocument`: `failed`; `verifyPortable`: an unknown format) reads like a bad proof and only means an old package.
 
+### Security
+- `verifySigningData` refuses an answer whose `hash_to_sign` and `data_for_signature` differ. It checked the first, and a caller that signed the second signed something unchecked.
+
 ### Added
 - `verifyZkevFile(bytes, options)` judges an evidence file of format `zkev/1` (`spec/ZKEV1.md`): both zero-knowledge proofs (SP1 and RISC Zero), the
   kernel's address and release, the run on the target chain or the proof that the leg can never run, and the finality of the blocks. No network.

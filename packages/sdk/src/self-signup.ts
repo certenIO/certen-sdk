@@ -1,6 +1,7 @@
 import axios, { AxiosError } from 'axios';
 import { DEFAULT_BASE_URL } from './client.js';
 import { CertenError } from './errors.js';
+import { bytesToHex, utf8 } from './bytes.js';
 import { sentWrite, stateAfterFailure } from './send-state.js';
 import type { SignupChallenge, RedeemedRegistration } from './types.js';
 
@@ -64,9 +65,7 @@ export async function requestSignupChallenge(
 /**
  * Answer a challenge and receive a new organization with its first API key.
  *
- * `signature` is a DETACHED Ed25519 signature over the raw bytes of the nonce — decode the hex
- * first. Signing the hex text instead is the one mistake worth calling out, and the gateway says so
- * explicitly when it happens.
+ * `signature` is a DETACHED Ed25519 signature over the UTF-8 bytes of `signupMessage(publicKey, nonce)`.
  *
  * **The API key is returned once.** The nonce is spent by this call whether or not it succeeded, so
  * a retry needs a fresh challenge.
@@ -94,30 +93,48 @@ export async function completeSignup(
 }
 
 /**
+ * The text whose signature opens an account: it says what it is for, and is longer than the 32 bytes of any hash that Accumulate has signed.
+ */
+export function signupMessage(publicKey: string, nonce: string): string {
+  const [key, n] = [publicKey, nonce].map((x) => String(x).trim().toLowerCase().replace(/^0x/, ''));
+  if (!/^[0-9a-f]{64}$/.test(key!) || !/^[0-9a-f]{64}$/.test(n!)) throw new CertenError('certen: the public key and the nonce are 32 bytes each, as hex', 0, 'SIGNUP_CHALLENGE_INVALID');
+  return `CERTEN: open an account\npublic key: ${key}\nnonce: ${n}\n`;
+}
+
+/**
  * Both steps, for a caller that can sign.
  *
  * ```ts
  * const { org, api_key } = await selfSignup({
  *   publicKey: myPublicKeyHex,
- *   sign: (nonceHex) => signWithMyKey(nonceHex),   // detached ed25519 over the nonce BYTES
+ *   sign: (messageHex) => signWithMyKey(messageHex),   // detached ed25519 over the BYTES of the text
  *   orgName: 'my-agent',
  * });
  * ```
  *
- * `sign` receives the nonce as hex and must return the signature as hex. That signature is made
+ * `sign` receives the text of `signupMessage` as the hex of its bytes and must return the signature as hex.
+ * The text is made here and only compared with the gateway's: the bare nonce is never signed, for a gateway
+ * could send the hash of a transaction as one. That signature is made
  * with a private key this SDK never sees — which is the point, and why signing is a callback rather
  * than a key parameter.
  */
 export async function selfSignup(
   params: {
     publicKey: string;
-    sign: (nonceHex: string) => string | Promise<string>;
+    sign: (messageHex: string) => string | Promise<string>;
     orgName?: string;
   },
   options: Endpoint = {},
 ): Promise<RedeemedRegistration> {
   const challenge = await requestSignupChallenge(params.publicKey, options);
-  const signature = await params.sign(challenge.nonce);
+  const message = signupMessage(params.publicKey, challenge.nonce);
+  if (challenge.message === undefined) {
+    throw new CertenError('certen: this gateway asks for a signature on a bare number, which could be the hash of a transaction. Nothing was signed. It has to be updated first.', 0, 'SIGNUP_GATEWAY_TOO_OLD');
+  }
+  if (challenge.message !== message) {
+    throw new CertenError('certen: the gateway asks for a signature on another text than the one that opens an account. Nothing was signed.', 0, 'SIGNUP_MESSAGE_MISMATCH', { details: { asked: challenge.message } });
+  }
+  const signature = await params.sign(bytesToHex(utf8(message)));
   return completeSignup(
     {
       publicKey: params.publicKey,

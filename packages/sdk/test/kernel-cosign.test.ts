@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { CertenClient, KERNEL_MIDNIGHT_ATTESTATION, cancelByRejectVote, checkCosigning, ed25519Signer, inspectSigningData } from '../src/index.js';
+import { CertenClient, KERNEL_MIDNIGHT_ATTESTATION, cancelByRejectVote, checkCosigning, ed25519Signer, inspectSigningData, type ControlVoteOptions } from '../src/index.js';
 import { honestCosign } from './helpers/honest-gateway.js';
 import { ADI, KERNEL } from './helpers/honest-kernel.js';
 import { ACCOUNT, CODE, CONTROL, MIDNIGHT, PAYEE, SECOND, VERIFIER, broken, control, cosignData, midnight, now, payment, pending, votes, type Pending } from './helpers/kernel-pending.js';
@@ -9,8 +9,9 @@ import { ACCOUNT, CODE, CONTROL, MIDNIGHT, PAYEE, SECOND, VERIFIER, broken, cont
 /** A payment or a control change of a kernel account that waits for a second signature: read from its own bytes, said in words, voted on. */
 type Vote = keyof typeof votes;
 const EVIL = `0x${'dd'.repeat(20)}`;
-const vote = (tx: Pending, v: Vote, named: Pending = tx, page = SECOND.page) =>
-  checkCosigning(cosignData(tx, v, page), { transactionHash: named.txid, signerPublicKey: SECOND.publicKey, signerKeyPage: page, vote: v });
+const vote = (tx: Pending, v: Vote, named: Pending = tx, page = SECOND.page, more: ControlVoteOptions = {}) =>
+  checkCosigning(cosignData(tx, v, page), { transactionHash: named.txid, signerPublicKey: SECOND.publicKey, signerKeyPage: page, vote: v, ...more });
+const KNOWN = { acceptUnlistedVerifiers: true };
 const refusal = (p: Promise<unknown>) => p.then(() => 'passes', (e) => `${e.code} ${e.message}`);
 const withHeader = (tx: Pending, header: object): Pending => {
   const transaction = { ...tx.transaction, header: { ...tx.transaction.header, ...header } };
@@ -97,6 +98,33 @@ describe('a second signature on a kernel payment', () => {
     expect(await refusal(vote(order, 'approve'))).toMatch(/^SIGNING_DATA_MISMATCH .*no relayer runs it/);
     expect((await vote(order, 'abstain')).text.join('\n')).toMatch(/  note .*no relayer runs it/);
   });
+  it('an end that is no date keeps nobody from voting, and a window that has not begun is said', async () => {
+    const at = now();
+    for (const end of ['9400000000000', '18446744073709551615']) {
+      const tx = await payment({ notBefore: BigInt(end) - 60n, notAfter: BigInt(end), now: Number(BigInt(end) - 4096n) } as never);
+      for (const v of ['approve', 'reject', 'abstain'] as const) {
+        const s = await vote(tx, v);
+        expect(s.expiresAt).toBeUndefined();
+        expect(s.text.join('\n')).toContain(`not after second ${end} since 1970, which is no date`);
+      }
+    }
+    const later = await payment({ now: at + 432_000, notBefore: at + 432_000, notAfter: at + 440_000 });
+    expect((await vote(later, 'approve')).text.join('\n')).toContain(`and not before ${new Date((at + 432_000) * 1000).toISOString()}`);
+    expect((await vote(await payment(), 'approve')).text.join('\n')).not.toContain('not before');
+  });
+
+  it('a token payment is said in words, and a call that is not known with all of its bytes', async () => {
+    const w = (x: string | bigint) => (typeof x === 'bigint' ? x.toString(16) : x.slice(2)).padStart(64, '0');
+    const said = async (data: string, to = EVIL, more = {}) => (await vote(await payment({ to, value: 0n, data, ...more }), 'approve')).text.join('\n');
+    expect(await said(`0xa9059cbb${w(PAYEE)}${w(1_000_000_000_000n)}`)).toContain(`transfers 1000000000000 base units of token ${EVIL} to ${PAYEE}`);
+    expect(await said(`0x23b872dd${w(KERNEL)}${w(PAYEE)}${w(7n)}`)).toContain(`transfers 7 base units (or, of an NFT, number 7) of token ${EVIL} from ${KERNEL} to ${PAYEE}`);
+    expect(await said(`0x095ea7b3${w(PAYEE)}${w((1n << 256n) - 1n)}`)).toContain(`lets ${PAYEE} spend any amount of token ${EVIL}`);
+    // Not the call it looks like: a dirty address word, a byte too many, another function.
+    for (const odd of [`0xa9059cbb${'01'.padEnd(24, '0')}${PAYEE.slice(2)}${w(5n)}`, `0xa9059cbb${w(PAYEE)}${w(5n)}00`, `0xdeadbeef${w(PAYEE)}`]) {
+      expect(await said(odd)).toContain(`what this call does is not known here; all of its bytes: ${odd}`);
+    }
+  });
+
   it('what the first signer would not have asked for is said', async () => {
     const tx = await payment({ legs: [{ chainId: 84532, kernel: KERNEL, calls: [{ target: PAYEE, value: 5n, data: '0x', minGas: 0n, checkReturn: false }] }] } as never);
     expect((await vote(tx, 'approve')).text.join('\n')).toMatch(/  note .*minGas 0 and checkReturn false/);
@@ -105,14 +133,39 @@ describe('a second signature on a kernel payment', () => {
 
 describe('a second signature on other entries of a kernel account', () => {
   it('a control change names every change in words', async () => {
-    const s = await vote(await control(), 'approve');
+    const s = await vote(await control(), 'approve', undefined, undefined, KNOWN);
     expect(s).toMatchObject({ kind: 'kernel control change', principal: CONTROL, legs: [], operations: [{ type: 'kernelControl', chainId: 84532, kernel: KERNEL }] });
     expect(s.text[0]).toBe('You are about to sign: a change of who controls a kernel account');
     const text = s.text.join('\n');
     expect(text).toContain(`on base-sepolia (chain 84532), who can move what kernel account ${KERNEL} holds is changed, not after ${s.expiresAt}`);
     expect(text).toContain(`    add verifier ${VERIFIER} (code ${CODE})\n    remove verifier ${PAYEE}\n`);
-    expect(text).toMatch(/nobody compared them with a published list/);
+    expect(s.text[1]).toBe(`  WARNING: ${VERIFIER} will be able to move everything this account holds, and was NOT checked against a published list. If you do not know it, vote no.`);
     expect((await vote(await control(), 'reject')).text.join('\n')).toContain(`add verifier ${VERIFIER}`);
+  });
+
+  it('a yes to a control change needs the published list or the word of the signer; a no needs neither', async () => {
+    const tx = await control(), listed = (address: string, codeHash = CODE) => ({ release: { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address, codeHash, name: 'V1' }] } } } });
+    const yes = (more?: ControlVoteOptions) => vote(tx, 'approve', undefined, undefined, more);
+    expect(await refusal(yes())).toMatch(/^SIGNING_DATA_MISMATCH .*no release list supplied.*Nothing was signed/);
+    expect(await refusal(inspectSigningData(cosignData(tx, 'approve'), { existing: true }))).toMatch(/no release list supplied/);
+    for (const wrong of [listed(PAYEE), listed(VERIFIER, `0x${'00'.repeat(32)}`)]) expect(await refusal(yes(wrong))).toMatch(/is not on the release list for chain 84532/);
+    expect((await yes(listed(VERIFIER))).text.join('\n')).not.toContain('WARNING');
+    expect((await yes({ ...listed(PAYEE), ...KNOWN })).text[1]).toMatch(/^  WARNING: 0x5a/);
+    expect((await yes(KNOWN)).text[1]).toMatch(/^  WARNING: 0x5a/);
+    for (const v of ['reject', 'abstain'] as const) expect((await vote(tx, v)).text[1]).toMatch(/^  WARNING: 0x5a/);
+    expect((await vote(await control([]), 'approve', undefined, undefined, KNOWN)).text[1]).toMatch(/^  WARNING: this changes who controls the account/);
+  });
+
+  it('an unknown helper is treated as an unknown verifier, and a list nobody can read keeps nobody from a no', async () => {
+    const HELPER = `0x${'ee'.repeat(20)}`, tx = await control([{ kind: 'set_helper', addr: HELPER, codeHash: CODE }]);
+    const list = (helpers?: object[]) => ({ release: { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address: HELPER, codeHash: CODE, name: 'V1' }], ...(helpers ? { helpers } : {}) } } } }) as ControlVoteOptions;
+    expect(await refusal(vote(tx, 'approve', undefined, undefined, list()))).toMatch(/^SIGNING_DATA_MISMATCH .*helper 0xeeee.* is not on the release list/);
+    expect((await vote(tx, 'approve', undefined, undefined, { ...list(), ...KNOWN })).text[1]).toMatch(/^  WARNING: 0xeeee/);
+    expect((await vote(tx, 'approve', undefined, undefined, list([{ address: HELPER, codeHash: CODE, name: 'H1' }]))).text.join('\n')).not.toContain('WARNING');
+    expect(await vote(await control([{ kind: 'set_helper', addr: `0x${'00'.repeat(20)}` }]), 'approve', undefined, undefined, list())).toMatchObject({ kind: 'kernel control change' });
+    const odd = { release: { chains: { 84532: { verifiers: 7 } } } } as never;
+    expect(await refusal(vote(tx, 'approve', undefined, undefined, odd))).toMatch(/^SIGNING_DATA_MISMATCH .*Nothing was signed/);
+    expect((await vote(await control(), 'reject', undefined, undefined, odd)).text[0]).toMatch(/a no to/);
   });
 
   it('payments and a change of attestors on Midnight are read too', async () => {
@@ -127,7 +180,9 @@ describe('a second signature on other entries of a kernel account', () => {
       expect(text).toContain(KERNEL_MIDNIGHT_ATTESTATION);
     }
     const { tx, given } = midnight('control');
-    const s = await vote(tx, 'approve');
+    expect(await refusal(vote(tx, 'approve'))).toMatch(/no release list supplied/);
+    const s = await vote(tx, 'approve', undefined, undefined, KNOWN);
+    expect(s.text[1]).toContain(`  WARNING: ${given.control.ops.filter((o: any) => o.op === 1).map((o: any) => o.id).join(' and ')} will be able`);
     expect(s.kind).toBe('kernel control change');
     expect(s.text.join('\n')).toContain(`who can move what kernel account ${MIDNIGHT} holds is changed`);
     for (const o of given.control.ops) expect(s.text.join('\n')).toContain(`${o.op === 1 ? 'add' : 'remove'} attestor record ${o.id}`);
@@ -159,6 +214,14 @@ describe('the ways to vote', () => {
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     return { signed, client: new CertenClient({ apiKey: 'ck_live_test', baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, maxRetries: 0 }), close: () => server.close() };
   }
+
+  it('two different hashes under the two names of one value are never signed', async () => {
+    const tx = await payment(), other = await control();
+    const lie = { ...cosignData(tx, 'approve'), hash_to_sign: cosignData(tx, 'approve').data_for_signature, data_for_signature: cosignData(other, 'approve').data_for_signature };
+    expect(lie.hash_to_sign).toMatch(/^[0-9a-f]{64}$/);
+    expect(await refusal(checkCosigning(lie, { transactionHash: tx.txid, signerPublicKey: SECOND.publicKey, signerKeyPage: SECOND.page, vote: 'approve' }))).toMatch(/^SIGNING_DATA_MISMATCH .*data_for_signature/);
+    expect(await vote(tx, 'approve')).toMatchObject({ hashes: { toSign: lie.hash_to_sign } });
+  });
 
   it('execute.cosign signs a yes and a no, and nothing for another payment', async () => {
     const tx = await payment();

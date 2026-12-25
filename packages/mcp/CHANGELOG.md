@@ -8,6 +8,7 @@ Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
 - The receipt of a payment from a kernel account is built from its evidence, checked here leg by leg: `proof.legs` of `certen_receipt` has the verdict, the outcome, the target transaction and the
   finality level of each. Evidence that is not there yet is `pending`; before, every such receipt said that there was no evidence.
   The operator's nodes of all its chains are used. `destination_note` names CERTEN's outcome service where the validators recorded nothing.
+- `certen_sign_create` takes `releaseList`: without it `signing_check` refuses an approve of a change of who controls a kernel account.
 - Once a write of a tool call may have left, its error is never `retryable`, whichever request failed: it has `sent` (the ids), `guidance` (ask for the status first) and a note not to call the tool again. `retryable` follows the gateway's word for each code.
 - `certen_sign_create` and `certen_agent_cancel_by_reject_vote` say in `signing` what a waiting payment or control change of a kernel account would do, read from the transaction's
   own bytes; before, `signing_check` refused each of them.

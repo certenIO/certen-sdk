@@ -1,5 +1,5 @@
 import { AxiosInstance } from 'axios';
-import { checkIntentSigning, checkCosigning, CertenSigningDataError, type SigningSummary } from '../signing-check.js';
+import { checkIntentSigning, checkCosigning, CertenSigningDataError, type ControlVoteOptions, type SigningSummary } from '../signing-check.js';
 import { uuid } from '../random.js';
 import { omitUndefined, apiPath } from '../internal.js';
 import { CertenError, CertenIntentFailedError, CertenProofNotAvailableError, CertenWaitTimeoutError } from '../errors.js';
@@ -474,7 +474,7 @@ export class ExecuteResource {
     sign: SignFn;
     vote?: 'approve' | 'reject' | 'abstain';
     beforeSign?: BeforeSign;
-  }): Promise<Record<string, unknown>> {
+  } & ControlVoteOptions): Promise<Record<string, unknown>> {
     const prep = await new SignResource(this.http).create({
       type: 'pending_tx',
       targetId: p.accumTxHash,
@@ -487,8 +487,7 @@ export class ExecuteResource {
     // `POST /v1/sign` names the bytes `data_for_signature`; only the intent flow calls it
     // `hash_to_sign`. This used to read both because the raw post returned `any` — going through
     // the typed resource makes the second name a compile error, and it never arrives here.
-    const toSign = prep?.signing_data?.data_for_signature;
-    if (!toSign) throw new Error(`certen: no signing data returned for ${p.accumTxHash}`);
+    if (!prep?.signing_data?.data_for_signature) throw new Error(`certen: no signing data returned for ${p.accumTxHash}`);
     // A spent sign_request_id 404s rather than replaying, so never retry by resubmitting — request fresh
     // signing data instead.
     const url = prep.submit_url ?? apiPath`/v1/sign/${prep.sign_request_id}/signature`;
@@ -496,10 +495,12 @@ export class ExecuteResource {
     assertOwnOrigin(url, this.http.defaults.baseURL, 'submit_url');
     // What is about to be signed is rebuilt from the transaction the gateway returned and checked against THIS request: the existing
     // transaction's own hash, the vote, the key and the page. A mismatch, or no transaction to rebuild, throws before any signature.
-    const summary = await checkCosigning(prep.signing_data, { transactionHash: p.accumTxHash, signerPublicKey: p.publicKey, signerKeyPage: p.signerUrl, vote: p.vote ?? 'approve' });
+    const summary = await checkCosigning(prep.signing_data, { transactionHash: p.accumTxHash, signerPublicKey: p.publicKey, signerKeyPage: p.signerUrl, vote: p.vote ?? 'approve',
+      ...(p.release !== undefined ? { release: p.release } : {}), ...(p.acceptUnlistedVerifiers !== undefined ? { acceptUnlistedVerifiers: p.acceptUnlistedVerifiers } : {}) });
     await confirm(p.beforeSign, summary);
 
-    const signature = await p.sign(toSign);
+    // The hash that was recomputed here, never a field of the answer.
+    const signature = await p.sign(summary.hashes.toSign);
     const { data } = await this.http.post(url, { signature, public_key: p.publicKey });
     return data;
   }

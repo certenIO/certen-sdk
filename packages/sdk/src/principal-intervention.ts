@@ -251,9 +251,8 @@ export async function cancelByRejectVote(client: CertenClient, a: { identity: st
     return { signRequestId: created.sign_request_id, status: created.status, txHash: tx, vote: 'reject', ...who, exposureWindow: EXPOSURE_WINDOW_STATEMENT, ...part };
   }
   // The transaction, the vote (reject) and the signer are rebuilt and matched before the signature exists.
-  await checkCosigning(created.signing_data, { transactionHash: tx, signerPublicKey: a.signer.publicKey, signerKeyPage: a.signerUrl, vote: 'reject' });
-  const hash = String((created.signing_data as { hash_to_sign?: unknown; data_for_signature?: unknown }).hash_to_sign ?? (created.signing_data as { data_for_signature?: unknown }).data_for_signature ?? '');
-  const submitted = await client.sign.submitSignature(created.sign_request_id, { signature: a.signer.sign(hash), publicKey: a.signer.publicKey });
+  const checked = await checkCosigning(created.signing_data, { transactionHash: tx, signerPublicKey: a.signer.publicKey, signerKeyPage: a.signerUrl, vote: 'reject' });
+  const submitted = await client.sign.submitSignature(created.sign_request_id, { signature: a.signer.sign(checked.hashes.toSign), publicKey: a.signer.publicKey });
   return { signRequestId: created.sign_request_id, status: String((submitted as { status?: unknown }).status ?? created.status), txHash: tx, vote: 'reject', ...who, exposureWindow: EXPOSURE_WINDOW_STATEMENT, ...part };
 }
 

@@ -9,7 +9,7 @@ import { honestKernel } from '../../../sdk/test/helpers/honest-kernel.js';
  *
  * It models what those commands depend on, the way the live gateway behaves where the CLI has been bitten by the difference:
  *
- *   - `POST /v1/signup` VERIFIES the Ed25519 signature over the nonce BYTES with the public key it was sent. A client that signed the hex text,
+ *   - `POST /v1/signup` VERIFIES the Ed25519 signature over the text that opens an account with the public key it was sent. A client that signed the hex text,
  *     or hashed first, is refused, so a test that passes proves the signature is the right one rather than that something was signed;
  *   - an organisation made with a key is capped at ONE identity until approved: a second `POST /v1/identity` is refused (409). That is the
  *     failure `setup` must never walk into by creating a second identity on a rerun;
@@ -108,6 +108,8 @@ export const FAKE = Object.freeze({
   kernel: `0x${'ab'.repeat(20)}`,
 });
 
+/** As the gateway words it (services/self-signup.service.ts). */
+const signupText = (key: string, nonce: string) => `CERTEN: open an account\npublic key: ${key}\nnonce: ${nonce}\n`;
 const SPKI_ED25519 = Buffer.from('302a300506032b6570032100', 'hex');
 
 function json(res: http.ServerResponse, status: number, body: unknown): void {
@@ -200,7 +202,7 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
       if (!o.selfService) return send(403, { message: 'self-service is not enabled', code: 'SELF_SERVICE_DISABLED' });
       const nonce = randomBytes(32).toString('hex');
       nonces.set(nonce, String((body as { public_key?: string }).public_key ?? ''));
-      return send(200, { nonce, expires_in: 300, algorithm: 'ed25519', instructions: 'sign the nonce bytes' });
+      return send(200, { nonce, expires_in: 300, algorithm: 'ed25519', instructions: 'sign the message', message: signupText(String((body as { public_key?: string }).public_key ?? ''), nonce) });
     }
     if (method === 'POST' && path === '/v1/signup') {
       if (!o.selfService) return send(403, { message: 'self-service is not enabled', code: 'SELF_SERVICE_DISABLED' });
@@ -211,9 +213,9 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
       let ok = false;
       try {
         const pub = createPublicKey({ key: Buffer.concat([SPKI_ED25519, Buffer.from(b.public_key!, 'hex')]), format: 'der', type: 'spki' });
-        ok = verify(null, Buffer.from(b.nonce!, 'hex'), pub, Buffer.from(b.signature ?? '', 'hex'));
+        ok = verify(null, Buffer.from(signupText(b.public_key!, b.nonce!)), pub, Buffer.from(b.signature ?? '', 'hex'));
       } catch { ok = false; }
-      if (!ok) return send(400, { message: 'signature does not verify over the nonce bytes', code: 'SIGNUP_FAILED' });
+      if (!ok) return send(400, { message: 'signature does not verify over the message', code: 'SIGNUP_FAILED' });
       state.signups += 1;
       return send(201, {
         org: { id: 'org-1', name: b.org_name ?? 'self-service-org', plan: 'trial' }, api_key: mintKey(), key_prefix: 'ck_live_new', permissions: ['*'],

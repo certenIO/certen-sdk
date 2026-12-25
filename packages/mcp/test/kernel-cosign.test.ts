@@ -4,7 +4,7 @@ import { CertenClient } from '@certen.io/sdk';
 import { dispatch } from '../src/protocol.js';
 import { createHandlers } from '../src/server.js';
 import { honestCosign } from '../../sdk/test/helpers/honest-gateway.js';
-import { PAYEE, SECOND, broken, payment, type Pending } from '../../sdk/test/helpers/kernel-pending.js';
+import { CODE, PAYEE, SECOND, VERIFIER, broken, control, payment, type Pending } from '../../sdk/test/helpers/kernel-pending.js';
 
 /** The sign tools on a waiting payment of a kernel account: what it says comes from the transaction's own bytes, and nothing is signed here. */
 async function call(name: string, args: Record<string, unknown>, tx: Pending) {
@@ -35,6 +35,16 @@ describe('a waiting kernel payment', () => {
       expect(bad.signing_check).toMatchObject({ ok: false, code: 'SIGNING_DATA_MISMATCH' });
     }
     expect((await call('certen_sign_create', { targetId: tx.txid, vote: 'approve' }, await payment({ value: 1001n }))).signing_check).toMatchObject({ ok: false, details: { field: 'transaction_hash' } });
+  });
+
+  it('an approve of a change of control needs the release list; there is no way past it here', async () => {
+    const tx = await control();
+    const bad = await call('certen_sign_create', { targetId: tx.txid, vote: 'approve' }, tx);
+    expect(bad.signing).toBeUndefined();
+    expect(bad.signing_check.message).toMatch(/no release list supplied/);
+    const releaseList = { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: CODE, name: 'V1' }] } } };
+    expect((await call('certen_sign_create', { targetId: tx.txid, vote: 'approve', releaseList }, tx)).signing).toMatchObject({ kind: 'kernel control change' });
+    expect((await call('certen_sign_create', { targetId: tx.txid, vote: 'reject' }, tx)).signing.text[1]).toMatch(/WARNING/);
   });
 
   it('certen_agent_cancel_by_reject_vote turns it down, also when nobody can read it', async () => {

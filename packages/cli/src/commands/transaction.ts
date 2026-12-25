@@ -25,24 +25,10 @@ async function getClient(): Promise<CertenClient> {
   return new CertenClient({ apiKey: await getApiKey(), baseUrl: getApiUrl() });
 }
 
-/**
- * Pull the hash to sign out of an intent response.
- *
- * The gateway returns snake_case on the wire (`signing_data.hash_to_sign`), which is what the
- * spec documents, what `execute.ts` reads, and — since the SDK's `CreateTransactionResponse` was
- * corrected — what the declared type says too. The camelCase branch below is retained only as a
- * tolerance for an older gateway build, NOT because the SDK type disagrees; it no longer does.
- *
- * (This comment previously claimed the SDK declared `signingData.dataToSign`. That was true once
- * and is not now. A comment describing a bug that has been fixed is worse than no comment: it
- * argues for defensive code nobody can justify from the current source.)
- */
-function hashToSign(result: unknown): string | undefined {
-  const r = result as {
-    signing_data?: { hash_to_sign?: string };
-    signingData?: { dataToSign?: string; hashToSign?: string };
-  };
-  return r.signing_data?.hash_to_sign ?? r.signingData?.hashToSign ?? r.signingData?.dataToSign;
+/** Whether the gateway returned something to sign at all. The hash that is signed is never read from here: it is the one that the check recomputes. */
+function hasSigningData(result: unknown): boolean {
+  const sd = (result as { signing_data?: { hash_to_sign?: string; data_for_signature?: string } }).signing_data;
+  return Boolean(sd?.hash_to_sign ?? sd?.data_for_signature);
 }
 
 function intentIdOf(result: unknown): string | undefined {
@@ -291,10 +277,9 @@ export function registerTransactionCommands(program: Command): void {
         return;
       }
 
-      const hash = hashToSign(result);
       const intentId = intentIdOf(result);
       const signingData = (result as unknown as { signing_data?: unknown }).signing_data;
-      if (!hash || !intentId) {
+      if (!hasSigningData(result) || !intentId) {
         // Provider mode (the gateway holds a key) returns no signing data. Printing the intent and
         // stopping is honest; pretending we signed something we never saw is not.
         printOutput(result as unknown as Record<string, unknown>);
@@ -348,7 +333,7 @@ export function registerTransactionCommands(program: Command): void {
       }, { yes: opts.yes, intentId });
 
       const signed = await client.transaction.submitSignature(intentId, {
-        signature: signer.sign(hash),
+        signature: signer.sign(summary.hashes.toSign),
         publicKey: signer.publicKey,
       });
 

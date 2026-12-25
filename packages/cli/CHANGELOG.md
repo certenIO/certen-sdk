@@ -4,9 +4,17 @@
 
 Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
 
+### Security
+- `certen pending sign --sign-with` signed the field `data_for_signature` of the gateway's answer, while the check read `hash_to_sign` when both were there. It now signs only the hash that was
+  recomputed here. Every earlier version is affected.
+- `certen tx create --sign-with` took the hash to sign from `signingData.hashToSign` when `signing_data.hash_to_sign` was missing, unchecked. It now signs only the recomputed hash.
+- `certen signup --with-key` and `certen setup` sign a text that says it opens an account, no longer the bare number the gateway chose, which could have been the hash of a transaction.
+  They need a gateway that sends `message` with the challenge (`SIGNUP_GATEWAY_TOO_OLD` otherwise).
+
 ### Changed
 - The receipt of a payment from a kernel account is built from its evidence, checked here leg by leg: `receipt.proof.legs` has the verdict, the outcome, the target transaction and the
   finality level of each. Evidence that is not there yet is `pending`; before, every such receipt said that there was no evidence. `certen receipt --share` makes a link to it.
+- `certen pending sign` and `certen keys sign` need `--release <file>` or `--accept-unlisted-verifiers` for a yes to a change of who controls a kernel account.
 - From the moment a signature or a write may have left, every failure of the run (a 5xx, a lost answer, a later read: `send --no-wait` whose next read fails) exits `1` with `retryable: false`,
   `error.guidance`, `error.sent` (the ids) and a `next` that asks for the status; before, it could exit `3`, which promises that nothing was submitted. `credits topup` and `gas --drip` too.
 - `certen kernel create`, `separate-control`, `own-authority` and `register`, and `certen setup` where it opens a kernel account, show what they will sign and who holds the accounts

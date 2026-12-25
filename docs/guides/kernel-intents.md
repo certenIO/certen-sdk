@@ -250,6 +250,9 @@ An account whose authorities need more than one signature has its payments and c
 `certen pending sign <transaction hash> --vote approve|reject|abstain`, `execute.cosign`, or `certen_sign_create`. What they are shown is read from the
 transaction's own bytes: the account, the chain, every payment or change, and the end of the window. A yes is refused when the entry cannot be read whole,
 when no light client could prove it (a header of 64 bytes), or when its window is over. A no and an abstention always pass, and say what was wrong.
+Token transfers and approvals are said in words; of any other call all the bytes are shown. A yes to a change of who controls the account needs the published
+release list (`--release <file>`, `release`, `releaseList` in MCP), or `--accept-unlisted-verifiers` (`acceptUnlistedVerifiers`; not in MCP) when you know every
+verifier it adds. Without the list the text opens with a warning that names them.
 A key that is on the account's page only through a delegated key book cannot vote this way yet: that takes a delegated signature, which the gateway does not make.
 
 The order of the steps keeps the account yours at every point. The control book is made with one of your keys and gets the others, with its

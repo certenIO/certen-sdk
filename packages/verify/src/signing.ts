@@ -256,6 +256,10 @@ export function verifySigningData(signingData: unknown, expect: Expectation = {}
   if (sd.signature_metadata === undefined || sd.signature_metadata === null) throw new SigningDataAbsent('signing_data.signature_metadata');
   const claimed = sd.hash_to_sign ?? sd.data_for_signature;
   if (!claimed) throw new SigningDataAbsent('signing_data.hash_to_sign');
+  // The two names of one value. A caller may sign either, so a second value under the other name would be signed unchecked.
+  if (sd.hash_to_sign && sd.data_for_signature && norm(sd.hash_to_sign) !== norm(sd.data_for_signature)) {
+    throw new SigningDataMismatch('data_for_signature', norm(sd.hash_to_sign), norm(sd.data_for_signature), 'the answer names two different hashes to sign');
+  }
 
   const md = signatureMetadata(sd.signature_metadata);
   let rebuilt: ReturnType<typeof reconstructSigning>;
