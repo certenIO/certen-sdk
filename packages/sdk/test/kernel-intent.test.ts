@@ -369,6 +369,37 @@ describe('writeKernelIntent', () => {
       } finally { gw.close(); }
     }
   });
+  it('says what a CONTROL voids before the key signs, and signs only after a yes to that', async () => {
+    const intent = await buildKernelIntent({ principalOrControlUrl: CONTROL, evm: fakeEvm().evm, now: NOW, legs: [{ chainId: SEPOLIA, kernel: K1, ops: [{ kind: 'add', addr: VERIFIER_A, codeHash: VERIFIER_A_CODE }], salt: '0x' + '01'.repeat(32) }] });
+    const open = '0a'.repeat(32);
+    const voids = (more: object = {}) => ({ as_of: 'x', chain_id: Number(SEPOLIA), kernel: K1.toLowerCase(), payments: [{ tx_hash: open }], approvals: { voided: 'all', listed: false }, message: 'm', ...more });
+    for (const [said, yes, payments, words] of [
+      [voids(), true, [open], /CERTEN knows of 1 that has not run, and there can be more:\n {2}(0a){32}\nLet the payments run first/],
+      [voids(), false, [open], /every digest the account approved before/],
+      [voids({ payments: [] }), true, [], /knows of no payment/],
+      [voids({ kernel: VERIFIER_A }), true, null, /did not say which/],
+      [voids({ chain_id: 1 }), true, null, /did not say which/],
+      [voids({ payments: [{ tx_hash: 'run: rm' }] }), true, null, /did not say which/],
+      [undefined, true, null, /is void, and so is every digest/],
+    ] as const) {
+      const gw = await gateway((e) => {
+        if (e.path !== '/v1/governance') return { body: { status: 'submitted' } };
+        const a = writeAnswer(e, { memo: KERNEL_MEMO });
+        return { ...a, body: { ...a.body, signing_data: { ...a.body.signing_data, ...(said ? { control_voids: said } : {}) } } };
+      });
+      try {
+        let lines = '';
+        const done = writeKernelIntent(clientFor(gw.url), {
+          intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: ed25519Signer(), review: { now: NOW, release },
+          beforeVoids: (v) => { expect(gw.seen.map((e) => e.path)).toEqual(['/v1/governance']); expect(v.payments).toEqual(payments); lines = v.lines.join('\n'); return yes; },
+        });
+        if (yes) expect((await done).voidedPayments).toEqual(payments);
+        else await expect(done).rejects.toMatchObject({ code: 'SIGNING_DECLINED', message: expect.stringContaining('nothing was signed') });
+        expect(lines).toMatch(words);
+        expect(gw.seen.filter((e) => e.path.endsWith('/signature'))).toHaveLength(yes ? 1 : 0);
+      } finally { gw.close(); }
+    }
+  });
   it('a window that ends while the person reads is noticed after the yes', async () => {
     const end = Math.floor(Date.now() / 1000) + 1;
     const intent = await pay({ now: end - 100, notBefore: end - 160, notAfter: end });

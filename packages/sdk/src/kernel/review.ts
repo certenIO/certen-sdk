@@ -209,6 +209,31 @@ export function describeKernelControl(intent: KernelIntent, release?: KernelRele
   });
 }
 
+/**
+ * What a CONTROL intent voids, in the words a person reads before signing. That it voids every payment not yet run, and on an EVM chain every approved digest, follows from the
+ * kernel itself. Which payments those are is the gateway's word (`signing_data.control_voids`): it is not part of what is signed, and an answer about another account, or in
+ * another form, counts as none.
+ */
+export function describeControlVoids(intent: KernelIntent, said: unknown): { lines: string[]; payments: string[] | null } {
+  const v = said !== null && typeof said === 'object' ? said as { chain_id?: unknown; kernel?: unknown; payments?: unknown } : {};
+  const leg = intent.legs.find((l) => l.kind === KERNEL_KIND_CONTROL);
+  if (!leg) return { lines: [], payments: null };
+  const kernel = leg.midnight?.address ?? leg.kernel;
+  const bare = (x: unknown): string => String(x).toLowerCase().replace(/^0x/, '');
+  const listed = Array.isArray(v.payments) ? v.payments.map((p) => bare((p as { tx_hash?: unknown } | null)?.tx_hash)) : null;
+  const payments = listed && listed.every((h) => /^[0-9a-f]{64}$/.test(h)) && String(v.chain_id) === String(leg.chainId) && bare(v.kernel) === bare(kernel) ? listed : null;
+  return {
+    payments,
+    lines: [
+      `When it runs, every payment of ${kernel} that was signed before and has not run is void${leg.midnight ? '' : ', and so is every digest the account approved before (EIP-1271, for example an order or a permit)'}.`,
+      ...(payments === null ? ['CERTEN did not say which payments of this account have not run.']
+        : payments.length === 0 ? ['CERTEN knows of no payment of this account that has not run. One that another organisation prepared is not counted.']
+          : [`CERTEN knows of ${payments.length} that ${payments.length === 1 ? 'has' : 'have'} not run, and there can be more:`, ...payments.map((h) => `  ${h}`)]),
+      ...(payments?.length === 0 ? [] : ['Let the payments run first, or make them again afterwards.']),
+    ],
+  };
+}
+
 /** What a change of attestors of a Midnight kernel does, and whether each added record is released. */
 function reviewMidnightChange(p: Extract<KernelMidnightPayload, { kind: 2 }>, at: { i: number; key: string; chainId: bigint }, context: KernelReviewContext, out: KernelReviewFinding[]): void {
   const name = (id: string): string => nameOf(context.release, at.chainId, id);

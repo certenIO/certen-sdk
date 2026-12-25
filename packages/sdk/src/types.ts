@@ -497,6 +497,22 @@ export interface IntentSigningData {
   transaction_hash?: string;
   /** Sign the RAW BYTES of this hex. Do not hash it again; do not sign its ASCII. */
   hash_to_sign: string;
+  /** Only for a change of who controls a kernel account: what it voids, as the gateway knows it. It is not part of what is signed. `describeControlVoids` says it in words. */
+  control_voids?: ControlVoids;
+}
+
+/**
+ * What a change of who controls a kernel account takes away: every payment that was signed before and has not run, and every digest that the account approved before. The gateway
+ * lists the payments that it knows of; what another organisation prepared and did not send is not among them.
+ */
+export interface ControlVoids {
+  as_of: string;
+  chain_id: number;
+  kernel: string;
+  payments: Array<{ tx_hash: string }>;
+  /** Digests approved for EIP-1271 (an order, a permit). All are void, and nobody keeps a list. Absent for Midnight, which has none. */
+  approvals?: { voided: 'all'; listed: false };
+  message: string;
 }
 
 /** Signing data from `POST /v1/sign` — co-signing something that already exists. */
@@ -597,7 +613,7 @@ export interface TransactionResponse {
   /** Kernel payment: why a leg did not run. */
   kernel_reason?: string | null;
   /** Kernel payment: each leg with its outcome, as CERTEN recorded it. The outcome is the one that holds now; `corrections` is there when another one was told before. */
-  legs?: Array<Record<string, unknown> & { corrections?: KernelLegCorrection[]; /** Who approved the payment, as the gateway says it. Absent: nothing is stated. */ approvers?: StatedApprovers; /** The storage slots of `expectedState`, as the gateway says it. */ expected_state?: StatedSlot[] | null }>;
+  legs?: Array<Record<string, unknown> & { corrections?: KernelLegCorrection[]; /** Who approved the payment, as the gateway says it. Absent: nothing is stated. */ approvers?: StatedApprovers; /** The storage slots of `expectedState`, as the gateway says it. An empty list or none at all: no slot was declared. */ expected_state?: StatedSlot[] | null }>;
   /** Kernel payment: the address of its evidence files, or null while there are none. `loadPaymentEvidence` reads them. Absent from an older gateway. */
   evidence_url?: string | null;
   /** What the validators recorded for this intent. Null until first observed. */
@@ -692,6 +708,8 @@ export interface SubmitGovernanceSignatureResponse {
   governance_op_id: string;
   status: string;
   tx_hash?: string;
+  /** What a change of control voids, as of the moment it was sent. */
+  control_voids?: ControlVoids;
 }
 
 export interface SubmitGovernanceSignatureParams {
@@ -1642,8 +1660,29 @@ export interface DepositIntentStatus {
 export interface ContractEntry {
   address: string;
   verified?: boolean;
+  /** `retired`: no new payment uses this contract. The contracts of this list belong to payments that validators settle; those of kernel accounts are in `kernel.new_accounts`. */
+  status?: 'active' | 'retired' | (string & {});
   /** Only present for EVM families; other explorers differ enough that a guessed path would 404. */
   explorer_url?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * What a new kernel account is made of and trusts, for identities on one Accumulate partition. An EVM chain names the release and its three contracts, and Midnight the record
+ * of its attestors. This is what the gateway says: hold it to the release list that you trust before you rely on it.
+ */
+export interface KernelNewAccounts {
+  partition: string;
+  /** The release (EVM). */
+  release?: string;
+  /** Hash of the kernel's creation code (EVM). */
+  kernel_build?: string;
+  adapter?: string;
+  adapter_code_hash?: string;
+  anchor?: string | null;
+  light_client?: string;
+  /** Id of the attestors' record (Midnight). */
+  attestors?: string;
   [key: string]: unknown;
 }
 
@@ -1675,8 +1714,8 @@ export interface ChainEntry {
   nativeDecimals?: number;
   /** Typical seconds per block, when the gateway publishes it. */
   blockSeconds?: number;
-  /** Kernel accounts on this chain: for identities on which partitions, and whether a new payment must come from one. */
-  kernel?: { partitions: string[]; required?: boolean };
+  /** Kernel accounts on this chain: for identities on which partitions, whether a new payment must come from one, and what a new one is made of (one entry for each partition). */
+  kernel?: { partitions: string[]; required?: boolean; new_accounts?: KernelNewAccounts[] };
   [key: string]: unknown;
 }
 

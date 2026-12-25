@@ -17,7 +17,7 @@ import type { PrincipalSigner } from '../principal-entries.js';
 import { KERNEL_ERROR_CODES, kernelFail } from './wire.js';
 import { checkKernelSigningData } from './signing.js';
 import type { KernelIntent } from './build.js';
-import { describeKernelControl, kernelReviewRefuses, reviewKernelIntent, type KernelReviewContext, type KernelReviewFinding } from './review.js';
+import { describeControlVoids, describeKernelControl, kernelReviewRefuses, reviewKernelIntent, type KernelReviewContext, type KernelReviewFinding } from './review.js';
 import { checkKernelIntentForA, type KernelAOptions } from './lightclient.js';
 
 export { checkKernelSigningData };
@@ -33,6 +33,8 @@ export interface KernelWriteResult {
   writeToState?: boolean;
   /** What the gateway said of the operation once it had the signature. A key book that needs more signatures still waits for them. */
   status?: string;
+  /** Of a CONTROL: the payments that the gateway lists as void with it; null when it lists none in a form that can be read. */
+  voidedPayments?: string[] | null;
 }
 
 /**
@@ -68,8 +70,10 @@ function checked(a: { intent: KernelIntent; review?: KernelReviewContext; lightC
  * `identity` is the ADI the data account belongs to; `page` the signing key page. `lightClient` (verifier A's options, `KernelAOptions`):
  * when given, `checkKernelIntentForA` must pass first (KERNEL_A_REFUSED otherwise). `beforeSign` is asked before anything reaches the gateway,
  * which may sign itself: `text` is a CONTROL's changes in plain words (empty for a payment). Without a yes, `SIGNING_DECLINED`. The checks then run again.
+ * `beforeVoids`, for a CONTROL that is signed here: what it voids in plain words, asked once the gateway has said which payments that are and before the key signs. Without a
+ * yes, `SIGNING_DECLINED`: the operation is then prepared at the gateway and has no signature. A gateway that holds the key has signed by then, and `beforeVoids` is not asked.
  */
-export async function writeKernelIntent(client: CertenClient, a: { intent: KernelIntent; identity: string; page: string; signer: Pick<PrincipalSigner, 'publicKey'> & { sign: (hashHex: string) => string | Promise<string> }; review?: KernelReviewContext; lightClient?: KernelAOptions; beforeSign?: (seen: { text: string[]; findings: KernelReviewFinding[] }) => boolean | Promise<boolean> }): Promise<KernelWriteResult> {
+export async function writeKernelIntent(client: CertenClient, a: { intent: KernelIntent; identity: string; page: string; signer: Pick<PrincipalSigner, 'publicKey'> & { sign: (hashHex: string) => string | Promise<string> }; review?: KernelReviewContext; lightClient?: KernelAOptions; beforeVoids?: (voids: { lines: string[]; payments: string[] | null }) => boolean | Promise<boolean>; beforeSign?: (seen: { text: string[]; findings: KernelReviewFinding[] }) => boolean | Promise<boolean> }): Promise<KernelWriteResult> {
   let findings = checked(a);
   if (a.beforeSign) {
     if (!(await a.beforeSign({ text: describeKernelControl(a.intent, a.review?.release), findings }))) throw new CertenError('certen: signing was declined. Nothing was signed or sent.', 0, 'SIGNING_DECLINED');
@@ -82,9 +86,13 @@ export async function writeKernelIntent(client: CertenClient, a: { intent: Kerne
   }
   // The hash that is signed is the one recomputed here, never a field of the answer.
   const k = await check();
+  const voids = describeControlVoids(a.intent, created.signing_data.control_voids);
+  if (a.intent.kind === 'control' && a.beforeVoids && !(await a.beforeVoids(voids))) {
+    throw new CertenError('certen: signing was declined. The change is prepared at the gateway, and nothing was signed.', 0, 'SIGNING_DECLINED');
+  }
   const submitted = await client.governance.submitSignature(created.governance_op_id, { signature: await a.signer.sign(k.summary.hashes.toSign), publicKey: a.signer.publicKey });
   return {
     txHash: (submitted as { tx_hash?: string }).tx_hash ?? k.txHash.slice(2), ...(typeof submitted.status === 'string' ? { status: submitted.status } : {}),
-    operationId: created.governance_op_id, signedBy: 'principal', findings, ...(k.memo ? { memo: k.memo } : {}), writeToState: k.writeToState,
+    operationId: created.governance_op_id, signedBy: 'principal', findings, ...(a.intent.kind === 'control' ? { voidedPayments: voids.payments } : {}), ...(k.memo ? { memo: k.memo } : {}), writeToState: k.writeToState,
   };
 }

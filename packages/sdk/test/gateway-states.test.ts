@@ -68,6 +68,13 @@ describe('the states of the gateway', () => {
     expect(describeKernelEnd(tx('completed', { evidence_url: undefined }))).toBe('The payment ran. The gateway does not say whether its evidence is there yet.');
   });
 
+  it('a leg without declared slots reads the same with an empty list and with none', async () => {
+    for (const more of [{}, { expected_state: [] }, { expected_state: null }]) {
+      const { got } = await waitFor([tx('executed', { evidence_url: '/e', legs: [{ ...leg(0, 'executed'), ...more }] })]);
+      expect([intentOutcome(got).partial, describeKernelEnd(got)]).toEqual([undefined, 'The payment ran. The gateway has closed it: no record on Accumulate will come. Its evidence is there.']);
+    }
+  });
+
   it('a state that nobody knows waits to the limit and is named, also when the gateway calls it closed', async () => {
     const { err } = await waitFor([tx('settled_elsewhere')], { timeoutMs: 60 });
     expect(err).toBeInstanceOf(CertenWaitTimeoutError);

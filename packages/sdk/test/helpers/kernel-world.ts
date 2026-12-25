@@ -37,6 +37,8 @@ export class World {
   paid: any[] = [];
   /** Signatures given so far. */
   signatures = 0;
+  /** What the gateway says a change of control voids. */
+  voids: object | null = null;
   /** The power goes at this signature: before it reaches Accumulate, or just after. */
   cut: { at: number; after: boolean } | null = null;
   /** The answer to this signature, though it was taken: the gateway cannot say what became of it. */
@@ -255,7 +257,7 @@ export class World {
         this.take(id, payer.publicKey, payer.sign(d.toSign) as string);
         return { status: 201, body: { governance_op_id: id, status: 'pending_signatures', signing_mode: 'provider', tx_hash: `acc://${d.hash}@${this.adi.slice(6)}` } };
       }
-      return { status: 201, body: { governance_op_id: id, status: 'signing_required', signing_data: { transaction_hash: d.hash, hash_to_sign: d.toSign, transaction: d.tx, signature_metadata: d.metadata } } };
+      return { status: 201, body: { governance_op_id: id, status: 'signing_required', signing_data: { transaction_hash: d.hash, hash_to_sign: d.toSign, transaction: d.tx, signature_metadata: d.metadata, ...(this.voids ? { control_voids: this.voids } : {}) } } };
     }
     if (path === '/v1/sign') {
       const t = this.pending.get(q.target_id);

@@ -254,6 +254,7 @@ Both carry `chain`, `chain_id`, `kernel`, `account` (the payment account), `cont
 | `not_a_data_account` | the payment or control account is not a data account |
 | `own_authority` | an account has no authority list of its own, or its authority is disabled |
 | `warm_up_write` | nothing was written to an account yet (`about` names it) |
+| `chains_not_provable` | A data account has an Accumulate chain besides the usual ones (main and signature), and nothing written to it can be proven. A chain cannot be taken away: use another data account |
 | `shared_key_book` | one key book can sign for both the payment and the control account |
 | `shared_key` | one key stands on a payment page and on a control page |
 | `too_many_keys` | more books or keys can sign than can be checked |
