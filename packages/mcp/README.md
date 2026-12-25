@@ -204,7 +204,7 @@ confirm about a list, and demanding it for reads trains a model to pass `confirm
 
 `certen_payment_evidence_verify` takes `expectedState: [{ account, slot, value, chainId? }]`: what storage slots had to hold after the block in which the payment ran, by your own record. `legs[].expected_state` answers
 `met`, `not_met` with `found`, or `not_shown` with `why`; the verdict stays what it was. `certen_execute_wait` also ends when the gateway has closed a kernel payment at `executed`: `outcome.partial` says that only a
-part of it ran, and `evidence_note` whether its evidence is there yet.
+part of it ran, and `evidence_note` whether its evidence is there yet. `effects_open` names the legs that ran without what was declared of them; with `reason`, a storage slot will never be read.
 
 ### Change who controls a kernel account
 
@@ -212,6 +212,8 @@ part of it ran, and `evidence_note` whether its evidence is there yet.
 the release list that the person trusts (there is no default). The first call sends and signs nothing: `state` is `to_confirm` and `text` says in plain words who is put in
 charge. A person reads it. Only the second call, with `acceptedText` set to `text_hash`, has the entry prepared; `signing` is then what a signature authorises, or
 `signing_check` says why its hash must not be signed. `certen_governance_submit_signature` takes the signature, made where the key lives.
+`voids` says which payments the change takes away. Where CERTEN keeps the key the state is first `voids_to_confirm`, with nothing signed: after the person's yes, call again with `controlVoidsSeen`, exactly
+`voided_payments`, or `[]` when that is null, which means that they are not known (the CLI's `--accept-unlisted-voids`). `certen_sign_create` does the same for an approve.
 
 ### Cancel an agent's pending transaction by reject vote
 

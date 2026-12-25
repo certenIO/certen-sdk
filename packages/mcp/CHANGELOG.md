@@ -11,6 +11,7 @@ Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
 ### Changed
 - Where CERTEN keeps the key, a change of control is signed only with `controlVoidsSeen`: `certen_kernel_control_open` answers first with `voids_to_confirm`, and `certen_sign_create` with
   `CONTROL_VOIDS_UNSEEN`; both have `voids` and `voided_payments` to show to the person. The server never fills the list in.
+- `certen_execute_wait` has `effects_open`: the legs that ran without what was declared of them, with `reason` where a storage slot will never be read.
 - `certen_kernel_control_open` names what to sign, `signing.hashes.toSign`, and has `voids` where CERTEN signed too.
 - The receipt of a payment from a kernel account is built from its evidence, checked here leg by leg: `proof.legs` of `certen_receipt` has the verdict, the outcome, the target transaction and the
   finality level of each. Evidence that is not there yet is `pending`; before, every such receipt said that there was no evidence.

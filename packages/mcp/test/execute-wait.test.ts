@@ -114,6 +114,19 @@ describe('certen_execute_wait of a payment from a kernel account', () => {
     } finally { await g.close(); }
   }, 40_000);
 
+  it('names a storage slot that can never be shown, and one that is not proven yet', async () => {
+    for (const [more, effects, words] of [
+      [{ reason: 'state_gone' }, [{ leg_index: 0, state: 'not_shown', reason: 'state_gone' }], /cannot be shown: .*state of that block/], [{}, undefined, /not proven yet/],
+    ] as const) {
+      const g = await gateway([{ status: 'executed', execution_mode: 'kernel', completed_at: '2026-12-20T10:00:00Z', partial: false, evidence_url: '/e', legs: [{ leg_index: 0, chain_id: 84532, outcome: 'executed', evidence_sha256: 'ab', expected_state: [{ account: '0x1', slot: '0x2', value: '0x3', result: 'not_read', ...more }] }] }]);
+      try {
+        const { body } = await callWait(g.url, { intentId: 'i1' });
+        expect([body.effects_open, body.evidence_note]).toEqual([effects, expect.stringMatching(words)]);
+        expect(fits({ ...body, intent_id: 'i1' }) || (fits.errors ?? []).every((e) => !/outcome|evidence_note|effects_open/.test(`${e.instancePath}${JSON.stringify(e.params)}`)), JSON.stringify(fits.errors)).toBe(true);
+      } finally { await g.close(); }
+    }
+  }, 40_000);
+
   it('a state it does not know is a timeout that names it', async () => {
     const g = await gateway([{ status: 'settled_elsewhere', execution_mode: 'kernel', completed_at: '2026-12-20T10:00:00Z' }]);
     try {

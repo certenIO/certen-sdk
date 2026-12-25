@@ -73,7 +73,7 @@ const SPEND_ADDITIONS = {
 };
 export const EXTENDED_TOOLS = {
   certen_credits_topup: { add: SPEND_ADDITIONS, required: ['idempotency_key', 'next_step'] },
-  certen_execute_wait: { add: { outcome: INTENT_OUTCOME_SCHEMA, evidence_note: { type: 'string', description: 'How a payment from a kernel account ended, and whether its evidence is there yet. What the gateway says, not checked.' }, ...DESTINATION_ADDITIONS }, required: ['outcome'] },
+  certen_execute_wait: { add: { outcome: INTENT_OUTCOME_SCHEMA, evidence_note: { type: 'string', description: 'How a payment from a kernel account ended, and whether its evidence is there yet. What the gateway says, not checked.' }, effects_open: { type: 'array', items: { type: 'object', properties: { leg_index: { type: 'integer' }, state: { type: 'string', enum: ['not_there', 'not_shown'] }, reason: { type: 'string', description: 'Why a storage slot will never be read.' } }, required: ['leg_index', 'state'], additionalProperties: false }, description: 'Legs of a kernel account that ran without what was declared of them. What the gateway says, not checked.' }, ...DESTINATION_ADDITIONS }, required: ['outcome'] },
   certen_gas_drip: { add: SPEND_ADDITIONS, required: ['idempotency_key', 'next_step'] },
   certen_transaction_get: { add: DESTINATION_ADDITIONS, required: [] },
   certen_transaction_open: { add: { ...SIGNING_ADDITIONS, ...DESTINATION_ADDITIONS }, required: [] },

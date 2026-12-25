@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import { EXPOSURE_WINDOW_STATEMENT, openRejectVote } from '@certen.io/sdk';
-import { CertenError, CertenSigningDataError, describeKernelEnd, intentOutcome, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
+import { CertenError, CertenSigningDataError, describeKernelEnd, intentOutcome, kernelEffectsOpen, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
 import type { CertenClient, KernelReleaseList, WebhookDeliveryStatus } from '@certen.io/sdk';
 import { assertChainUsable, assertIntentChains, enabledChainReport } from './chains.js';
 import { voidsSeenOf, runKernelControlOpen, runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
@@ -659,7 +659,7 @@ const READ_TOOLS: ToolDef[] = [
       + '`completed_unproven` (the action EXECUTED but its proof can never be produced - gas only, fee waived, '
       + 'nothing to verify; this is not a failure and not "completed"); `executed` (only with until:"executed": the '
       + 'action ran on its chain and the proof bundle is still being produced), and for a payment from a kernel account that the gateway has CLOSED there (`terminal` true): no record on Accumulate will come. '
-      + '`partial` true means that only a part of such a payment ran: never report it as paid. `evidence_note` says in words how a kernel payment ended and whether its evidence is there yet. A failed or expired intent comes back '
+      + '`partial` true means that only a part of such a payment ran: never report it as paid. `evidence_note` says in words how a kernel payment ended and whether its evidence is there yet. `effects_open` names each leg that ran without what was declared of it: `not_there`, or `not_shown`, with `reason` where a storage slot will never be read: do not report that as done. A failed or expired intent comes back '
       + 'as an INTENT_FAILED error with its reason_code. If time runs out the error is WAIT_TIMEOUT with the last '
       + 'status seen: the intent may still complete, so check it again rather than opening a second one. A `destination` in the result is the '
       + 'validators\' record of the destination transaction, not verified by the gateway (`destination_note` says so); certen_receipt is what checks the proof.',
@@ -686,7 +686,8 @@ const READ_TOOLS: ToolDef[] = [
       }
       const tx = await c.execute.wait(s(a, 'intentId'), { timeoutMs: optN(a, 'timeoutMs') ?? 360_000, until });
       const note = describeKernelEnd(tx);
-      return { ...withDestinationNote(tx), outcome: intentOutcome(tx), ...(note ? { evidence_note: note } : {}) };
+      const open = kernelEffectsOpen(tx);
+      return { ...withDestinationNote(tx), outcome: intentOutcome(tx), ...(note ? { evidence_note: note } : {}), ...(open.length > 0 ? { effects_open: open } : {}) };
     },
   },
   {
@@ -1570,7 +1571,7 @@ const WRITE_TOOLS: ToolDef[] = [
       + 'has no inbox row behind it and REQUIRES identity, signerUrl and publicKey. Pass a UUID '
       + 'straight through from certen_pending_list rather than re-deriving a hash. '
       + 'Where CERTEN keeps the key it signs in this call. An approve of a change of who controls a kernel account is then refused first with CONTROL_VOIDS_UNSEEN and nothing signed: `voids` says '
-      + 'what the change takes away. Show it to the person, and only after THEIR yes call again with `controlVoidsSeen`, exactly `voided_payments`.',
+      + 'what the change takes away. Show it to the person, and only after THEIR yes call again with `controlVoidsSeen`, exactly `voided_payments`, or [] when that is null: which payments are lost is then NOT known, and the person has to be told so.',
     inputSchema: {
       type: 'object',
       properties: {
