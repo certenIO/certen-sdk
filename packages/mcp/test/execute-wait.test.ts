@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import http from 'node:http';
+import Ajv2020 from 'ajv/dist/2020.js';
 import { CertenClient } from '@certen.io/sdk';
 import { dispatch } from '../src/protocol.js';
 import { createHandlers } from '../src/server.js';
+import { outputSchemaFor } from '../src/output-schemas.js';
 
 /**
  * `certen_execute_wait` through the real JSON-RPC handlers, the real SDK and a stub gateway that walks an intent through a scripted
@@ -94,6 +96,30 @@ describe('certen_execute_wait returns the named state', () => {
       expect(body.error).toMatchObject({ code: 'WAIT_TIMEOUT', status: 0, retryable: false });
       expect(body.error.details).toEqual({ intentId: 'i1', timeoutMs: 150, lastStatus: 'executed', lastClass: 'executed' });
       expect(body.error.message).toMatch(/the action executed; its proof is still being produced/);
+    } finally { await g.close(); }
+  });
+});
+
+describe('certen_execute_wait of a payment from a kernel account', () => {
+  const fits = new Ajv2020({ strict: false, allErrors: true }).compile(outputSchemaFor('certen_execute_wait')!);
+  it('ends where the gateway closed it, tells a part from the whole, and says whether the evidence is there', async () => {
+    const legs = [{ leg_index: 0, chain_id: 84532, outcome: 'executed', evidence_sha256: 'ab' }, { leg_index: 1, chain_id: 421614, outcome: 'not_executed', evidence_sha256: null }];
+    const g = await gateway([{ status: 'executed', execution_mode: 'kernel', completed_at: null }, { status: 'executed', execution_mode: 'kernel', completed_at: '2026-12-20T10:00:00Z', partial: true, evidence_url: '/e', legs }]);
+    try {
+      const { isError, body } = await callWait(g.url, { intentId: 'i1' });
+      expect(isError).toBe(false);
+      expect(body.outcome).toEqual({ status: 'executed', class: 'executed', terminal: true, outcome: 'executed', reason: null, partial: true });
+      expect(body.evidence_note).toMatch(/^Only a part of the payment ran: leg 1 did not\. .*for leg 0, and not yet for leg 1\.$/);
+      expect(fits({ ...body, intent_id: 'i1' }) || (fits.errors ?? []).every((e) => !/outcome|evidence_note/.test(e.instancePath)), JSON.stringify(fits.errors)).toBe(true);
+    } finally { await g.close(); }
+  }, 40_000);
+
+  it('a state it does not know is a timeout that names it', async () => {
+    const g = await gateway([{ status: 'settled_elsewhere', execution_mode: 'kernel', completed_at: '2026-12-20T10:00:00Z' }]);
+    try {
+      const { isError, body } = await callWait(g.url, { intentId: 'i1', timeoutMs: 50 });
+      expect([isError, body.error.code]).toEqual([true, 'WAIT_TIMEOUT']);
+      expect(body.error.message).toContain('settled_elsewhere');
     } finally { await g.close(); }
   });
 });

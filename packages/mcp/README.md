@@ -200,6 +200,12 @@ The admin read tools sit in the write tier because they enumerate credentials an
 same door as rotating them — but they do not ask for confirmation, because there is nothing to
 confirm about a list, and demanding it for reads trains a model to pass `confirm:true` reflexively.
 
+### Storage slots, and the end of a kernel payment
+
+`certen_payment_evidence_verify` takes `expectedState: [{ account, slot, value, chainId? }]`: what storage slots had to hold after the block in which the payment ran, by your own record. `legs[].expected_state` answers
+`met`, `not_met` with `found`, or `not_shown` with `why`; the verdict stays what it was. `certen_execute_wait` also ends when the gateway has closed a kernel payment at `executed`: `outcome.partial` says that only a
+part of it ran, and `evidence_note` whether its evidence is there yet.
+
 ### Change who controls a kernel account
 
 **`certen_kernel_control_open { intent, release, keyPage, signerPublicKey, context?, acceptedText?, confirm }`** (write tier) takes a CONTROL intent of `certen kernel build` and

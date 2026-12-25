@@ -42,6 +42,7 @@ export const INTENT_OUTCOME_SCHEMA = {
     class: { type: 'string', enum: ['in_flight', 'executed', 'terminal_success', 'terminal_gas_only', 'terminal_failure', 'unknown'] },
     terminal: { type: 'boolean' },
     outcome: { type: 'string', enum: ['completed', 'completed_unproven', 'executed', 'failed', 'pending', 'unknown'] },
+    partial: { type: 'boolean', enum: [true], description: 'Only for a payment from a kernel account of which one leg ran and another did not: no success as a whole.' },
     reason: { type: ['string', 'null'], description: 'For completed_unproven always execution_proof_unavailable; for a failure the gateway reason_code.' },
   },
   required: ['status', 'class', 'terminal', 'outcome', 'reason'],
@@ -72,7 +73,7 @@ const SPEND_ADDITIONS = {
 };
 export const EXTENDED_TOOLS = {
   certen_credits_topup: { add: SPEND_ADDITIONS, required: ['idempotency_key', 'next_step'] },
-  certen_execute_wait: { add: { outcome: INTENT_OUTCOME_SCHEMA, ...DESTINATION_ADDITIONS }, required: ['outcome'] },
+  certen_execute_wait: { add: { outcome: INTENT_OUTCOME_SCHEMA, evidence_note: { type: 'string', description: 'How a payment from a kernel account ended, and whether its evidence is there yet. What the gateway says, not checked.' }, ...DESTINATION_ADDITIONS }, required: ['outcome'] },
   certen_gas_drip: { add: SPEND_ADDITIONS, required: ['idempotency_key', 'next_step'] },
   certen_transaction_get: { add: DESTINATION_ADDITIONS, required: [] },
   certen_transaction_open: { add: { ...SIGNING_ADDITIONS, ...DESTINATION_ADDITIONS }, required: [] },

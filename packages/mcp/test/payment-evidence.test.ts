@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import Ajv2020 from 'ajv/dist/2020.js';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { startWorld, type AgentWorld } from './agent-world.js';
@@ -66,6 +69,29 @@ describe('certen_payment_evidence_verify', () => {
     const r = await call(g, { target: TX, trustedBlocks });
     expect(r.legs[0]).toMatchObject({ state: 'not_established', outcome: null, gateway_correction: { count: 1, ruled: true, first: was }, reason: expect.stringMatching(/^gateway_says_corrected/) });
     expect(r.notes.some((n: string) => /was corrected once, the last time by a person/.test(n))).toBe(true);
+  });
+  it('answers for storage slots, from the gateway\'s file and from a downloaded one, within the schema', async () => {
+    const g = await gateway();
+    const slot = { account: `0x${'1a'.repeat(20)}`, slot: `0x${'00'.repeat(32)}`, value: `0x${'00'.repeat(32)}` };
+    const file = fileURLToPath(new URL('../../verify/test/fixtures/zk/bases/executed-7c69d584.json', import.meta.url));
+    for (const more of [{}, { file }]) {
+      expect((await call(g, { target: TX, trustedBlocks, expectedState: [slot], ...more })).legs[0]).toMatchObject({ state: 'verified', expected_state: [{ ...slot, result: 'not_shown', why: 'not_given' }] });
+      expect((await call(g, { target: TX, expectedState: [slot], ...more })).legs[0]).toMatchObject({ state: 'not_established', expected_state: [{ ...slot, result: 'not_shown', why: 'not_verified' }] });
+      expect((await call(g, { target: TX, trustedBlocks, ...more })).legs[0]).not.toHaveProperty('expected_state');
+    }
+    await expect(call(g, { target: TX, file, expectedState: [{ ...slot, chainId: '84532' }] })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await expect(call(g, { target: TX, expectedState: [{ ...slot, slot: '0x1' }] })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+  });
+  it('the worker\'s file with a slot: met, and not met with what it held', async () => {
+    const raw = gunzipSync(readFileSync(new URL('../../verify/test/fixtures/worker/executed-cfdc0555-slots.json.gz', import.meta.url)));
+    const doc = JSON.parse(raw.toString());
+    const file = join(mkdtempSync(join(tmpdir(), 'certen-slots-')), 'evidence.json');
+    writeFileSync(file, raw);
+    const vouched = ['0xbd0799211bb1a888abae2c7249d77f107be54eb4b532da532da5feaf7005e256', '0x4e1fab2b496b9c437b67c904f58e070a26c8507abb216cd34f16489d610bc91c'].map((hash) => ({ chainId: '84532', hash }));
+    const { address: account, slots: [, mark] } = doc.additions[0].accounts[1];
+    const word = (n: number) => `0x${String(n).padStart(64, '0')}`;
+    const r = await call(await gateway(), { target: doc.core.leg.txHash, file, trustedBlocks: vouched, expectedState: [{ account, slot: mark, value: word(1) }, { account, slot: mark, value: word(2) }] });
+    expect(r.legs[0]).toMatchObject({ state: 'verified', expected_state: [{ result: 'met' }, { result: 'not_met', found: word(1) }] });
   });
   it('reads the intent once', async () => {
     const g = await gateway();

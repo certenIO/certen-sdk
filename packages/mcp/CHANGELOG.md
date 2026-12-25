@@ -14,6 +14,8 @@ Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
   own bytes; before, `signing_check` refused each of them.
 
 ### Added
+- `certen_payment_evidence_verify` takes `expectedState`: storage slots with the values that you expect, answered in `legs[].expected_state`.
+- `certen_execute_wait` ends when the gateway has closed a payment from a kernel account at `executed`; `outcome.partial` says that only a part ran, `evidence_note` whether its evidence is there yet.
 - **`certen_kernel_control_open`** (write tier) opens a change of who controls a kernel account, in two calls: the first sends nothing and answers with the change in plain
   words for a person; the second needs the hash of that text. The release list is an argument without a default. The server signs nothing.
 - `certen_readiness` takes `execution: "kernel"`, to judge for the kernel account of an identity that has both kinds.

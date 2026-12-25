@@ -230,6 +230,16 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
               required: ['leg_index', 'chain_id', 'count', 'ruled', 'first', 'now'],
               additionalProperties: false,
             },
+            // Only there when expectedState was asked.
+            expected_state: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: { account: str, slot: str, value: str, result: { type: 'string', enum: ['met', 'not_met', 'not_shown'] }, found: str, why: { type: 'string', enum: ['not_verified', 'not_given', 'nodes_missing'] } },
+                required: ['account', 'slot', 'value', 'result'],
+                additionalProperties: false,
+              },
+            },
             summary: { type: 'array', items: str },
           },
           required: ['leg_index', 'chain_id', 'state', 'outcome', 'target_tx', 'account', 'intent_proven', 'approvers', 'basis', 'finality_level', 'reason', 'standing', 'gateway_correction', 'summary'],

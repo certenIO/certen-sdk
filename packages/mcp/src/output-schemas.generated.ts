@@ -1107,6 +1107,13 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
               "unknown"
             ]
           },
+          "partial": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Only for a payment from a kernel account of which one leg ran and another did not: no success as a whole."
+          },
           "reason": {
             "type": [
               "string",
@@ -1123,6 +1130,10 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           "reason"
         ],
         "additionalProperties": false
+      },
+      "evidence_note": {
+        "type": "string",
+        "description": "How a payment from a kernel account ended, and whether its evidence is there yet. What the gateway says, not checked."
       },
       "destination_note": {
         "type": "string",

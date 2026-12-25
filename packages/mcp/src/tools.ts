@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import { EXPOSURE_WINDOW_STATEMENT, openRejectVote } from '@certen.io/sdk';
-import { CertenError, CertenSigningDataError, intentOutcome, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
+import { CertenError, CertenSigningDataError, describeKernelEnd, intentOutcome, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
 import type { CertenClient, KernelReleaseList, WebhookDeliveryStatus } from '@certen.io/sdk';
 import { assertChainUsable, assertIntentChains, enabledChainReport } from './chains.js';
 import { runKernelControlOpen, runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
@@ -658,7 +658,8 @@ const READ_TOOLS: ToolDef[] = [
       + 'The result carries `outcome`, the named state: `completed` (executed and proven); '
       + '`completed_unproven` (the action EXECUTED but its proof can never be produced - gas only, fee waived, '
       + 'nothing to verify; this is not a failure and not "completed"); `executed` (only with until:"executed": the '
-      + 'action ran on its chain and the proof bundle is still being produced). A failed or expired intent comes back '
+      + 'action ran on its chain and the proof bundle is still being produced), and for a payment from a kernel account that the gateway has CLOSED there (`terminal` true): no record on Accumulate will come. '
+      + '`partial` true means that only a part of such a payment ran: never report it as paid. `evidence_note` says in words how a kernel payment ended and whether its evidence is there yet. A failed or expired intent comes back '
       + 'as an INTENT_FAILED error with its reason_code. If time runs out the error is WAIT_TIMEOUT with the last '
       + 'status seen: the intent may still complete, so check it again rather than opening a second one. A `destination` in the result is the '
       + 'validators\' record of the destination transaction, not verified by the gateway (`destination_note` says so); certen_receipt is what checks the proof.',
@@ -684,7 +685,8 @@ const READ_TOOLS: ToolDef[] = [
         throw new Error(`until must be "terminal" or "executed", got ${JSON.stringify(until)}`);
       }
       const tx = await c.execute.wait(s(a, 'intentId'), { timeoutMs: optN(a, 'timeoutMs') ?? 360_000, until });
-      return { ...withDestinationNote(tx), outcome: intentOutcome(tx) };
+      const note = describeKernelEnd(tx);
+      return { ...withDestinationNote(tx), outcome: intentOutcome(tx), ...(note ? { evidence_note: note } : {}) };
     },
   },
   {
@@ -889,6 +891,7 @@ const READ_TOOLS: ToolDef[] = [
       + 'no_evidence: none is there yet. outcome is null whenever a leg is not established: never report such a leg as paid. An EVM leg rests on the blocks that its evidence names: a block '
       + 'the file does not prove final counts only when you pass its hash in trustedBlocks, read from a node of your own. This server asks no node you name. finality_level is how final the file proves those blocks, found here: 1 not at all (your word), 2 their data is in finalized Ethereum state, 3 final under the chain\'s own rules. legs[].approvers names who approved a verified leg: for each authority its page, version, threshold and signers, a key with its type or a delegate with its own page. null means that the evidence does not show it, never that nobody approved. On Midnight the outcome is the signed word '
       + 'of CERTEN\'s attestors (basis `attestors`), and counts only against the release you name in midnightRelease. An outcome can be corrected later, when its chain replaced a block or a person ruled: that stands on CERTEN\'s results account. legs[].standing says whether the outcome of this evidence still holds, how often it was corrected, what was written first and what holds now; a leg whose outcome was corrected is failed with the reason outcome_corrected. Pass resultsAccount for it, else standing.state is not_known, which never means "not corrected": say so. When you pass it and the account cannot be read to its end, or has no entry of the leg, the leg is not_established. legs[].gateway_correction is what the gateway itself says of a correction, with a line in notes: always pass that on; a leg whose evidence shows another outcome than the gateway says holds now is not_established. Compare tx_hash with your own record of what was agreed: for a transaction hash as target, evidence of any other transaction is failed; for an id it is what the evidence is about. '
+      + 'expectedState asks what storage slots held after the block in which a leg ran: legs[].expected_state says `met`, `not_met` with what it held (`found`), or `not_shown` with why. It changes no verdict, so read it: a payment can be verified and a slot hold another value. '
       + 'A share link is opened only on this server\'s gateway or an origin its operator allows. An evidence file that the person downloaded (from the web app, a link or the gateway) is checked with '
       + '`file`, its path on the machine of this server: nobody is asked then (but the results account, when you name it), the answer is about the one leg of the file (so overall is partial for a payment with more legs, while that leg is verified), and a file about another transaction than `target` is failed.',
     inputSchema: {
@@ -900,6 +903,20 @@ const READ_TOOLS: ToolDef[] = [
           type: 'array',
           description: 'Blocks you vouch for, with hashes from a node of your own, never from the evidence itself',
           items: { type: 'object', properties: { chainId: { type: 'string', pattern: '^[1-9][0-9]*$' }, hash: { type: 'string', pattern: '^0x[0-9a-f]{64}$' } }, required: ['chainId', 'hash'], additionalProperties: false },
+        },
+        expectedState: {
+          type: 'array',
+          maxItems: 1024,
+          description: 'Storage slots and what each has to hold after the block in which the payment ran there, by the person\'s own record and never from the evidence or the gateway. Without chainId every leg on an EVM chain is asked. The answers are in legs[].expected_state',
+          items: {
+            type: 'object',
+            properties: {
+              account: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$' }, slot: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' }, value: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' },
+              chainId: { type: 'string', pattern: '^[1-9][0-9]*$' },
+            },
+            required: ['account', 'slot', 'value'],
+            additionalProperties: false,
+          },
         },
         midnightRelease: str('The SHA-256 of the attestors\' release you trust, from its release notes, for a leg on Midnight'),
         resultsAccount: str('CERTEN\'s results account on Accumulate (acc://...), from a source of the person, never from the evidence or the gateway. It says whether an outcome was corrected later'),
@@ -916,10 +933,14 @@ const READ_TOOLS: ToolDef[] = [
         throw new CertenError('trustedBlocks takes { chainId, hash }: a decimal chain id and 0x with 64 small hex digits.', 0, 'INVALID_ARGUMENT');
       }
       const results = typeof a.resultsAccount === 'string' ? { resultsAccount: a.resultsAccount, ...(env.CERTEN_ACCUMULATE_RPC ? { accumulateRpc: env.CERTEN_ACCUMULATE_RPC } : {}) } : {};
+      const slots = a.expectedState === undefined ? {} : { expectedState: a.expectedState as { account: string; slot: string; value: string; chainId?: string }[] };
       if (a.file !== undefined) {
         if (transactionHashOf(target) === null) throw new CertenError('With file, target is the Accumulate transaction hash of the payment you ask about (64 hex).', 0, 'INVALID_ARGUMENT');
         if (a.midnightRelease !== undefined) throw new CertenError('midnightRelease is not for a file: the evidence of a leg on Midnight is several files. Use its share link.', 0, 'INVALID_ARGUMENT');
-        return paymentVerdictOfFile(await verifyEvidenceFile(localFile(s(a, 'file')), { payment: target, trustedBlocks: blocks, ...results }));
+        if (Array.isArray(a.expectedState) && a.expectedState.some((x) => (x as { chainId?: unknown } | null)?.chainId !== undefined)) {
+          throw new CertenError('With file, an expected slot takes no chainId: the file is about one leg on one chain.', 0, 'INVALID_ARGUMENT');
+        }
+        return paymentVerdictOfFile(await verifyEvidenceFile(localFile(s(a, 'file')), { payment: target, trustedBlocks: blocks, ...slots, ...results }));
       }
       let src;
       if (/^https?:\/\//i.test(target) || /^cps_/.test(target)) {
@@ -930,7 +951,7 @@ const READ_TOOLS: ToolDef[] = [
         src = intent?.execution_mode === 'kernel' ? await loadPaymentEvidence(c, intent.intent_id, target, intent) : null;
       }
       if (!src) throw none();
-      return verifyPaymentEvidence(src, { trustedBlocks: blocks, ...results, ...(typeof a.midnightRelease === 'string' ? { midnightRelease: a.midnightRelease } : {}) });
+      return verifyPaymentEvidence(src, { trustedBlocks: blocks, ...slots, ...results, ...(typeof a.midnightRelease === 'string' ? { midnightRelease: a.midnightRelease } : {}) });
     },
   },
   {
