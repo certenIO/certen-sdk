@@ -16,6 +16,8 @@ export interface ResultsAccountOptions {
 
 /** A node that is further behind than this may not have the newest entries. */
 const BEHIND_MS = 10 * 60_000;
+/** An account with more entries is not read: that is said at once, and what is asked of it is not known. */
+export const RESULTS_ACCOUNT_LIMIT = 20_000;
 const lower = (u: unknown): string => String(u ?? '').toLowerCase().replace(/\/+$/, '');
 
 /** The key books that signed a transaction, as the node lists its signatures: those of the pages whose keys signed, and those that voted themselves. null: it lists none. */
@@ -54,7 +56,7 @@ export async function readResultsAccount(o: ResultsAccountOptions & { resultsAcc
     if (a.type !== 'dataAccount') return { unreadable: `${account} is no data account.` };
     const books = (a.authorities ?? []).filter((x) => !x.disabled).map((x) => lower(x.url));
     if (books.length !== 1 || (a.authorities ?? []).length !== 1) return { unreadable: `${account} is not held by exactly one key book of its own, so nothing says whose entries count.` };
-    const { records, asOf } = await node.mainChain(account);
+    const { records, asOf } = await node.mainChain(account, RESULTS_ACCOUNT_LIMIT);
     if (asOf === null || Date.now() - asOf > BEHIND_MS) return { unreadable: `${node.host} ${asOf === null ? 'does not say how far it is' : `is behind: its last block is of ${new Date(asOf).toISOString()}`}.` };
     return { account, book: books[0]!, entries: records.map((r, i) => entryOf(r, i, account)) };
   } catch (err) {

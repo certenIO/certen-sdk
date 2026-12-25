@@ -182,14 +182,58 @@ describe('a change that waits already', () => {
     t.votes.clear();
     t.delegates = new Map([[page.url, [BANK]]]);
     const asked = async () => (await give({ beforeSign: undefined, moreSigners: [c1] })).plan!.keys.map((k) => k.publicKeys);
-    expect(await asked()).toEqual([[payer.publicKey]]);
-    page.version++;
-    expect(await asked()).toEqual([[payer.publicKey]]);
+    // Alone it does not say for which version of the page it was given: both keys are named, and the second one signs only when it is needed.
+    expect(await asked()).toEqual([[payer.publicKey, c1.publicKey]]);
+    expect((await give({ beforeSign: undefined })).plan!.keys.map((k) => k.publicKeys)).toEqual([[payer.publicKey]]);
     page.keys = page.keys.filter((k: any) => !k.delegate);
     expect(await asked()).toEqual([[payer.publicKey, c1.publicKey]]);
     page.keys.push({ delegate: BANK });
     expect(await give({ moreSigners: [c1] })).toMatchObject({ state: 'given' });
     expect([world.pending.size, world.signatures]).toEqual([0, 2]);
+  });
+  it('the word of a delegate for an older page does not count, and both keys sign', async () => {
+    await start(); data('data');
+    world.book(`${ADI}/book`, 2, payer.publicKey, c1.publicKey);
+    const page = world.accounts[`${ADI}/book/1`];
+    page.keys.push({ delegate: BANK });
+    world.book(BANK, 1, c2.publicKey);
+    world.cut = { at: 1, after: true };
+    await expect(give({ moreSigners: [c1] })).rejects.toBeTruthy();
+    Object.assign(world, { dead: false, cut: null });
+    const t = [...world.pending.values()][0]!;
+    t.votes.clear();
+    t.delegates = new Map([[page.url, [BANK]]]);
+    page.version++;
+    expect(await give({ moreSigners: [c1] })).toMatchObject({ state: 'given' });
+    expect([world.pending.size, world.signatures, world.ran.length]).toEqual([0, 3, 1]);
+  });
+  it.each([
+    ['holdUntil', { minorBlock: 99_999_999 }], ['expire', { atTime: '2027-01-01T00:00:00.000Z' }], ['authorities', ['acc://stranger.acme/book']], ['memo', 'x'], ['metadata', 'ab'], ['whatComesNext', 1],
+  ])('one with %s in its header is not signed, planned or approved, and is named', async (name, value) => {
+    await two();
+    await give({ othersSignLater: true });
+    const [hash, t] = [...world.pending][0]!;
+    t.transaction.header[name] = value;
+    for (const p of [{}, { beforeSign: undefined }]) {
+      await expect(give({ moreSigners: [c1], ...p })).rejects.toMatchObject({ code: 'KERNEL_WAITING_DIFFERS', message: expect.stringContaining(`"${name}": ${JSON.stringify(value)}`), details: { transaction: hash, header: [name] } });
+    }
+    expect([world.signatures, world.pending.size, world.ran.length]).toEqual([1, 1, 0]);
+    // A copy beside it that is only what this command makes is the one to sign.
+    const { [name]: _gone, ...header } = t.transaction.header;
+    world.pending.set('ef'.repeat(32), { ...t, transaction: { ...t.transaction, header } });
+    expect((await give({ beforeSign: undefined, moreSigners: [c1] })).plan!.pending).toBe('ef'.repeat(32));
+  });
+  it('nor when the gateway puts it into a new one, or the node does not show it', async () => {
+    await two();
+    world.header = { holdUntil: { minorBlock: 99_999_999 } };
+    await expect(give({ moreSigners: [c1] })).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH', details: { field: 'transaction.header.holdUntil' } });
+    expect([world.signatures, world.pending.size]).toEqual([0, 0]);
+    // Somebody else has signed such a one.
+    const op = await client.governance.create({ identity: ADI, operations: [`${ADI}/book`, BANK].map((authority_url) => ({ type: 'add_authority', authority_url, account_url: `${ADI}/data` })), signerKeyPage: `${ADI}/book/1`, signerPublicKey: payer.publicKey } as any);
+    await client.governance.submitSignature(op.governance_op_id, { signature: await payer.sign((op as any).signing_data.hash_to_sign) as string, publicKey: payer.publicKey });
+    world.hidesHeader = true;
+    await expect(give({ signer: c1 })).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH', details: { field: 'transaction.header.holdUntil' } });
+    expect([world.signatures, world.pending.size, world.ran.length]).toEqual([1, 1, 0]);
   });
   it('one that does something else is left alone', async () => {
     await two();
@@ -216,7 +260,9 @@ describe('what a pending record of Accumulate says', () => {
     ['a key has signed without a version', () => read([key(false, { signerVersion: undefined })], []), [0, []]],
     ['a key has signed that is not on the page any more', () => read([key(false)], [], undefined, { keys: [{ delegate: BANK }] }), [0, []]],
     ['a key has said no', () => read([key(false, { vote: 'reject' })], []), [0, []]],
-    ['a delegate has voted, and the page has changed since', () => read([authority({ authority: BANK, delegator: [page] })], [], undefined, { version: 4 }), [1, []]],
+    ['a delegate has voted, and nothing says for which version of the page', () => read([authority({ authority: BANK, delegator: [page] })], []), [0, []]],
+    ['a delegate has voted beside a key, for the page as it is', () => read([key(false), authority({ authority: BANK, delegator: [page] })], []), [2, []]],
+    ['a delegate has voted beside a key, and the page has changed since', () => read([key(false), authority({ authority: BANK, delegator: [page] })], [], undefined, { version: 4 }), [0, []]],
     ['a delegate has voted that is not on the page any more', () => read([authority({ authority: BANK, delegator: [page] })], [], undefined, { keys: [] }), [0, []]],
     ['a delegate has said no', () => read([authority({ authority: BANK, delegator: [page], vote: 'reject' })], []), [0, []]],
     ['a key and its delegate in one entry', () => read([key(false), authority({ authority: BANK, delegator: [page] })], [], undefined, { keys: [{ publicKeyHash: hashOf(payer.publicKey), delegate: BANK }] }), [1, []]],

@@ -132,9 +132,9 @@ async function judge(a: KernelOwnAuthorityParams): Promise<Judged | KernelOwnAut
     if (open?.voted.has(b)) { parties.push({ page: pages[0]?.url ?? page, signers: [] }); continue; }
     const able = pages.map((p) => {
       const has = votesOn(open ?? undefined, p);
-      return { p, left: Math.max(0, p.need - has.count), mine: keys.filter((k) => p.keys.includes(keyHashOf(k.publicKey)) && !has.keys.has(keyHashOf(k.publicKey))) };
-    }).sort((x, y) => Number(x.left > 0) - Number(y.left > 0)).find((x) => x.left === 0 || (x.left > 0 && x.mine.length >= x.left && !x.p.barred && x.p.credits > 0));
-    if (able) parties.push({ page: able.p.url, signers: able.mine.slice(0, able.left) });
+      return { p, unsure: has.unsure, left: Math.max(0, p.need - has.count), mine: keys.filter((k) => p.keys.includes(keyHashOf(k.publicKey)) && !has.keys.has(keyHashOf(k.publicKey))) };
+    }).sort((x, y) => Number(x.left > 0) - Number(y.left > 0)).find((x) => x.left === 0 || (x.mine.length > 0 && x.mine.length + x.unsure >= x.left && !x.p.barred && x.p.credits > 0));
+    if (able) parties.push({ page: able.p.url, signers: able.mine.slice(0, able.left), ...(able.unsure > 0 ? { unsure: true } : {}) });
     else if (b === book || !a.othersSignLater) {
       return kernelFail(KERNEL_AUTHORITY_SIGNERS_MISSING, `${b} holds ${account} and must sign too: ${pages.map((p) => `${p.need} of the keys on ${p.url}${p.barred ? ', which may not change authorities' : p.credits > 0 ? '' : ', which has no credits'}`).join(' or ') || `it has no page ${page}`}. Nothing was signed.`, { account, book: b });
     } else waitsFor.push(b);
@@ -165,7 +165,7 @@ export async function giveKernelOwnAuthority(client: CertenClient, a: KernelOwnA
     return 'state' in now ? { node: node.host, identity, steps: [], keys: [], accounts: [] } : planOf(now);
   });
 
-  const r: Run = { client, identity, pay: parties[0]!, poll: a.pollMs ?? 10_000, until: Date.now() + (a.timeoutMs ?? 30 * 60_000), step: a.onStep ?? (() => undefined) };
+  const r: Run = { client, node, identity, pay: parties[0]!, poll: a.pollMs ?? 10_000, until: Date.now() + (a.timeoutMs ?? 30 * 60_000), step: a.onStep ?? (() => undefined) };
   const step: Step = { operations: operationsOf(j), expected: order.map((b) => ({ type: 'add_authority', authority_url: b })), principal: account, by: parties[0]!, also: parties.slice(1), kept: books };
   if (open) await cosign(r, step, open.hash, parties);
   const tx = open ? open.hash : (await act(r, step)).tx;

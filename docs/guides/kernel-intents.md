@@ -226,6 +226,7 @@ What stops the set-up before anything is signed:
 | `KERNEL_ACCOUNT_UNREADABLE` | an account, key book or key page cannot be read from the Accumulate node, or is not what it should be |
 | `KERNEL_SPONSOR_KEY` | a key of CERTEN's sponsor is on a page that can sign for one of the accounts |
 | `KERNEL_SPONSOR_KEYS_UNKNOWN` | the gateway does not name its sponsor's keys (`accumulate.sponsor_key_hashes` of `GET /v1/chains`), so that cannot be checked |
+| `KERNEL_WAITING_DIFFERS` | the same step waits on Accumulate already, in a transaction whose header has something that these commands do not put there (`holdUntil`, `expire`, `authorities`, a memo, or anything else): it could run later, never, or need another book. Ask who made it |
 | `KERNEL_CONTROL_SIGNERS_MISSING` | fewer control keys can sign now than the threshold; the control book signs its own set-up |
 | `KERNEL_CONTROL_BOOK_DIFFERS` | a book of that name is there with other keys, another threshold, a second page, a delegate, a further authority or a `transactionBlacklist`; `kernelSetupSteps` and `certen_kernel_setup_plan` refuse it the same way |
 

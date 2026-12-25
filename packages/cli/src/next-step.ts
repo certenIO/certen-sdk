@@ -137,6 +137,8 @@ const USAGE_CODES = [
   'KERNEL_AUTHORITY_SIGNERS_MISSING',
   // The accounts, books or waiting transactions changed between what was shown and the first signature: the same command shows them again.
   'KERNEL_PLAN_CHANGED',
+  // The same change waits on Accumulate with conditions in its header that nobody asked for: whoever made it has to answer for it.
+  'KERNEL_WAITING_DIFFERS',
   // The gateway's list of evidence files is not one, or a file is larger than any evidence file.
   'EVIDENCE_LIST_UNREADABLE', 'EVIDENCE_FILE_TOO_LARGE',
 ] as const;

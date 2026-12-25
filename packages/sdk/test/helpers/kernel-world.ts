@@ -47,6 +47,10 @@ export class World {
   otherPrincipal?: string;
   /** A gateway that changes what it was asked for. */
   tamper?: (principal: string, body: any) => { principal: string; body: any };
+  /** A gateway that puts more into the header of what it makes. */
+  header?: object;
+  /** A node that does not show what else is in a header. */
+  hidesHeader = false;
   sponsors: string[] | undefined = [hashOf(sponsor.publicKey)];
   /** The gateway refuses the kernel order with this, at the check before the set-up and at the order alike, as the real one judges both the same way. */
   refuseOrder?: { status: number; code: string; not_checked?: { rule: string; message: string }[] };
@@ -113,7 +117,7 @@ export class World {
     const [past, agreed, versions] = [tx.past ??= new Map(), tx.agreed ??= new Map(), tx.versions ??= new Map()];
     const book = bookOf(page);
     if (agreed.has(book)) throw new Error(`${book} has already voted`);
-    const over = (url: string) => { past.set(url, new Set([...(past.get(url) ?? []), ...(tx.votes.get(url) ?? [])])); tx.votes.delete(url); };
+    const over = (url: string) => { past.set(url, new Set([...(past.get(url) ?? []), ...(tx.votes.get(url) ?? [])])); tx.votes.delete(url); tx.delegates?.delete(url); };
     // sig_common.go addSignature: a vote from a newer version of the page puts an end to those of the older one.
     if (versions.has(page) && versions.get(page) !== p.version) over(page);
     versions.set(page, p.version);
@@ -211,7 +215,7 @@ export class World {
       if (query?.queryType === 'pending') {
         const all = [...this.pending].filter(([, t]) => lower(t.transaction.header.principal) === lower(scope));
         const records = all.slice(query.range.start, query.range.start + query.range.count).map(([hash, t]) => ({
-          recordType: 'message', id: `acc://${hash}@${lower(scope).slice(6)}`, message: { type: 'transaction', transaction: t.transaction }, status: 'pending',
+          recordType: 'message', id: `acc://${hash}@${lower(scope).slice(6)}`, message: { type: 'transaction', transaction: this.hidesHeader ? { ...t.transaction, header: { principal: t.transaction.header.principal, initiator: t.transaction.header.initiator } } : t.transaction }, status: 'pending',
           signatures: { recordType: 'range', records: this.signaturesOf(hash, t) },
         }));
         return { status: 200, body: { result: { recordType: 'range', records, start: query.range.start, total: all.length } } };
@@ -242,7 +246,7 @@ export class World {
       if (this.tamper) t = this.tamper(t.principal, t.body);
       const page = q.signer_key_page ?? `${this.adi}/book/1`;
       const byGateway = this.o.provider && bookOf(page) === `${this.adi}/book`;
-      const d = this.data({ header: { principal: t.principal }, body: t.body }, page, byGateway ? payer.publicKey : q.signer_public_key, false);
+      const d = this.data({ header: { principal: t.principal, ...this.header }, body: t.body }, page, byGateway ? payer.publicKey : q.signer_public_key, false);
       const id = `gov-${this.prepared.size}`;
       this.prepared.set(id, { ...d, page, op });
       if (byGateway) {

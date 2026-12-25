@@ -330,6 +330,13 @@ describe('a creation that waits already', () => {
     expect(world.pending.size).toBe(0);
     expect(list(`${ADI}/control`)).toEqual([`${ADI}/control-book`]);
   });
+  it.each(['holdUntil', 'expire', 'authorities', 'memo', 'whatComesNext'])('with %s in its header is refused by name, and nothing is signed', async (name) => {
+    await start();
+    world.pending.set('cd'.repeat(32), { transaction: { header: { principal: ADI, initiator: 'ab'.repeat(32), [name]: 'x' }, body: { type: 'createKeyBook', url: `${ADI}/control-book`, publicKeyHash: hashOf(c1.publicKey) } }, votes: new Map() });
+    const before = world.signatures;
+    await expect(setupKernelAccounts(client, two as any)).rejects.toMatchObject({ code: 'KERNEL_WAITING_DIFFERS', details: { header: [name] } });
+    expect([world.signatures - before, world.pending.size]).toEqual([0, 1]);
+  });
   it('is not one for the same account under another book', async () => {
     await start();
     world.pending.set('cd'.repeat(32), { transaction: { header: { principal: ADI }, body: { type: 'createDataAccount', url: `${ADI}/control`, authorities: ['acc://evil.acme/book'] } }, votes: new Map() });

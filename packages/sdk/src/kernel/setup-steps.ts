@@ -4,12 +4,13 @@
  */
 import type { CertenClient } from '../client.js';
 import { CertenError } from '../errors.js';
-import { checkGovernanceSigning, type ExpectedOperation } from '../signing-check.js';
+import { CertenSigningDataError, checkGovernanceSigning, SIGNING_DATA_MISMATCH, type ExpectedOperation } from '../signing-check.js';
 import { kernelFail } from './wire.js';
 import { KERNEL_SETUP_WAITING, keyHashOf, type KernelSigner } from './control.js';
-import { furthest, pageOf, votesOn, type AccumulateNode, type PendingTransaction } from './node.js';
+import { extraOf, furthest, pageOf, votesOn, type AccumulateNode, type PendingTransaction } from './node.js';
 
-export interface Party { page: string; signers: readonly KernelSigner[] }
+/** `unsure`: the word of a delegate may count already, so perhaps not all of these keys are needed. */
+export interface Party { page: string; signers: readonly KernelSigner[]; unsure?: boolean }
 export interface Run {
   client: CertenClient;
   identity: string;
@@ -83,7 +84,7 @@ export function waitingAs(all: readonly PendingTransaction[], s: Pick<Step, 'pri
   }));
 }
 
-/** Which of these keys a waiting transaction still lacks: none of a book that has voted, none that has signed, and no more than the page needs. */
+/** Which of these keys a waiting transaction still lacks: none of a book that has voted, none that has signed, and no more than the page may need. */
 async function lacks(node: AccumulateNode, open: PendingTransaction, parties: readonly Party[]): Promise<Party[]> {
   const out: Party[] = [];
   for (const p of parties) {
@@ -93,7 +94,7 @@ async function lacks(node: AccumulateNode, open: PendingTransaction, parties: re
     const has = votesOn(open, page);
     // Of a page whose key CERTEN keeps, the caller's key is not one: the gateway signed for it when it made the transaction.
     const signers = p.signers.filter((k) => page.keys.includes(keyHashOf(k.publicKey)) && !has.keys.has(keyHashOf(k.publicKey)));
-    out.push({ page: p.page, signers: signers.slice(0, Math.max(0, page.need - has.count)) });
+    out.push({ page: p.page, signers: signers.slice(0, Math.max(0, page.need - has.count)), ...(has.unsure > 0 ? { unsure: true } : {}) });
   }
   return out;
 }
@@ -156,6 +157,7 @@ export async function act(r: Run, s: Step): Promise<Signed> {
   let tx = made.tx_hash;
   if (!byGateway) {
     const seen = await checkGovernanceSigning(made.signing_data, { ...context, signerPublicKey: first.publicKey, signerKeyPage: s.by.page });
+    onlyOurHeader(made.signing_data);
     const sent = await r.client.governance.submitSignature(made.governance_op_id, { signature: await first.sign(seen.hashes.toSign), publicKey: first.publicKey });
     tx = sent.tx_hash ?? seen.hashes.transaction;
     await more(r, s, seen.hashes.transaction, context, [...s.by.signers.slice(1).map((k) => [s.by.page, k] as const), ...second(s)]);
@@ -163,9 +165,31 @@ export async function act(r: Run, s: Step): Promise<Signed> {
   return { ...(tx ? { tx } : {}), signedBy: byGateway ? 'provider' : 'principal' };
 }
 
+/** Whether the book of this page has said yes, now that `last` has signed: looks until the node shows one or the other. */
+async function enough(r: Run, s: Step, transaction: string, page: string, last: KernelSigner): Promise<boolean> {
+  for (;;) {
+    const t = (await r.node!.pending(s.principal)).find((x) => x.hash === transaction);
+    if (!t || t.voted.has(bookOf(page))) return true;
+    if (t.signed.get(plain(page))?.keys.has(keyHashOf(last.publicKey)) || Date.now() >= r.until) return false;
+    await pause(r.poll);
+  }
+}
+
 /** Signs a transaction that waits on Accumulate already, with each of these keys: after it is rebuilt and matched to the step, as a new one is. */
 export async function cosign(r: Run, s: Step, transaction: string, parties: readonly Party[]): Promise<void> {
-  await more(r, s, transaction, { adiUrl: r.identity, principal: s.principal, operations: s.expected, ...(s.kept ? { pinnedAuthorities: s.kept } : {}) }, parties.flatMap((p) => p.signers.map((k) => [p.page, k] as const)));
+  const context = { adiUrl: r.identity, principal: s.principal, operations: s.expected, ...(s.kept ? { pinnedAuthorities: s.kept } : {}) };
+  for (const p of parties) {
+    for (const [i, k] of p.signers.entries()) {
+      if (i > 0 && p.unsure && r.node && await enough(r, s, transaction, p.page, p.signers[i - 1]!)) break;
+      await more(r, s, transaction, context, [[p.page, k]]);
+    }
+  }
+}
+
+/** What is signed has the header of these set-ups and nothing else in it, whoever says so: the gateway that made it, or the node that lists it. */
+function onlyOurHeader(data: unknown): void {
+  const [x] = extraOf(((data as { transaction?: { header?: object } } | undefined)?.transaction?.header) ?? {});
+  if (x) throw new CertenSigningDataError(`certen: refusing to sign. The header of the transaction has ${JSON.stringify(x.name).slice(0, 60)}: ${JSON.stringify(x.value)?.slice(0, 160)}, which was not asked for and is not in the plan. Nothing was signed with this key.`, SIGNING_DATA_MISMATCH, { field: `transaction.header.${x.name}`, expected: undefined, actual: x.value });
 }
 
 const second = (s: Step) => [s.also ?? []].flat().flatMap((p: Party) => p.signers.map((k) => [p.page, k] as const));
@@ -178,6 +202,7 @@ async function more(r: Run, s: Step, hash: string | undefined, context: Paramete
       try {
         const open = await r.client.sign.create({ type: 'pending_tx', targetId: hash!, identity: r.identity, signerUrl: page, publicKey: key.publicKey, vote: 'approve' });
         const seen = await checkGovernanceSigning(open.signing_data, { ...context, signerPublicKey: key.publicKey, signerKeyPage: page }, { transactionHash: hash! });
+        onlyOurHeader(open.signing_data);
         await r.client.sign.submitSignature(open.sign_request_id, { signature: await key.sign(seen.hashes.toSign), publicKey: key.publicKey });
         break;
       } catch (e) {
