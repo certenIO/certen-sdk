@@ -1,7 +1,7 @@
 import { Command, Option } from 'commander';
 import { checkIntentSigning, inspectSigningData, estimateFee, type IdentityResponse } from '@certen.io/sdk';
 import { readFileSync } from 'node:fs';
-import { CertenClient, intentOutcome } from '@certen.io/sdk';
+import { CertenClient, describeKernelEnd, intentOutcome } from '@certen.io/sdk';
 import { getApiKey, getApiUrl } from '../config.js';
 import { printOutput, hint, human, isJsonMode } from '../output.js';
 import { printTransaction } from '../destination.js';
@@ -11,7 +11,7 @@ import { resolveSigner } from '../signer.js';
 import { assertChain } from '../chains.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
 import { chainArg, uuidArg } from '../next-step.js';
-import { resolveWait, parseWaitBudget, waitForTransaction, TX_WAIT } from '../wait.js';
+import { resolveWait, parseWaitBudget, waitForTransaction, exitForEnd, TX_WAIT } from '../wait.js';
 import { assertFundedForValue } from '../funding-guard.js';
 import { resolveContext, requireIdentity, requireChain, echoFromContext, sourceLabel } from '../context.js';
 import { resolveCommandIdentity, abstractAccountFor } from '../command-context.js';
@@ -47,6 +47,15 @@ function emitTerminalHints(result: Record<string, unknown>, intentId: string): v
   if (isJsonMode()) return;
   const o = intentOutcome(result as { status?: unknown; reason_code?: unknown });
   const proofId = result.proof_id as string | undefined;
+
+  const end = describeKernelEnd(result);
+  if (end && o.outcome !== 'failed') {
+    human('');
+    human(`  Intent ${intentId} is ${o.status}. ${end}`);
+    hint('');
+    hint(`Next: certen proof verify ${intentId}`);
+    return;
+  }
 
   if (o.outcome === 'completed') {
     human('');
@@ -345,6 +354,7 @@ export function registerTransactionCommands(program: Command): void {
       }
 
       const final = await waitForTransaction(client, intentId, budget);
+      process.exitCode = exitForEnd(final);
       printTransaction(final);
       emitTerminalHints(final, intentId);
     });
@@ -450,6 +460,7 @@ export function registerTransactionCommands(program: Command): void {
       }
 
       const final = withOutcomeFields(await waitForTransaction(client, id, budget));
+      process.exitCode = exitForEnd(final);
       printTransaction(final);
       emitOutcomeHints(final);
       emitTerminalHints(final, id);

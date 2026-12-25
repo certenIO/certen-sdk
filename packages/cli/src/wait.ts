@@ -1,6 +1,6 @@
 import type { CertenClient, Identity, ReadinessCheck, TransactionResponse } from '@certen.io/sdk';
-import { CertenError, CertenIntentFailedError, CertenWaitTimeoutError, checkGas, describeReasonCode, intentOutcome } from '@certen.io/sdk';
-import { CliError, EXIT } from './errors.js';
+import { CertenError, CertenIntentFailedError, CertenWaitTimeoutError, checkGas, describeKernelEnd, describeReasonCode, intentOutcome } from '@certen.io/sdk';
+import { CliError, EXIT, type ExitCode } from './errors.js';
 import { uuidArg } from './next-step.js';
 import { human, isJsonMode } from './output.js';
 import { parseSpanMs } from './duration.js';
@@ -210,6 +210,9 @@ export async function waitForIdentity(
  * produced. `completed_unproven` ends it successfully (exit 0) but is announced as what it is, and the JSON keeps the status
  * `completed_unproven`: the action executed, and its proof can never be produced.
  *
+ * A payment from a kernel account that the gateway has closed at `executed` ends it too: no record on Accumulate will come. `evidence_note` says so, and
+ * whether the evidence is there yet; `exitForEnd` tells a part from the whole.
+ *
  * `signal` stops the wait without stopping the intent (it keeps running on the gateway) and ends it as `INTERRUPTED` / exit 130, the
  * shell's own convention for Ctrl-C; the caller says how to pick it back up. `onPoll` sees every reading, so a caller that has to save
  * state when the wait ends any way at all (a failed intent, a timeout, Ctrl-C) holds the last thing the gateway said.
@@ -230,7 +233,7 @@ export async function waitForTransaction(
       ...(hooks.signal ? { signal: hooks.signal } : {}),
       ...(hooks.onPoll ? { onPoll: hooks.onPoll } : {}),
       onState: (event) => {
-        if (event.class === 'executed') {
+        if (event.class === 'executed' && !intentOutcome(event.transaction).terminal) {
           say('Status: executed. The action ran on its chain; its proof is still being produced.');
         } else if (event.class === 'unknown') {
           say(`Status: ${event.status} (not a status this CLI recognises; still waiting).`);
@@ -242,7 +245,9 @@ export async function waitForTransaction(
     if (intentOutcome(result).outcome === 'completed_unproven') {
       say('The action executed, but its proof can never be produced (billed gas only, fee waived). There is nothing to verify.');
     }
-    return result as unknown as Record<string, unknown>;
+    const end = describeKernelEnd(result);
+    if (end) say(end);
+    return { ...result, ...(end ? { evidence_note: end } : {}) } as unknown as Record<string, unknown>;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (err instanceof CertenError && err.code === 'WAIT_ABORTED') {
@@ -279,6 +284,11 @@ export async function waitForTransaction(
     }
     throw new CliError(message.replace(/^certen: /, ''), 'TX_FAILED', EXIT.FAILED, false, undefined, `certen receipt ${uuidArg(intentId, '<intent-id>')}`);
   }
+}
+
+/** The exit code of a wait that ended without an error: 4 when only a part of a payment from a kernel account ran, so that no script takes it for paid. */
+export function exitForEnd(tx: Record<string, unknown>): ExitCode {
+  return intentOutcome(tx).partial ? EXIT.PARTIAL : EXIT.OK;
 }
 
 /**

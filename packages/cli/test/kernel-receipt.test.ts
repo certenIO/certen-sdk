@@ -13,7 +13,8 @@ const ID = '396f863c-879c-4046-8591-3f0405c5f6bd';
 const servers: http.Server[] = [];
 afterEach(() => { for (const s of servers.splice(0)) { s.closeAllConnections(); s.close(); } });
 
-async function gateway(o: { status?: string; evidence?: boolean } = {}) {
+async function gateway(o: { status?: string; evidence?: boolean; closed?: boolean } = {}) {
+  let reads = 0;
   const shared: string[] = [];
   const s = http.createServer((q, r) => {
     const path = q.url!.split('?')[0]!;
@@ -22,7 +23,7 @@ async function gateway(o: { status?: string; evidence?: boolean } = {}) {
     if (path === `/v1/transaction/${ID}/evidence/share`) { shared.push(path); return send(201, { share: { id: 's1', token: 'cps_t', expires_at: '2027-01-01T00:00:00Z' }, url: 'https://gw.example/v1/proof/shared/cps_t' }); }
     if (path === `/v1/transaction/${ID}/evidence`) return o.evidence === false ? send(404, { error: 'x', code: 'KERNEL_EVIDENCE_NOT_FOUND' }) : send(200, { intent_id: ID, legs: [], evm_legs: [{ leg_index: 0, chain_id: 84532, core_sha256: SHA, file: { sha256: SHA, url: '' } }] });
     if (path === `/v1/transaction/${ID}`) {
-      return send(200, { intent_id: ID, identity_id: 'i1', execution_mode: 'kernel', status: o.status ?? 'completed', proof_id: null, accum_tx_hash: TX, created_at: '2026-12-01T00:00:00Z',
+      return send(200, { intent_id: ID, identity_id: 'i1', execution_mode: 'kernel', status: o.status ?? 'completed', ...(o.closed ? { completed_at: ++reads > 2 ? '2026-12-20T10:00:00Z' : null, evidence_url: null } : {}), proof_id: null, accum_tx_hash: TX, created_at: '2026-12-01T00:00:00Z',
         destination: { chain_id: 84532, tx_hash: `0x${'33'.repeat(32)}`, settlement: 'success', source: 'outcome_service' }, legs: [{ leg_index: 0, chain_id: 84532, outcome: 'executed', execute_tx: `0x${'33'.repeat(32)}` }] });
     }
     return send(404, { error: 'x', code: 'NOT_FOUND' });
@@ -50,6 +51,12 @@ describe('certen receipt of a kernel payment', () => {
     expect([r.code, envelope(r).data!.receipt.verdict, envelope(r).data!.receipt.proof.legs[0].verdict]).toEqual([4, 'pending', 'pending']);
     const share = await g.run(['--json', 'receipt', ID, '--share']);
     expect([share.code, envelope(share).error!.code, g.shared]).toEqual([1, 'NOTHING_TO_SHARE', []]);
+  });
+  it('watch ends when the gateway has closed it at executed, and exits 5 where no evidence came', async () => {
+    const g = await gateway({ status: 'executed', evidence: false, closed: true });
+    const r = await g.run(['watch', ID, '--poll-interval', '0.05', '--timeout', '30s']);
+    expect(r.code, r.stderr).toBe(5);
+    expect(`${r.stdout}${r.stderr}`).toContain('The gateway has closed it: no record on Accumulate will come. Its evidence is not there yet.');
   });
   it('--share makes the link to the evidence, by the intent', async () => {
     const g = await gateway();

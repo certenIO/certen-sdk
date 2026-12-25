@@ -100,9 +100,15 @@ Check the intent again; do not open a second one.
 | `completed` (also `proven`) | yes | `0` | Executed and proven. `proof get` has something to fetch. |
 | `completed_unproven` | yes | `0` | The action **executed**, and its proof can never be produced (billed gas only, fee waived). Branch on `data.status`: there is nothing to verify, so do not treat exit `0` as "a proof exists". |
 | `executed` | **no** | — | The action ran on its chain; the proof bundle is still being produced. The wait keeps going and prints it as progress. |
+| `executed` of a payment from a kernel account, with `data.completed_at` | yes | `0` | The payment ran, and the gateway has closed it: no record on Accumulate will come. |
+| any of these with `data.partial: true` (kernel account) | yes | `4` | Only a part of the payment ran. `data.legs[].outcome` says which. |
 | `failed`, `expired` | yes | `1` | `TX_FAILED`; will not execute. |
+| any other word | **no** | `1` at the end of `--timeout` | A status this CLI does not know. It is named, never taken for done: `TX_WAIT_TIMEOUT`, `last_class: "unknown"`. |
 
 `completed_unproven` is never reported as `completed`, and `executed` is never reported as a failure.
+
+An ended payment from a kernel account carries `data.evidence_note`: how it ended and whether its evidence is there yet, as the gateway says it. `certen proof verify` checks
+that evidence. `certen watch` ends in the same states, with the exit code of its receipt.
 
 #### Refused header authorities carry guidance
 

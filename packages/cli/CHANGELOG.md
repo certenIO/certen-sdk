@@ -12,6 +12,8 @@ Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
   They need a gateway that sends `message` with the challenge (`SIGNUP_GATEWAY_TOO_OLD` otherwise).
 
 ### Changed
+- `--wait` and `certen watch` end when the gateway has closed a payment from a kernel account at `executed`, and say whether its evidence is there yet (`evidence_note`); before, they ran to their
+  limit. `tx create`, `tx status` and `call` with `--wait` exit `4` when only a part of such a payment ran.
 - The receipt of a payment from a kernel account is built from its evidence, checked here leg by leg: `receipt.proof.legs` has the verdict, the outcome, the target transaction and the
   finality level of each. Evidence that is not there yet is `pending`; before, every such receipt said that there was no evidence. `certen receipt --share` makes a link to it.
 - `certen pending sign` and `certen keys sign` need `--release <file>` or `--accept-unlisted-verifiers` for a yes to a change of who controls a kernel account.

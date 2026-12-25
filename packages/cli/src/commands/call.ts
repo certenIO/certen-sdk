@@ -13,7 +13,7 @@ import { chainArg, uuidArg } from '../next-step.js';
 import { resolveSigner } from '../signer.js';
 import { assertChain, chainIdFor, enabledChains, normalizeChain } from '../chains.js';
 import { parseSignature, checkArgs } from '../solidity-args.js';
-import { resolveWait, parseWaitBudget, waitForTransaction, TX_WAIT } from '../wait.js';
+import { resolveWait, parseWaitBudget, waitForTransaction, exitForEnd, TX_WAIT } from '../wait.js';
 import { getKeyInfo, keyExists } from '../keystore.js';
 import { finishReadiness, refuseUnlessReady } from '../readiness-render.js';
 import { assertFundedForValue } from '../funding-guard.js';
@@ -310,6 +310,7 @@ export function registerCallCommands(program: Command): void {
       }
 
       const final = withOutcomeFields(await waitForTransaction(client, opened.intentId, budget));
+      process.exitCode = exitForEnd(final);
 
       // The receipt: the ids to keep, whether the proof holds HERE, and what is not established, saved to ~/.certen/receipts.
       //  - At a terminal it is always built, and a call that has always returned what it returned keeps doing so (a receipt is a second look).
@@ -349,7 +350,7 @@ export function registerCallCommands(program: Command): void {
       human(`  Intent ${opened.intentId} is ${status}.`);
       emitOutcomeHints(final);
       hint('');
-      hint(`Next: certen proof get ${opened.intentId}`);
+      hint(`Next: certen proof ${final.execution_mode === 'kernel' ? 'verify' : 'get'} ${opened.intentId}`);
 
       if (followed) {
         renderReceipt(followed.receipt, { savedTo: followed.path ?? undefined });
