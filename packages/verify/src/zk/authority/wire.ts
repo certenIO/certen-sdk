@@ -40,6 +40,20 @@ const read = (raw: Uint8Array, decode: () => WireNode | null): WireNode => {
 };
 export const object = (cls: string, raw: Uint8Array): WireNode => read(raw, () => decodeObject(cls, raw));
 export const union = (name: string, raw: Uint8Array): WireNode => read(raw, () => decodeUnion(name, raw));
+/**
+ * A header or a body as it stands in a transaction. Accumulate puts one zero byte after one of exactly 64 bytes in every transaction that it makes itself
+ * (adjust64 in internal/core/execute/v2/block/synthetic.go), so that no one can take it for an inner node, and hashes the 65 bytes. A payment of credits to a
+ * page of 62 characters has such a header. Nothing else may follow: a zero byte begins no field, so the 65 bytes are never read in two ways.
+ */
+export function inTransaction(raw: Uint8Array, one: (bytes: Uint8Array) => WireNode): WireNode {
+  return one(raw.length === 65 && raw[64] === 0 && !readable(raw, one) ? raw.subarray(0, 64) : raw);
+}
+function readable(raw: Uint8Array, one: (bytes: Uint8Array) => WireNode): boolean {
+  try { one(raw); return true; } catch (e) {
+    if (e instanceof Malformed) return false;
+    throw e;
+  }
+}
 
 /** The accounts that the check reads, by their type number. */
 export const ACCOUNTS: Readonly<Record<string, number>> = { AnchorLedger: 1, KeyPage: 9, DataAccount: 11, SystemLedger: 14 };

@@ -14,9 +14,10 @@
 - `readLegEntry`, `correctionChain`, `standingOf` and `withStanding` read the entries of a leg on the results account, `certen-exec-result/1` and `certen-exec-correction/1`
   (`spec/ENTRIES.md`), follow its corrections to the end, and refuse a file whose outcome was corrected later (`outcome_corrected`). An account that was given and does not answer is `unverifiable` (`standing_not_known`, `no_entry`). `certen-verify` reads no account, and says that it does not know.
 - **Who approved.** A file can have an `authority` addition (`spec/ZKEV1.md` 9.6 and annex B). Then `approvers` names the keys, the page of each authority with its version and threshold, and the
-  delegates, all checked here from the bytes of Accumulate; `summary` has a line for each authority, `trust` says what this rests on. `require: ['authority']` asks for it. An addition
+  delegates, all checked here from the bytes of Accumulate; `summary` has a line for each authority in a verified file only (`withoutApproval` takes them out for a caller who does not count one), `trust` says what this rests on. `require: ['authority']` asks for it. An addition
   that shows too little leaves `approvers: 'not_shown'` and the verdict as it is; a wrong one refuses the file.
 - A key page made by `createKeyPage` does not have the delegate that the transaction names beside a key, as Accumulate's executor makes it. The history of such a page was refused before.
+- So was the history of a page with a transaction whose header or body has exactly 64 bytes, to which Accumulate adds a zero byte: a page with a URL of 62 characters that got credits.
 - `isZkev` tells the two kinds of file apart.
 - `verifyMidnightEntry(entry, releaseFile, options)` judges the write-back entry of a Midnight payment (`certen-exec-result/1`, module `mn`) offline, with
   the verdicts and refusal names of the Go reference (midnight-attestor `pkg/zkevmn`): the authorization from both proofs and header bundles, the

@@ -532,3 +532,34 @@ it('each name of 9.6 in the catalogue has a case above, and each case a name the
   const all = JSON.parse(readFileSync(new URL('../spec/refusals.json', import.meta.url), 'utf8')) as { name: string; section: string; verdict: string }[];
   expect([...seen].filter((x) => x.includes(' authority_')).sort()).toEqual(all.filter((x) => x.section.startsWith('9.6')).map((x) => `${x.verdict} ${x.name}`).sort());
 });
+
+/** Accumulate puts a zero byte after a header or a body of exactly 64 bytes in a transaction that it makes itself: a deposit of credits, for one. */
+describe('a deposit of credits on the page', () => {
+  const book62 = (n: number): string => S.url('b'.repeat(n - 2 - S.url('').length));
+  const deposit = (n: number, body: any = { type: 'syntheticDepositCredits', cause: idOf('77'.repeat(32), S.p.source), initiator: S.p.source, amount: 5000 }, pad = (x: Buffer) => (x.length === 64 ? Buffer.concat([x, Buffer.alloc(1)]) : x)) => {
+    const b = book62(n);
+    const u = `${b}/1`;
+    const p = transactionParts({ header: { principal: u }, body });
+    const d = S.sign({ key: ka, signer: u, version: 1 });
+    const w = page(S.page(u, [ka], [d]));
+    w.chains.main!.push({ header: pad(p.header), body: pad(p.body), signature: null });
+    w.chains['main-index'] = indexOf([1, 2].map(BigInt));
+    return { header: p.header.length, body: p.body.length, want: [[b, u, 1, 1, of(ka)]], got: judge({ accounts: [S.principal([S.vote(b, u, d)]), w] }) };
+  };
+  it.each([[61, 63], [62, 64], [63, 65]])('a page of %i characters, whose header has %i bytes', (n, bytes) => {
+    const r = deposit(n);
+    expect(r.header).toBe(bytes);
+    expect(r.got).toEqual(r.want);
+  });
+  it('a body of 64 bytes', () => {
+    const short = Array.from({ length: 80 }, (_, i) => i + 1).map((i) => ({ type: 'syntheticDepositCredits', initiator: `acc://${'c'.repeat(i)}`, amount: 5000 })).find((x) => transactionParts({ header: { principal: P }, body: x }).body.length === 64);
+    expect(short).toBeDefined();
+    const r = deposit(40, short);
+    expect([r.body, r.got]).toEqual([64, r.want]);
+  });
+  it('and nothing else after the 64 bytes, nor after another number of them', () => {
+    const with_ = (n: number, tail: string) => deposit(n, undefined, (x) => (x.length === (n === 62 ? 64 : 63) ? Buffer.concat([x, Buffer.from(tail, 'hex')]) : x)).got;
+    expect(with_(62, '00')).toEqual(deposit(62).want);
+    for (const [n, tail] of [[62, '0000'], [62, '01'], [61, '00'], [61, '0000']] as const) expect(with_(n, tail), `${n} ${tail}`).toEqual(R('authority_chain'));
+  });
+});

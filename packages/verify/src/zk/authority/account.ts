@@ -2,7 +2,7 @@
 import { sha256, unhex, ZERO, type Hex } from '../bytes.js';
 import type { AuthorityAccount, AuthorityNode } from '../format.js';
 import { Malformed, need, Refusal } from '../refusal.js';
-import { ACCOUNTS, count, isPlainUrl, keyOf, object, pair, signed, text, texts, typeOf, union, type WireNode } from './wire.js';
+import { ACCOUNTS, count, inTransaction, isPlainUrl, keyOf, object, pair, signed, text, texts, typeOf, union, type WireNode } from './wire.js';
 
 /** Something that the file does not show. It says nothing against the file. */
 export class Unshown extends Error {
@@ -105,14 +105,15 @@ export class Chain {
   private static open(n: AuthorityNode, chain: string, users: boolean): Entry {
     if ('hash' in n) return { hash: n.hash };
     const parts = ('data' in n ? [n.data] : [n.header, n.body]).map(unhex);
-    // a transaction may have a header of 64 bytes: a page of 29 characters is enough. The closing fixes the length of the chain, so its place too
+    // A transaction that a person signed may have a header of 64 bytes: a page of 29 characters is enough. The closing fixes the length of the chain, so its place too.
+    // What stands on a signature chain is never padded, and nothing real there has 64 bytes: it holds a transaction id (over 70), or a key and a signature (over 96).
     if ('data' in n && parts[0]!.length === 64) throw new Malformed('64 bytes, as an inner node has');
     if (!users || chain !== ('data' in n ? 'signature' : 'main')) throw new Malformed('content that this chain does not have');
     if ('data' in n) return { hash: sha256(parts[0]!), signed: signed(parts[0]!) };
-    const body = union('TransactionBody', parts[1]!);
+    const body = inTransaction(parts[1]!, (b) => union('TransactionBody', b));
     if (typeOf(body) === 5) throw new Malformed('a WriteData, which hashes otherwise');
     if (n.signature !== null && body.cls !== 'UpdateKey') throw new Malformed('a signature that nothing asks for');
-    const transaction: WireNode = { cls: 'Transaction', fields: new Map([['header', object('TransactionHeader', parts[0]!)], ['body', body]]), extra: new Uint8Array(), empty: false };
+    const transaction: WireNode = { cls: 'Transaction', fields: new Map([['header', inTransaction(parts[0]!, (b) => object('TransactionHeader', b))], ['body', body]]), extra: new Uint8Array(), empty: false };
     return { hash: pair(sha256(parts[0]!), sha256(parts[1]!)), transaction, ...(n.signature !== null && { began: union('Signature', unhex(n.signature)) }) };
   }
 
