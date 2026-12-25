@@ -201,7 +201,7 @@ export type StandingAnswer = ZkevAnswer & { standing: Standing | null };
 export function withStanding<A extends ZkevAnswer>(v: A, read?: AccountRead): A & { standing: Standing | null } {
   const standing = v.verdict === 'refused' ? null : standingOf(v, read);
   if (standing?.state === 'corrected') {
-    return { ...v, standing, verdict: 'refused', reason: OUTCOME_CORRECTED, detail: standing.text, intentProven: null, outcome: null, effects: null, trust: [], notShown: [], summary: [`Refused: ${OUTCOME_CORRECTED}. ${standing.text}`] };
+    return { ...v, standing, verdict: 'refused', reason: OUTCOME_CORRECTED, detail: standing.text, intentProven: null, outcome: null, effects: null, approvers: 'not_shown', trust: [], notShown: [], summary: [`Refused: ${OUTCOME_CORRECTED}. ${standing.text}`] };
   }
   const missing = v.verdict === 'verified' || standing?.state === 'differs' ? standingMissing(standing, read) : null;
   if (standing && missing) return { ...v, standing, verdict: 'unverifiable', reason: missing, detail: standing.text, summary: [`Not established: ${missing}. ${standing.text}`, ...v.summary.slice(1)] };

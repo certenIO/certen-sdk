@@ -13,6 +13,9 @@
   without its bundle's execution, or with page chains not captured, is not established (exit 2). Only a bundle with its document and execution verifies.
 - `readLegEntry`, `correctionChain`, `standingOf` and `withStanding` read the entries of a leg on the results account, `certen-exec-result/1` and `certen-exec-correction/1`
   (`spec/ENTRIES.md`), follow its corrections to the end, and refuse a file whose outcome was corrected later (`outcome_corrected`). An account that was given and does not answer is `unverifiable` (`standing_not_known`, `no_entry`). `certen-verify` reads no account, and says that it does not know.
+- **Who approved.** A file can have an `authority` addition (`spec/ZKEV1.md` 9.6 and annex B). Then `approvers` names the keys, the page of each authority with its version and threshold, and the
+  delegates, all checked here from the bytes of Accumulate; `summary` has a line for each authority, `trust` says what this rests on. `require: ['authority']` asks for it. An addition
+  that shows too little leaves `approvers: 'not_shown'` and the verdict as it is; a wrong one refuses the file.
 - `isZkev` tells the two kinds of file apart.
 - `verifyMidnightEntry(entry, releaseFile, options)` judges the write-back entry of a Midnight payment (`certen-exec-result/1`, module `mn`) offline, with
   the verdicts and refusal names of the Go reference (midnight-attestor `pkg/zkevmn`): the authorization from both proofs and header bundles, the
@@ -20,7 +23,7 @@
   Go module's own list, in its order, the thirteen light-client `header:` rules included. An option the function does not have is refused as `options:unknown`.
 - `verifySigningData` matches a `create_key_book` operation: the ADI as principal, exactly the book and the first key asked for, and no authority besides.
 
-Known limits: the file does not show who approved (`approvers` is `not_shown`). An effect declaration cannot be read yet and gives `effects_format`.
+Known limits: who approved is shown only when the file has an `authority` addition for it. An effect declaration cannot be read yet and gives `effects_format`.
 
 ### Changed
 - The built-in finality pins extend the Sepolia sync-committee ledger from the root pin (period 1378) to period 1445, one entry per period, each

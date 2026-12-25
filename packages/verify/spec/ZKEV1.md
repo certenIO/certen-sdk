@@ -480,7 +480,7 @@ Only for a core with `proven_on_chain`, else `addition_core`; at most one in a f
 - **Unverifiable does not lower the verdict:** the outcome does not rest on who approved. `approvers` is then `not_shown`, `checks` has `authority` with the name, and `notShown` has `authority_unverifiable`. When a segment file of the core is missing, the check is not made and only `notShown` says so.
 - `require: authority` is met only by names, else `unverifiable{authority}`.
 - `approvers`: authorities ascending by URL; the signers in the order in which their counted votes came, only accepting ones. `key` is the hash that the page has, `type` Accumulate's name of the signature type (`ed25519`, `rcd1`, ...). A threshold of 0 is told as 1. The names stay when a block has no basis, as `outcome` does, and count only with `verified`.
-- `summary` has one line for each authority: "Approved by acc://…/book: page acc://…/book/2, version 2, 2 of the needed 2: ed25519 b7591d06…, ed25519 2144cf40…." A delegate stands with its own page in brackets.
+- `summary` of a `verified` file has one line for each authority: "Approved by acc://…/book: page acc://…/book/2, version 2, 2 of the needed 2: ed25519 b7591d06…, ed25519 2144cf40…." A delegate stands with its own page in brackets.
 
 ### 9.7 Segment files
 A segment is no addition: it is part of what the core names (6.4). It is handed over in `segments` of a `zkev-file/1`, or as a file of its own. Any copy will do. A lost one can be made again from the light client's logs and the input of its transactions.

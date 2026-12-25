@@ -115,6 +115,8 @@ or `certen-verify FILE`. Both work without any network. `r.verdict` is `verified
 plain sentences what is proven, what is not shown, and what is still trusted. Ask for `proven` before you pay or ship on the strength of an intent:
 `verified` alone is about what happened on the target chain, not about who signed.
 
+`r.approvers` names who approved: for each authority the page, its version and threshold, and the keys or delegates that signed. Not every file has the part for it (`not_shown`); `require: ['authority']` asks for it.
+
 `certen proof verify <file>` of `@certen.io/cli` gives the same verdict and the same exit code for such a file.
 
 A block counts when the file proves it final, or when you name it (`trustedBlocks`, `--trusted-block CHAIN:HASH`) from a source of your own.

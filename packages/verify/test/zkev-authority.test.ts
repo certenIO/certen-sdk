@@ -146,6 +146,8 @@ const create = (keys: Key[]): any => ({ type: 'createKeyPage', keys: keys.map((k
 const begin = (...keys: Key[]): any => ({ block: 1, principal: book, body: create(keys) });
 const state = (version: number, keys: Key[], more: any = {}): any => pageState(P, version, keys.map((k) => ({ publicKeyHash: keyHash(k) })), { acceptThreshold: 2, ...more });
 const signedIn = (blocks: number[], l: Uint8Array[]): any => l.map((data, i) => ({ block: blocks[i], data }));
+/** a page that was changed four times more */
+const longer = (): any => ({ main: [begin(ka, kb, kc), ...[2, 3, 4, 5, 6].map((block) => ({ block, body: threshold }))], state: state(6, [ka, kb, kc]) });
 /** updateKey from c to d, begun by c */
 const kd = S.key('d');
 const swap = (more: any = {}): any => {
@@ -186,6 +188,9 @@ const CASES: [name: string, want: unknown, made: () => Made][] = [
   ['another block than the one of the votes', R('authority_block'), () => ({ ...two(), facts: { height: S.p.N } })],
   ['another place on the main chain', R('authority_transaction'), () => ({ ...two(), facts: { entry: 4n } })],
   ['another transaction', R('authority_transaction'), () => ({ ...two(), facts: { txHash: '0x' + '55'.repeat(32) } })],
+  ['a page in the place of the account of the payment', R('authority_state'), () => two({ edit: (_, w) => { w.state = accountBytes(pageState(S.p.source, 1, [{ publicKeyHash: keyHash(ka) }])); } })],
+  ['a payment of credits that did not begin it', R('authority_start'), () => two({ stretch: (l) => { l[2]!.data = messageBytes({ type: 'creditPayment', paid: 10, payer: S.url('book/1'), txID: S.id, cause: idOf('22'.repeat(32), S.url('book/1')) }); } })],
+  ['the payment that began another one comes first', AB, () => two({ stretch: (l) => { l.splice(1, 0, { ...l[2]!, data: messageBytes({ type: 'creditPayment', payer: S.url('book/1'), initiator: true, txID: idOf('66'.repeat(32), S.p.source), cause: idOf('22'.repeat(32), S.url('book/1')) }) }, { block: S.p.N - 20n, hash: sha(Buffer.from('x')) }); } })],
   ['no payment that began it', R('authority_start'), () => two({ stretch: (l) => { l.splice(2, 1); } })],
   ['the payment that began it comes after the votes', R('authority_start'), () => two({ stretch: (l) => { l.push({ ...l.splice(2, 1)[0]!, block: S.p.N + 4n }); } })],
   ['a hash among the votes', U('authority_bytes_missing'), () => two({ stretch: (l) => { l.splice(3, 0, { block: S.p.N, hash: sha(Buffer.from('x')) }); } })],
@@ -193,9 +198,15 @@ const CASES: [name: string, want: unknown, made: () => Made][] = [
   ['only a vote for another transaction', R('authority_missing'), () => two({ vote: { txID: idOf('66'.repeat(32), S.p.source) } })],
   ['one authority twice', R('authority_twice'), () => two({ votes: (c) => [S.vote(book, P, c), S.vote(book.toUpperCase().replace('ACC:', 'acc:'), P, c)] })],
   ['a page of another book', R('authority_page'), () => two({ votes: (c) => [S.vote(S.url('other'), P, c)] })],
+  ['a page of another book whose name is as long', R('authority_page'), () => two({ votes: (c) => [S.vote(S.url('bank'), P, c)] })],
   ['the account of the payment as a page', R('authority_page'), () => { const m = two({ votes: (c) => [S.vote(S.p.source, S.p.source, c)] }); return { accounts: [m.accounts[0]!] }; }],
   ['a page that is not there', U('authority_bytes_missing'), () => ({ accounts: two().accounts.slice(0, 1) })],
   ['a main chain with a hash', U('authority_history_missing'), () => two({ edit: (w) => { w.open = { main: (i) => i > 0 }; w.chains.main![0] = { hash: entryHash(w.chains.main![0]!) }; } })],
+  ['a main chain with a subtree', U('authority_history_missing'), () => two({ page: longer(), edit: (w) => { w.open = { main: (i) => i < 2 }; } })],
+  ['a main chain whose index has a subtree', U('authority_history_missing'), () => two({ page: longer(), edit: (w) => { w.open = { 'main-index': (i) => i === 0 || i === 5 }; } })],
+  ['the same page, all of it shown', [[book, P, 6, 2, of(ka, kb)]], () => two({ signed: [by(ka, { version: 6 }), by(kb, { version: 6 })], page: longer() })],
+  ['a state with another threshold to reject', R('authority_history'), () => two({ page: { state: state(2, [ka, kb, kc], { rejectThreshold: 1 }) } })],
+  ['a state with another threshold to respond', R('authority_history'), () => two({ page: { state: state(2, [ka, kb, kc], { responseThreshold: 1 }) } })],
   ['a beginning that is no creation', U('authority_history_missing'), () => two({ page: { main: [{ block: 1, body: threshold }], state: state(2, [ka, kb, kc]) } })],
   ['an operation that is not known here', U('authority_history_missing'), () => two({ page: { main: [begin(ka, kb, kc), { block: 2, body: threshold }, { block: 3, body: { type: 'updateAccountAuth', operations: [] } }], state: state(2, [ka, kb, kc]) } })],
   ['the creation of another page', R('authority_history'), () => two({ page: { main: [{ ...begin(ka, kb, kc), principal: S.url('other') }, { block: 2, body: threshold }], state: state(2, [ka, kb, kc]) } })],
@@ -237,6 +248,13 @@ const CASES: [name: string, want: unknown, made: () => Made][] = [
   ['the key and the delegate of one entry are one voter', U('authority_threshold'), () => both([by(ka), DV], 1)],
   ['the last vote of one entry counts', [[book, P, 2, 2, [[S.url('other'), S.url('other/1'), 1, 1, of(kc)], ...of(kb)]]], () => both([by(ka), DV, by(kb)], 2)],
   ['a key and a delegate of two entries are two', [[book, P, 2, 2, [...of(kb), [S.url('other'), S.url('other/1'), 1, 1, of(kc)]]]], () => both([by(kb), DV], 1)],
+  ['a delegate votes for another transaction, by another way, and only suggests: none of it counts', U('authority_threshold'), () => both([
+    dv({ txID: idOf('66'.repeat(32), S.p.source) }), dv({ delegator: [P, S.url('x/1')] }), dv({ delegator: [S.url('x/1')] }), dv({ vote: 'suggest' }), by(kb)], 4)],
+  ['a delegate as the cause, by another way', R('authority_cause'), () => both([by(kb), dv({ delegator: [S.url('x/1')] })], 1)],
+  ['one against does not end a page that needs two', [[book, P, 2, 2, of(kb, kc)]], () => two({ signed: [by(kb), by(ka, { vote: 'reject' }), by(kc)] })],
+  ['a page without a threshold, and its only key is against', U('authority_threshold'), () => ofBook({}, { vote: 'reject' })],
+  ['a page that waits for two answers counts both, though one is enough to accept', [[book, P, 2, 1, of(ka, kb)]], () => two({ page: { main: [begin(ka, kb, kc), { block: 2, body: { type: 'updateKeyPage', operation: [{ type: 'setResponseThreshold', threshold: 2 }] } }], state: state(2, [ka, kb, kc], { acceptThreshold: 1, responseThreshold: 2 }) } })],
+  ['a count that can no longer come out ends, and its votes are gone', U('authority_threshold'), () => two({ signed: [by(ka), by(kb, { vote: 'reject' }), by(kc, { vote: 'abstain' }), by(kb)] })],
   ['a new key in the block of the first of two votes', U('authority_key_replaced'), () => { const l = [by(ka), by(kb)]; return two({ signed: l, page: { ...swapPage(), signed: signedIn([50, 60], l) } }); }],
   ['a new key in the block of the second', U('authority_key_replaced'), () => { const l = [by(ka), by(kb)]; return two({ signed: l, page: { ...swapPage(), signed: signedIn([40, 50], l) } }); }],
   ['a new key before both votes', AB, () => { const l = [by(ka), by(kb)]; return two({ signed: l, page: { ...swapPage(), signed: signedIn([51, 60], l) } }); }],
@@ -253,7 +271,8 @@ const CASES: [name: string, want: unknown, made: () => Made][] = [
   ['an account that nothing uses', R('authority_not_needed'), () => with2(two(), extra())],
 ];
 /** an entry with the key a and the delegate `other`, and one with b */
-const DV = S.vote(S.url('other'), S.url('other/1'), S.sign({ key: kc, signer: S.url('other/1'), version: 1, way: [P] }), { delegator: [P] });
+const dv = (more: any): Uint8Array => S.vote(S.url('other'), S.url('other/1'), S.sign({ key: kc, signer: S.url('other/1'), version: 1, way: [P] }), { delegator: [P], ...more });
+const DV = dv({});
 const both = (l: Uint8Array[], last: number): Made => {
   const spec = S.page(P, [ka, kb], l);
   const p = page({ ...spec, main: [begin(ka, kb), { block: 2, body: { type: 'updateKeyPage', operation: [{ type: 'setThreshold', threshold: 2 }, { type: 'update', oldEntry: { keyHash: keyHash(ka) }, newEntry: { keyHash: keyHash(ka), delegate: S.url('other') } }] } }],
@@ -261,9 +280,9 @@ const both = (l: Uint8Array[], last: number): Made => {
   const other = page(S.page(S.url('other/1'), [kc], [S.sign({ key: kc, signer: S.url('other/1'), version: 1, way: [P] })]));
   return { accounts: [S.principal([S.vote(book, P, l[last]!)]), p, other] };
 };
-const ofBook = (more: any): Made => {
+const ofBook = (more: any, how: any = {}): Made => {
   const u = S.url('book/1');
-  const d = S.sign({ key: ka, signer: u, version: 1 });
+  const d = S.sign({ key: ka, signer: u, version: 1, ...how });
   const w = page({ ...S.page(u, [ka], [d]), main: [{ block: 1, principal: S.root, body: { type: 'createKeyBook', url: book, publicKeyHash: keyHash(ka) } }], state: pageState(u, 1, [{ publicKeyHash: keyHash(ka) }], { acceptThreshold: 0, ...more }) });
   return { accounts: [S.principal([S.vote(book, u, d)]), w] };
 };
@@ -288,6 +307,27 @@ describe('each refusal', () => {
     expect(judge(both(100))).toBe(U('authority_order'));
     expect((judge(both(101)) as any)[0].slice(1, 3)).toEqual([books, 2]);
     expect((judge(both(99)) as any)[0].slice(1, 3)).toEqual([books, 3]);
+  });
+  it.each([[20, null], [21, R('authority_page')]])('a way of %i delegates', (n, want) => {
+    const at = Array.from({ length: n + 1 }, (_, i) => S.url(`d${i}/1`));   // d0 votes for the payment, the last one has the key
+    let c = S.sign({ key: ka, signer: at[n]!, version: 1, way: at.slice(0, n).reverse() });
+    const accounts = [page(S.page(at[n]!, [ka], [c]))];
+    for (let i = n - 1; i >= 0; i--) {
+      c = S.vote(S.url(`d${i + 1}`), at[i + 1]!, c, { delegator: at.slice(0, i + 1).reverse() });
+      accounts.push(page(S.page(at[i]!, [S.url(`d${i + 1}`)], [c])));
+    }
+    const r = judge({ accounts: [S.principal([S.vote(S.url('d0'), at[0]!, c)]), ...accounts] });
+    if (want === null) expect(JSON.stringify(r)).toContain(JSON.stringify(of(ka))); else expect(r).toEqual(want);
+  });
+  it('a signature by another way than the one that is followed is not of that way', () => {
+    const [one, mid, x] = [S.url('book/1'), S.url('mid/1'), S.url('x/1')];
+    const run = (way: string[]): unknown => {
+      const deep = S.sign({ key: ka, signer: one, version: 1, way });
+      const v = S.vote(book, one, deep, { delegator: [mid] });
+      return judge({ accounts: [S.principal([S.vote(S.url('mid'), mid, v)]), page(S.page(one, [ka], [deep])), page(S.page(mid, [book], [v]))] });
+    };
+    expect(run([mid])).toEqual([[S.url('mid'), mid, 2, 1, [[book, one, 1, 1, of(ka)]]]]);
+    expect([run([x]), run([]), run([mid, x])]).toEqual([R('authority_cause'), R('authority_cause'), R('authority_cause')]);
   });
   it('a lite identity, which no payment of an ADI can have', () => {
     const lite = 'acc://' + keyHash(ka).slice(0, 40) + sha(Buffer.from(keyHash(ka).slice(0, 40))).subarray(28).toString('hex');
@@ -337,9 +377,12 @@ function layered(top: (old: Buffer) => { accounts: World[]; via: string; chain: 
   const at = s.accounts.findIndex((a) => Buffer.from(a.state.slice(2), 'hex').includes(Buffer.from(t.via)));
   const a = { ...addition([...s.accounts, ...below.accounts], s.root), roots: [{ account: at, chain: t.chain, hash: hx(below.root) }] };
   change(a);
+  return judged(a, s.root);
+}
+function judged(a: any, appHash: Uint8Array): unknown {
   try {
     return names(readAuthority([a], { row: { partition: 'DevNet.BVN3' } as Proven['row'], source: S.p.source, txHash: S.p.hash, transaction: S.p.transaction, height: S.p.N + 1n, entry: 5n,
-      heads: new Map([[HEIGHT, { hash: headerOf(s.root).hash, next: '', seconds: 0n, nanos: 0n }]]) }, never));
+      heads: new Map([[HEIGHT, { hash: headerOf(appHash).hash, next: '', seconds: 0n, nanos: 0n }]]) }, never));
   } catch (e) {
     return no(e);
   }
@@ -364,9 +407,26 @@ describe('other roots', () => {
     ['an entry that is not opened', R('authority_root'), () => layered((old) => { const t = L()(old); t.accounts[1]!.open = { bpt: (i) => i === 2 }; return t; }, [its])],
     ['a chain of a data account', R('authority_root'), () => layered((old) => { const t = L()(old); return { ...t, accounts: [{ ...mine, chains: { ...mine.chains, main: mine.chains.main!.map((e, i) => (i === 5 ? e : i === 0 ? { hash: old } : e)) } , open: { main: (i: number) => i === 5 || i === 0 } }], via: S.p.source, chain: 'main' }; }, [its])],
     ['anchors of a block partition from another one', U('authority_chains_unknown'), () => layered(A(['bvn1'], 'bvn1'), [its])],
+    ['a root that is there twice, and used once', R('authority_not_needed'), () => layered(L(), [its], (a) => { a.roots.push(a.roots[0]); })],
     ['a root that nothing uses', R('authority_not_needed'), () => layered((old) => { const t = L()(old); t.accounts.push(its); return t; }, [])],
     ['the page of the payment under two roots', R('authority_form'), () => layered((old) => { const t = L()(old); t.accounts.push(its); return t; }, [its])],
   ];
+  it('a page of a third partition, by way of the directory', () => {
+    // root 0 of BVN3 -> its anchors -> the directory -> its anchors -> BVN1, where the page lives
+    const parts = ['bvn1', 'bvn2', 'bvn3', 'directory'];
+    const go = (chain = 'anchor(bvn1)-bpt', x = 'bvn1'): unknown => {
+      const far = stateOf([{ ...its, root: 2 }]);
+      const dn = anchors('dn', parts, x, [far.root]);
+      if (chain === 'main') dn.chains.main = [{ hash: far.root }];
+      const mid = stateOf([{ ...dn, root: 1 }]);
+      const top = stateOf([mine, anchors('bvn-BVN3', ['directory'], 'directory', [mid.root])]);
+      const at = top.accounts.findIndex((a) => Buffer.from(a.state.slice(2), 'hex').includes('/anchors'));
+      const roots = [{ account: at, chain: 'anchor(directory)-bpt', hash: hx(mid.root) }, { account: 2, chain, hash: hx(far.root) }];
+      return judged({ ...addition([...top.accounts, ...mid.accounts, ...far.accounts], top.root), roots }, top.root);
+    };
+    expect(go()).toEqual(AB);
+    expect(go('main')).toBe(R('authority_root'));
+  });
   for (const [name, want, f] of cases) it(name, () => expect(f()).toEqual(want));
 });
 

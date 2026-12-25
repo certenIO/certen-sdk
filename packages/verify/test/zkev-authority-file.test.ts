@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 import { sha256, word } from '../src/zk/bytes.js';
-import { verifyZkevFile } from '../src/zk/index.js';
+import { approvedBy, summaryOf, verifyZkevFile } from '../src/zk/index.js';
 import { canonical } from '../src/zk/json.js';
 import { checkReleaseList } from '../src/zk/release.js';
 import { verifyZkev, type Options } from '../src/zk/run.js';
@@ -52,6 +52,17 @@ describe('a file with an authority addition', () => {
     expect([r.verdict, r.reason, r.detail]).toEqual(['verified', null, null]);
     expect(r.approvers).toEqual(names);
     expect(check(r)).toMatchObject({ verdict: 'ok', reason: null });
+    const line = `Approved by ${S.url('book')}: page ${P}, version 2, 2 of the needed 2: ed25519 ${hx(ka.hash).slice(2, 10)}…, eth ${hx(kb.hash).slice(2, 10)}….`;
+    const told = (v: any): string[] => summaryOf(v, true, { readAt: '0', sha256: '0x00' });
+    expect(told(r)).toContain(line);
+    expect(told(r).filter((x) => /undefined|who approved/.test(x))).toEqual([]);
+    expect(told(r).some((x) => x.startsWith('Not shown: Votes against'))).toBe(true);
+    expect(told(r).some((x) => x.startsWith("Trusted: That Accumulate's executor took and counted these votes"))).toBe(true);
+    // names count only with `verified`
+    expect(told(ask([authority()], { trustedBlocks: [] })).filter((x) => x.startsWith('Approved by'))).toEqual([]);
+    const by = { delegate: 'acc://b.acme/book', page: 'acc://b.acme/book/1', version: 1, threshold: 1, signers: names.authorities[0]!.signers.slice(0, 1) };
+    expect(approvedBy({ authorities: [{ authority: 'acc://a.acme/book', page: 'acc://a.acme/book/1', version: 3, threshold: 1, signers: [by] }] }))
+      .toEqual([`Approved by acc://a.acme/book: page acc://a.acme/book/1, version 3, 1 of the needed 1: acc://b.acme/book (page acc://b.acme/book/1, version 1, 1 of the needed 1: ed25519 ${hx(ka.hash).slice(2, 10)}…).`]);
     expect(r.trust).toEqual(plus(alone.trust, 'accumulate_votes'));
     expect(r.notShown).toEqual(plus(alone.notShown.filter((x: string) => x !== 'authority_not_given'), 'rejections'));
     expect(r.evidenceHash).toBe(alone.evidenceHash);
@@ -69,6 +80,7 @@ describe('a file with an authority addition', () => {
     expect(check(r)).toMatchObject({ verdict: 'unverifiable', reason: 'authority_bytes_missing' });
     expect(r.notShown).toEqual(plus(alone.notShown.filter((x: string) => x !== 'authority_not_given'), 'authority_unverifiable'));
     expect(r.trust).toEqual(alone.trust);
+    expect(summaryOf(r, true, { readAt: '0', sha256: '0x00' })).toContain(`Not shown: who approved. The file has a part for that, and it is not enough: ${check(r).detail}.`);
     expect(ask([authority({ accounts })], { require: ['authority'] })).toMatchObject({ verdict: 'unverifiable', reason: 'authority' });
   });
   it('a wrong one refuses the file', () => {

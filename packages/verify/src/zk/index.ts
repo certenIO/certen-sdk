@@ -11,6 +11,8 @@ import { checkReleaseList } from './release.js';
 import { RELEASE_LIST_TEXT } from './release-list.js';
 import { verifyZkev, type Options, type Verdict } from './run.js';
 
+export type { Approvers, Signer } from './authority/index.js';
+
 export interface ZkevOptions {
   /** Blocks that you vouch for, with hashes from a source of your own. A block that the file proves final needs none. */
   trustedBlocks?: Options['trustedBlocks'];
@@ -88,7 +90,7 @@ export function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseLis
   if (v.effects?.verdict === 'no_effect_declared') said.push('The leg declares no effect, so none was checked: what its calls did inside other contracts is not shown.');
   return [
     ...said,
-    ...(v.approvers === 'not_shown' ? [] : approvedBy(v.approvers)),
+    ...(v.verdict !== 'verified' || v.approvers === 'not_shown' ? [] : approvedBy(v.approvers)),
     ...v.notShown.map((x) => `Not shown: ${notShown[x]}`),
     ...v.trust.map((x) => `Trusted: ${trust[x]}`),
     ...v.finality.map((x) => `Trusted: for block ${v.blocks.find((b) => b.hash === x.block)!.number} being final (level ${x.level}): ${x.restsOn}.`),
