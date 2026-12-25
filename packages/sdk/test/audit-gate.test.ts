@@ -79,6 +79,11 @@ describe('the production audit gate', () => {
           if (path) taken.push(path);
           else taken.push(...names.map((x) => x.trim()).filter(Boolean));
         }
+        // And no way around that: a name in backticks, a path into node_modules, or axios itself where the package does not declare it (then it is the old one).
+        for (const m of code.matchAll(/\b(?:from|import|require)\s*\(?\s*(['"`])([^'"`\n]+)\1/g)) {
+          const [, quote, name] = m as unknown as [string, string, string];
+          if ((quote === '`' && name.includes('accumulate-sdk-opendlt')) || name.includes('node_modules') || (pkg !== 'sdk' && /^axios(\/|$)/.test(name))) taken.push(`${pkg}/${file}: ${name}`);
+        }
       }
     }
     expect([...new Set(taken)].sort()).toEqual(['/common', '/encoding', 'core', 'messaging']);
