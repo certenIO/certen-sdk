@@ -1,6 +1,8 @@
 # Changelog — @certen.io/mcp
 
-## Unreleased: `certen_kernel_setup_plan`
+## 0.14.0 — `certen_kernel_setup_plan` (unreleased; tag mcp-v0.14.0 publishes it)
+
+Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
 
 ### Added
 - **`certen_kernel_setup_plan`** (read tier) shows what setting up a kernel account will have signed, in order and by which key page, and refuses by name
@@ -10,6 +12,7 @@
 - **`certen_payment_evidence_verify`** (read tier) checks the evidence of a payment from a kernel account here, leg by leg, by intent id, transaction hash or share link.
   `verified` needs every leg of the payment's own transaction (`leg_count`); `notes` names those that are missing.
   `legs[].finality_level` is how final the evidence proves the blocks of an EVM leg, found by this server.
+  `legs[].approvers` names who approved a verified leg: the page of each authority, its keys and delegates; null when the evidence does not show it.
   `resultsAccount` names CERTEN's results account on Accumulate: `legs[].standing` says whether the outcome was corrected later, and evidence of a corrected one is `failed` (`outcome_corrected`);
   an account that does not answer leaves the leg `not_established`. `legs[].gateway_correction` is what the gateway says of a correction.
   `certen_proof_verify` names it when it is given a link to such evidence. With `file` it checks one downloaded evidence file offline, for the transaction in `target`.

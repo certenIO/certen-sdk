@@ -1,6 +1,8 @@
 # Changelog — @certen.io/cli
 
-## Unreleased: `kernel create` and `setup` make a second key book; `kernel separate-control`
+## 0.20.0 — `kernel create` and `setup` make a second key book; `kernel separate-control` (unreleased; tag cli-v0.20.0 publishes it)
+
+Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
 
 ### Changed
 - `certen kernel create`, `separate-control`, `own-authority` and `register`, and `certen setup` where it opens a kernel account, show what they will sign and who holds the accounts
@@ -20,6 +22,7 @@
 - `certen proof verify --results-account <url>` (with `--accumulate-rpc`) says whether the outcome of a payment from a kernel account was corrected later, which outcome holds and what was
   written first. Evidence of a corrected outcome is refused as `outcome_corrected` (exit 1). Without the flag the answer says that it is not known;
   with it, an account that does not answer leaves the outcome not established (exit 4, or 2 for a file). `tx status` and `proof verify` also say when the gateway names a correction.
+- `certen proof verify` names who approved a payment from a kernel account, when its evidence shows it: each authority with its page and keys. `--require authority` asks for it (evidence file).
 - `certen kernel own-authority <identity> --account <name>` gives a data account that inherits its authority a list of its own, held by the same key books.
 - `certen kernel separate-control <identity>` gives the control account of an account set up earlier a key book of its own.
 - `--also-sign-with <key>` for a key page that needs several signatures.

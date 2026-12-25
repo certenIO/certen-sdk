@@ -1,6 +1,8 @@
 # Changelog — @certen.io/sdk
 
-## Unreleased: the control account of a kernel account gets a key book of its own
+## 0.19.0 — the control account of a kernel account gets a key book of its own (unreleased; tag sdk-v0.19.0 publishes it)
+
+Requires `@certen.io/proof-verify` `^0.7.0`.
 
 Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_hashes`; with an older one the set-up stops by name.
 
@@ -12,6 +14,8 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
   transaction (`steps[].pending`) and the key books whose holders sign elsewhere (`waitsFor`). Of a transaction that waits, the vote of a key counts only for the version of the page it was given to,
   and the word of a delegate not beside votes for an older one. One whose header has anything but its principal and initiator is never signed: `KERNEL_WAITING_DIFFERS`. `sponsorKeysFrom` says who named the sponsor's keys.
   New refusals: `SIGNING_DECLINED`, `KERNEL_PLAN_CHANGED`.
+- `verifyPaymentEvidence` and `paymentVerdictOfFile` give `legs[].approvers`: who approved a verified leg (keys, pages, delegates), or null when the evidence does not show it. A leg read through a
+  share link has a note that the link says nothing of later corrections. A leg on Midnight says itself that the results account was not asked about it.
 - A payment is `verified` only with evidence for every leg, by the number of legs its own transaction has. `PaymentEvidenceSource` has `statedTxHash` and `statedLegCount` for what the
   gateway says (`legCount` is gone), and `txHash` is what the caller asks about: `loadPaymentEvidence(client, id, asked)`. An entry of the attestors counts for the leg it proves, once.
 - `verifyEvidenceFile` also answers `about` (transaction, leg, chain, number of legs), and no longer refuses the right payment as `other_payment` when a part of the file is missing.
