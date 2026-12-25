@@ -71,7 +71,7 @@ export {
 } from './header-fields.js';
 // Where an intent can be and what each status means: the one table wait(), the CLI and the MCP server share. See intent-states.ts.
 export {
-  INTENT_STATUS_CLASS, classifyIntentStatus, isTerminalIntentStatus, intentOutcome, EXECUTION_PROOF_UNAVAILABLE,
+  INTENT_STATUS_CLASS, classifyIntentStatus, isTerminalIntentStatus, intentOutcome, describeKernelEnd, EXECUTION_PROOF_UNAVAILABLE,
 } from './intent-states.js';
 export type { IntentStatusClass, KnownIntentStatus, IntentOutcome, IntentOutcomeName } from './intent-states.js';
 export { describeReasonCode, isTransactionReasonCode, REASON_CODE_DESCRIPTIONS } from './reason-codes.js';

@@ -1,0 +1,67 @@
+{
+  "commit": "98d9eb7faae4f48407e1a21b4ce30d6c183163d5",
+  "statuses": [
+    "created",
+    "signing_required",
+    "submitted",
+    "processing",
+    "anchoring",
+    "executed",
+    "completed",
+    "completed_unproven",
+    "proven",
+    "failed",
+    "expired"
+  ],
+  "kernel_statuses": [
+    "submitted",
+    "processing",
+    "executed",
+    "completed",
+    "failed"
+  ],
+  "kernel_leg_statuses": [
+    "open",
+    "executed_evidence_pending",
+    "executed",
+    "not_executed"
+  ],
+  "kernel_phases": [
+    "seen",
+    "observed",
+    "evidence_built",
+    "verified",
+    "writing",
+    "written"
+  ],
+  "kernel_closed": [
+    "completed",
+    "failed",
+    "executed"
+  ],
+  "reason_codes": [
+    "policy_denied",
+    "target_reverted",
+    "relayer_exhausted",
+    "pre_submission_error",
+    "generation_retired",
+    "post_submission_timeout",
+    "network_failed",
+    "expired",
+    "expectation_unmet",
+    "expectation_unverifiable",
+    "validator_refused",
+    "validator_unprocessed",
+    "proof_history_unavailable",
+    "validator_expired",
+    "proof_not_made",
+    "chain_settlement_failed",
+    "validator_failed_unclassified",
+    "execution_proof_unavailable"
+  ],
+  "source": {
+    "src/services/kernel/intents.service.ts": "03176cb4eb06883a936d4fad62ed090591fc10ee38538eaa2aae8b34180b1181",
+    "src/scripts/migrate-preflight.ts": "7d0ac345154d5b5a102798979b0ab837336ac73a8c9f3c8227e20579078af605",
+    "src/services/billing/settlement.service.ts": "503c9d95c864599a435a6081d13dac60d0a53f11c9100a14343dbed53160fa64"
+  }
+}

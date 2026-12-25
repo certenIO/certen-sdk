@@ -14,6 +14,9 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
 - A helper that the release list does not name (`helpers`) is refused like an unknown verifier (`helper_not_released`), for the first signer too.
 
 ### Changed
+- `execute.wait()` ends when the gateway has closed a payment from a kernel account at `executed` (no record on Accumulate will come); before, it ran to its limit. `intentOutcome(tx)` is then
+  `terminal`, and has `partial: true` when only a part of the payment ran. `describeKernelEnd(tx)` says how it ended and whether its evidence is there yet. All reason codes of the gateway are described.
+- `verifyPaymentEvidence(src, { expectedState })` answers for storage slots in `legs[].expected_state`, as `verifyEvidenceFile` does for one file.
 - A kernel payment or call to the zero address is refused: by the builder (`KERNEL_BUILD_INVALID`), and as the finding `zero_target` in an entry from elsewhere, which can still be read and voted down.
 - `writeKernelIntent` takes `beforeSign`: asked before the gateway hears of the intent, with a CONTROL's changes in plain words (`describeKernelControl`). After the yes
   the review runs again. Its signer may be asynchronous, and the result has the gateway's `status`. `openKernelIntent` prepares and checks one without signing.

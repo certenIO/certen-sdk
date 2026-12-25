@@ -3,7 +3,7 @@ import { checkIntentSigning, checkCosigning, CertenSigningDataError, type Contro
 import { uuid } from '../random.js';
 import { omitUndefined, apiPath } from '../internal.js';
 import { CertenError, CertenIntentFailedError, CertenProofNotAvailableError, CertenWaitTimeoutError } from '../errors.js';
-import { classifyIntentStatus, intentOutcome, type IntentStatusClass } from '../intent-states.js';
+import { classifyIntentStatus, describeKernelEnd, intentOutcome, type IntentStatusClass } from '../intent-states.js';
 import { assertOwnOrigin } from '../origin.js';
 import { headerFieldsBody } from '../header-fields.js';
 import { assertFundedForValue } from '../funding.js';
@@ -519,7 +519,8 @@ export class ExecuteResource {
    *   failure and not "completed"; read it with `intentOutcome(tx)` (`outcome: 'completed_unproven'`,
    *   `reason: 'execution_proof_unavailable'`).
    * - `executed`: not terminal. The action ran and the proof bundle is pending, so `wait()` keeps polling; it is reported through
-   *   `onState`, and `until: 'executed'` returns at it instead.
+   *   `onState`, and `until: 'executed'` returns at it instead. A payment from a kernel account that the gateway has closed at `executed` RESOLVES: no record on
+   *   Accumulate will come. `intentOutcome(tx).partial` says that only a part of it ran, and `describeKernelEnd(tx)` whether its evidence is there yet.
    * - `failed` / `expired`: throws `CertenIntentFailedError`.
    * - anything else: keeps polling. If time runs out, throws `CertenWaitTimeoutError` carrying the last status (an unrecognised
    *   one is reported as `unknown`, never assumed terminal).
@@ -577,15 +578,17 @@ export class ExecuteResource {
         case 'terminal_gas_only':
           return last;
         case 'executed':
-          if (until === 'executed') return last;
+          // Closed by the gateway: a payment from a kernel account whose record on Accumulate will not come.
+          if (until === 'executed' || outcome.terminal) return last;
           break;
         case 'terminal_failure': {
           const msg = (last as unknown as { error_message?: string }).error_message ?? '';
           // The reason travels with the error: `expired`, `expectation_unmet` and `target_reverted`
           // want three different responses, and a caller should not have to re-fetch to tell them apart.
           const reason = last.reason_code ?? null;
+          const end = describeKernelEnd(last);
           throw new CertenIntentFailedError(
-            `certen: intent ${intentId} ${outcome.status}${reason ? ` (${reason})` : ''}${msg ? `: ${msg}` : ''}`,
+            `certen: intent ${intentId} ${outcome.status}${reason ? ` (${reason})` : ''}${msg ? `: ${msg}` : ''}${end ? `${/[.!?]$/.test(msg) ? '' : '.'} ${end}` : ''}`,
             intentId, reason, last,
           );
         }

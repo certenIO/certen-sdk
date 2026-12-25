@@ -1,6 +1,6 @@
 import { isLegEntry, isZkev, PORTABLE_FORMAT, slotLines, slotsNotShown, withoutApproval, withStanding, type StandingAnswer, type ZkevOptions } from '@certen.io/proof-verify';
 import { CertenError } from './errors.js';
-import { judgeWithNodes, nodesOf, subjectOfFile, transactionHashOf, type FileSubject, type PaymentEvidenceVerdict, type VerifyPaymentEvidenceOptions } from './payment-evidence.js';
+import { judgeWithNodes, nodesOf, onlyIfVerified, subjectOfFile, transactionHashOf, type FileSubject, type PaymentEvidenceVerdict, type VerifyPaymentEvidenceOptions } from './payment-evidence.js';
 import { readResultsAccount, type ResultsAccountOptions } from './results-account.js';
 import { sha256 } from './sha256.js';
 
@@ -95,10 +95,10 @@ export function paymentVerdictOfFile(v: EvidenceFileVerdict): PaymentEvidenceVer
   return {
     overall: state === 'failed' ? 'failed' : holds && count === 1 ? 'verified' : 'partial',
     tx_hash: is?.tx ?? null, leg_count: count,
-    legs: is ? [{
+    legs: is ? [onlyIfVerified({
       leg_index: is.leg_index, chain_id: Number(is.chain), state, outcome: holds ? v.outcome?.status ?? null : null, target_tx: holds ? v.outcome?.transaction ?? null : null,
-      account: k?.kernel ?? null, intent_proven: v.intentProven, approvers: holds && v.approvers !== 'not_shown' ? v.approvers : null, basis: 'proof', finality_level: holds ? v.block.level as 1 | 2 | 3 : null, reason, standing: v.standing, gateway_correction: null, summary: holds ? v.summary : withoutApproval(v.summary),
-    }] : [],
+      account: k?.kernel ?? null, intent_proven: v.intentProven, approvers: holds && v.approvers !== 'not_shown' ? v.approvers : null, basis: 'proof', finality_level: holds ? v.block.level as 1 | 2 | 3 : null, reason, standing: v.standing, ...(v.expectedState.length > 0 ? { expected_state: v.expectedState } : {}), gateway_correction: null, summary: holds ? v.summary : withoutApproval(v.summary),
+    })] : [],
     notes: [
       ...(is ? [] : withoutApproval(v.summary)),
       ...(count === null ? ['Only the leg of this file was checked. Whether the payment has further legs is not shown.'] : []),

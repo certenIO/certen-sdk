@@ -24,6 +24,28 @@ export const REASON_CODE_DESCRIPTIONS: Readonly<Record<TransactionReasonCode, st
     'The deadline (expires_at) passed before every required signature arrived. Nothing executed and no fee or gas was charged.',
   expectation_unmet:
     'The call executed but the events it committed to (expectedEvents) are missing from the destination receipt. This is not a success.',
+  validator_refused:
+    'The validators refused the intent as it is written. Nothing executed.',
+  validator_unprocessed:
+    'The validators could not process the intent. Nothing executed and nothing is charged.',
+  validator_expired:
+    'No leg of the payment can run any more: its window passed, or its kernel changed, before it ran. Nothing executed and nothing is charged.',
+  proof_not_made:
+    'The window of the payment passed because CERTEN could not make its proof. Nothing executed and nothing is charged.',
+  proof_history_unavailable:
+    'The Accumulate node that was read no longer has what the proof needs. Nothing executed and nothing is charged. A new intent can work.',
+  generation_retired:
+    'Only the former CERTEN validators could settle this kind of payment, and they were stopped. Nothing executed and nothing is charged. Pay from a kernel account.',
+  relayer_exhausted:
+    'CERTEN could not pay for the work on the chain. That is not a fault of the intent.',
+  expectation_unverifiable:
+    'The events that the call committed to (expectedEvents) could not be read in time. Check the destination chain before retrying.',
+  chain_settlement_failed:
+    'A chain of the intent did not settle. Another one may have: check the destination chains before retrying.',
+  validator_failed_unclassified:
+    'The validators failed the intent and recorded no reason. Check the destination chain before retrying.',
+  execution_proof_unavailable:
+    'The action executed, and its proof can never be produced.',
 };
 
 export function isTransactionReasonCode(code: unknown): code is TransactionReasonCode {

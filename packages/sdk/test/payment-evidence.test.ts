@@ -325,3 +325,48 @@ describe('where the evidence comes from', () => {
     expect(await verifyPaymentEvidence(await loadPaymentEvidence(client, ID))).toMatchObject({ overall: 'no_evidence', leg_count: null, tx_hash: null, notes: [expect.stringMatching(/the gateway says it has 1/), expect.stringMatching(new RegExp(`The gateway says that this is Accumulate transaction ${TX}`))] });
   });
 });
+
+describe('storage slots of a payment', () => {
+  const file = gunzipSync(readFileSync(new URL('worker/executed-cfdc0555-slots.json.gz', fx)));
+  const { address: account, slots: [never, mark] } = JSON.parse(file.toString()).additions[0].accounts[1] as { address: string; slots: [string, string] };
+  const trustedBlocks = ['0xbd0799211bb1a888abae2c7249d77f107be54eb4b532da532da5feaf7005e256', '0x4e1fab2b496b9c437b67c904f58e070a26c8507abb216cd34f16489d610bc91c'].map((hash) => ({ chainId: '84532', hash: hash as `0x${string}` }));
+  const word = (n: number) => `0x${n.toString(16).padStart(64, '0')}`;
+  const { tx, ref } = listedAs(file);
+  const src = async (o: Partial<PaymentEvidenceSource> = {}) => of({ evm_legs: [ref((await verifyZkevFile(file, { trustedBlocks })).evidenceHash!.slice(2))] }, [file], { txHash: tx, ...o });
+  const good = { account, slot: mark, value: word(1) };
+
+  it('each is answered on the leg of its chain, and changes no verdict; without the question nothing is there', async () => {
+    const v = await verifyPaymentEvidence(await src(), { trustedBlocks, expectedState: [good, { ...good, value: word(2), chainId: 84532 }, { ...good, slot: word(9) }, { ...good, chainId: 421614 }] });
+    expect(v.legs[0]).toMatchObject({ state: 'verified', expected_state: [{ ...good, result: 'met' }, { result: 'not_met', found: word(1) }, { result: 'not_shown', why: 'not_given' }] });
+    expect(v.legs[0]!.expected_state).toHaveLength(3);
+    expect(v.notes.filter((n) => /storage slot/.test(n))).toEqual([`Not shown: what storage slot ${mark} of ${account} holds: no leg on chain 421614 has evidence here.`]);
+    const plain = await verifyPaymentEvidence(await src(), { trustedBlocks });
+    expect([plain.overall, plain.legs[0]!.expected_state]).toEqual([v.overall, undefined]);
+    expect(never).not.toBe(mark);
+  });
+
+  it('a leg that is not verified says no value, in no field and in no line', async () => {
+    const list = (await src()).evidence.evm_legs!;
+    const cases: [string, PaymentEvidenceSource, object][] = [
+      ['blocks not vouched for', await src(), {}],
+      ['another payment', await src({ txHash: 'ab'.repeat(32) }), { trustedBlocks }],
+      ['another core', of({ evm_legs: [{ ...list[0]!, core_sha256: 'cd'.repeat(32) }] }, [file], { txHash: tx }), { trustedBlocks }],
+      ['no file now', of({ evm_legs: [{ ...list[0]!, file: null }] }, [], { txHash: tx }), { trustedBlocks }],
+    ];
+    for (const [what, s, o] of cases) {
+      const l = (await verifyPaymentEvidence(s, { ...o, expectedState: [good] })).legs[0]!;
+      expect(l.state, what).not.toBe('verified');
+      expect(l.expected_state, what).toEqual([{ ...good, result: 'not_shown', why: 'not_verified' }]);
+      expect(l.summary.filter((x) => /you expect/.test(x)), what).toEqual([]);
+      expect(l.summary.filter((x) => /^Not shown: what storage slot/.test(x)), what).toHaveLength(1);
+    }
+  });
+
+  it('what is in no form is refused, also where there is no evidence yet', async () => {
+    for (const bad of [{ ...good, slot: '0x1' }, { ...good, account: 'x' }, { ...good, value: 1 }, { ...good, chainId: 'base' }, null]) {
+      await expect(verifyPaymentEvidence(of({}), { expectedState: [bad] as never }), JSON.stringify(bad)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    }
+    await expect(verifyPaymentEvidence(of({}), { expectedState: good as never })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    expect((await verifyPaymentEvidence(of({}), { expectedState: [good] })).notes.some((n) => /no leg on an EVM chain has evidence here/.test(n))).toBe(true);
+  });
+});

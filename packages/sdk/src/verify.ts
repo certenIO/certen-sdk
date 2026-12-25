@@ -35,9 +35,9 @@ import { CertenError } from './errors.js';
 import { checkEvmRpcEndpoint, readEvmBlockHeader } from './evm-rpc.js';
 import { checkNativeTransferEffect, type ReceiptEffect, type RecipientSnapshot } from './effect.js';
 import { chainSlug } from './chains.js';
-import { intentOutcome } from './intent-states.js';
+import { kernelClosed, intentOutcome } from './intent-states.js';
 import { loadPaymentEvidence, verifyPaymentEvidence, type VerifyPaymentEvidenceOptions } from './payment-evidence.js';
-import { assembleReceipt, kernelClosed, type Receipt, type ReceiptProofInput, type ReceiptRequest, type ReceiptSigner } from './receipt.js';
+import { assembleReceipt, type Receipt, type ReceiptProofInput, type ReceiptRequest, type ReceiptSigner } from './receipt.js';
 import type { CertenClient } from './client.js';
 import type { ChainReceipt, ChainsListResponse, TransactionResponse } from './types.js';
 

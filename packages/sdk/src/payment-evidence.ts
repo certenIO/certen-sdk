@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { ENTRY_DIFFERS, isZkev, OUTCOME_CORRECTED, standingMissing, standingOf, verifyMidnightEntry, verifyZkevFile, withoutApproval, type AccountRead, type Approvers, type Standing, type ZkevAnswer, type ZkevOptions } from '@certen.io/proof-verify';
+import { ENTRY_DIFFERS, isZkev, OUTCOME_CORRECTED, slotLines, slotsNotShown, standingMissing, standingOf, verifyMidnightEntry, verifyZkevFile, withoutApproval, withoutSlots, type AccountRead, type Approvers, type ExpectedSlot, type SlotAnswer, type Standing, type ZkevAnswer, type ZkevOptions } from '@certen.io/proof-verify';
 import type { CertenClient } from './client.js';
 import { MAX_EVIDENCE_FILE } from './defaults.js';
 import { CertenError } from './errors.js';
@@ -34,6 +34,9 @@ export interface PaymentEvidenceSource {
 }
 
 
+/** A storage slot and what it has to hold, by your own record, after the block in which the leg on its chain ran. Without chainId every leg on an EVM chain is asked. */
+export interface ExpectedPaymentSlot extends ExpectedSlot { chainId?: string | number }
+
 export interface VerifyPaymentEvidenceOptions extends Omit<EvmRpcOptions, 'rpc'>, ResultsAccountOptions {
   /** Your own nodes, one for each EVM chain. A block that a file does not prove final is trusted when your node has it, final, with the same hash. */
   rpc?: readonly string[];
@@ -42,6 +45,8 @@ export interface VerifyPaymentEvidenceOptions extends Omit<EvmRpcOptions, 'rpc'>
   require?: ZkevOptions['require'];
   /** Another release list than the one in the verifier. */
   releaseList?: unknown;
+  /** Storage slots with the values that you expect. The answers stand in `legs[].expected_state` and change no verdict: read them, or use `slotsMet` on each. */
+  expectedState?: readonly ExpectedPaymentSlot[];
   /** SHA-256 of the attestors' release that you trust for Midnight, from its release notes. The gateway's word for it counts for nothing. */
   midnightRelease?: string;
 }
@@ -75,6 +80,8 @@ export interface PaymentEvidenceLeg {
   standing: Standing | null;
   /** What the gateway says of a correction of this leg; null: nothing. Evidence of another outcome than the one that it says holds now is not `verified`. */
   gateway_correction: StatedCorrection | null;
+  /** Only there when you gave `expectedState`: one answer for each slot that was asked of this leg. `not_shown` is not "wrong"; a leg that is not `verified` shows none. */
+  expected_state?: SlotAnswer[];
   summary: string[];
 }
 export interface PaymentEvidenceVerdict {
@@ -227,8 +234,27 @@ export async function nodesOf(o: Pick<VerifyPaymentEvidenceOptions, 'rpc' | 'fet
   return out;
 }
 
-/** Who approved is said of a verified leg only, in its field and in its lines. */
-const onlyIfVerified = (l: PaymentEvidenceLeg): PaymentEvidenceLeg => (l.state === 'verified' ? l : { ...l, approvers: null, summary: withoutApproval(l.summary) });
+/** Who approved, and what a storage slot holds, is said of a verified leg only, in its field and in its lines. */
+export const onlyIfVerified = (l: PaymentEvidenceLeg): PaymentEvidenceLeg => {
+  if (l.state === 'verified') return l;
+  const slots = l.expected_state && slotsNotShown(l.expected_state);
+  return { ...l, approvers: null, ...(slots ? { expected_state: slots } : {}), summary: [...withoutSlots(withoutApproval(l.summary)), ...slotLines(slots ?? [])] };
+};
+
+/** What the caller expects, held to its form: a mistake of his is refused by name, and never passes for a slot that is not shown. */
+function expectedOf(asked: VerifyPaymentEvidenceOptions['expectedState']): ExpectedPaymentSlot[] {
+  const wrong = (what: string): never => { throw new CertenError(`certen: expectedState takes { account, slot, value, chainId? }: ${what}`, 0, 'INVALID_ARGUMENT'); };
+  if (asked === undefined) return [];
+  if (!Array.isArray(asked)) return wrong('it is no list');
+  for (const x of asked as readonly (Partial<ExpectedPaymentSlot> | null)[]) {
+    for (const [name, size] of [['account', 20], ['slot', 32], ['value', 32]] as const) {
+      if (!new RegExp(`^0x[0-9a-fA-F]{${2 * size}}$`).test(String(x?.[name]))) wrong(`${name} needs 0x and ${2 * size} hex digits`);
+    }
+    if (x!.chainId !== undefined && !/^[1-9][0-9]*$/.test(String(x!.chainId))) wrong('chainId is a decimal number');
+  }
+  return [...asked];
+}
+const askedOf = (l: { chain_id: number }, asked: readonly ExpectedPaymentSlot[]): ExpectedPaymentSlot[] => asked.filter((x) => x.chainId === undefined || String(x.chainId) === String(l.chain_id));
 const leg = (at: { leg_index: number; chain_id: number }, rest: Partial<PaymentEvidenceLeg>): PaymentEvidenceLeg => onlyIfVerified({
   leg_index: at.leg_index, chain_id: at.chain_id, state: 'not_established', outcome: null, target_tx: null, account: null, intent_proven: null, approvers: null, basis: null, finality_level: null, reason: null, standing: null, gateway_correction: null, summary: [], ...rest,
 });
@@ -270,19 +296,22 @@ interface Judged { leg: PaymentEvidenceLeg; tx: string | null; legs: number | nu
 
 type EvmRef = NonNullable<TransactionEvidence['evm_legs']>[number];
 async function evmLeg(l: EvmRef, src: PaymentEvidenceSource, o: VerifyPaymentEvidenceOptions, nodes: Map<string, Node>, read: AccountRead | undefined): Promise<Judged> {
-  if (!l.file) return { leg: leg(l, { reason: 'the gateway cannot give the evidence file now: ask again later' }), tx: null, legs: null };
+  const mine = askedOf(l, o.expectedState ?? []).map(({ account, slot, value }) => ({ account, slot, value }));
+  // A leg whose file shows nothing still answers for each slot that was asked of it.
+  const none = o.expectedState === undefined ? {} : { expected_state: mine.map((x): SlotAnswer => ({ ...x, result: 'not_shown', why: 'not_verified' })) };
+  if (!l.file) return { leg: leg(l, { ...none, reason: 'the gateway cannot give the evidence file now: ask again later' }), tx: null, legs: null };
   const raw = await readEvidenceFile(src, l.file.sha256);
   let doc: unknown = null;
   try { doc = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)); } catch { /* the check below refuses it */ }
-  if (!isZkev(doc)) return { leg: leg(l, { state: 'failed', reason: 'the file is no evidence file of a kernel leg' }), tx: null, legs: null };
+  if (!isZkev(doc)) return { leg: leg(l, { ...none, state: 'failed', reason: 'the file is no evidence file of a kernel leg' }), tx: null, legs: null };
 
-  const options: ZkevOptions = { ...(o.trustedBlocks ? { trustedBlocks: o.trustedBlocks } : {}), ...(o.require ? { require: o.require } : {}), ...(o.releaseList !== undefined ? { releaseList: o.releaseList } : {}) };
+  const options: ZkevOptions = { ...(o.trustedBlocks ? { trustedBlocks: o.trustedBlocks } : {}), ...(o.require ? { require: o.require } : {}), ...(o.releaseList !== undefined ? { releaseList: o.releaseList } : {}), ...(mine.length > 0 ? { expectedState: mine } : {}) };
   const { v, said, contradiction } = await judgeWithNodes(raw, options, (chain) => nodes.get(chain));
   const is = subjectOfFile(v, raw);
   const known = { tx: is?.tx ?? null, legs: is?.legs ?? null };
   const standing = v.verdict === 'refused' ? null : standingOf(v, read);
   const about = {
-    account: v.actionKey?.kernel ?? null, outcome: v.outcome?.status ?? null, target_tx: v.outcome?.transaction ?? null, intent_proven: v.intentProven, basis: 'proof' as const, standing,
+    account: v.actionKey?.kernel ?? null, outcome: v.outcome?.status ?? null, target_tx: v.outcome?.transaction ?? null, intent_proven: v.intentProven, basis: 'proof' as const, standing, ...(o.expectedState === undefined ? {} : { expected_state: v.expectedState }),
     summary: standing?.state === 'corrected' ? [] : [...v.summary, ...(standing ? [standing.text] : [])],
   };
   const fail = (reason: string): Judged => ({ leg: leg(l, { ...about, state: 'failed', outcome: null, target_tx: null, reason }), ...known });
@@ -372,6 +401,7 @@ export async function verifyPaymentEvidence(src: PaymentEvidenceSource, options:
   const asked = hashOf(src.txHash, 'the transaction asked about');
   const stated = hashOf(src.statedTxHash, 'the transaction that the gateway states');
   const evm = evidence.evm_legs ?? [];
+  const expected = expectedOf(options.expectedState);
   const nodes = await nodesOf(options);
   const read = options.resultsAccount === undefined || evm.length === 0 ? undefined : await readResultsAccount({ ...options, resultsAccount: options.resultsAccount });
   const idle = [...nodes.keys()].filter((chain) => !evm.some((l) => String(l.chain_id) === chain));
@@ -392,6 +422,9 @@ export async function verifyPaymentEvidence(src: PaymentEvidenceSource, options:
   const twice = new Set(legs.map((l) => l.leg_index)).size !== legs.length;
   const notes: string[] = twice ? ['The list names one leg more than once.'] : [];
   if (idle.length > 0) notes.push(`Your node of chain ${idle.join(', ')} was not asked: no leg with evidence is there.`);
+  for (const x of expected) {
+    if (!evm.some((l) => askedOf(l, [x]).length > 0)) notes.push(`Not shown: what storage slot ${x.slot} of ${x.account} holds: no leg${x.chainId === undefined ? ' on an EVM chain' : ` on chain ${x.chainId}`} has evidence here.`);
+  }
   if (count === null) notes.push(`Only the legs listed here were checked. Whether the payment has further legs is not shown${says === null ? '' : `; the gateway says it has ${says}`}.`);
   if (missing.length > 0) notes.push(`${listed(missing)} of the ${count} legs ${missing.length === 1 ? 'has' : 'have'} no evidence here: there is none yet, or this gateway does not list it.`);
   for (const c of src.statedCorrections ?? []) {

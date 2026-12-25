@@ -361,7 +361,18 @@ export type TransactionReasonCode =
   | 'post_submission_timeout'
   | 'pre_submission_error'
   | 'expired'
-  | 'expectation_unmet';
+  | 'expectation_unmet'
+  | 'validator_refused'
+  | 'validator_unprocessed'
+  | 'validator_expired'
+  | 'proof_not_made'
+  | 'proof_history_unavailable'
+  | 'generation_retired'
+  | 'relayer_exhausted'
+  | 'expectation_unverifiable'
+  | 'chain_settlement_failed'
+  | 'validator_failed_unclassified'
+  | 'execution_proof_unavailable';
 
 /**
  * What a `completed` intent's success rests on.

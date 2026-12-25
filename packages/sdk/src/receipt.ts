@@ -1,7 +1,7 @@
 import type { CertenClient } from './client.js';
 import { chainInfo, chainSlug, gasReserveFor, nativeSymbolFor } from './chains.js';
 import { describeReasonCode } from './reason-codes.js';
-import { intentOutcome, type IntentOutcomeName, type IntentStatusClass } from './intent-states.js';
+import { kernelClosed, intentOutcome, type IntentOutcomeName, type IntentStatusClass } from './intent-states.js';
 import { noEffectToCheck, type ReceiptEffect, type RecipientSnapshot } from './effect.js';
 import type { ChainsListResponse, TransactionResponse } from './types.js';
 
@@ -291,8 +291,6 @@ function proofOf(
 }
 
 const isKernel = (tx: TransactionResponse): boolean => tx.execution_mode === 'kernel';
-/** The payment ran and the gateway has closed it without a record on Accumulate: nothing more will come. */
-export const kernelClosed = (tx: TransactionResponse): boolean => isKernel(tx) && tx.status === 'executed' && Boolean(tx.completed_at);
 
 /** The proof of a payment from a kernel account that ran: its evidence, leg by leg. A leg without evidence is pending until the gateway has closed the payment. */
 function kernelProofOf(tx: TransactionResponse, input: ReceiptProofInput | null | undefined): ReceiptProof {
