@@ -74,6 +74,10 @@ describe('the states of the gateway', () => {
       [{ effects: 'unmet' }, /leg 0 ran, and what was declared of it is NOT there/],
       [{ effects: 'unprovable' }, /leg 0 ran, and what was declared of it cannot be shown/],
       [{ expected_state: [{ ...slot, result: 'met' }, { ...slot, result: 'not_met', found: '0x4' }] }, /leg 0 ran, and what was declared of it is NOT there/],
+      [{ expected_state: [{ ...slot, result: 'met' }, { ...slot, result: 'not_read', reason: 'state_gone' }] }, /leg 0 ran, and what was declared of it cannot be shown: .*no node has the state of that block any more/],
+      [{ expected_state: [{ ...slot, result: 'not_read', reason: 'not_proven_in_time' }] }, /cannot be shown: .*could not be proven in the time/],
+      [{ expected_state: [{ ...slot, result: 'not_read', reason: 'something_new' }] }, /cannot be shown: .*something_new/],
+      [{ expected_state: [{ ...slot, result: 'not_read', reason: 'state_gone' }, { ...slot, result: 'not_met', found: '0x4' }] }, /is NOT there/],
     ] as const) {
       const got = tx('executed', { evidence_url: '/e', legs: [{ ...leg(0, 'executed'), ...more }, leg(1, 'executed')] });
       expect(describeKernelEnd(got)).toMatch(words);
@@ -83,6 +87,11 @@ describe('the states of the gateway', () => {
     for (const more of [{ effects: 'met' }, { effects: null }, { expected_state: [{ ...slot, result: 'met' }, { ...slot, result: 'not_read' }] }]) {
       expect(kernelEffectsOpen(tx('executed', { evidence_url: '/e', legs: [{ ...leg(0, 'executed'), ...more }] }))).toEqual([]);
     }
+    // A slot that is still asked for is neither shown nor lost.
+    const open = tx('executed', { evidence_url: '/e', legs: [{ ...leg(0, 'executed'), expected_state: [{ ...slot, result: 'not_read' }] }] });
+    expect(describeKernelEnd(open)).toMatch(/leg 0.*storage slot.*not proven yet/);
+    expect(describeKernelEnd(open)).not.toMatch(/cannot be shown|NOT there/);
+    expect(kernelEffectsOpen(tx('executed', { legs: [{ ...leg(0, 'executed'), expected_state: [{ ...slot, result: 'not_read', reason: 'state_gone' }] }] }))).toEqual([{ leg_index: 0, state: 'not_shown', reason: 'state_gone' }]);
   });
 
   it('a leg without declared slots reads the same with an empty list and with none', async () => {

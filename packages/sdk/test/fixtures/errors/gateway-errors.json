@@ -1,7 +1,7 @@
 {
   "source": "api-gateway src/utils/error-codes.ts, ERROR_CODES",
-  "gateway_commit": "d58754f",
-  "sha256": "a90542800ebc405c42f89c79487cba31322b0f4bcfaeca24f318b5553cba2330",
+  "gateway_commit": "a166317",
+  "sha256": "6911fae0d37d23c8bfc2cfae5b7007ed2f4e2b3b9e7183dd598642d09ec474dc",
   "codes": {
     "ACCOUNT_BUSY": {
       "status": 409,
@@ -683,6 +683,11 @@
       "status": 500,
       "retryable": true,
       "audience": "platform"
+    },
+    "RETIRED_PAYMENTS_BUSY": {
+      "status": 503,
+      "retryable": true,
+      "audience": "caller"
     },
     "SCHEMA_CONSTRAINT": {
       "status": 500,

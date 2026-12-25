@@ -2068,9 +2068,10 @@ export interface ApprovingPage {
 }
 /**
  * A storage slot that you named in `expectedState`, as the gateway says it: the state after the whole block in which the leg ran. `met`: it held `value`; `not_met`: it held
- * `found`; `not_read`: nothing is proven of it yet. `verifyEvidenceFile(file, { expectedState })` (`@certen.io/sdk/verify`) checks it from the evidence file, without the gateway.
+ * `found`; `not_read`: nothing is proven of it yet, and with a `reason` nothing will be: `state_gone`, no node has the state of that block any more; `not_proven_in_time`, it could not be
+ * proven while they had it. `verifyEvidenceFile(file, { expectedState })` (`@certen.io/sdk/verify`) checks it from the evidence file, without the gateway.
  */
-export interface StatedSlot { account: string; slot: string; value: string; result: 'met' | 'not_met' | 'not_read'; found?: string }
+export interface StatedSlot { account: string; slot: string; value: string; result: 'met' | 'not_met' | 'not_read'; found?: string; reason?: 'state_gone' | 'not_proven_in_time' | (string & {}) }
 
 /**
  * Who approved a kernel payment, as the gateway says it. `checked`: CERTEN's separate verifier confirmed the names from the signatures in the evidence. `stated`: only the file says

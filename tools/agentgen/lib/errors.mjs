@@ -793,8 +793,15 @@ export const ERROR_CODES = [
     code: 'CONTROL_VOIDS_UNSEEN',
     status: 409,
     retryable: false,
-    meaning: 'CERTEN keeps the key of this identity and would sign a change of who controls a kernel account at once. It voids payments that have not run, and the request does not name all of them. Nothing was signed.',
-    fix: 'Show the person what `control_voids` in the answer lists, or that it cannot be listed. Only after their yes send the same request again with exactly the hashes that were shown (`controlVoidsSeen`; [] when none was). `certen kernel send` and `certen pending sign` ask by themselves.',
+    meaning: 'CERTEN keeps the key of this identity and would sign a change of who controls a kernel account at once. It voids payments that have not run, and the request does not name all of them; or CERTEN could not list them. Nothing was signed.',
+    fix: 'Show the person what `control_voids` in the answer lists, or that it cannot be listed. Only after their yes send the same request again with exactly the hashes that were shown (`controlVoidsSeen`; [] when they could not be listed). `certen kernel send` and `certen pending sign` ask by themselves.',
+  },
+  {
+    code: 'RETIRED_PAYMENTS_BUSY',
+    status: 503,
+    retryable: true,
+    meaning: 'The gateway is already reading the records of the most payments in the retired format that it reads at once. It says nothing about whether the payment was executed.',
+    fix: 'Ask again after the Retry-After seconds. Do not make the payment again because of it.',
   },
 ];
 

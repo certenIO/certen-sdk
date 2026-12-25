@@ -235,6 +235,21 @@ describe('whose payment a receipt is about', () => {
     const r = await buildReceipt(client, ID, { ...OPTS, request: { ...call, adi_url: ACC, contract_call: { target: `0x${'23'.repeat(20)}`, function_signature: 'x()', value_wei: '1' } } });
     expect(r.verdict).toBe('failed');
   });
+  it('takes a value or an amount that is written in another way for the same', async () => {
+    const { client, a } = await world();
+    for (const value_wei of ['1', '01', '0001', '0x1', '0x01']) {
+      const r = await buildReceipt(client, ID, { ...OPTS, signedTransaction: a.tx, request: { ...call, adi_url: ACC, contract_call: { target: paid.to, function_signature: 'x()', value_wei } } });
+      expect([value_wei, r.proof.verdict, r.proof.tied_by]).toEqual([value_wei, 'verified', 'signed']);
+    }
+    for (const [value_wei, verdict] of [['010', 'failed'], ['0', 'failed'], ['one', 'verified']]) {
+      const r = await buildReceipt(client, ID, { ...OPTS, signedTransaction: a.tx, request: { ...call, adi_url: ACC, contract_call: { target: paid.to, function_signature: 'x()', value_wei: value_wei! } } });
+      expect([value_wei, r.proof.verdict]).toEqual([value_wei, verdict]);
+    }
+    for (const amount of ['00.000000000000000001', '.000000000000000001']) {
+      const r = await buildReceipt(client, ID, { ...OPTS, signedTransaction: a.tx, request: { ...paid, adi_url: ACC, amount } });
+      expect([amount, r.proof.verdict]).toEqual([amount, 'verified']);
+    }
+  });
   it('an order that is only a part of the payment is not tied by it', async () => {
     const a = await about('executed-7c69d584');
     const g = await gateway({ status: 'completed', accum_tx_hash: a.tx, legs: [stated(a)] }, [200, { intent_id: ID, legs: [], evm_legs: [listed(a)] }], [a.file]);

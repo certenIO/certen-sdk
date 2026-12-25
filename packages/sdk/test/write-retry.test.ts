@@ -52,7 +52,7 @@ describe('the gateway\'s catalogue', () => {
     expect(createHash('sha256').update(JSON.stringify(pinned.codes)).digest('hex')).toBe(pinned.sha256);
     const ours = Object.fromEntries(CATALOGUE.map((e) => [e.code, { status: e.status, retryable: e.retryable, audience: e.audience, ...(e.nothing_done ? { nothing_done: true } : {}) }]));
     expect(ours).toEqual(pinned.codes);
-    expect(Object.keys(ours)).toHaveLength(146);
+    expect(Object.keys(ours)).toHaveLength(147);
   });
 
   it('is what isRetryable follows, code by code, whatever the status says', () => {

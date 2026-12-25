@@ -140,8 +140,8 @@
       "status": 409,
       "retryable": false,
       "audience": "caller",
-      "meaning": "CERTEN keeps the key of this identity and would sign a change of control of a kernel account at once. It voids every payment of that account that has not run, and the request does not name all of them. Nothing was signed. The body carries control_voids: the payments, or why they cannot be listed.",
-      "action": "Read control_voids. Then send the same request with control_voids_seen, the tx_hash of every payment listed ([] when none is), or let the payments run first."
+      "meaning": "CERTEN keeps the key of this identity and would sign a change of control of a kernel account at once. It voids payments of that account that have not run, and the request does not name all of them; or CERTEN could not list them. Nothing was signed. The body carries control_voids: the payments, or why they cannot be listed.",
+      "action": "Read control_voids. Then send the same request with control_voids_seen, the tx_hash of every payment listed ([] when they could not be listed), or let the payments run first."
     },
     {
       "code": "COST_HISTORY_ASSET_MISMATCH",
@@ -1033,6 +1033,14 @@
       "retryable": true,
       "audience": "platform",
       "meaning": "The receipt signing key could not be loaded, so a receipt cannot be signed."
+    },
+    {
+      "code": "RETIRED_PAYMENTS_BUSY",
+      "status": 503,
+      "retryable": true,
+      "audience": "caller",
+      "meaning": "The gateway is already reading the records of the most payments in the retired format that it reads at once (8, over all callers). It says nothing about whether the payment was executed.",
+      "action": "Ask again after the Retry-After seconds. Do not make the payment again because of it."
     },
     {
       "code": "SCHEMA_CONSTRAINT",

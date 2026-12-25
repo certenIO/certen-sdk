@@ -84,16 +84,24 @@ export const kernelClosed = (tx: IntentReading): boolean => tx.execution_mode ==
 
 /**
  * The legs of a payment from a kernel account that ran without all that was declared of them: an event or a storage slot is not there (`not_there`), or it cannot be shown
- * (`not_shown`). By the gateway's word. Empty for any other intent.
+ * (`not_shown`): with `reason`, a storage slot will never be read, and why. A slot that the gateway still asks for is not listed. By the gateway's word. Empty for any other intent.
  */
-export function kernelEffectsOpen(tx: IntentReading | null | undefined): { leg_index: number; state: 'not_there' | 'not_shown' }[] {
+export function kernelEffectsOpen(tx: IntentReading | null | undefined): { leg_index: number; state: 'not_there' | 'not_shown'; reason?: string }[] {
   if (tx?.execution_mode !== 'kernel' || !Array.isArray(tx.legs)) return [];
-  return (tx.legs as { leg_index?: unknown; effects?: unknown; expected_state?: unknown }[]).flatMap((l) => {
-    const slot = Array.isArray(l.expected_state) && l.expected_state.some((s: { result?: unknown } | null) => s?.result === 'not_met');
-    const state = l.effects === 'unmet' || slot ? 'not_there' as const : l.effects === 'unprovable' ? 'not_shown' as const : null;
-    return state ? [{ leg_index: Number(l.leg_index), state }] : [];
+  return (tx.legs as { leg_index?: unknown; effects?: unknown; expected_state?: unknown }[]).flatMap((l): ReturnType<typeof kernelEffectsOpen> => {
+    const slots = slotsOf(l);
+    if (l.effects === 'unmet' || slots.some((s) => s.result === 'not_met')) return [{ leg_index: Number(l.leg_index), state: 'not_there' }];
+    const lost = slots.find((s) => s.result === 'not_read' && s.reason);
+    if (l.effects !== 'unprovable' && !lost) return [];
+    return [{ leg_index: Number(l.leg_index), state: 'not_shown', ...(lost ? { reason: String(lost.reason) } : {}) }];
   });
 }
+
+const slotsOf = (l: { expected_state?: unknown }): { result?: unknown; reason?: unknown }[] => (Array.isArray(l.expected_state) ? l.expected_state.filter((s) => s !== null && typeof s === 'object') : []);
+const SLOT_LOST: Record<string, string> = {
+  state_gone: 'a storage slot was not read, and no node has the state of that block any more',
+  not_proven_in_time: 'a storage slot could not be proven in the time that nodes keep the state of a block',
+};
 
 /**
  * How a payment from a kernel account ended, and whether its evidence is there yet, in a sentence or two. null for any other intent, and while it has not ended.
@@ -101,7 +109,7 @@ export function kernelEffectsOpen(tx: IntentReading | null | undefined): { leg_i
  */
 export function describeKernelEnd(tx: IntentReading | null | undefined): string | null {
   if (tx?.execution_mode !== 'kernel' || !intentOutcome(tx).terminal) return null;
-  const legs = (Array.isArray(tx.legs) ? tx.legs : []) as { leg_index?: unknown; outcome?: unknown; evidence_sha256?: unknown }[];
+  const legs = (Array.isArray(tx.legs) ? tx.legs : []) as { leg_index?: unknown; outcome?: unknown; evidence_sha256?: unknown; expected_state?: unknown }[];
   const named = (l: typeof legs): string => `leg${l.length === 1 ? '' : 's'} ${l.map((x) => String(x.leg_index)).join(', ')}`;
   const idle = legs.filter((l) => l.outcome === 'not_executed');
   const end = intentOutcome(tx).outcome === 'failed' ? 'No part of the payment ran.'
@@ -114,7 +122,11 @@ export function describeKernelEnd(tx: IntentReading | null | undefined): string 
     : shown.length === 0 ? 'Its evidence is not there yet.'
       : missing.length === 0 ? 'Its evidence is there.'
         : `Its evidence is there for ${named(shown)}, and not yet for ${named(missing)}.`;
-  const effects = kernelEffectsOpen(tx).map((l) => ` But leg ${l.leg_index} ran, and what was declared of it ${l.state === 'not_there' ? 'is NOT there: an event is missing or a storage slot holds another value' : 'cannot be shown'}.`).join('');
+  const open = kernelEffectsOpen(tx);
+  const why = (reason: string | undefined): string => (reason === undefined ? '' : `: ${Object.hasOwn(SLOT_LOST, reason) ? SLOT_LOST[reason] : `a storage slot will not be read (${reason})`}`);
+  const effects = open.map((l) => ` But leg ${l.leg_index} ran, and what was declared of it ${l.state === 'not_there' ? 'is NOT there: an event is missing or a storage slot holds another value' : `cannot be shown${why(l.reason)}`}.`).join('')
+    + legs.filter((l) => slotsOf(l).some((s) => s.result === 'not_read' && !s.reason) && !open.some((o) => o.leg_index === Number(l.leg_index)))
+      .map((l) => ` What leg ${String(l.leg_index)} left in a storage slot is not proven yet.`).join('');
   return `${end}${effects}${closed} ${evidence}`;
 }
 

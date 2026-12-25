@@ -48,8 +48,12 @@ export async function matchOrder(entry: VerifiedEntry, request: ReceiptRequest |
   let missing: string | null = from || (adi && entry.account) ? null : 'the account that pays for your order is not on record here';
   if (request.kind === 'contract_call') {
     const c = request.contract_call;
-    const same = (x: KernelCall): boolean => x.target === lc(c!.target) && (c!.value_wei === null || c!.value_wei === undefined || String(x.value) === String(c!.value_wei));
-    if (c && !mine.some((l) => l.calls.some(same))) return { differs: `it makes no call to ${c.target} with ${c.value_wei ?? 'any'} wei` };
+    // Any way of writing the same number is the same number; what is none is not compared, and named.
+    const stated = c?.value_wei === null || c?.value_wei === undefined ? null : String(c.value_wei).trim();
+    const value = stated !== null && /^(\d+|0x[0-9a-f]+)$/i.test(stated) ? BigInt(stated) : null;
+    if (stated !== null && value === null) missing ??= `the value of your call (${stated}) is no number`;
+    const same = (x: KernelCall): boolean => x.target === lc(c!.target) && (value === null || BigInt(x.value) === value);
+    if (c && !mine.some((l) => l.calls.some(same))) return { differs: `it makes no call to ${c.target} with ${value ?? 'any'} wei` };
     return { missing: missing ?? (c ? 'the arguments of the call you asked for are not on record here' : 'the call you asked for is not on record here') };
   }
 
