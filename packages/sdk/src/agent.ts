@@ -564,16 +564,15 @@ export class CertenAgent {
       signerKeyPage: opts.signerKeyPage,
       signerPublicKey: this.signer.publicKey,
     });
-    const hash = created.signing_data?.hash_to_sign;
-    if (!hash) return created; // provider-signed, or nothing to sign
+    if (!created.signing_data?.hash_to_sign) return created; // provider-signed, or nothing to sign
     // Rebuilt and matched against the operation asked for before a signature exists; a mismatch throws and nothing is signed.
-    await checkGovernanceSigning(created.signing_data, {
+    const checked = await checkGovernanceSigning(created.signing_data, {
       adiUrl: this.state.adiUrl!,
       operations: [operation as unknown as ExpectedOperation],
       signerPublicKey: this.signer.publicKey,
       signerKeyPage: opts.signerKeyPage,
     });
-    const signature = await this.signer.sign(hash);
+    const signature = await this.signer.sign(checked.hashes.toSign);
     await this.client.governance.submitSignature(created.governance_op_id, { signature, publicKey: this.signer.publicKey });
     return created;
   }

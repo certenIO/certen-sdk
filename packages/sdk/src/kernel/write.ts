@@ -80,9 +80,9 @@ export async function writeKernelIntent(client: CertenClient, a: { intent: Kerne
   if (created.signing_mode === 'provider' || !created.signing_data) {
     return { operationId: created.governance_op_id, ...(created.tx_hash ? { txHash: created.tx_hash } : {}), signedBy: 'provider', findings };
   }
+  // The hash that is signed is the one recomputed here, never a field of the answer.
   const k = await check();
-  const hash = String((created.signing_data as { hash_to_sign?: unknown }).hash_to_sign ?? '');
-  const submitted = await client.governance.submitSignature(created.governance_op_id, { signature: await a.signer.sign(hash), publicKey: a.signer.publicKey });
+  const submitted = await client.governance.submitSignature(created.governance_op_id, { signature: await a.signer.sign(k.summary.hashes.toSign), publicKey: a.signer.publicKey });
   return {
     txHash: (submitted as { tx_hash?: string }).tx_hash ?? k.txHash.slice(2), ...(typeof submitted.status === 'string' ? { status: submitted.status } : {}),
     operationId: created.governance_op_id, signedBy: 'principal', findings, ...(k.memo ? { memo: k.memo } : {}), writeToState: k.writeToState,

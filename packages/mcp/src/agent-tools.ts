@@ -174,7 +174,7 @@ export async function runKernelControlOpen(client: CertenClient, args: Record<st
     const { summary } = await check();
     return {
       ...opened, signing: { ...summary, kind: 'kernel control change', text: [...text, `signing hash ${summary.hashes.toSign}`] },
-      how: 'THIS SERVER DOES NOT SIGN. Sign the raw bytes of signing_data.hash_to_sign where the key lives, then certen_governance_submit_signature.',
+      how: 'THIS SERVER DOES NOT SIGN. Sign the raw bytes of signing.hashes.toSign where the key lives, then certen_governance_submit_signature.',
     };
   } catch (e) {
     // It is open at the gateway now, so both are said: that it is, and that its hash must not be signed.
