@@ -16,6 +16,7 @@
 - **Who approved.** A file can have an `authority` addition (`spec/ZKEV1.md` 9.6 and annex B). Then `approvers` names the keys, the page of each authority with its version and threshold, and the
   delegates, all checked here from the bytes of Accumulate; `summary` has a line for each authority, `trust` says what this rests on. `require: ['authority']` asks for it. An addition
   that shows too little leaves `approvers: 'not_shown'` and the verdict as it is; a wrong one refuses the file.
+- A key page made by `createKeyPage` does not have the delegate that the transaction names beside a key, as Accumulate's executor makes it. The history of such a page was refused before.
 - `isZkev` tells the two kinds of file apart.
 - `verifyMidnightEntry(entry, releaseFile, options)` judges the write-back entry of a Midnight payment (`certen-exec-result/1`, module `mn`) offline, with
   the verdicts and refusal names of the Go reference (midnight-attestor `pkg/zkevmn`): the authorization from both proofs and header bundles, the
