@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { encodeCall } from '@certen.io/proof-verify';
+import { encodeCall, reconstructSigning } from '@certen.io/proof-verify';
 import { CertenClient, checkIntentSigning, kernelChainsFromIntent } from '../src/index.js';
 import { KEY_PAGE } from './helpers/honest-gateway.js';
 import { ADI, honestKernel, KERNEL, type Params } from './helpers/honest-kernel.js';
@@ -99,6 +99,20 @@ describe('a kernel payment', () => {
   it('is not signed when the items shown are not the ones in the transaction', async () => {
     const honest = (await answer({ intent: { legs: [{ chain: 'base-sepolia', toAddress: TO, amount: '0.001' }] } })).body.signing_data.kernel.items;
     await refused((c, sign) => c.execute.send({ ...SEND, sign }), /entry|data/, (p) => { p.legs[0]!.calls![0]!.target = EVIL; }, (b) => { b.signing_data.kernel.items = honest; });
+  });
+
+  it('is not signed with a header of 64 bytes, which no light client can prove; with the memo that the gateway adds there it is', async () => {
+    const account = `${ADI}/kernels`;
+    expect(account).toHaveLength(29);
+    await refused((c, sign) => c.execute.send({ ...SEND, sign }), /exactly 64 bytes, and no light client can prove.*Nothing was signed.*gateway needs an update/, (p) => { p.principalOrControlUrl = account; });
+    const intent = { adiUrl: ADI, account, legs: [{ chain: 'base-sepolia', toAddress: TO, amount: '0.001' }] };
+    const sd = (await honestKernel({ intent }, { publicKey: PUBKEY, change: (p) => { p.principalOrControlUrl = account; } })).body.signing_data;
+    const header = { ...sd.transaction.header, memo: 'CERTEN_KERNEL_V1' };
+    const r = reconstructSigning({ ...sd.transaction, header }, sd.signature_metadata);
+    const fixed = { ...sd, transaction: { ...sd.transaction, header }, transaction_hash: r.transactionHash, hash_to_sign: r.hashToSign };
+    const context = { adiUrl: ADI, intent, execution: 'kernel' as const, signerPublicKey: PUBKEY, signerKeyPage: KEY_PAGE };
+    expect((await checkIntentSigning(fixed, context)).kind).toBe('kernel payment');
+    await expect(checkIntentSigning(sd, context)).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH' });
   });
 
   it('is not signed twice: the same key again finds it submitted, and it is still checked', async () => {

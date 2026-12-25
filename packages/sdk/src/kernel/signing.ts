@@ -4,7 +4,7 @@
  * The gateway builds the entry, so the entry is read back here from its bytes and compared, call by call, with what the request asks for.
  * Nothing the gateway says about the entry is used. `checkKernelSigningData` then ties the entry to the transaction hash.
  */
-import { KERNEL_ERROR_CODES, KERNEL_KIND_EXECUTE, encodeKernelHeader, isZero32, kernelFail, kernelTxHash, type Hex } from './wire.js';
+import { KERNEL_ERROR_CODES, KERNEL_KIND_EXECUTE, KERNEL_MEMO, encodeKernelHeader, isZero32, kernelFail, kernelTxHash, type Hex } from './wire.js';
 import { KERNEL_DEFAULT_CHECK_RETURN, KERNEL_DEFAULT_MIN_GAS, decodeKernelIntent, type KernelIntent } from './build.js';
 
 import type { KernelMidnightPayment } from './midnight.js';
@@ -17,7 +17,9 @@ const lc = (v: unknown): string => String(v ?? '').toLowerCase();
 
 /**
  * Check the gateway's signing data for a kernel intent beyond the generic data-write check: the header names only fields 1 to 4, the body
- * is a non-scratch WriteData, and the transaction hash recomputed from those bytes equals `expectedTxHash`.
+ * is a non-scratch WriteData, the transaction hash recomputed from those bytes equals `expectedTxHash`, and the header is not exactly 64 bytes.
+ * Accumulate would run a transaction with such a header, and no light client proves one (STATEMENTS I-2, B-3.9): the payment could be signed and
+ * would never run. Principal and initiator alone are that long for every account URL of 29 characters. The gateway then adds the memo of kernel intents.
  */
 export function checkKernelSigningData(signingData: unknown, intent: KernelIntent, expectedTxHash: string): { memo?: string; writeToState: boolean; txHash: Hex } {
   const sd = isRec(signingData) ? signingData : {};
@@ -41,6 +43,9 @@ export function checkKernelSigningData(signingData: unknown, intent: KernelInten
   const txHash = kernelTxHash(headerBytes, intent.entryHash, writeToState);
   if (txHash.slice(2) !== String(expectedTxHash).toLowerCase().replace(/^0x/, '')) {
     kernelFail(KERNEL_ERROR_CODES.signing, 'the transaction does not hash, from a kernel header and the entry built here, to the hash returned: it carries something a kernel intent does not');
+  }
+  if (headerBytes.length === 64) {
+    kernelFail(KERNEL_ERROR_CODES.header, `refusing to sign: the header of the transaction has exactly 64 bytes, and no light client can prove a transaction with such a header, so it would never run. Nothing was signed. The gateway needs an update: a newer one adds the memo ${KERNEL_MEMO} here.`, { rule: 'I-2', field: 'transaction.header', bytes: 64 });
   }
   return { ...(memo ? { memo } : {}), writeToState, txHash };
 }

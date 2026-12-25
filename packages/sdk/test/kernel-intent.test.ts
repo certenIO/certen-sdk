@@ -321,6 +321,21 @@ describe('writeKernelIntent', () => {
       expect(gw.seen.filter((e) => e.path.endsWith('/signature'))).toHaveLength(0);
     } finally { gw.close(); }
   });
+  it.each(['a payment', 'a change of verifiers'])('%s from an account of 29 characters: signed with the memo, refused without it', async (what) => {
+    const url = 'acc://harbor.acme/kernel-main';
+    expect(url).toHaveLength(29);
+    const intent = what === 'a payment' ? await pay({ principalOrControlUrl: url })
+      : await buildKernelIntent({ principalOrControlUrl: url, evm: fakeEvm().evm, now: NOW, legs: [{ chainId: SEPOLIA, kernel: K1, ops: [{ kind: 'add', addr: VERIFIER_A, codeHash: VERIFIER_A_CODE }], salt: '0x' + '01'.repeat(32) }] });
+    for (const memo of [KERNEL_MEMO, undefined]) {
+      const gw = await gateway((e) => (e.path === '/v1/governance' ? writeAnswer(e, memo ? { memo } : {}) : { body: { status: 'completed' } }));
+      try {
+        const done = writeKernelIntent(clientFor(gw.url), { intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: ed25519Signer(), review: { now: NOW, release } });
+        if (memo) expect(await done).toMatchObject({ memo, signedBy: 'principal' });
+        else await expect(done).rejects.toMatchObject({ code: 'KERNEL_HEADER_FORBIDDEN', message: expect.stringMatching(/exactly 64 bytes.*Nothing was signed/) });
+        expect(gw.seen.filter((e) => e.path.endsWith('/signature'))).toHaveLength(memo ? 1 : 0);
+      } finally { gw.close(); }
+    }
+  });
   it('a refusing review sends nothing', async () => {
     const intent = await pay();
     const gw = await gateway(() => ({ status: 500 }));

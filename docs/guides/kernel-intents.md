@@ -39,6 +39,7 @@ The builder:
 - defaults each call to `minGas` 50,000 and `checkReturn` true (a call to the kernel itself, `approveHash`/`revokeHash`, gets 0 and
   false, which the kernel requires);
 - refuses any header field but the memo and metadata: no `Expire`, `HoldUntil`, extra authorities, hash lock or field above 8 (D-2);
+- signs no transaction whose header has exactly 64 bytes, which no light client can prove; the gateway adds the memo to it, so that it is longer;
 - leaves `WriteToState` off unless asked (half the fee);
 - checks the account URL against the kernel grammar (K-1.1, `CertenKernel._checkUrl`).
 
