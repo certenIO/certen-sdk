@@ -33,6 +33,7 @@ Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
   (`NOT_READY`). A call from an abstract account is what it was.
 - `certen proof verify`, `share` and `open` take a payment from a kernel account: by intent id, transaction hash or share link. `--rpc` may be repeated, one for
   each chain; `--trusted-block` and `--midnight-release` name what you trust. `verify` shows the finality level that it proved itself for each EVM leg. `open --out` writes its files into a new folder.
+- `certen proof verify <file> --expect-slot <account:slot:value>` checks a storage slot after the block in which the payment ran, from the file alone; exit 5 when it holds another value or the file does not show it.
 - `certen proof verify <file>` and `@<file>` take the evidence file of a payment from a kernel account, as the web app, a share link or the gateway gives it: offline, without
   a key, with the verdict, the words and the exit codes of `certen-verify`. `--payment` refuses a file about another transaction; `--require`, `--segment` and `--release-list` are
   those of `certen-verify`. A bundle file can be named without `@` too, and is judged as before. A file that is neither is now refused (`EVIDENCE_FILE_UNKNOWN`, exit 1);

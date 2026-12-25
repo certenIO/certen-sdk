@@ -40,6 +40,8 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
   transaction (`steps[].pending`) and the key books whose holders sign elsewhere (`waitsFor`). Of a transaction that waits, the vote of a key counts only for the version of the page it was given to,
   and the word of a delegate not beside votes for an older one. One whose header has anything but its principal and initiator is never signed: `KERNEL_WAITING_DIFFERS`. `sponsorKeysFrom` says who named the sponsor's keys.
   New refusals: `SIGNING_DECLINED`, `KERNEL_PLAN_CHANGED`.
+- Storage slots: `contractCall.expectedState` names slots with the value that a kernel payment must leave in them, `legs[].expected_state` says what became of each (`StatedSlot`), and the webhook
+  `transaction.effect_not_shown` lists those with another value. `verifyEvidenceFile(file, { expectedState })` checks them from the evidence file alone: `met`, `not_met` with `found`, or `not_shown` with the reason.
 - What the gateway says of the approvers is typed: `StatedApprovers` (`checked`, `stated`, `not_shown`) at `evm_legs[].approvers` of `TransactionEvidence`, and the webhook `transaction.approvers_shown`.
   `verifyPaymentEvidence` has a note when the evidence does not show the names that the gateway calls checked.
 - `verifyPaymentEvidence` and `paymentVerdictOfFile` give `legs[].approvers`: who approved a verified leg (keys, pages, delegates), or null when the evidence does not show it. A leg read through a

@@ -7,7 +7,7 @@ import json, sys
 
 S = sys.argv[1]
 R='''format|2.1, 2.2|not canonical JSON of the schema, a number wider than its field, or nodes, additions or segments out of order or twice
-addition_core|9|the addition names another core, is a state for a leg that ran, or shows the approvers of a leg that is not proven
+addition_core|9|the addition names another core, is a state for a leg that ran, names storage slots of a leg that did not run, or shows the approvers of a leg that is not proven
 control_receipt|9.3|the receipt of a CONTROL shows another block, epoch or changes than the core and the state give, is no CONTROL of this kernel, is there twice, or nobody asks for it and a state is there
 addition_unknown|9|a kind of addition this version does not know
 release_unknown|5|the id is not in the list, or the hash is not that release's
@@ -124,6 +124,7 @@ finality_level|8|below the level the caller asked for
 authority|8|the caller asked who approved, and the file does not show it
 finality_not_judged|9.1|the only thing that speaks for a needed block is a finality proof that this verifier cannot judge
 not_proven|8|the caller asked for a proven intent, and nothing proves that Accumulate executed it
+slot_nodes_missing|9.8|a part of the proof of a storage slot is missing. This does not lower the verdict: nothing is then said of that slot
 authority_chains_unknown|9.6, B.1|an account has other chains than those known here, or an empty one. This and the names below do not lower the verdict: they only leave the approvers out
 authority_state_unproven|9.6, B.4|nobody examined what the state of this Accumulate network can hold
 authority_bytes_missing|9.6, B.2|a page, or the bytes of a signature or an index entry that is needed, is not in the file
@@ -177,10 +178,11 @@ sch={"$schema":"https://json-schema.org/draft/2020-12/schema","title":"zkev/1 co
  "control":o(event=ref("inclusion"),format=c("zkev-add/1"),kind=c("control")),
  "hop":o(**{"format":c("zkev-add/1"),"from":W,"kind":c("hop"),"steps":ar(ref("step")),"to":W}),
  "records":o(block=HX,core=H32,format=c("zkev-add/1"),kind=c("records"),nodes=ar(HX)),
+ "slots":o(accounts=ar(o(address=AD,slots=ar(H32))),core=H32,format=c("zkev-add/1"),kind=c("slots"),nodes=ar(HX)),
  "authorityNode":{"oneOf":[o(hash=H32,height=it(0,2**31)),o(data=HX),o(body=HX,header=HX,signature=nul(HX))]},
  "authority":o(accounts=ar(o(chains=ar(o(name=T,nodes=ar(ref("authorityNode")))),e1=H32,e3=H32,path=ar(o(hash=H32,right={"type":"boolean"})),root=it(0,2**31),state=HX)),
   core=H32,format=c("zkev-add/1"),header=o(appHash=H32,aunts=ar(H32),height=W,steps=ar(ref("step"))),kind=c("authority"),roots=ar(o(account=it(0,2**31),chain=T,hash=H32))),
- "file":o(format=c("zkev-file/1"),core=ref("core"),additions=ar({"oneOf":[ref(x) for x in ("authority","control","finality","hop","records","state")]}),segments=ar(HX))}}
+ "file":o(format=c("zkev-file/1"),core=ref("core"),additions=ar({"oneOf":[ref(x) for x in ("authority","control","finality","hop","records","slots","state")]}),segments=ar(HX))}}
 open(S+'zkev1.schema.json','w',newline='\n').write(json.dumps(sch,indent=1)+'\n')
 row=o(**{**{k:AD for k in("adapter","anchor","lightClient","verifierA","verifierB")},**{k:H32 for k in("adapterCodeHash","anchorCodeHash","lightClientCodeHash","verifierACodeHash","verifierBCodeHash","chainIdHash","intentProgramA","intentProgramB","stepProgramA","stepProgramB")},
  "aggProgramA":nul(H32),"aggProgramB":nul(H32),"chainId":N,"partition":T,"minHeaderHeight":W,"requiredFlags":it(0,29),"allowedExecutorVersions":ar(it(1,255),minItems=1),

@@ -359,7 +359,8 @@ execution receipt is compared with a block header you fetched; a node that has n
 valid proof: compare the operation with your own record of what was agreed.
 
 The evidence file of a payment from a kernel account, as the web app, a share link or the gateway gives it, is checked offline and gets the verdict, the words and the
-exit code of `certen-verify`: `0` verified, `1` refused, `2` not established, `3` no answer, `4` outcome verified but not that the intent was signed. Name the payment you
+exit code of `certen-verify`: `0` verified, `1` refused, `2` not established, `3` no answer, `4` outcome verified but not that the intent was signed,
+`5` outcome verified but a slot of `--expect-slot <account:slot:value>` holds another value, or the file does not show it. Name the payment you
 ask about with `--payment <Accumulate transaction hash>`, and the blocks you vouch for with `--trusted-block <chain:hash>` or a node of yours with `--rpc`. `@<file>` works
 too, and is how a proof bundle was always given; its verdicts and codes have not changed.
 

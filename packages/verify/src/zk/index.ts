@@ -10,14 +10,21 @@ import { canonical } from './json.js';
 import { checkReleaseList } from './release.js';
 import { RELEASE_LIST_TEXT } from './release-list.js';
 import { verifyZkev, type Options, type Verdict } from './run.js';
+import { slotLines } from './slots.js';
 
 export type { Approvers, Signer } from './authority/index.js';
+export { slotLines, slotsMet, slotsNotShown, type ExpectedSlot, type SlotAnswer } from './slots.js';
 
 export interface ZkevOptions {
   /** Blocks that you vouch for, with hashes from a source of your own. A block that the file proves final needs none. */
   trustedBlocks?: Options['trustedBlocks'];
   /** What has to hold for `verified`, beyond the outcome. Ask for `proven` before you pay, ship or book on the strength of an intent. */
   require?: Options['require'];
+  /**
+   * Storage slots, each with the value that it has to hold after the block in which the leg ran, by your own record: the file never says what was expected. The
+   * answer stands in `expectedState` and does not change the verdict: read it, or use `slotsMet`.
+   */
+  expectedState?: Options['expectedState'];
   /** Segment files beside the evidence. */
   segments?: readonly Uint8Array[];
   /** Another release list than the one in this verifier. Throws a RangeError if it is none. */
@@ -67,7 +74,7 @@ const APPROVED = 'Approved by ';
 export const withoutApproval = (summary: readonly string[]): string[] => summary.filter((x) => !x.startsWith(APPROVED));
 
 export function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseList']): string[] {
-  if (v.verdict === 'refused') return [`Refused: ${v.reason}. ${v.detail}`];
+  if (v.verdict === 'refused') return [`Refused: ${v.reason}. ${v.detail}`, ...slotLines(v.expectedState)];
   const notShown: Record<string, string> = {
     authority_not_given: 'who approved. The file carries no signature of a key holder.',
     authority_unverifiable: `who approved. The file has a part for that, and it is not enough: ${v.checks.find((c) => c.id === 'authority')?.detail ?? 'the headers of the evidence are not all there'}.`,
@@ -76,6 +83,7 @@ export function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseLis
     finality_not_judged: 'Whether a finality proof in the file holds: this verifier has no module, no rule or no pins for it. It was not counted.',
     leg_time_unproven: 'The time at which Accumulate took the leg. It is only stated.',
     release_list_older_than_block: `Whether a newer release list refuses this. The one used here was read at ${list.readAt}, before the deciding block.`,
+    slot_writer: 'Which transaction wrote these storage slots. A value is that after the whole deciding block, and another transaction of the block may have written it. It is as final as that block, and may have changed since.',
     verifier_not_in_release: 'Who let this leg pass, or could have. A verifier of the account is not in the release list.',
   };
   const trust: Record<string, string> = {
@@ -94,6 +102,7 @@ export function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseLis
   return [
     ...said,
     ...(v.verdict !== 'verified' || v.approvers === 'not_shown' ? [] : approvedBy(v.approvers)),
+    ...slotLines(v.expectedState, v.outcome?.block.number),
     ...v.notShown.map((x) => `Not shown: ${notShown[x]}`),
     ...v.trust.map((x) => `Trusted: ${trust[x]}`),
     ...v.finality.map((x) => `Trusted: for block ${v.blocks.find((b) => b.hash === x.block)!.number} being final (level ${x.level}): ${x.restsOn}.`),
@@ -104,8 +113,8 @@ export function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseLis
 export async function verifyZkevFile(raw: Uint8Array, options: ZkevOptions = {}): Promise<ZkevAnswer> {
   const own = options.releaseList === undefined;
   const list = checkReleaseList(own ? JSON.parse(RELEASE_LIST_TEXT) : options.releaseList);
-  const { trustedBlocks, require, segments = [] } = options;
-  const v = verifyZkev(raw, list, { trustedBlocks, require, segments: new Map(segments.map((b) => [sha256(b), b])), finality: await builtInFinality() });
+  const { trustedBlocks, require, expectedState, segments = [] } = options;
+  const v = verifyZkev(raw, list, { trustedBlocks, require, expectedState, segments: new Map(segments.map((b) => [sha256(b), b])), finality: await builtInFinality() });
   const releaseList = { readAt: list.readAt, sha256: sha256(canonical(list)) };
   return {
     ...v, release: v.release && { ...v.release, source: own ? 'embedded' : 'caller' }, releaseList, verifyingKeys: KEYS, summary: summaryOf(v, own, releaseList),

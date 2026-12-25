@@ -10,6 +10,7 @@ import { checkAccumulateReceipt, checkLeg, checkProof, claimedRow, type LegFacts
 import { need, Refusal } from './refusal.js';
 import { inForce, type ReleaseList } from './release.js';
 import { Session, type Check } from './session.js';
+import { answerSlots, checkSlots, expectedSlots, shapeOfSlots, type ExpectedSlot, type ShownSlots, type SlotAnswer } from './slots.js';
 import type { Prove } from './statement/steps.js';
 import { allOurs, born, checkEnds, checkReason, checkTimes, isIn, replay, type Dead, type Member, type Reason } from './outcome/history.js';
 import { checkAfter, checkAnchored, checkControls, checkCreated, checkHistory, checkRecords, checkUnused, kernelCode, openView, shownMembers, type View } from './outcome/view.js';
@@ -22,6 +23,8 @@ export interface Options {
   trustedBlocks?: readonly { chainId: string; hash: Hex }[] | undefined;
   require?: readonly ('proven' | 'authority' | 'finality:2' | 'finality:3')[] | undefined;
   finality?: Finality | null;
+  /** Storage slots, each with the value that the caller expects after the deciding block. The answer is in `expectedState` and changes no verdict. */
+  expectedState?: readonly ExpectedSlot[] | undefined;
   /** Segment files beside the evidence, by name. */
   segments?: ReadonlyMap<Hex, Uint8Array>;
   /** The check of both proofs. For tests only. */
@@ -46,12 +49,14 @@ export interface Verdict {
   finality: { block: Hex; level: 2 | 3; restsOn: string }[];
   /** who approved: the pages of each authority and the keys on them. Counts only with `verified` */
   approvers: Approvers | 'not_shown';
+  /** one for each slot that the caller asked for, in his order. Says a value with `verified` only */
+  expectedState: SlotAnswer[];
   checks: Check[];
   trust: string[];
   notShown: string[];
 }
 
-interface Files { authority: AdditionOf<'authority'>[]; control: AdditionOf<'control'>[]; finality: AdditionOf<'finality'>[]; hop: AdditionOf<'hop'>[]; records: AdditionOf<'records'>[]; state: AdditionOf<'state'>[] }
+interface Files { authority: AdditionOf<'authority'>[]; control: AdditionOf<'control'>[]; finality: AdditionOf<'finality'>[]; hop: AdditionOf<'hop'>[]; records: AdditionOf<'records'>[]; slots: AdditionOf<'slots'>[]; state: AdditionOf<'state'>[] }
 
 /** 2: a bare core, or a container with its additions and segments in their order. */
 function open(raw: Uint8Array, S: Session, sawCore: (bytes: Uint8Array) => void): { core: Core; files: Files; segments: Map<Hex, Uint8Array> } {
@@ -78,7 +83,7 @@ function open(raw: Uint8Array, S: Session, sawCore: (bytes: Uint8Array) => void)
   sawCore(bytes);
   const name = sha256(bytes);
   S.ok('format', `${bytes.length} bytes`);
-  const files: Files = { authority: [], control: [], finality: [], hop: [], records: [], state: [] };
+  const files: Files = { authority: [], control: [], finality: [], hop: [], records: [], slots: [], state: [] };
   let last: string | null = null;
   for (const a of adds) {
     const kind = (a as { kind?: unknown } | null)?.kind;
@@ -88,9 +93,11 @@ function open(raw: Uint8Array, S: Session, sawCore: (bytes: Uint8Array) => void)
     const x = a as Addition;
     if (x.kind === 'authority') sizedAuthority(x);
     else sized(a);
+    if (x.kind === 'slots') shapeOfSlots(x);
     need(!('core' in x) || x.core === name, 'addition_core');
     need(x.kind !== 'state' || core.outcome.status === 'not_executed', 'addition_core', 'a state for a leg that ran');
     need(x.kind !== 'authority' || core.authorization.status === 'proven_on_chain', 'addition_core', 'approvers of a leg that is not proven');
+    need(x.kind !== 'slots' || core.outcome.status === 'executed', 'addition_core', 'slots of a leg that did not run');
     const place = orderKey(x);
     need(last === null || place > last || (x.kind === 'authority' && place === last), 'format', 'the additions are not in order, or one is there twice');
     last = place;
@@ -103,7 +110,7 @@ function orderKey(a: Addition): string {
   const n = (x: number | string): string => String(x).padStart(20, '0');
   const place = a.kind === 'control' ? [a.event.header, n(a.event.index), n(a.event.logIndex)]
     : a.kind === 'finality' ? [a.block, n(a.level)]
-      : a.kind === 'hop' ? [n(a.from), n(a.to)] : a.kind === 'authority' ? [] : [a.block];
+      : a.kind === 'hop' ? [n(a.from), n(a.to)] : a.kind === 'authority' || a.kind === 'slots' ? [] : [a.block];
   return [a.kind, ...place].join(' ');
 }
 
@@ -201,6 +208,8 @@ const ONLY_WEAKER = ['block_authentication', 'finality_not_judged', 'finality_le
 export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}): Verdict {
   const S = new Session();
   const prove = o.prove ?? verifyBothStacks;
+  const asked = expectedSlots(o.expectedState ?? []);
+  let shown: ShownSlots = new Map();
   let evidence: Uint8Array | null = null;
   /** what the file shows, once nothing in it is wrong */
   let facts: Pick<Verdict, 'actionKey' | 'approvers' | 'blocks' | 'effects' | 'finality'> & { outcome: NonNullable<Verdict['outcome']> } | null = null;
@@ -258,6 +267,7 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
     const approvers = checkAuthority(files.authority, row === null || proof === null || proof.heads === null ? null : {
       row, source: f.intent.principal, txHash: f.intent.hash, transaction: unhex(core.intent.transaction), height: BigInt(proof.pv[3]!), entry: BigInt(proof.pv[10]!), heads: proof.reached,
     }, S, prove);
+    shown = checkSlots(files.slots, D, S);
     const blocks = checkBlocks(finals, ref.chainId, o, S);
     if (blocks.some((b) => b.basis === 'caller')) S.trust.add('block_from_caller');
     const level = Math.min(...blocks.map((b) => b.level));
@@ -289,11 +299,13 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
   /** the weakest of what speaks for the blocks */
   const basis: Basis = told === null ? 'none' : (['none', 'caller', 'finality'] as const).find((b) => told.blocks.some((x) => x.basis === b))!;
   const bytes = evidence as Uint8Array | null;
+  const expectedState = answerSlots(asked, verdict === 'verified' ? shown : null);
+  if (expectedState.some((x) => x.result !== 'not_shown')) S.notShown.add('slot_writer');
   return {
     verdict, reason, detail, evidenceHash: bytes && sha256(bytes), evidenceSize: bytes && String(bytes.length), release: S.release,
     intentProven: basis === 'none' ? null : told!.outcome.authorization === 'proven_on_chain',
     actionKey: told && told.actionKey, outcome: told && told.outcome, effects: told && told.effects,
     block: { basis, level: told === null ? 1 : Math.min(...told.blocks.map((b) => b.level)) }, blocks: facts === null ? [] : facts.blocks, finality: facts === null ? [] : facts.finality,
-    approvers: told === null ? 'not_shown' : told.approvers, checks: S.checks, trust: [...S.trust].sort(), notShown: [...S.notShown].sort(),
+    approvers: told === null ? 'not_shown' : told.approvers, expectedState, checks: S.checks, trust: [...S.trust].sort(), notShown: [...S.notShown].sort(),
   };
 }

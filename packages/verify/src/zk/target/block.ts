@@ -9,7 +9,7 @@ import type { Head, Records } from '../statement/steps.js';
 import { items, MissingNode, Nodes, rlp, rlpList, str, uint, type Rlp } from './trie.js';
 
 /** Runs f, and gives bytes of a wrong form this name. */
-function named<T>(reason: string, where: string, f: () => T): T {
+export function named<T>(reason: string, where: string, f: () => T): T {
   try {
     return f();
   } catch (e) {

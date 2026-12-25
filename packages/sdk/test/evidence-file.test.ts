@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import type { StatedSlot } from '../src/types.js';
 import { paymentVerdictOfFile, readEvidenceFileKind, verifyEvidenceFile, verifyZkevFile, withStanding } from '../src/verify.js';
 
 /** The evidence file of a kernel payment, as the web app, a share link and the gateway give it. Real evidence: payment 7c69d584 on Base Sepolia. */
@@ -125,6 +127,21 @@ describe('the evidence file of a kernel payment', () => {
     expect((await verifyEvidenceFile(raw, { trustedBlocks, payment: 'ab'.repeat(32) })).approvers).toBe('not_shown');
   });
 
+  it('says of each storage slot that you name what it held after the block, by the file alone, and nothing of a file that does not count', async () => {
+    const made = gunzipSync(readFileSync(new URL('worker/executed-cfdc0555-slots.json.gz', fx)));
+    const file = JSON.parse(made.toString());
+    const { address, slots } = file.additions[0].accounts[1];
+    const one = `0x${'1'.padStart(64, '0')}`;
+    const blocks = (await verifyEvidenceFile(made)).blocks.map((b) => ({ chainId: '84532', hash: b.hash as `0x${string}` }));
+    const expectedState = [{ account: address, slot: slots[1], value: one }, { account: address, slot: slots[0], value: one }];
+    const v = await verifyEvidenceFile(made, { trustedBlocks: blocks, expectedState });
+    expect([v.verdict, v.expectedState]).toEqual(['verified', [{ ...expectedState[0], result: 'met' }, { ...expectedState[1], result: 'not_met', found: `0x${'0'.repeat(64)}` }]]);
+    const other = await verifyEvidenceFile(made, { trustedBlocks: blocks, expectedState, payment: TX });
+    expect([other.reason, other.expectedState.map((x) => [x.result, x.why, x.found])]).toEqual(['other_payment', [['not_shown', 'not_verified', undefined], ['not_shown', 'not_verified', undefined]]]);
+    expect(other.summary.filter((x) => /as you expect/i.test(x))).toEqual([]);
+    const states: StatedSlot[] = [{ ...expectedState[0]!, result: 'not_read' }, { ...expectedState[1]!, result: 'not_met', found: one }];
+    expect(states.length).toBe(2);
+  });
   it('is the verdict of the whole payment when its transaction has one leg', async () => {
     const one = JSON.parse(readFileSync(new URL('zk/core-vectors.json', fx), 'utf8')).find((x: any) => x.name === 'executed-27a6f15d');
     const v = await verifyEvidenceFile(readFileSync(new URL('zk/bases/executed-27a6f15d.json', fx)), { trustedBlocks: one.trustedBlocks, releaseList: JSON.parse(readFileSync(new URL('zk/release-lists/test-only-two-releases.json', fx), 'utf8')) });
