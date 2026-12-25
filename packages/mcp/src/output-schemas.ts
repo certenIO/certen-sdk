@@ -318,6 +318,8 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
         },
       },
       governance_op_id: str, status: str, tx_hash: str,
+      // What the change voids, in words; only beside `signing`.
+      voids: { type: 'array', items: str },
       signing_data: { type: 'object', additionalProperties: true },
       signing: { type: 'object', additionalProperties: true },
       signing_check: { type: 'object', properties: { ok: { type: 'boolean', enum: [false] }, code: str, message: str }, required: ['ok', 'code', 'message'], additionalProperties: false },

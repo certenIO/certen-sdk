@@ -1717,6 +1717,7 @@ const WRITE_TOOLS: ToolDef[] = [
       + 'Two calls, with a PERSON between them. The first sends and signs nothing: it reviews the change against the release list and answers `to_confirm` with `text`, the change in plain words. '
       + 'Show it word for word to the person who controls the account. Only after THEIR yes, call again with `acceptedText` set to `text_hash`; do not say yes for them. Then the entry is prepared, '
       + 'and `signing` is there if the signing data is exactly this change; with `signing_check` instead, DO NOT SIGN. '
+      + '`voids` says what the change takes away: payments of the account that have not run, and digests it approved. Show it to the person before the signature is made. '
       + 'THIS SERVER DOES NOT SIGN AND HOLDS NO KEY: sign `signing_data.hash_to_sign` where the key lives, then certen_governance_submit_signature. '
       + 'A verifier that is not on `release` is refused (KERNEL_REVIEW_REFUSED); there is no default list, and an agent must not make one up.',
     inputSchema: {

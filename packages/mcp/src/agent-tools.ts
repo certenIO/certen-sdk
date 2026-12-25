@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
-  CertenError, CertenSigningDataError, DEFAULT_ACCUMULATE_RPC, DEFAULT_BASE_URL, chainInfo, describeKernelControl, evmAddressProblem, kernelIntentFromJson, kernelReviewRefuses, kernelSetupSteps, nativeSymbolFor,
+  CertenError, CertenSigningDataError, DEFAULT_ACCUMULATE_RPC, DEFAULT_BASE_URL, chainInfo, describeControlVoids, describeKernelControl, evmAddressProblem, kernelIntentFromJson, kernelReviewRefuses, kernelSetupSteps, nativeSymbolFor,
   openKernelIntent, readKernelAccountAuthorities, reviewKernelIntent, wholeUnitAmountProblem,
 } from '@certen.io/sdk';
 import type { CertenClient, KernelReleaseList, KernelReviewContext, Readiness, Receipt, ReceiptRequest } from '@certen.io/sdk';
@@ -172,9 +172,10 @@ export async function runKernelControlOpen(client: CertenClient, args: Record<st
   if (!created.signing_data) return { ...opened, how: 'The gateway holds the key and has signed it. If the account needs more signatures, they are given with certen_sign_create.' };
   try {
     const { summary } = await check();
+    const voids = describeControlVoids(intent, created.signing_data.control_voids);
     return {
-      ...opened, signing: { ...summary, kind: 'kernel control change', text: [...text, `signing hash ${summary.hashes.toSign}`] },
-      how: 'THIS SERVER DOES NOT SIGN. Sign the raw bytes of signing.hashes.toSign where the key lives, then certen_governance_submit_signature.',
+      ...opened, voids: voids.lines, signing: { ...summary, kind: 'kernel control change', text: [...text, ...voids.lines, `signing hash ${summary.hashes.toSign}`] },
+      how: 'Show `voids` to the person before the signature: what this change takes away. THIS SERVER DOES NOT SIGN. Sign the raw bytes of signing.hashes.toSign where the key lives, then certen_governance_submit_signature.',
     };
   } catch (e) {
     // It is open at the gateway now, so both are said: that it is, and that its hash must not be signed.

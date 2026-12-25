@@ -17,7 +17,7 @@ const evm = { getCode: async () => '0x6080', call: async () => `0x${'07'.repeat(
 const build = async (over: object = {}) => kernelIntentToJson(await buildKernelIntent({ principalOrControlUrl: CONTROL, evm, legs: [{ chainId: 84532, kernel: KERNEL, ops: [{ kind: 'add', addr: VERIFIER, codeHash: CODE }], salt: `0x${'01'.repeat(32)}` }], ...over } as any));
 const fits = new Ajv2020({ strict: false, allErrors: true }).compile(outputSchemaFor('certen_kernel_control_open')!);
 
-async function run(calls: (Record<string, unknown> | ((before: any) => Record<string, unknown>))[], o: { authorities?: object[]; entries?: (e: string[]) => string[]; provider?: boolean } = {}) {
+async function run(calls: (Record<string, unknown> | ((before: any) => Record<string, unknown>))[], o: { authorities?: object[]; entries?: (e: string[]) => string[]; provider?: boolean; voids?: object } = {}) {
   const asked: string[] = [];
   const srv = http.createServer(async (req, res) => {
     let raw = '';
@@ -29,7 +29,8 @@ async function run(calls: (Record<string, unknown> | ((before: any) => Record<st
     if (o.provider) return send(201, { governance_op_id: 'g1', status: 'pending_signatures', signing_mode: 'provider', tx_hash: 'cd'.repeat(32) });
     const op = q.operations[0];
     const made = honestGovernance({ ...op, entries: o.entries ? o.entries(op.entries) : op.entries }, ADI, { publicKey: q.signer_public_key, keyPage: q.signer_key_page });
-    return send(201, made.body);
+    const body = made.body as { signing_data: object };
+    return send(201, { ...body, signing_data: { ...body.signing_data, ...(o.voids ? { control_voids: o.voids } : {}) } });
   });
   await new Promise<void>((r) => { srv.listen(0, '127.0.0.1', r); });
   try {
@@ -61,6 +62,17 @@ describe('certen_kernel_control_open', () => {
     expect(next.asked).toEqual(['POST /v1/governance']);
     expect(next.out[1]).toMatchObject({ state: 'opened', signing: { kind: 'kernel control change', text: expect.arrayContaining([...first.text]) }, signing_data: { hash_to_sign: expect.stringMatching(/^[0-9a-f]{64}$/) } });
     expect(next.out[1].signing_check).toBeUndefined();
+  });
+  it('says what the change voids beside the signing data', async () => {
+    const intent = await build();
+    const voids = { as_of: 'x', chain_id: 84532, kernel: KERNEL, payments: [{ tx_hash: '0a'.repeat(32) }], message: 'm' };
+    for (const [o, words] of [[{ voids }, `  ${'0a'.repeat(32)}`], [{}, 'CERTEN did not say which payments of this account have not run.']] as const) {
+      const { out } = await run([{ intent, release }, (b) => ({ intent, release, acceptedText: b.text_hash })], o);
+      expect(out[0].voids).toBeUndefined();
+      expect(out[1].voids).toContain(words);
+      expect(out[1].signing.text).toEqual(expect.arrayContaining(out[1].voids));
+      expect(out[1].how).toContain('Show `voids`');
+    }
   });
   it('a yes to another change opens nothing, also where the gateway would sign by itself', async () => {
     const other = await build({ legs: [{ chainId: 84532, kernel: KERNEL, ops: [{ kind: 'remove', addr: VERIFIER }], salt: `0x${'01'.repeat(32)}` }] });
