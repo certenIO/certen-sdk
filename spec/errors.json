@@ -1102,7 +1102,7 @@
       "retryable": false,
       "audience": "platform",
       "meaning": "A signed write was sent several times and Accumulate never showed it.",
-      "action": "Sign it again."
+      "action": "Sign the same request again, by its id: its transaction stays the same, so it cannot run twice. Do not create a new request; that would be a second one."
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
   "source": "api-gateway src/utils/error-codes.ts, ERROR_CODES",
-  "gateway_commit": "8f85057",
+  "gateway_commit": "0dcf923",
   "sha256": "2247f2d8c92cfbcebacd42e3f36b4ed0361050e57e8e6fdfcb12887fb85aa5ab",
   "codes": {
     "ACCOUNT_BUSY": {
