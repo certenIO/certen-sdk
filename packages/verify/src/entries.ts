@@ -183,18 +183,28 @@ export function standingOf(v: Pick<ZkevAnswer, 'actionKey' | 'outcome' | 'effect
 /** Names that an answer can have only when the results account was read. */
 export const OUTCOME_CORRECTED = 'outcome_corrected';
 export const ENTRY_DIFFERS = 'entry_differs';
+export const STANDING_NOT_KNOWN = 'standing_not_known';
+export const NO_ENTRY = 'no_entry';
+/** Why an outcome is not established although its proof holds: the account was named, so the check was asked for, and it did not come out. null: nothing of the kind. */
+export function standingMissing(standing: Standing | null, read: AccountRead | undefined): string | null {
+  if (read === undefined || standing === null) return null;
+  return standing.state === 'not_known' ? STANDING_NOT_KNOWN : standing.state === 'no_entry' ? NO_ENTRY : standing.state === 'differs' ? ENTRY_DIFFERS : null;
+}
 export type StandingAnswer = ZkevAnswer & { standing: Standing | null };
 
 /**
  * The answer on a file, with what the results account says of its outcome. An outcome that was corrected later is `refused` as `outcome_corrected`, however good its
- * proof is; one that the account contradicts and never said is `unverifiable` as `entry_differs`. Whatever is not known is said, and changes no verdict.
+ * proof is; one that the account contradicts and never said is `unverifiable` as `entry_differs`. When the account
+ * was named (`read` is given) and could not be read to its end, or says nothing of this leg, the check that was asked for is not made: `unverifiable` as
+ * `standing_not_known` or `no_entry`. Without `read` nobody asked, and it is only said that it is not known.
  */
 export function withStanding<A extends ZkevAnswer>(v: A, read?: AccountRead): A & { standing: Standing | null } {
   const standing = v.verdict === 'refused' ? null : standingOf(v, read);
   if (standing?.state === 'corrected') {
     return { ...v, standing, verdict: 'refused', reason: OUTCOME_CORRECTED, detail: standing.text, intentProven: null, outcome: null, effects: null, trust: [], notShown: [], summary: [`Refused: ${OUTCOME_CORRECTED}. ${standing.text}`] };
   }
-  if (standing?.state === 'differs') return { ...v, standing, verdict: 'unverifiable', reason: ENTRY_DIFFERS, detail: standing.text, summary: [`Not established: ${ENTRY_DIFFERS}. ${standing.text}`, ...v.summary.slice(1)] };
+  const missing = v.verdict === 'verified' || standing?.state === 'differs' ? standingMissing(standing, read) : null;
+  if (standing && missing) return { ...v, standing, verdict: 'unverifiable', reason: missing, detail: standing.text, summary: [`Not established: ${missing}. ${standing.text}`, ...v.summary.slice(1)] };
   return { ...v, standing, ...(standing ? { summary: [...v.summary, standing.text] } : {}) };
 }
 

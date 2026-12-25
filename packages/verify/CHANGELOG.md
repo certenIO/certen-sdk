@@ -1,6 +1,8 @@
 # Changelog — @certen.io/proof-verify
 
-## Unreleased — evidence files of kernel accounts (`zkev/1`), and the program `certen-verify`
+## 0.7.0 — evidence files of kernel accounts (`zkev/1`), and the program `certen-verify` (unreleased; tag verify-v0.7.0 publishes it)
+
+0.6.0 does not know these files. It never calls one verified, but its answer (`verifyProofDocument`: `failed`; `verifyPortable`: an unknown format) reads like a bad proof and only means an old package.
 
 ### Added
 - `verifyZkevFile(bytes, options)` judges an evidence file of format `zkev/1` (`spec/ZKEV1.md`): both zero-knowledge proofs (SP1 and RISC Zero), the
@@ -10,7 +12,7 @@
   A proof v2 document whose walk throws a named state (a signature, a role, a fold that does not hold) is refused with that state, as in Go; a document
   without its bundle's execution, or with page chains not captured, is not established (exit 2). Only a bundle with its document and execution verifies.
 - `readLegEntry`, `correctionChain`, `standingOf` and `withStanding` read the entries of a leg on the results account, `certen-exec-result/1` and `certen-exec-correction/1`
-  (`spec/ENTRIES.md`), follow its corrections to the end, and refuse a file whose outcome was corrected later (`outcome_corrected`). `certen-verify` reads no account, and says that it does not know.
+  (`spec/ENTRIES.md`), follow its corrections to the end, and refuse a file whose outcome was corrected later (`outcome_corrected`). An account that was given and does not answer is `unverifiable` (`standing_not_known`, `no_entry`). `certen-verify` reads no account, and says that it does not know.
 - `isZkev` tells the two kinds of file apart.
 - `verifyMidnightEntry(entry, releaseFile, options)` judges the write-back entry of a Midnight payment (`certen-exec-result/1`, module `mn`) offline, with
   the verdicts and refusal names of the Go reference (midnight-attestor `pkg/zkevmn`): the authorization from both proofs and header bundles, the

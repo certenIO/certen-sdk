@@ -104,12 +104,17 @@ describe('a file against the account', () => {
     ['only another key book wrote of it', account([{ bytes: first, books: ['acc://old.acme/book'] }]), /another key book than/],
   ])('not known, and never "not corrected": %s', (_n, a, why) => {
     const r = withStanding(v, a);
-    expect([r.verdict, r.standing!.state, r.standing!.corrections]).toEqual(['verified', 'not_known', null]);
-    expect(r.summary.at(-1)).toMatch(/^Not known: whether this outcome was corrected later/);
-    expect(r.summary.at(-1)).toMatch(why);
+    expect([r.standing!.state, r.standing!.corrections]).toEqual(['not_known', null]);
+    expect(r.standing!.text).toMatch(/^Not known: whether this outcome was corrected later/);
+    expect(r.standing!.text).toMatch(why);
+    // Nobody asked: it is only said. The account was named: the check that was asked for is not made, and the outcome is not established.
+    if (a === undefined) expect([r.verdict, r.reason, r.summary.at(-1)]).toEqual(['verified', null, r.standing!.text]);
+    else expect([r.verdict, r.reason, r.summary[0]]).toEqual(['unverifiable', 'standing_not_known', `Not established: standing_not_known. ${r.standing!.text}`]);
   });
   it('no entry yet is said as that; an answer without an outcome has no standing', async () => {
-    expect(withStanding(v, account([])).standing).toMatchObject({ state: 'no_entry', text: expect.stringMatching(/says nothing of this leg yet/) });
+    expect(withStanding(v, account([]))).toMatchObject({ verdict: 'unverifiable', reason: 'no_entry', standing: { state: 'no_entry', text: expect.stringMatching(/says nothing of this leg yet/) } });
+    const open = await verifyZkevFile(base('executed-7c69d584'));
+    expect(withStanding(open, account([]))).toMatchObject({ verdict: 'unverifiable', reason: open.reason });
     const refused = await verifyZkevFile(new TextEncoder().encode('{}'));
     expect(withStanding(refused, account([first]))).toEqual({ ...refused, standing: null });
   });

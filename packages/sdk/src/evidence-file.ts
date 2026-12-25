@@ -52,7 +52,7 @@ export interface EvidenceFileVerdict extends StandingAnswer {
   about: FileSubject | null;
 }
 
-/** Judges the evidence file of a kernel payment. Its verdict is that of `verifyZkevFile`; only a payment, a node or a results account that you name can change it (`other_payment`, `other_block`, `outcome_corrected`, `entry_differs`). */
+/** Judges the evidence file of a kernel payment. Its verdict is that of `verifyZkevFile`; only a payment, a node or a results account that you name can change it (`other_payment`, `other_block`, `outcome_corrected`, `entry_differs`, and `standing_not_known` or `no_entry` when the account that you name does not answer it). */
 export async function verifyEvidenceFile(raw: Uint8Array, options: VerifyEvidenceFileOptions = {}): Promise<EvidenceFileVerdict> {
   const { payment, rpc, fetch, timeoutMs, resultsAccount, accumulateRpc, accumulateFetch, ...judge } = options;
   const want = payment === undefined ? null : transactionHashOf(payment);
@@ -96,7 +96,7 @@ export function paymentVerdictOfFile(v: EvidenceFileVerdict): PaymentEvidenceVer
     tx_hash: is?.tx ?? null, leg_count: count,
     legs: is ? [{
       leg_index: is.leg_index, chain_id: Number(is.chain), state, outcome: holds ? v.outcome?.status ?? null : null, target_tx: holds ? v.outcome?.transaction ?? null : null,
-      account: k?.kernel ?? null, intent_proven: v.intentProven, basis: 'proof', finality_level: holds ? v.block.level as 1 | 2 | 3 : null, reason, standing: v.standing, summary: v.summary,
+      account: k?.kernel ?? null, intent_proven: v.intentProven, basis: 'proof', finality_level: holds ? v.block.level as 1 | 2 | 3 : null, reason, standing: v.standing, gateway_correction: null, summary: v.summary,
     }] : [],
     notes: [
       ...(is ? [] : v.summary),

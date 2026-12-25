@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { ENTRY_DIFFERS, isZkev, OUTCOME_CORRECTED, standingOf, verifyMidnightEntry, verifyZkevFile, type AccountRead, type Standing, type ZkevAnswer, type ZkevOptions } from '@certen.io/proof-verify';
+import { ENTRY_DIFFERS, isZkev, OUTCOME_CORRECTED, standingMissing, standingOf, verifyMidnightEntry, verifyZkevFile, type AccountRead, type Standing, type ZkevAnswer, type ZkevOptions } from '@certen.io/proof-verify';
 import type { CertenClient } from './client.js';
 import { MAX_EVIDENCE_FILE } from './defaults.js';
 import { CertenError } from './errors.js';
@@ -10,6 +10,7 @@ import { readResultsAccount, type ResultsAccountOptions } from './results-accoun
 import { fetchSharedProof } from './shared-proof.js';
 import { parseShareTarget } from './share-target.js';
 import { sha256 } from './sha256.js';
+import { describeStatedCorrection, statedCorrectionsOf, type StatedCorrection } from './stated-correction.js';
 import type { ProofShare, TransactionEvidence, TransactionResponse } from './types.js';
 
 /**
@@ -26,7 +27,10 @@ export interface PaymentEvidenceSource {
   /** The transaction and the number of legs that the gateway states. They are compared with what the evidence proves, and never stand in for it. */
   statedTxHash?: string | null;
   statedLegCount?: number | null;
+  /** The legs whose outcome the gateway says was corrected. Its word proves nothing, and it is never passed over either. */
+  statedCorrections?: StatedCorrection[];
 }
+
 
 export interface VerifyPaymentEvidenceOptions extends Omit<EvmRpcOptions, 'rpc'>, ResultsAccountOptions {
   /** Your own nodes, one for each EVM chain. A block that a file does not prove final is trusted when your node has it, final, with the same hash. */
@@ -65,6 +69,8 @@ export interface PaymentEvidenceLeg {
    * no outcome, or the leg is on Midnight, where entries are not corrected.
    */
   standing: Standing | null;
+  /** What the gateway says of a correction of this leg; null: nothing. Evidence of another outcome than the one that it says holds now is not `verified`. */
+  gateway_correction: StatedCorrection | null;
   summary: string[];
 }
 export interface PaymentEvidenceVerdict {
@@ -174,7 +180,7 @@ export async function loadPaymentEvidence(client: CertenClient, intentId: string
   return {
     evidence: readEvidenceList(evidence), file: async (sha) => (await client.transaction.evidenceFile(intentId, sha)).data,
     txHash: asked === undefined ? null : transactionHashOf(asked),
-    statedTxHash: /([0-9a-f]{64})/i.exec(String(intent.accum_tx_hash ?? ''))?.[1]?.toLowerCase() ?? null, statedLegCount: intent.legs?.length || null,
+    statedTxHash: /([0-9a-f]{64})/i.exec(String(intent.accum_tx_hash ?? ''))?.[1]?.toLowerCase() ?? null, statedLegCount: intent.legs?.length || null, statedCorrections: statedCorrectionsOf(intent),
   };
 }
 
@@ -217,7 +223,7 @@ export async function nodesOf(o: Pick<VerifyPaymentEvidenceOptions, 'rpc' | 'fet
 }
 
 const leg = (at: { leg_index: number; chain_id: number }, rest: Partial<PaymentEvidenceLeg>): PaymentEvidenceLeg => ({
-  leg_index: at.leg_index, chain_id: at.chain_id, state: 'not_established', outcome: null, target_tx: null, account: null, intent_proven: null, basis: null, finality_level: null, reason: null, standing: null, summary: [], ...rest,
+  leg_index: at.leg_index, chain_id: at.chain_id, state: 'not_established', outcome: null, target_tx: null, account: null, intent_proven: null, basis: null, finality_level: null, reason: null, standing: null, gateway_correction: null, summary: [], ...rest,
 });
 
 /**
@@ -280,9 +286,15 @@ async function evmLeg(l: EvmRef, src: PaymentEvidenceSource, o: VerifyPaymentEvi
   if (is && (is.chain !== String(l.chain_id) || is.leg_index !== l.leg_index)) return fail(`the file is about leg ${is.leg_index} on chain ${is.chain}, not about this leg`);
   if (standing?.state === 'corrected') return fail(`${OUTCOME_CORRECTED}: ${standing.text}`);
   if (standing?.state === 'differs') return open(`${ENTRY_DIFFERS}: ${standing.text}`);
+  const correction = src.statedCorrections?.find((c) => c.leg_index === l.leg_index && c.chain_id === l.chain_id);
+  if (correction && v.outcome && !(correction.now.outcome === v.outcome.status && bare(correction.now.block_hash) === bare(v.outcome.block.hash) && bare(correction.now.execute_tx) === bare(v.outcome.transaction))) {
+    return open(`gateway_says_corrected: ${describeStatedCorrection(correction)} This evidence shows another outcome than that one.`);
+  }
   if (v.verdict !== 'verified') return open(said ?? `${v.reason}: ${v.detail}`);
   if (!is) return open('the file does not show which payment and leg it is about');
   if (v.intentProven !== true) return open('the outcome holds, but the evidence does not show that the account\'s signers approved this payment');
+  const missing = standingMissing(standing, read);
+  if (standing && missing) return open(`${missing}: ${standing.text}`);
   return { leg: leg(l, { ...about, state: 'verified', finality_level: v.block.level as 1 | 2 | 3 }), ...known };
 }
 
@@ -367,6 +379,12 @@ export async function verifyPaymentEvidence(src: PaymentEvidenceSource, options:
   if (idle.length > 0) notes.push(`Your node of chain ${idle.join(', ')} was not asked: no leg with evidence is there.`);
   if (count === null) notes.push(`Only the legs listed here were checked. Whether the payment has further legs is not shown${says === null ? '' : `; the gateway says it has ${says}`}.`);
   if (missing.length > 0) notes.push(`${listed(missing)} of the ${count} legs ${missing.length === 1 ? 'has' : 'have'} no evidence here: there is none yet, or this gateway does not list it.`);
+  for (const c of src.statedCorrections ?? []) {
+    const at = legs.find((l) => l.leg_index === c.leg_index && l.chain_id === c.chain_id);
+    if (at) at.gateway_correction = c;
+    notes.push(`${describeStatedCorrection(c)}${at?.state === 'verified' ? ' The evidence here proves the one that it says holds now.' : ''}${at?.standing?.state === 'not_known' ? ' That is the gateway\'s word: CERTEN\'s results account says it, and you can name it for this check.' : ''}`);
+  }
+  if (options.resultsAccount !== undefined && evidence.legs.length > 0) notes.push('The results account that you named was not asked about the legs on Midnight: their entries are not corrected there.');
   if (count !== null && says !== null && says !== count) notes.push(`The gateway says that the payment has ${says} leg${says === 1 ? '' : 's'}; its transaction has ${count}. Only the transaction counts.`);
   if (asked === null && named !== null) notes.push(`What was checked is Accumulate transaction ${named}, the one that the evidence is about. That this is the payment you mean is yours to compare.`);
   else if (asked === null && stated !== null) notes.push(`The gateway says that this is Accumulate transaction ${stated}. No evidence here shows it.`);

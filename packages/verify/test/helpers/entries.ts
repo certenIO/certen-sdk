@@ -29,18 +29,18 @@ export const correct = (before: Buffer, says: any, ruled = false): Buffer => {
   }));
 };
 
-export interface Shown { bytes: Uint8Array; /** the key book that signed it; null: the node does not show who did */ book?: string | null }
+export interface Shown { bytes: Uint8Array; /** the key book that signed it; null: the node does not show who did */ book?: string | null; vote?: string }
 /** The answer of a node to one JSON-RPC body. `break`: what goes wrong. */
 export function answerOf(entries: (Uint8Array | Shown)[], o: { behindMs?: number; short?: boolean; cut?: boolean; authorities?: object[]; missing?: boolean } = {}) {
   const list = entries.map((e) => (e instanceof Uint8Array ? { bytes: e } : e) as Shown);
   const tx = (i: number) => createHash('sha256').update(`entry ${i}`).digest('hex');
   const creation = { recordType: 'chainEntry', entry: tx(-1), value: { id: `acc://${tx(-1)}@certen-results.acme`, message: { transaction: { header: {}, body: { type: 'createDataAccount' } } } } };
-  const records = [creation, ...list.map(({ bytes, book = BOOK }, i) => ({
+  const records = [creation, ...list.map(({ bytes, book = BOOK, vote }, i) => ({
     recordType: 'chainEntry', index: i + 1, entry: tx(i),
     value: {
       id: `acc://${tx(i)}@${ACCOUNT.slice(6)}`,
       message: { type: 'transaction', transaction: o.cut && i === list.length - 1 ? undefined : { header: { principal: ACCOUNT }, body: { type: 'writeData', entry: { type: 'doubleHash', data: [Buffer.from(bytes).toString('hex')] } } } },
-      signatures: { records: book === null ? [] : [{ account: { type: 'keyPage', url: `${book}/1` }, signatures: { records: [{ message: { type: 'signature', signature: { type: 'ed25519', publicKey: 'ab'.repeat(32), signer: `${book}/1`, signerVersion: 1 } } }] } }] },
+      signatures: { records: book === null ? [] : [{ account: { type: 'keyPage', url: `${book}/1` }, signatures: { records: [{ message: { type: 'signature', signature: { type: 'ed25519', publicKey: 'ab'.repeat(32), signer: `${book}/1`, signerVersion: 1, ...(vote ? { vote } : {}) } } }] } }] },
     },
   }))];
   return (body: string): object => {

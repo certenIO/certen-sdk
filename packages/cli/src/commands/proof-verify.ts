@@ -204,7 +204,7 @@ export function registerProofVerify(proof: Command): void {
     .option('--segment <file>', 'Such a file: a segment file beside it; repeat for more', collect, [] as string[])
     .option('--release-list <file>', 'Such a file: another release list than the one in this program')
     .option('--midnight-release <sha256>', 'A payment from a kernel account on Midnight: the SHA-256 of the attestors\' release, from its release notes')
-    .option('--results-account <url>', 'A payment from a kernel account: CERTEN\'s results account on Accumulate, from a source of your own. It says whether an outcome was corrected later. Without it that is not known, and the answer says so')
+    .option('--results-account <url>', 'A payment from a kernel account: CERTEN\'s results account on Accumulate, from a source of your own. It says whether an outcome was corrected later. Without it that is not known, and the answer says so. With it, an account that does not answer leaves the outcome not established')
     .option('--accumulate-rpc <url>', 'With --results-account: the Accumulate node to read it from (default: the public Kermit node, never one the gateway names)')
     .option('--expect <address:topic0[:topic1]>', 'An event the receipt must contain (contract address and event topic, optionally the first indexed argument)')
     .option('--midnight-indexer <url>', 'On Midnight: your own Midnight indexer (GraphQL). The transaction the proof describes is read from it as the validators read it and must hash to what they signed. Needs --midnight-node')

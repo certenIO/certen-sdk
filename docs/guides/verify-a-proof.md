@@ -112,6 +112,7 @@ certen proof verify certen-evidence-<...>-leg0.json --payment <Accumulate transa
 - An outcome can be corrected later, when a chain replaced a block or a person ruled. That stands on CERTEN's results account on Accumulate, and no file shows it. Name
   the account with `--results-account acc://...` (and a node with `--accumulate-rpc`): evidence of an outcome that was corrected is then refused as `outcome_corrected`, and
   the answer says which outcome holds and what was written first. Without it the answer says `Not known: whether this outcome was corrected later`.
+  With it, an account that cannot be read, or has no entry of the leg, leaves the outcome not established: a check that you asked for and that was not made is never `verified`.
 
 In code: `verifyEvidenceFile(bytes, { payment, trustedBlocks })`. For a whole payment `loadPaymentEvidence` or `fetchSharedEvidence`, then `verifyPaymentEvidence`, all from `@certen.io/sdk/verify`. An AI agent uses `certen_payment_evidence_verify`, with `file` for a downloaded file.
 

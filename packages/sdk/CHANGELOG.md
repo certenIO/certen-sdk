@@ -9,7 +9,8 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
 - `giveKernelOwnAuthority` signs only after `beforeSign(plan)` returned true. Without it the answer is `{ state: 'planned', plan }` and nothing is signed. A change that waits on
   Accumulate already is signed, and no second one is made. `setupKernelAccounts`, `warmUpKernelAccounts`, `separateKernelControl` and `openKernelAccounts` take `beforeSign` too;
   `kernelSetupPlan` and `kernelSeparationPlan` return the plan alone. Every step of these set-ups that waits on Accumulate already is signed, not made again: the plan names its
-  transaction (`steps[].pending`) and the key books whose holders sign elsewhere (`waitsFor`). Of a transaction that waits, the vote of a key counts only for the version of the page it was given to. `sponsorKeysFrom` says who named the sponsor's keys.
+  transaction (`steps[].pending`) and the key books whose holders sign elsewhere (`waitsFor`). Of a transaction that waits, the vote of a key counts only for the version of the page it was given to,
+  and the word of a delegate not beside votes for an older one. One whose header has anything but its principal and initiator is never signed: `KERNEL_WAITING_DIFFERS`. `sponsorKeysFrom` says who named the sponsor's keys.
   New refusals: `SIGNING_DECLINED`, `KERNEL_PLAN_CHANGED`.
 - A payment is `verified` only with evidence for every leg, by the number of legs its own transaction has. `PaymentEvidenceSource` has `statedTxHash` and `statedLegCount` for what the
   gateway says (`legCount` is gone), and `txHash` is what the caller asks about: `loadPaymentEvidence(client, id, asked)`. An entry of the attestors counts for the leg it proves, once.
@@ -43,8 +44,11 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
   a file is, and refuses one that is neither such evidence nor a CERTEN proof.
 - `verifyPaymentEvidence` says for each EVM leg `finality_level`, 1, 2 or 3: how final the evidence proves its blocks, found here. When the gateway states a higher one, a note says so.
 - `resultsAccount` (and `accumulateRpc`) of `verifyPaymentEvidence` and `verifyEvidenceFile`: CERTEN's results account on Accumulate, which says whether an outcome was corrected later. `standing` has
-  the outcome that holds, what was written first and whether a person ruled. Evidence of a corrected outcome is refused (`outcome_corrected`). An account that is not named, or cannot be read to its
-  end, gives `not_known`. `readResultsAccount` reads it, and nothing but the node you name is asked.
+  the outcome that holds, what was written first and whether a person ruled. Evidence of a corrected outcome is refused (`outcome_corrected`). An account that is not named
+  gives `not_known`. One that is named and cannot be read to its end, or has no entry of the leg, leaves the leg `not_established`: the check was asked for. `readResultsAccount` reads it, and nothing but the node you name is asked.
+- What the gateway says of a corrected outcome: `legs[].corrections` (`KernelLegCorrection`), `corrected_from` on the webhooks of a payment (`WebhookKernelPayment`), and `gateway_correction` on a leg of
+  `verifyPaymentEvidence`, with a note. Evidence of another outcome than the one that the gateway says holds now is not `verified`.
+- Webhook events `transaction.evidence_pending` (a leg ran, its evidence is not there yet, and the outcome can still change) and `transaction.effect_not_shown`, with their payloads.
 - `intentOf` reads the intent once for `loadPaymentEvidence` and `loadProofEvidence`, which take it as their last argument.
 - `giveKernelOwnAuthority` gives a data account that inherits its authority a list of its own, with exactly the key books that hold it today, in one
   transaction that each of them signs. It refuses what would change who holds the account. The set-up's refusal of such an account now names it.

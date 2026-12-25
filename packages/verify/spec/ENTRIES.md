@@ -40,7 +40,9 @@ The outcome that a file proves is compared with the entry that holds now. Anothe
 | `holds` | the account says the same outcome now. `corrections`, `first` and `now` say whether it was corrected before, and what was written first | as it was |
 | `corrected` | an entry before the last one says it | `refused`, `outcome_corrected` |
 | `differs` | no entry says it, and the account says another one | `unverifiable`, `entry_differs` |
-| `no_entry` | the account was read to its end and has no entry of this leg | as it was |
-| `not_known` | the account was not read, or not to its end; the node is behind or does not show who signed the entry; the first entry is by another key book than the one that holds the account | as it was. **Never read this as "not corrected"** |
+| `no_entry` | the account was read to its end and has no entry of this leg | `unverifiable`, `no_entry` |
+| `not_known` | the account was not read, or not to its end; the node is behind or does not show who signed the entry; the first entry is by another key book than the one that holds the account | not read, because nobody named the account: as it was. Named, and not known: `unverifiable`, `standing_not_known`. **Never read this as "not corrected"** |
 
-`outcome_corrected` and `entry_differs` are not in `refusals.json`: that list is what a file alone can give. `ruled` is `true` when a person ruled in the last correction.
+Whoever names the account asks for this check, so an answer without it is never `verified`. An answer that is `unverifiable` or `refused` for a reason of the file keeps that reason.
+
+`outcome_corrected`, `entry_differs`, `no_entry` and `standing_not_known` are not in `refusals.json`: that list is what a file alone can give. `ruled` is `true` when a person ruled in the last correction.

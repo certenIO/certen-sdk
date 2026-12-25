@@ -26,7 +26,7 @@ const worlds: AgentWorld[] = [];
 afterEach(async () => { for (const s of [...stubs.splice(0), ...worlds.splice(0)]) await s.close(); });
 
 const asked: string[] = [];
-async function gateway(mode = 'kernel') {
+async function gateway(mode = 'kernel', legs: object[] = [{}]) {
   const evidence = { intent_id: ID, legs: [], evm_legs: [{ leg_index: 0, chain_id: 84532, core_sha256: SHA, file: { sha256: SHA, url: '' } }] };
   const s = await serve((q, r) => {
     r.setHeader('content-type', 'application/json');
@@ -34,7 +34,7 @@ async function gateway(mode = 'kernel') {
     if (q.url!.endsWith(`/${SHA}`)) return void r.end(core);
     if (q.url === `/v1/transaction/${ID}/evidence`) return void r.end(JSON.stringify(evidence));
     if (q.url === '/v1/proof/shared/cps_t') return void r.end(JSON.stringify({ proof_id: null, shared: true, expires_at: '', view_count: 1, evidence }));
-    r.end(JSON.stringify({ intent_id: ID, execution_mode: mode, accum_tx_hash: TX, legs: [{}] }));
+    r.end(JSON.stringify({ intent_id: ID, execution_mode: mode, accum_tx_hash: TX, legs }));
   });
   stubs.push(s);
   return { url: s.url, client: new CertenClient({ apiKey: 'ck_live_test', baseUrl: s.url }) };
@@ -49,6 +49,13 @@ describe('certen_payment_evidence_verify', () => {
   });
   it('refuses the evidence of another payment than the hash asked about, whatever the gateway maps it to', async () => {
     expect(await call(await gateway(), { target: 'ab'.repeat(32), trustedBlocks })).toMatchObject({ overall: 'failed', tx_hash: 'ab'.repeat(32), legs: [{ state: 'failed', outcome: null }] });
+  });
+  it('says what the gateway says of a correction', async () => {
+    const was = { outcome: 'executed', reason: null, execute_tx: '0xee', block_number: 5, block_hash: '0x04' };
+    const g = await gateway('kernel', [{ leg_index: 0, chain_id: 84532, outcome: 'not_executed', reason: 'window_passed', execute_tx: null, block_number: 6, block_hash: '0x05', corrections: [{ number: 1, was, ruled: true }] }]);
+    const r = await call(g, { target: TX, trustedBlocks });
+    expect(r.legs[0]).toMatchObject({ state: 'not_established', outcome: null, gateway_correction: { count: 1, ruled: true, first: was }, reason: expect.stringMatching(/^gateway_says_corrected/) });
+    expect(r.notes.some((n: string) => /was corrected once, the last time by a person/.test(n))).toBe(true);
   });
   it('reads the intent once', async () => {
     const g = await gateway();
@@ -69,6 +76,8 @@ describe('certen_payment_evidence_verify', () => {
     const path = fileURLToPath(new URL('../../verify/test/fixtures/zk/bases/executed-7c69d584.json', import.meta.url));
     expect((await ask({})).legs[0]).toMatchObject({ state: 'verified', standing: { state: 'not_known' } });
     expect((await ask({ resultsAccount: ACCOUNT })).legs[0]).toMatchObject({ state: 'verified', standing: { state: 'holds', corrections: 0 } });
+    entries = [];
+    for (const more of [{}, { file: path }]) expect(await ask({ resultsAccount: ACCOUNT, ...more })).toMatchObject({ overall: 'partial', legs: [{ state: 'not_established', outcome: null, reason: expect.stringMatching(/^no_entry/) }] });
     entries = [first, correct(first, notRun(saysOf(v)))];
     for (const more of [{}, { file: path }]) expect(await ask({ resultsAccount: ACCOUNT, ...more })).toMatchObject({ overall: 'failed', legs: [{ state: 'failed', outcome: null, reason: expect.stringMatching(/^outcome_corrected/), standing: { state: 'corrected', now: { status: 'not_executed' } } }] });
   });

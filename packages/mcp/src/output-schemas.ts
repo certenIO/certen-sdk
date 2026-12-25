@@ -29,6 +29,14 @@ const standingOutcome: Schema = {
   additionalProperties: false,
 };
 
+/** An outcome as the gateway says it (StatedOutcome in packages/sdk/src/payment-evidence.ts). */
+const statedOutcome: Schema = {
+  type: 'object',
+  properties: { outcome: strOrNull, reason: strOrNull, execute_tx: strOrNull, block_number: { type: ['integer', 'null'] }, block_hash: strOrNull },
+  required: ['outcome', 'reason', 'execute_tx', 'block_number', 'block_hash'],
+  additionalProperties: false,
+};
+
 const checkSchema: Schema = {
   type: 'object',
   properties: {
@@ -200,9 +208,15 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
               required: ['state', 'corrections', 'ruled', 'first', 'now', 'text'],
               additionalProperties: false,
             },
+            gateway_correction: {
+              type: ['object', 'null'],
+              properties: { leg_index: { type: 'integer' }, chain_id: { type: 'integer' }, count: { type: 'integer' }, ruled: bool, first: statedOutcome, now: statedOutcome },
+              required: ['leg_index', 'chain_id', 'count', 'ruled', 'first', 'now'],
+              additionalProperties: false,
+            },
             summary: { type: 'array', items: str },
           },
-          required: ['leg_index', 'chain_id', 'state', 'outcome', 'target_tx', 'account', 'intent_proven', 'basis', 'finality_level', 'reason', 'standing', 'summary'],
+          required: ['leg_index', 'chain_id', 'state', 'outcome', 'target_tx', 'account', 'intent_proven', 'basis', 'finality_level', 'reason', 'standing', 'gateway_correction', 'summary'],
           additionalProperties: false,
         },
       },

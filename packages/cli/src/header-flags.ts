@@ -4,6 +4,8 @@ import {
   normalizeExpiresAt,
   parseDuration,
   describeReasonCode,
+  describeStatedCorrection,
+  statedCorrectionsOf,
   isTerminalIntentStatus,
 } from '@certen.io/sdk';
 import { UsageError } from './errors.js';
@@ -104,6 +106,7 @@ export function emitOutcomeHints(tx: Record<string, unknown>): void {
   if (typeof tx.completion_basis === 'string') {
     hint(`  Completed on: ${tx.completion_basis}`);
   }
+  for (const c of statedCorrectionsOf(tx as Parameters<typeof statedCorrectionsOf>[0])) hint(`  Corrected: ${describeStatedCorrection(c)}`);
   if (typeof tx.expires_at === 'string' && !isTerminalIntentStatus(tx.status)) {
     hint(`  Expires at: ${tx.expires_at}`);
   }

@@ -1,10 +1,16 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { paymentVerdictOfFile, readEvidenceFileKind, readResultsAccount, standingOf, verifyEvidenceFile, verifyPaymentEvidence, verifyZkevFile } from '../src/verify.js';
+import { paymentVerdictOfFile, readEvidenceFileKind, readResultsAccount, RESULTS_ACCOUNT_LIMIT, standingOf, statedCorrectionsOf, verifyEvidenceFile, verifyPaymentEvidence, verifyZkevFile } from '../src/verify.js';
 import { ACCOUNT, accountNode, answerOf, BOOK, correct, notRun, result, saysOf, txOf } from '../../verify/test/helpers/entries.js';
 
 /** Whether an outcome was corrected later stands on the results account. Real evidence: payment 7c69d584 on Base Sepolia. */
 const raw = readFileSync(new URL('../../verify/test/fixtures/zk/bases/executed-7c69d584.json', import.meta.url));
+const bases = (name: string) => readFileSync(new URL(`../../verify/test/fixtures/zk/bases/${name}.json`, import.meta.url));
+const vouchedFor = (name: string) => ({
+  trustedBlocks: (JSON.parse(readFileSync(new URL('../../verify/test/fixtures/zk/core-vectors.json', import.meta.url), 'utf8')) as { name: string; trustedBlocks: { chainId: string; hash: `0x${string}` }[] }[]).find((x) => x.name === name)!.trustedBlocks,
+  releaseList: JSON.parse(readFileSync(new URL('../../verify/test/fixtures/zk/release-lists/test-only-two-releases.json', import.meta.url), 'utf8')) as unknown,
+});
 const TX = '7c69d584b7598011b67c08617cce132b3d1a228e9b280332a604bb00f4df4aaf';
 const trustedBlocks = ['0x32d6f5f28b53aafcc918292f3bd11505a1961d0f43912b229611e8017cbee336', '0xadddd4e2adce18cf7779a3af52a222c6d8064a5c68e8ddc8a620339e16274a85'].map((hash) => ({ chainId: '84532', hash: hash as `0x${string}` }));
 const v = await verifyZkevFile(raw, { trustedBlocks });
@@ -54,17 +60,60 @@ describe('evidence against the results account', () => {
     expect('entries' in read && [read.entries.length, read.book, standingOf(v, read)!.state]).toEqual([48, BOOK, 'corrected']);
   });
   it.each([
-    ['the node gives fewer entries than it says', [[first], { short: true }], /shows 3 entries .* and gives 2/],
+    ['the node gives fewer entries than it says', [[first], { short: true }], /shows 3 entries .* and does not give entry 2/],
     ['the last entry cannot be read', [[first, correct(first, other)], { cut: true }], /entry 2 of .* cannot be read/],
     ['the node is behind', [[first], { behindMs: 11 * 60_000 }], /is behind: its last block is of/],
     ['the account is not there', [[first], { missing: true }], /is not there/],
     ['two key books hold it', [[first], { authorities: [{ url: BOOK }, { url: 'acc://x.acme/book' }] }], /not held by exactly one key book/],
     ['its key book is switched off', [[first], { authorities: [{ url: BOOK, disabled: true }] }], /not held by exactly one key book/],
+    ['the key book of the account said no to a correction', [[first, { bytes: correct(first, other), vote: 'reject' }]], /does not show who signed/],
     ['nobody shows who signed', [[first, { bytes: correct(first, other), book: null }]], /does not show who signed/],
   ] as [string, Parameters<typeof accountNode>, RegExp][])('not known, and never "not corrected", when %s', async (_n, a, why) => {
     const f = await file(on(...a));
-    expect([f.verdict, f.standing!.state, f.standing!.corrections, f.standing!.text]).toEqual(['verified', 'not_known', null, expect.stringMatching(why)]);
+    expect([f.verdict, f.reason, f.standing!.state, f.standing!.corrections, f.standing!.text]).toEqual(['unverifiable', 'standing_not_known', 'not_known', null, expect.stringMatching(why)]);
     expect(f.standing!.text).toMatch(/^Not known: whether this outcome was corrected later/);
+  });
+  it('a payment of one leg is `verified` as a whole only when the account that was named answers', async () => {
+    const [bytes, o] = [bases('executed-27a6f15d'), vouchedFor('executed-27a6f15d')];
+    const v1 = await verifyZkevFile(bytes, o);
+    const leg = JSON.parse(bytes.toString());
+    const ref = (leg.core ?? leg).leg;
+    const src = { evidence: { intent_id: 'i', legs: [], evm_legs: [{ leg_index: ref.legIndex, chain_id: Number(ref.chainId), core_sha256: v1.evidenceHash!.slice(2), file: { sha256: 'aa'.repeat(32), url: '' } }] }, file: async () => bytes, txHash: ref.txHash.slice(2) };
+    src.evidence.evm_legs[0]!.file.sha256 = createHash('sha256').update(bytes).digest('hex');
+    const mine = result(v1.actionKey, saysOf(v1));
+    const dead = (async () => { throw new Error('connect refused'); }) as unknown as typeof fetch;
+    const said = async (more: object) => { const p = await verifyPaymentEvidence(src, { ...o, ...more }); return [p.overall, p.legs[0]!.state, p.legs[0]!.outcome, p.legs[0]!.reason?.split(':')[0] ?? null]; };
+    expect(await said({})).toEqual(['verified', 'verified', 'executed', null]);
+    expect(await said(on([mine]))).toEqual(['verified', 'verified', 'executed', null]);
+    for (const [how, reason] of [[on([mine], { behindMs: 11 * 60_000 }), 'standing_not_known'], [on([mine], { short: true }), 'standing_not_known'], [{ ...on([mine]), accumulateFetch: dead }, 'standing_not_known'], [on([mine], { missing: true }), 'standing_not_known'], [on([]), 'no_entry']] as const) {
+      expect(await said(how)).toEqual(['partial', 'not_established', null, reason]);
+    }
+  });
+  it('an account with more entries than are read is said to be so at once; what comes meanwhile is read too', async () => {
+    let asked = 0;
+    const huge = (async (_: unknown, init: { body: string }) => { asked++; const { params: { query } } = JSON.parse(init.body); return new Response(JSON.stringify({ result: query ? { records: [{}], total: RESULTS_ACCOUNT_LIMIT + 1, lastBlockTime: new Date().toISOString() } : { account: { type: 'dataAccount', url: ACCOUNT, authorities: [{ url: BOOK }] } } })); }) as unknown as typeof fetch;
+    expect((await file({ ...on([]), accumulateFetch: huge }))).toMatchObject({ reason: 'standing_not_known', standing: { text: expect.stringMatching(/has 20001 entries, and no more than 20000 are read/) } });
+    expect(asked).toBe(2);
+    // 200 entries at first; the correction comes while they are read.
+    const list = [first, ...Array.from({ length: 198 }, () => Buffer.from('{}'))];
+    const [early, late] = [answerOf(list), answerOf([...list, correct(first, other)])];
+    let n = 0;
+    const grows = (async (_: unknown, init: { body: string }) => new Response(JSON.stringify((++n < 5 ? early : late)(init.body)))) as unknown as typeof fetch;
+    expect((await file({ ...on([]), accumulateFetch: grows })).reason).toBe('outcome_corrected');
+  });
+  it('what the gateway says of a correction is told, and evidence of another outcome than its present one is not `verified`', async () => {
+    const now = { outcome: v.outcome!.status, reason: null, execute_tx: v.outcome!.transaction, block_number: Number(v.outcome!.block.number), block_hash: v.outcome!.block.hash };
+    const was = { outcome: 'not_executed', reason: 'window_passed', execute_tx: null, block_number: 5, block_hash: '0x05' };
+    const intent = (leg: object, ...corrections: object[]) => ({ legs: [{ leg_index: 0, chain_id: 84532, ...leg, corrections }, { leg_index: 1, chain_id: 2017 }] }) as never;
+    const ask = (leg: object, ...c: object[]) => verifyPaymentEvidence({ evidence: list, file: async () => raw, txHash: TX, statedCorrections: statedCorrectionsOf(intent(leg, ...c)) }, { trustedBlocks });
+    const same = await ask(now, { number: 1, was }, { number: 2, was: now, ruled: true });
+    expect(same.legs[0]).toMatchObject({ state: 'verified', gateway_correction: { count: 2, ruled: true, first: was, now } });
+    expect(same.notes.find((x) => /corrected/.test(x))).toMatch(/^The gateway says that the outcome of leg 0 was corrected 2 times, the last time by a person\. At first: it did not run \(window_passed\), block 5\. Now: it ran, in 0x.* proves the one that it says holds now\. That is the gateway's word/);
+    for (const other of [was, { ...now, execute_tx: `0x${'1'.repeat(64)}` }, { ...now, block_hash: `0x${'1'.repeat(64)}` }, {}]) {
+      const gone = await ask(other, { number: 1, was: now });
+      expect(gone.legs[0]).toMatchObject({ state: 'not_established', outcome: null, target_tx: null, reason: expect.stringMatching(/^gateway_says_corrected: The gateway says .* corrected once\./) });
+    }
+    expect((await ask(now)).legs[0]).toMatchObject({ state: 'verified', gateway_correction: null });
   });
   it('a node that does not answer is "not known" too; an account or a node that is none is a mistake of the caller', async () => {
     const dead = (async () => { throw new Error('connect refused'); }) as unknown as typeof fetch;

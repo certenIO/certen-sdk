@@ -18,7 +18,8 @@
   those of `certen-verify`. A bundle file can be named without `@` too, and is judged as before. A file that is neither is now refused (`EVIDENCE_FILE_UNKNOWN`, exit 1);
   before, it came back as `no_evidence` (exit 5).
 - `certen proof verify --results-account <url>` (with `--accumulate-rpc`) says whether the outcome of a payment from a kernel account was corrected later, which outcome holds and what was
-  written first. Evidence of a corrected outcome is refused as `outcome_corrected` (exit 1). Without the flag the answer says that it is not known.
+  written first. Evidence of a corrected outcome is refused as `outcome_corrected` (exit 1). Without the flag the answer says that it is not known;
+  with it, an account that does not answer leaves the outcome not established (exit 4, or 2 for a file). `tx status` and `proof verify` also say when the gateway names a correction.
 - `certen kernel own-authority <identity> --account <name>` gives a data account that inherits its authority a list of its own, held by the same key books.
 - `certen kernel separate-control <identity>` gives the control account of an account set up earlier a key book of its own.
 - `--also-sign-with <key>` for a key page that needs several signatures.

@@ -27,10 +27,10 @@ const trust = BLOCKS.flatMap((b) => ['--trusted-block', `84532:${b}`]);
 
 const open: http.Server[] = [];
 afterEach(() => { for (const s of open.splice(0)) { s.closeAllConnections(); s.close(); } });
-async function gateway(there = true, more: { evidence?: object; tx?: string; scopes?: string } = {}) {
+async function gateway(there = true, more: { evidence?: object; tx?: string; scopes?: string; legs?: object[] } = {}) {
   const asked: string[] = [];
   const evidence = more.evidence ?? { intent_id: ID, legs: [], evm_legs: [{ leg_index: 0, chain_id: 84532, core_sha256: SHA, file: { sha256: SHA, url: '' } }] };
-  const intent = { intent_id: ID, execution_mode: 'kernel', status: 'completed', accum_tx_hash: more.tx ?? TX, legs: [{ leg_index: 0 }] };
+  const intent = { intent_id: ID, execution_mode: 'kernel', status: 'completed', accum_tx_hash: more.tx ?? TX, legs: more.legs ?? [{ leg_index: 0 }] };
   const s = http.createServer((q, r) => {
     asked.push(`${q.method} ${q.url} ${q.headers['x-api-key'] || q.headers.authorization ? 'key' : 'none'}`);
     const send = (status: number, body: unknown) => { r.writeHead(status, { 'content-type': 'application/json' }); r.end(Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
@@ -107,28 +107,54 @@ describe('proof verify of a payment from a kernel account', () => {
     }
   });
 
-  it('says whether the outcome was corrected later, and refuses one that was', async () => {
+  const file = join(fx, 'zk', 'bases', 'executed-7c69d584.json');
+  /** A gateway, and a node of Accumulate that shows these entries. */
+  const results = async () => {
     const v = await verifyZkevFile(core, { trustedBlocks: BLOCKS.map((hash) => ({ chainId: '84532', hash: hash as `0x${string}` })) });
     const first = result(v.actionKey, saysOf(v));
     const other = result(v.actionKey, notRun(saysOf(v)));
-    let entries = [first];
-    const node = http.createServer((q, r) => { let raw = ''; q.on('data', (d) => { raw += d; }).on('end', () => { r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(answerOf(entries)(raw))); }); });
+    const shown = { entries: [first] };
+    const node = http.createServer((q, r) => { let raw = ''; q.on('data', (d) => { raw += d; }).on('end', () => { r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(answerOf(shown.entries)(raw))); }); });
     await new Promise<void>((ok) => node.listen(0, '127.0.0.1', ok));
     open.push(node);
     const g = await gateway();
     const where = ['--results-account', ACCOUNT, '--accumulate-rpc', `http://127.0.0.1:${(node.address() as AddressInfo).port}`];
     const ask = (...more: string[]) => certen(['proof', 'verify', TX, ...trust, ...more], g.url);
+    return { v, first, other, shown, where, ask };
+  };
+
+  it('says whether the outcome was corrected later, and refuses one that was', async () => {
+    const { v, first, other, shown, where, ask } = await results();
     expect((await ask()).out).toMatch(/Not known: whether this outcome was corrected later/);
     expect((await ask(...where)).out).toMatch(/verified {5}it ran[\s\S]*says the same outcome \(entry [0-9a-f]{64}\), and no correction of it/);
-    entries = [other, correct(other, saysOf(v), true)];
+    shown.entries = [other, correct(other, saysOf(v), true)];
     expect((await ask(...where)).out).toMatch(/verified {5}it ran[\s\S]*This is the outcome that holds now[\s\S]*Corrected once\. Written first: it did not run[\s\S]*a person ruled/);
-    entries = [first, correct(first, notRun(saysOf(v)))];
+    shown.entries = [first, correct(first, notRun(saysOf(v)))];
     const gone = await ask(...where);
     expect([gone.code, gone.out]).toEqual([1, expect.stringMatching(/Verdict: FAILED[\s\S]*outcome_corrected: Another outcome holds now[\s\S]*Written first: it ran/)]);
-    const file = join(fx, 'zk', 'bases', 'executed-7c69d584.json');
     const alone = await certen(['proof', 'verify', file, ...trust, ...where], undefined, undefined);
     expect([alone.code, alone.out]).toEqual([1, expect.stringMatching(/^REFUSED\s+Refused: outcome_corrected/)]);
     expect((await ask(...where.slice(2))).code).toBe(2);
+  });
+
+  it('an account that was named and does not answer, or knows nothing of the leg: the check is not made, and nothing passes as verified', async () => {
+    const { shown, where, ask } = await results();
+    shown.entries = [];
+    const empty = await ask(...where, '--json');
+    expect([empty.code, empty.data.overall, empty.data.legs[0].state, empty.data.legs[0].reason]).toEqual([4, 'partial', 'not_established', expect.stringMatching(/^no_entry: /)]);
+    const dead = [...where.slice(0, 3), 'http://127.0.0.1:1'];
+    const none = await ask(...dead, '--json');
+    expect([none.code, none.data.legs[0].outcome, none.data.legs[0].reason]).toEqual([4, null, expect.stringMatching(/^standing_not_known: Not known: /)]);
+    const off = await certen(['proof', 'verify', file, ...trust, ...dead, '--json'], undefined, undefined);
+    expect([off.code, off.data.verdict, off.data.reason]).toEqual([2, 'unverifiable', 'standing_not_known']);
+  });
+
+  it('says what the gateway says of a correction: in proof verify and in tx status', async () => {
+    const was = { outcome: 'not_executed', reason: 'window_passed', execute_tx: null, block_number: 5, block_hash: '0x05' };
+    const g = await gateway(true, { legs: [{ leg_index: 0, chain_id: 84532, ...was, corrections: [{ number: 1, was: { ...was, outcome: 'executed', execute_tx: '0xee' }, replaced_block: { number: 5, hash: '0x04', found_hash: '0x05' }, at: '' }] }] });
+    const r = await certen(['proof', 'verify', ID, ...trust, '--json'], g.url);
+    expect([r.code, r.data.legs[0].reason]).toEqual([4, expect.stringMatching(/^gateway_says_corrected: The gateway says that the outcome of leg 0 was corrected once\. At first: it ran, in 0xee, block 5\. Now: it did not run/)]);
+    expect((await certen(['tx', 'status', ID], g.url)).out).toMatch(/Corrected: The gateway says that the outcome of leg 0 was corrected once/);
   });
 
   it('checks what is behind a link without a key', async () => {

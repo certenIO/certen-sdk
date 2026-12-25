@@ -42,7 +42,8 @@ import type { ChainReceipt, ChainsListResponse, TransactionResponse } from './ty
 export * from '@certen.io/proof-verify';
 export { intentOf, kernelPaymentOf, shareEvidenceOrProof, transactionHashOf, readEvidenceList, readEvidenceFile, loadPaymentEvidence, fetchSharedEvidence, sharedEvidenceOf, verifyPaymentEvidence } from './payment-evidence.js';
 export type { PaymentEvidenceSource, PaymentEvidenceLeg, PaymentEvidenceVerdict, VerifyPaymentEvidenceOptions, FileSubject } from './payment-evidence.js';
-export { readResultsAccount } from './results-account.js';
+export { statedCorrectionsOf, describeStatedCorrection, type StatedCorrection, type StatedOutcome } from './stated-correction.js';
+export { readResultsAccount, RESULTS_ACCOUNT_LIMIT } from './results-account.js';
 export type { ResultsAccountOptions } from './results-account.js';
 export { readEvidenceFileKind, verifyEvidenceFile, paymentVerdictOfFile } from './evidence-file.js';
 export type { EvidenceFile, EvidenceFileVerdict, VerifyEvidenceFileOptions } from './evidence-file.js';
