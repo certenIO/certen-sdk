@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { readAuthority, type Proven } from '../src/zk/authority/index.js';
-import { indexEntry as readIndex, known, openAccount, Unshown } from '../src/zk/authority/account.js';
+import { Chain, indexEntry as readIndex, known, openAccount, Unshown } from '../src/zk/authority/account.js';
 import { Pages } from '../src/zk/authority/page.js';
 import { union } from '../src/zk/authority/wire.js';
 import { decodeTransaction } from '../src/sigtypes/verify.js';
@@ -197,6 +197,7 @@ const CASES: [name: string, want: unknown, made: () => Made][] = [
   ['all authorities disabled, and one voted against', U('authority_none_accepted'), () => two({ vote: { vote: 'reject' } })],
   ['only a vote for another transaction', R('authority_missing'), () => two({ vote: { txID: idOf('66'.repeat(32), S.p.source) } })],
   ['one authority twice', R('authority_twice'), () => two({ votes: (c) => [S.vote(book, P, c), S.vote(book.toUpperCase().replace('ACC:', 'acc:'), P, c)] })],
+  ['another kind of account in the place of the page', R('authority_page'), () => two({ edit: (w) => { w.state = accountBytes({ type: 'dataAccount', url: P }); } })],
   ['a page of another book', R('authority_page'), () => two({ votes: (c) => [S.vote(S.url('other'), P, c)] })],
   ['a page of another book whose name is as long', R('authority_page'), () => two({ votes: (c) => [S.vote(S.url('bank'), P, c)] })],
   ['the account of the payment as a page', R('authority_page'), () => { const m = two({ votes: (c) => [S.vote(S.p.source, S.p.source, c)] }); return { accounts: [m.accounts[0]!] }; }],
@@ -248,6 +249,7 @@ const CASES: [name: string, want: unknown, made: () => Made][] = [
   ['the key and the delegate of one entry are one voter', U('authority_threshold'), () => both([by(ka), DV], 1)],
   ['the last vote of one entry counts', [[book, P, 2, 2, [[S.url('other'), S.url('other/1'), 1, 1, of(kc)], ...of(kb)]]], () => both([by(ka), DV, by(kb)], 2)],
   ['a key and a delegate of two entries are two', [[book, P, 2, 2, [...of(kb), [S.url('other'), S.url('other/1'), 1, 1, of(kc)]]]], () => both([by(kb), DV], 1)],
+  ['a delegate that only suggests after its vote keeps its vote', [[book, P, 2, 2, [[S.url('other'), S.url('other/1'), 1, 1, of(kc)], ...of(kb)]]], () => both([DV, dv({ vote: 'suggest' }), by(kb)], 2)],
   ['a delegate votes for another transaction, by another way, and only suggests: none of it counts', U('authority_threshold'), () => both([
     dv({ txID: idOf('66'.repeat(32), S.p.source) }), dv({ delegator: [P, S.url('x/1')] }), dv({ delegator: [S.url('x/1')] }), dv({ vote: 'suggest' }), by(kb)], 4)],
   ['a delegate as the cause, by another way', R('authority_cause'), () => both([by(kb), dv({ delegator: [S.url('x/1')] })], 1)],
@@ -256,6 +258,8 @@ const CASES: [name: string, want: unknown, made: () => Made][] = [
   ['a page that waits for two answers counts both, though one is enough to accept', [[book, P, 2, 1, of(ka, kb)]], () => two({ page: { main: [begin(ka, kb, kc), { block: 2, body: { type: 'updateKeyPage', operation: [{ type: 'setResponseThreshold', threshold: 2 }] } }], state: state(2, [ka, kb, kc], { acceptThreshold: 1, responseThreshold: 2 }) } })],
   ['a count that can no longer come out ends, and its votes are gone', U('authority_threshold'), () => two({ signed: [by(ka), by(kb, { vote: 'reject' }), by(kc, { vote: 'abstain' }), by(kb)] })],
   ['a new key in the block of the first of two votes', U('authority_key_replaced'), () => { const l = [by(ka), by(kb)]; return two({ signed: l, page: { ...swapPage(), signed: signedIn([50, 60], l) } }); }],
+  ['the new key and another one, both in the block of its change', U('authority_key_replaced'), () => { const l = [by(kd), by(kb)]; return two({ signed: l, page: { ...swapPage(), signed: signedIn([50, 50], l) } }); }],
+  ['votes of an earlier version do not count, and those after it do', [[book, P, 3, 2, of(ka, kb)]], () => { const l = [by(ka), by(ka, { version: 3 }), by(kb, { version: 3 })]; return two({ signed: l, page: { main: [begin(ka, kb, kc), { block: 2, body: threshold }, { block: 50, body: threshold }], state: state(3, [ka, kb, kc]), signed: signedIn([40, 60, 61], l) } }); }],
   ['a new key in the block of the second', U('authority_key_replaced'), () => { const l = [by(ka), by(kb)]; return two({ signed: l, page: { ...swapPage(), signed: signedIn([40, 50], l) } }); }],
   ['a new key before both votes', AB, () => { const l = [by(ka), by(kb)]; return two({ signed: l, page: { ...swapPage(), signed: signedIn([51, 60], l) } }); }],
   // what the operations do
@@ -335,6 +339,27 @@ describe('each refusal', () => {
     expect(judge({ accounts: [S.principal([S.vote(lite, lite, s)])] })).toBe(R('authority_page'));
     const w = page({ url: lite, state: { type: 'liteIdentity', url: lite }, main: [], signed: [{ block: 100, data: s }] });
     expect(judge(with2(two(), w))).toBe(R('authority_state'));
+  });
+  it('a delegate with two entries votes for the first one', () => {
+    const [low, high] = [ka, kb].sort((a, b) => Buffer.compare(a.hash, b.hash)) as [Key, Key];
+    const run = (k: Key): unknown => {
+      const l = [by(k), DV];
+      const update = (x: Key): object => ({ type: 'update', oldEntry: { keyHash: keyHash(x) }, newEntry: { keyHash: keyHash(x), delegate: S.url('other') } });
+      const p = page({ ...S.page(P, [ka, kb], l), main: [begin(ka, kb), { block: 2, body: { type: 'updateKeyPage', operation: [{ type: 'setThreshold', threshold: 2 }, update(ka), update(kb)] } }],
+        state: pageState(P, 2, [ka, kb].map((x) => ({ publicKeyHash: keyHash(x), delegate: S.url('other') })), { acceptThreshold: 2 }) });
+      return judge({ accounts: [S.principal([S.vote(book, P, DV)]), p, page(S.page(S.url('other/1'), [kc], [S.sign({ key: kc, signer: S.url('other/1'), version: 1, way: [P] })]))] });
+    };
+    expect(run(low)).toBe(U('authority_threshold'));
+    expect(run(high)).toEqual([[book, P, 2, 2, [...of(high), [S.url('other'), S.url('other/1'), 1, 1, of(kc)]]]]);
+  });
+  it('directions that no key has', () => {
+    const w = page(S.page(P, [ka], []));
+    const run = (n: number) => (): unknown => {
+      const path = Array.from({ length: n }, () => ({ hash: hx(sha(Buffer.from('x'))), right: true }));
+      return openAccount({ ...stateOf([w]).accounts[0], path }, hx(path.reduce((v) => sha(v, sha(Buffer.from('x'))), valueOf(w))), null);
+    };
+    expect(run(3)).not.toThrow();
+    expect(run(256)).toThrow('authority_state');
   });
   it('a signature that cannot be judged', () => {
     const u = S.url('book/1');
@@ -430,6 +455,54 @@ describe('other roots', () => {
   for (const [name, want, f] of cases) it(name, () => expect(f()).toEqual(want));
 });
 
+describe('a chain by itself', () => {
+  const h = (x: string): `0x${string}` => hx(sha(Buffer.from(x)));
+  const join = (l: string, r: string): `0x${string}` => hx(sha(Buffer.concat([l, r].map((x) => Buffer.from(x.slice(2), 'hex')))));
+  const make = (name: string, nodes: any[], users = true) => () => new Chain(name, nodes, 'acc://a.acme/1', users);
+  const no = (f: () => unknown): unknown => { try { f(); return 'taken'; } catch (e) { return (e as { reason?: string }).reason; } };
+
+  const at = (source: number, block: number) => ({ hash: hx(Buffer.concat([Buffer.from([...(source ? [1, source] : []), 3, block, 32]), Buffer.alloc(32)]).subarray(0, 32)) });
+
+  it('has a subtree only where one can begin, or the same root would give other numbers', () => {
+    const ab = { hash: join(h('a'), h('b')), height: 1 };
+    const right = make('scratch', [ab, { hash: h('c') }])();
+    expect([right.count, right.anchor, [...right.entries.keys()]]).toEqual([3n, join(ab.hash, h('c')), [2n]]);
+    expect(no(make('scratch', [{ hash: h('c') }, ab]))).toBe('authority_chain');
+  });
+  it('has an index that rises, in the entries and in the blocks', () => {
+    expect(no(make('main-index', [at(1, 5), at(2, 6)]))).toBe('taken');
+    for (const [s, b] of [[1, 6], [0, 6], [2, 5], [2, 4]] as const) expect(no(make('main-index', [at(1, 5), at(s, b)])), `${s} ${b}`).toBe('authority_chain');
+  });
+  it('is closed by its index from the first entry to the last, and has no block where the index has a gap', () => {
+    const leaf = (x: string) => ({ hash: h(x) });
+    const five = make('main', ['a', 'b', 'c', 'd', 'e'].map(leaf))();
+    const [one, two, three, last5] = [at(0, 5), at(1, 6), at(2, 7), at(4, 9)];
+    const under = { hash: join(one.hash, two.hash), height: 1 };
+    const close = (nodes: any[]) => no(() => five.close(make('main-index', nodes)()));
+    expect(close([one, two, three, last5])).toBe('taken');
+    expect(close([under, three, last5])).toBe('authority_chain');                              // its first entry is not there by itself
+    expect(close([one, two, { hash: join(three.hash, last5.hash), height: 1 }])).toBe('authority_chain'); // nor its last
+    expect(close([one, two, three])).toBe('authority_chain');                                  // it ends before the chain does
+    expect(close([one, two, three, at(5, 9)])).toBe('authority_chain');                        // or after it
+    // entries 2 and 3 of the index are not shown: the next one that is there says nothing of what they cover
+    const gap = make('main-index', [one, two, { hash: join(three.hash, at(3, 8).hash), height: 1 }, last5])();
+    expect([gap.blockOf(0n), gap.blockOf(1n)]).toEqual([5n, 6n]);
+    expect(no(() => gap.blockOf(2n))).toBe('authority_bytes_missing');
+    expect(no(() => gap.blockOf(4n))).toBe('authority_bytes_missing');
+  });
+  it('has no signature of 64 bytes, which could be two hashes', () => {
+    const of64 = (n: number): Uint8Array => messageBytes({ type: 'creditPayment', payer: `acc://${'a'.repeat(n)}` });
+    const n = 64 - of64(20).length + 20;
+    expect([of64(n).length, of64(n + 1).length]).toEqual([64, 65]);
+    expect([no(make('signature', [{ data: hx(of64(n)) }])), no(make('signature', [{ data: hx(of64(n + 1)) }]))]).toEqual(['authority_chain', 'taken']);
+  });
+  it('is opened only where its content is read', () => {
+    const data = { data: hx(by(ka)) };
+    expect(no(make('signature', [data]))).toBe('taken');
+    expect([no(make('scratch', [data])), no(make('main', [data])), no(make('signature', [data], false))]).toEqual(['authority_chain', 'authority_chain', 'authority_chain']);
+  });
+});
+
 describe('the chains of the system accounts of Kermit', () => {
   // the list of names is no hash; these are the four real pairs, and each gives the value that the node's own receipt goes through
   const anchorOf = (slots: (string | null)[] | undefined): Buffer => (slots ?? []).reduce<Buffer | null>((a, x) => (x === null ? a : a === null ? un(x) : sha(un(x), a)), null) ?? Buffer.alloc(32);
@@ -443,6 +516,12 @@ describe('the chains of the system accounts of Kermit', () => {
     const e = (more: number[], anchor = 0): unknown => readIndex(hx(indexEntry(6, 900, anchor, Buffer.from(more))), true);
     expect(e([4, 3])).toEqual({ source: 6n, block: 900n });
     expect([e([]), e([4, 3, 5, 2]), e([4, 3], 7), e([4, 0])]).toEqual([null, null, null, null]);
+    const raw = (...b: number[]): unknown => readIndex(hx(Buffer.concat([Buffer.from(b), Buffer.alloc(32)]).subarray(0, 32)), true);
+    expect(raw(1, 6, 3, 9, 4, 3, 32)).toEqual({ source: 6n, block: 9n });
+    expect([raw(1, 6, 3, 9, 4, 3, 32, 0, 5), raw(1, 6, 3, 9, 4, 3, 32, ...Array(24).fill(0), 1)]).toEqual([null, null]);     // something after the end
+    const wide = Array(8).fill(255);
+    expect([raw(3, 9, 4, ...wide, 1, 32), raw(1, ...wide, 1, 3, 9, 4, ...Array(4).fill(255), 1, 32), raw(1, ...wide, 1, 3, 9, 4, ...Array(5).fill(255), 1, 32)])
+      .toEqual([{ source: 0n, block: 9n }, { source: 2n ** 57n - 1n, block: 9n }, null]);                             // 18 bytes and 19
   });
 });
 

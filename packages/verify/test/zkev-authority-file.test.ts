@@ -69,6 +69,18 @@ describe('a file with an authority addition', () => {
     // the check stands before those of the blocks and of what the caller asked for
     expect(ask([authority()], { trustedBlocks: [] }).checks.map((c: any) => c.id).slice(-4)).toEqual(['headers', 'authority', 'block_authentication', 'block_authentication']);
   });
+  it('has steps that follow one another up to the height of its header', () => {
+    const w = wordsOf(step.publicValues);
+    const next = [...w];
+    for (const [i, j] of [[3, 8], [4, 9], [5, 10], [6, 11], [7, 12]] as const) next[i] = w[j]!;
+    next[8] = word(TO + 9n).slice(2);
+    next[11] = word(BigInt('0x' + w[11]) + 9n).slice(2);
+    const more = { ...step, from: String(TO), to: String(TO + 9n), publicValues: '0x' + next.join('') };
+    const run = (height: bigint, ...steps: any[]) => ask([authority({ header: { appHash: hx(s.root), aunts, height: String(height), steps } })]).reason;
+    expect(run(TO + 1n, step)).toBe('step_chain_gap');
+    expect(run(TO + 9n, step, { ...more, from: String(TO - 1n) })).toBe('step_chain_gap');
+    expect(run(TO + 9n, step, more)).not.toBe('step_chain_gap');
+  });
   it('a file without one says that it has none', () => {
     expect([alone.verdict, alone.approvers, alone.notShown.includes('authority_not_given'), check(alone)]).toEqual(['verified', 'not_shown', true, undefined]);
     expect(ask([], { require: ['authority'] })).toMatchObject({ verdict: 'unverifiable', reason: 'authority' });
