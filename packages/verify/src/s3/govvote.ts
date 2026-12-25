@@ -363,8 +363,9 @@ export function genesisPage(page: string, txn: WireNode): KeyPage {
         const kh = bytesOf(k, 'keyHash');
         const d = urlOf(k, 'delegate');
         if (kh.length === 0 && !d) throw new Error('createKeyPage key spec carries neither keyHash nor delegate');
-        // The executor copies the hash and not the delegate beside it (create_key_page.go). It refuses an entry without a hash, so no chain has one; the
-        // documents that Go wrote for the tests do, and such an entry stays what Go takes it for.
+        // T-178: the rule is what the executor does (create_key_page.go), in both cases. An entry with a hash: the delegate beside it is dropped, as here.
+        // An entry with a delegate and no hash: the executor refuses the transaction. This side still takes that one, because Go does and the golden
+        // documents that Go wrote have such entries. Refuse it here when the Go side is repaired and has written them anew, in the same change.
         kp.addKeySpec({ publicKeyHash: kh, lastUsedOn: 0n, delegate: kh.length > 0 ? null : d ?? null });
       }
       return kp;
