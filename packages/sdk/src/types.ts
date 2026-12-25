@@ -530,6 +530,17 @@ export interface CreateTransactionResponse {
  * these types say so. A caller writing `tx.proof_id != null` gets the right answer on both, which
  * was not true of `""`.
  */
+/** One correction of a leg, as the gateway lists it: another outcome holds since then. `was` is what held before, and `told` what this API had said, or null. */
+export interface KernelLegCorrection {
+  number: number;
+  was: Record<string, unknown>;
+  told?: Record<string, unknown> | null;
+  /** A person ruled: no block was replaced. */
+  ruled?: true;
+  replaced_block: { number: number; hash: string; found_hash: string };
+  at: string;
+}
+
 export interface TransactionResponse {
   intent_id: string;
   identity_id: string;
@@ -569,8 +580,8 @@ export interface TransactionResponse {
   partial?: boolean;
   /** Kernel payment: why a leg did not run. */
   kernel_reason?: string | null;
-  /** Kernel payment: each leg with its outcome, as CERTEN recorded it. */
-  legs?: Array<Record<string, unknown>>;
+  /** Kernel payment: each leg with its outcome, as CERTEN recorded it. The outcome is the one that holds now; `corrections` is there when another one was told before. */
+  legs?: Array<Record<string, unknown> & { corrections?: KernelLegCorrection[] }>;
   /** Kernel payment: the address of its evidence files, or null while there are none. `loadPaymentEvidence` reads them. Absent from an older gateway. */
   evidence_url?: string | null;
   /** What the validators recorded for this intent. Null until first observed. */

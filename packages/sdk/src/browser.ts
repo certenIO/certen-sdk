@@ -59,8 +59,10 @@ export type {
   WebhookBody, WebhookHeaders, WebhookRequestLike, VerifyWebhookOptions, WebhookVerification, VerifiedWebhookSignature, ParsedWebhookSignature,
   SignWebhookOptions, SignedWebhook, ConstructWebhookEventOptions, ReceivedWebhook, DeliverySignatureRecord, WebhookDeliveryCheck,
 } from './webhook-signature.js';
+export { statedCorrectionsOf, describeStatedCorrection } from './stated-correction.js';
+export type { StatedCorrection, StatedOutcome } from './stated-correction.js';
 export { WEBHOOK_EVENTS, isKnownWebhookEvent, WEBHOOK_DELIVERY_STATUSES, isWebhookDeliveryStatus, webhookEndpointVerified, KERNEL_ACCOUNT_RULES, isKernelAccountRule } from './webhook-events.js';
-export type { WebhookEventName, WebhookEventPayloads, WebhookIntentHeader, WebhookKernelAccount, KernelAccountRule, WebhookDeliveryStatus } from './webhook-events.js';
+export type { WebhookEventName, WebhookEventPayloads, WebhookIntentHeader, WebhookKernelAccount, WebhookKernelPayment, KernelAccountRule, WebhookDeliveryStatus } from './webhook-events.js';
 // Transaction-header fields (additional authorities, deadline): the validators the SDK runs before
 // sending, exported so the CLI and MCP apply the identical rules. See header-fields.ts.
 export {

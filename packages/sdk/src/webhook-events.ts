@@ -14,15 +14,19 @@
  * `X-Certen-Event` header, which the signature does NOT cover. See `ReceivedWebhook`.
  */
 
-import type { WebhookEndpoint } from './types.js';
+import type { KernelLegCorrection, WebhookEndpoint } from './types.js';
 
 export const WEBHOOK_EVENTS = {
   TransactionCompleted: 'transaction.completed',
   TransactionFailed: 'transaction.failed',
   /** The action executed on its chain and its proof is still being produced. Not a failure and not the end. */
   TransactionExecuted: 'transaction.executed',
+  /** A leg of a payment from a kernel account was seen to run, and its evidence is not there yet: the outcome can still change. Not the end, and no reason to act as if it were paid. */
+  TransactionEvidencePending: 'transaction.evidence_pending',
   /** The action executed and its proof can never be produced (an operator declared it, with the evidence). Terminal. */
   TransactionProofUnavailable: 'transaction.proof_unavailable',
+  /** A payment from a kernel account ran, and an event that its contract call was to cause is not shown. The payment stays executed. */
+  TransactionEffectNotShown: 'transaction.effect_not_shown',
   GovernanceCompleted: 'governance.completed',
   /** A transaction is NEWLY awaiting this organization's signature — the push signal that replaces polling `GET /v1/pending`. */
   InboxActionPending: 'inbox.action_pending',
@@ -91,6 +95,19 @@ export interface WebhookKernelAccount {
   checked_at: string;
 }
 
+/** On the event of a payment from a kernel account. */
+export interface WebhookKernelPayment {
+  execution_mode?: 'kernel' | (string & {});
+  /** Some legs ran and some did not. */
+  partial?: boolean;
+  /**
+   * This event replaces an earlier one: the outcome of a leg was corrected after the payment had ended, and this is the status that was told before (it may be the same as
+   * now, with another transaction or block). Act on it as on a new outcome: what you did on the earlier event may be wrong. `legs[].corrections` says what held before.
+   */
+  corrected_from?: string;
+  legs?: Array<Record<string, unknown> & { corrections?: KernelLegCorrection[] }>;
+}
+
 export interface WebhookEventPayloads {
   'transaction.completed': {
     intent_id: string;
@@ -105,9 +122,9 @@ export interface WebhookEventPayloads {
      * `execution_observed`: a measured cost event proves a target-chain leg landed (`proof_id` may be null — verify the receipt
      * yourself). `chain_receipt` is legacy and no longer emitted.
      */
-    completion_basis: 'proof_artifact' | 'execution_observed' | 'chain_receipt' | null;
+    completion_basis: 'proof_artifact' | 'execution_observed' | 'chain_receipt' | 'kernel_outcome' | null;
     status: 'completed';
-  } & WebhookIntentHeader;
+  } & WebhookIntentHeader & WebhookKernelPayment;
   'transaction.failed': {
     intent_id: string;
     identity_id: string | null;
@@ -120,14 +137,39 @@ export interface WebhookEventPayloads {
      */
     reason_code?: string | null;
     error_message?: string | null;
-  } & WebhookIntentHeader;
+  } & WebhookIntentHeader & WebhookKernelPayment;
   'transaction.executed': {
     intent_id: string;
     identity_id: string | null;
     tx_hash: string;
     status: 'executed';
     reason: string;
-  } & WebhookIntentHeader;
+  } & WebhookIntentHeader & WebhookKernelPayment;
+  /** Once for each leg and transaction, before `transaction.executed`. */
+  'transaction.evidence_pending': {
+    intent_id: string;
+    identity_id: string | null;
+    tx_hash: string;
+    status: 'processing';
+    /** The leg that ran, and the transaction in which it was seen. */
+    leg_index: number;
+    chain_id: number;
+    execute_tx: string;
+    reason: string;
+  } & WebhookIntentHeader & WebhookKernelPayment;
+  /** Once for each leg, after `transaction.executed`: the receipt is read after the outcome. */
+  'transaction.effect_not_shown': {
+    intent_id: string;
+    identity_id: string | null;
+    tx_hash: string;
+    execution_mode: 'kernel';
+    leg_index: number;
+    chain_id: number;
+    execute_tx: string;
+    /** `unmet`: the event is not in the receipt. `unprovable`: the execution came inside a transaction of somebody else, who could have planted it. `effects_why` says more. */
+    effects: 'unmet' | 'unprovable';
+    effects_why: string;
+  };
   'transaction.proof_unavailable': {
     intent_id: string;
     identity_id: string | null;
@@ -138,7 +180,7 @@ export interface WebhookEventPayloads {
   } & WebhookIntentHeader;
   'governance.completed': {
     governance_op_id: string;
-    operation_type: 'keypage_update' | 'account_auth_update';
+    operation_type: 'keypage_update' | 'keypage_create' | 'keybook_create' | 'account_auth_update' | 'data_account_create' | 'data_write';
     tx_hash: string;
   };
   'inbox.action_pending': {

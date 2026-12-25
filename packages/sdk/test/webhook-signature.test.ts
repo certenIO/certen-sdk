@@ -2,11 +2,12 @@ import { describe, it, expect } from 'vitest';
 import http from 'http';
 import { AddressInfo } from 'net';
 import { createHmac, randomBytes as nodeRandomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import {
   CertenClient, CertenError, CertenWebhookSignatureError,
   verifyWebhookSignature, constructWebhookEvent, constructWebhookEventFromRequest, isWebhookEvent, signWebhookPayload,
   parseWebhookSignatureHeader, canonicalizeWebhookPayload, checkWebhookDelivery, WEBHOOK_EVENTS, isKnownWebhookEvent,
-  DEFAULT_WEBHOOK_TOLERANCE_SECONDS, WEBHOOK_SIGNATURE_HEADER,
+  DEFAULT_WEBHOOK_TOLERANCE_SECONDS, WEBHOOK_SIGNATURE_HEADER, type WebhookEventPayloads,
 } from '../src/index.js';
 import { hmacSha256 } from '../src/webhook-signature.js';
 import { bytesToHex, utf8 } from '../src/bytes.js';
@@ -558,9 +559,22 @@ describe('the event registry', () => {
     expect(Object.values(WEBHOOK_EVENTS).sort()).toEqual([
       'billing.account_reinstated', 'billing.account_suspended', 'billing.balance_low', 'billing.charged', 'billing.credit_warning',
       'billing.deposit_unattributed', 'billing.payment_received', 'billing.trial_expiring', 'governance.completed', 'inbox.action_pending',
-      'inbox.action_signed', 'kernel_account.at_risk', 'kernel_account.well', 'transaction.completed', 'transaction.executed', 'transaction.failed', 'transaction.proof_unavailable',
+      'inbox.action_signed', 'kernel_account.at_risk', 'kernel_account.well', 'transaction.completed', 'transaction.effect_not_shown', 'transaction.evidence_pending',
+      'transaction.executed', 'transaction.failed', 'transaction.proof_unavailable',
       'webhook.verify',
     ]);
+  });
+  it('is the list of the gateway at the commit that the fixture names, name by name', () => {
+    const { gateway_commit, events } = JSON.parse(readFileSync(new URL('./fixtures/webhooks/gateway-events.json', import.meta.url), 'utf8')) as { gateway_commit: string; events: Record<string, string> };
+    expect(gateway_commit).toMatch(/^[0-9a-f]{7,40}$/);
+    expect(WEBHOOK_EVENTS).toEqual(events);
+  });
+  it('types what the two events of a kernel payment say of their leg', () => {
+    const leg = { intent_id: 'i', identity_id: null, tx_hash: 't', leg_index: 1, chain_id: 84532, execute_tx: '0x1' };
+    const pending: WebhookEventPayloads['transaction.evidence_pending'] = { ...leg, status: 'processing', reason: 'r', execution_mode: 'kernel' };
+    const effect: WebhookEventPayloads['transaction.effect_not_shown'] = { ...leg, execution_mode: 'kernel', effects: 'unprovable', effects_why: 'w' };
+    for (const name of ['transaction.evidence_pending', 'transaction.effect_not_shown']) expect(isKnownWebhookEvent(name)).toBe(true);
+    expect([pending.leg_index, effect.effects]).toEqual([1, 'unprovable']);
   });
 });
 
