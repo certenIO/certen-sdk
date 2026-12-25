@@ -194,6 +194,18 @@ describe('what used to be signed, and is refused now (fail-before: a hash for an
     expect(() => verifySigningData(evil, { additionalAuthorities: ['acc://attacker.acme/book'] })).not.toThrow();
   });
 
+  /** The expected hash is Accumulate's for this transaction, handed over from outside: nothing in this package computed it. */
+  it('a transaction with a deadline has the hash that Accumulate gives it', () => {
+    const hex = (text: string) => Buffer.from(text).toString('hex');
+    const of = (expire?: object) => reconstructSigning({
+      header: { principal: 'acc://parity.acme/data', initiator: '07'.repeat(32), memo: 'parity', ...(expire ? { expire } : {}) },
+      body: { type: 'writeData', entry: { type: 'doubleHash', data: [hex('hello'), hex('world')] } },
+    }, metadataOf(v), true).transactionHash;
+    expect(of({ atTime: '2026-09-21T14:13:20Z' })).toBe('b97a6240bb3f289ba6f7f28a3dc1cef580110f71ae4627a195023b32e9c4d82a');
+    // The deadline is in the hash: one second later is another transaction, and so is none.
+    expect(new Set([of({ atTime: '2026-09-21T14:13:20Z' }), of({ atTime: '2026-09-21T14:13:21Z' }), of()]).size).toBe(3);
+  });
+
   it('the deadline it asked for is the deadline in the header', () => {
     const withExpiry = JSON.parse(JSON.stringify(v.transaction));
     withExpiry.header.expire = { atTime: '2026-12-01T10:00:00Z' };
