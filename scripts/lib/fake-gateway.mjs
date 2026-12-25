@@ -12,7 +12,7 @@
  *     `active`, so no run waits. That does not shorten any wait the CLI makes: the budgets in wait.ts are
  *     untouched, the fake simply has nothing left to wait for.
  *   - the abstract account's `chain_id` is numeric on the identity and a slug in the portfolio;
- *   - a new account can be made with a key: `POST /v1/signup` VERIFIES the Ed25519 signature over the nonce BYTES, so a CLI that signed
+ *   - a new account can be made with a key: `POST /v1/signup` VERIFIES the Ed25519 signature over the text that opens an account, so a CLI that signed
  *     the wrong thing is refused rather than waved through;
  *   - gas can arrive while someone waits (`fundAfterMoreReads(n)`), which is what a faucet does while `setup` polls;
  *   - a new abstract account holds no gas until something pays it (`fundAbstractAccount()`), and the
@@ -39,6 +39,9 @@ import { legsFromIntent } from '@certen.io/sdk';
 import { reconstructSigning } from '@certen.io/proof-verify';
 // Not part of the SDK's public surface; the same helpers the SDK's own test double uses.
 import { keccak256, toHex } from '../../packages/sdk/dist/execution-proof.js';
+
+/** As the gateway words it, and `signupMessage` of the SDK. */
+const signupText = (key, nonce) => `CERTEN: open an account\npublic key: ${key}\nnonce: ${nonce}\n`;
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PROOF_FIXTURES = join(ROOT, 'packages', 'verify', 'test', 'fixtures', 'proofv2');
@@ -320,11 +323,11 @@ export async function startFakeGateway(options = {}) {
       state.identityReads += 1;
       return [200, identityBody()];
     }],
-    // A new account made with a key, as `certen setup --new-account` does it. The nonce is signed as BYTES with the key it was issued for.
+    // A new account made with a key, as `certen setup --new-account` does it. The text that opens an account is signed with the key its nonce was issued for.
     ['POST', /^\/v1\/signup\/challenge$/, (_m, body) => {
       const nonce = randomBytes(32).toString('hex');
       state.nonces.set(nonce, String(JSON.parse(body || '{}').public_key ?? ''));
-      return [200, { nonce, expires_in: 300, algorithm: 'ed25519', instructions: 'sign the nonce bytes' }];
+      return [200, { nonce, expires_in: 300, algorithm: 'ed25519', instructions: 'sign the message', message: signupText(JSON.parse(body || '{}').public_key, nonce) }];
     }],
     ['POST', /^\/v1\/signup$/, (_m, body) => {
       const b = JSON.parse(body || '{}');
@@ -334,9 +337,9 @@ export async function startFakeGateway(options = {}) {
       let ok = false;
       try {
         const pub = createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(b.public_key, 'hex')]), format: 'der', type: 'spki' });
-        ok = verify(null, Buffer.from(b.nonce, 'hex'), pub, Buffer.from(b.signature ?? '', 'hex'));
+        ok = verify(null, Buffer.from(signupText(b.public_key, b.nonce)), pub, Buffer.from(b.signature ?? '', 'hex'));
       } catch { ok = false; }
-      if (!ok) return [400, { message: 'signature does not verify over the nonce bytes', code: 'SIGNUP_FAILED' }];
+      if (!ok) return [400, { message: 'signature does not verify over the message', code: 'SIGNUP_FAILED' }];
       return [201, { org: { id: 'org-journey', name: b.org_name ?? 'journey', plan: 'trial' }, api_key: 'ck_live_journey_signup_not_a_real_key', key_prefix: 'ck_live_jour', permissions: ['*'] }];
     }],
     ['POST', /^\/v1\/transaction$/, async (_m, body) => {

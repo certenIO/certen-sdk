@@ -502,8 +502,8 @@ async function accountStep(
   const info = getKeyInfo(key.name);
   const redeemed = await selfSignup({
     publicKey: info.publicKey,
-    // The nonce arrives as hex and must be signed as BYTES; `signHash` decodes it, which is why this lines up with no conversion here.
-    sign: (nonceHex) => signHash(key.name, passphrase, nonceHex),
+    // The text that opens an account (`signupMessage`), as the hex of its bytes; `signHash` signs bytes given as hex.
+    sign: (messageHex) => signHash(key.name, passphrase, messageHex),
     orgName: opts.orgName,
   }, { baseUrl: apiUrl }).catch((err: unknown) => {
     if (err instanceof CertenError && err.status === 403) {

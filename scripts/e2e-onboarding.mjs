@@ -214,8 +214,8 @@ let orgId = null;
     process.exit(1);
   }
 
-  // Signed over the nonce BYTES, not its hex text — the one mistake the gateway calls out by name.
-  const signature = edSign(null, Buffer.from(challenge.nonce, 'hex'), privateKey).toString('hex');
+  // Signed over the text that opens an account, made here: a bare nonce could be the hash of a transaction.
+  const signature = edSign(null, Buffer.from(`CERTEN: open an account\npublic key: ${PUBLIC_KEY_HEX}\nnonce: ${challenge.nonce}\n`), privateKey).toString('hex');
 
   const t0 = Date.now();
   const created = await fetch(`${TARGET}/v1/signup`, {

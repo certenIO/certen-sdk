@@ -1019,8 +1019,10 @@ export interface OAuthClientCredentials {
 
 /** A nonce to sign, from `requestSignupChallenge`. Single-use and short-lived. */
 export interface SignupChallenge {
-  /** 32 bytes of hex. Sign the BYTES, not the hex text. */
+  /** 32 bytes of hex. Never sign it bare: 32 bytes chosen by somebody else can be the hash of a transaction. Sign `signupMessage(publicKey, nonce)`. */
   nonce: string;
+  /** The text to sign, for a challenge that names a public key. Absent from a gateway that is older than it. */
+  message?: string;
   expires_in: number;
   algorithm: string;
   instructions: string;

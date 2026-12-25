@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import http from 'node:http';
 import { AddressInfo } from 'node:net';
-import { CertenClient, redeemRegistrationToken, selfSignup, requestSignupChallenge } from '../src/index.js';
+import { CertenClient, redeemRegistrationToken, selfSignup, requestSignupChallenge, signupMessage } from '../src/index.js';
 import { CertenError } from '../src/errors.js';
 
 /**
@@ -189,7 +189,7 @@ describe('signing up by proving you hold a key', () => {
     const nonce = 'ab'.repeat(32);
     const g = await gateway((hit) => {
       if (hit.url === '/v1/signup/challenge') {
-        return { status: 201, body: { nonce, expires_in: 300, algorithm: 'ed25519', instructions: 'sign it' } };
+        return { status: 201, body: { nonce, expires_in: 300, algorithm: 'ed25519', instructions: 'sign it', message: signupMessage('aa'.repeat(32), nonce) } };
       }
       return {
         status: 201,
@@ -208,12 +208,25 @@ describe('signing up by proving you hold a key', () => {
     }, { baseUrl: g.url });
 
     expect(result.org.id).toBe('org-self');
-    // The callback is handed the nonce the SERVER issued. Signing anything else would prove
-    // possession at a moment of the caller's choosing, which is replayable forever.
-    expect(signed).toEqual([nonce]);
+    // The callback is handed a text with the nonce the SERVER issued: one of the caller's choosing would be replayable forever, and the bare
+    // nonce could be the hash of a transaction.
+    expect(signed.map((x) => Buffer.from(x, 'hex').toString())).toEqual([`CERTEN: open an account\npublic key: ${'aa'.repeat(32)}\nnonce: ${nonce}\n`]);
     // No credential on either call, because the caller has none — that is the entire point.
     expect(g.hits.every((h) => !h.apiKey && !h.auth)).toBe(true);
     expect(JSON.parse(g.hits[0].body).public_key).toBe('aa'.repeat(32));
+  });
+
+  it('signs nothing for a gateway that sends a bare number, another text, or something that is no nonce', async () => {
+    const nonce = 'ab'.repeat(32), key = 'aa'.repeat(32);
+    for (const [answer, code] of [
+      [{ nonce }, 'SIGNUP_GATEWAY_TOO_OLD'], [{ nonce, message: `${signupMessage(key, nonce)} ` }, 'SIGNUP_MESSAGE_MISMATCH'],
+      [{ nonce, message: signupMessage('bb'.repeat(32), nonce) }, 'SIGNUP_MESSAGE_MISMATCH'], [{ nonce: `${nonce}\npay`, message: 'x' }, 'SIGNUP_CHALLENGE_INVALID'],
+    ] as const) {
+      const g = await gateway(() => ({ status: 201, body: answer }));
+      let signed = 0;
+      await expect(selfSignup({ publicKey: key, sign: () => { signed += 1; return 'cc'.repeat(64); } }, { baseUrl: g.url })).rejects.toMatchObject({ code });
+      expect([signed, g.hits.length]).toEqual([0, 1]);
+    }
   });
 
   it('binds the challenge to the key by sending it up front', async () => {
@@ -231,7 +244,7 @@ describe('signing up by proving you hold a key', () => {
   it('surfaces a refused signature as a CertenError rather than a bare axios failure', async () => {
     const g = await gateway((hit) => {
       if (hit.url === '/v1/signup/challenge') {
-        return { status: 201, body: { nonce: 'ab'.repeat(32), expires_in: 300, algorithm: 'ed25519', instructions: '' } };
+        return { status: 201, body: { nonce: 'ab'.repeat(32), expires_in: 300, algorithm: 'ed25519', instructions: '', message: signupMessage('aa'.repeat(32), 'ab'.repeat(32)) } };
       }
       return {
         status: 400,

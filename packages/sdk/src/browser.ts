@@ -109,7 +109,7 @@ export { parseMnemonicTarget } from './resources/identity.js';
 export { redeemRegistrationToken } from './registration.js';
 // Keypair-proof self-service signup — no browser, no email, nobody at CERTEN. Standalone for the
 // same reason: the caller holds nothing yet. See self-signup.ts.
-export { selfSignup, requestSignupChallenge, completeSignup } from './self-signup.js';
+export { selfSignup, requestSignupChallenge, completeSignup, signupMessage } from './self-signup.js';
 export {
   CertenUnfundedAccountError, CertenUnderfundedAccountError, CertenFundingUnverifiableError, movesValue, normalizeChainId, assessGas, nativeAmountOf,
   nativeTransferUri, gasFundingPlan,

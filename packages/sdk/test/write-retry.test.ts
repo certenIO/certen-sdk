@@ -8,7 +8,7 @@ import { CertenClient } from '../src/client.js';
 import { CertenError } from '../src/errors.js';
 import { NOTHING_DONE_ERROR_CODES, RETRYABLE_ERROR_CODES } from '../src/error-codes.js';
 import { WRITE_RETRY_SAFETY, retrySafetyOf } from '../src/retry-safety.js';
-import { selfSignup } from '../src/self-signup.js';
+import { selfSignup, signupMessage } from '../src/self-signup.js';
 import { asOneWrite, changesNothingFurther, onWriteLeft, type SentWrite } from '../src/send-state.js';
 
 const json = (path: string) => JSON.parse(readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8'));
@@ -18,7 +18,7 @@ const CATALOGUE = json('../../../spec/errors.json').errors as Entry[];
 const servers: http.Server[] = [];
 afterEach(() => { for (const s of servers.splice(0)) { s.closeAllConnections(); s.close(); } });
 
-type Answer = { status: number; code?: string } | 'drop' | 'silence' | 'ok';
+type Answer = { status: number; code?: string } | 'drop' | 'silence' | 'ok' | { body: object };
 /** A gateway that gives these answers in turn, the last one for ever. */
 async function gateway(...answers: Answer[]): Promise<{ baseUrl: string; seen: string[]; keys: unknown[] }> {
   const seen: string[] = [];
@@ -31,9 +31,9 @@ async function gateway(...answers: Answer[]): Promise<{ baseUrl: string; seen: s
     req.on('end', () => {
       if (a === 'drop') { req.socket.destroy(); return; }
       if (a === 'silence') return;
-      res.statusCode = a === 'ok' ? 200 : a.status;
+      res.statusCode = a === 'ok' || 'body' in a ? 200 : a.status;
       res.setHeader('content-type', 'application/json');
-      res.end(JSON.stringify(a === 'ok' ? { ok: true } : { error: 'for the test', ...(a.code ? { code: a.code } : {}) }));
+      res.end(JSON.stringify(a === 'ok' ? { ok: true } : 'body' in a ? a.body : { error: 'for the test', ...(a.code ? { code: a.code } : {}) }));
     });
   });
   servers.push(server);
@@ -264,6 +264,6 @@ describe('what did not happen may be repeated', () => {
     const up = (g: { baseUrl: string }) => failure(selfSignup({ publicKey: 'aa'.repeat(32), sign: async () => 'bb' }, { baseUrl: g.baseUrl }));
     // The text to sign was not given: nothing was signed. After the signature it is another matter.
     expect(await up(await gateway({ status: 502 }))).toMatchObject({ isRetryable: true, outcomeUnknown: false });
-    expect(await up(await gateway('ok', { status: 502, code: 'BAD_GATEWAY' }))).toMatchObject({ isRetryable: false, outcomeUnknown: true });
+    expect(await up(await gateway({ body: { nonce: 'ab'.repeat(32), message: signupMessage('aa'.repeat(32), 'ab'.repeat(32)) } }, { status: 502, code: 'BAD_GATEWAY' }))).toMatchObject({ isRetryable: false, outcomeUnknown: true });
   });
 });

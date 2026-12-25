@@ -9,6 +9,9 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
 ### Security
 - `execute.cosign` signed the field `data_for_signature` of the gateway's answer, while `checkCosigning` checked `hash_to_sign` when both were there: a gateway that lied could get a signature on
   another transaction than the one shown. It now signs only the hash that was recomputed here, and two different hashes are refused. Every earlier version is affected.
+- `selfSignup` signed the 32 bytes that the gateway sent as a nonce, which could have been the hash of a transaction. It now signs `signupMessage(publicKey, nonce)`, a text made here, and refuses a gateway
+  that does not send the same text (`SIGNUP_GATEWAY_TOO_OLD`, `SIGNUP_MESSAGE_MISMATCH`). `completeSignup` takes a signature on that text. A key that has signed for an older version is not affected, unless a gateway lied.
+- A helper that the release list does not name (`helpers`) is refused like an unknown verifier (`helper_not_released`), for the first signer too.
 
 ### Changed
 - A yes to a change of who controls a kernel account is refused by `checkCosigning`, `inspectSigningData` and `execute.cosign` without `release` (the published list) or `acceptUnlistedVerifiers`.

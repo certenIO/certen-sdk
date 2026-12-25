@@ -224,16 +224,15 @@ export function registerSignupCommands(program: Command): void {
         // Self-service, with nobody in the loop at all — not a human at a browser, and not one at
         // CERTEN handing out a token. CERTEN is non-custodial, so the anchor is a key the caller
         // already holds and we never see: `certen keys` made it, the private half stays here, and
-        // the only thing that crosses the wire is a signature over a nonce.
+        // the only thing that crosses the wire is a signature over a short text.
         if (opts.withKey) {
-          // Never from an unlocked session (`keys unlock`): the bytes signed below are a nonce the GATEWAY chose, which no card can describe, so the passphrase
-          // prompt is the one moment a person is made to notice a key is being used. `setup` signs its signup nonce the same way.
+          // Never from an unlocked session (`keys unlock`): the text signed below holds a number the GATEWAY chose, and no card is shown for it, so the passphrase
+          // prompt is the one moment a person is made to notice a key is being used. `setup` signs its signup text the same way.
           const signer = await resolveSigner(opts.withKey, { session: false });
           const redeemed = await selfSignup({
             publicKey: signer.publicKey,
-            // The nonce arrives as hex and must be signed as BYTES. `signHash` does exactly that,
-            // which is why the key format lines up with no conversion here.
-            sign: (nonceHex) => signer.sign(nonceHex),
+            // The text that opens an account (`signupMessage`), as the hex of its bytes; `signHash` signs bytes given as hex.
+            sign: (messageHex) => signer.sign(messageHex),
             orgName: opts.orgName,
           }, { baseUrl: getApiUrl() });
 

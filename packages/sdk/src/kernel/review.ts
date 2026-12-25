@@ -6,6 +6,7 @@
  * |---|---|---|
  * | `control_change` | any CONTROL leg: what changes, and table 3.4 for the resulting set | warn |
  * | `verifier_not_released` | a verifier being added is not on the release list for that chain (address and code hash) | refuse |
+ * | `helper_not_released` | a helper being set is not on that list (`helpers`): it can say yes to any signature question in the account's name | refuse |
  * | `release_list_missing` | no release list supplied | refuse for CONTROL, warn for EXECUTE |
  * | `call_defaults` | a call with minGas 0 or checkReturn false that the building tool did not set explicitly | warn |
  * | `control_pending` | another CONTROL intent for the same kernel is pending | warn |
@@ -40,7 +41,7 @@ import { bytesToHex, utf8 } from '../bytes.js';
 import { CertenError } from '../errors.js';
 
 export type KernelReviewRule =
-  | 'control_change' | 'verifier_not_released' | 'release_list_missing' | 'call_defaults' | 'control_pending' | 'moment_sensitive'
+  | 'control_change' | 'verifier_not_released' | 'helper_not_released' | 'release_list_missing' | 'call_defaults' | 'control_pending' | 'moment_sensitive'
   | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules' | 'account_busy' | 'own_authority' | 'shielded_amount'
   | 'leg_order';
 
@@ -67,7 +68,7 @@ export interface KernelReleaseList {
   release?: string;
   kernelCreationHash: string;
   /** Keyed by decimal chain id. */
-  chains: Record<string, { verifiers: KernelReleaseVerifier[] }>;
+  chains: Record<string, { verifiers: KernelReleaseVerifier[]; /** The approval helpers offered. */ helpers?: KernelReleaseVerifier[] }>;
 }
 
 export interface KernelReviewContext {
@@ -135,7 +136,7 @@ const ALLOWED_HEADER = new Set(['principal', 'memo', 'metadata', 'initiator']);
 
 function released(release: KernelReleaseList, chainId: bigint, op: KernelOp): KernelReleaseVerifier | undefined {
   const entry = release.chains?.[chainId.toString()];
-  return entry?.verifiers?.find((v) => {
+  return (op.kind === KERNEL_OP_SET_HELPER ? entry?.helpers : entry?.verifiers)?.find((v) => {
     try { return address20(v.address, 'release address') === op.addr && hash32(v.codeHash, 'release codeHash') === op.codeHash; } catch { return false; }
   });
 }
@@ -155,8 +156,8 @@ function setRow(names: string[]): string {
 
 const CALL_WORDS: Record<string, { words: number; addresses: number[]; say: (w: (i: number) => string, n: (i: number) => bigint, target: string) => string }> = {
   [sel('transfer(address,uint256)')]: { words: 2, addresses: [0], say: (w, n, t) => `transfers ${n(1)} base units of token ${t} to ${w(0)}` },
-  [sel('transferFrom(address,address,uint256)')]: { words: 3, addresses: [0, 1], say: (w, n, t) => `transfers ${n(2)} base units of token ${t} from ${w(0)} to ${w(1)}` },
-  [sel('approve(address,uint256)')]: { words: 2, addresses: [0], say: (w, n, t) => `lets ${w(0)} spend ${n(1) === (1n << 256n) - 1n ? 'any amount' : `up to ${n(1)} base units`} of token ${t}, at any later time` },
+  [sel('transferFrom(address,address,uint256)')]: { words: 3, addresses: [0, 1], say: (w, n, t) => `transfers ${n(2)} base units (or, of an NFT, number ${n(2)}) of token ${t} from ${w(0)} to ${w(1)}` },
+  [sel('approve(address,uint256)')]: { words: 2, addresses: [0], say: (w, n, t) => `lets ${w(0)} spend ${n(1) === (1n << 256n) - 1n ? 'any amount' : `up to ${n(1)} base units (or, of an NFT, number ${n(1)})`} of token ${t}, at any later time` },
 };
 const KERNEL_CALL_WORDS: typeof CALL_WORDS = {
   [sel('approveHash(bytes32,address,uint64)')]: { words: 3, addresses: [1], say: (w, n) => `approves the hash 0x${n(0).toString(16).padStart(64, '0')} for ${w(1)} until second ${n(2)}: whoever holds what it stands for can use it in the account's name` },
@@ -299,6 +300,9 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
       const table = KERNEL_SET_TABLE.map((r) => `${r.set}: controls ${r.controls}${r.freezes ? `; freezes: ${r.freezes}` : ''}`).join(' | ');
       if (!leg.midnight) out.push({ rule: 'control_change', level: 'warn', leg: i, message: `verifier change on kernel ${leg.kernel}, chain ${leg.chainId}: ${describeKernelOps(ops).join('; ')}.${resulting} Table 3.4: ${table}` });
       for (const o of ops) {
+        if (o.kind === KERNEL_OP_SET_HELPER && o.addr !== '0x' + '00'.repeat(20) && release && !released(release, leg.chainId, o)) {
+          out.push({ rule: 'helper_not_released', level: 'refuse', leg: i, message: `helper ${o.addr} with code ${o.codeHash} is not on the release list for chain ${leg.chainId}; a helper can say yes to any signature question in the account's name` });
+        }
         if (o.kind !== KERNEL_OP_ADD || !release) continue;
         if (!released(release, leg.chainId, o)) {
           out.push({ rule: 'verifier_not_released', level: 'refuse', leg: i, message: `verifier ${o.addr} with code ${o.codeHash} is not on the release list for chain ${leg.chainId}` });

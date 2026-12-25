@@ -1,3 +1,4 @@
+import { createPublicKey, verify } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -88,6 +89,26 @@ describe('tx create --sign-with', () => {
       expect(r.stderr).toMatch(/You are about to sign: cross-chain intent \(intent intent-1\)/);
       expect(r.stderr).toMatch(/plain transfer to 0xbebebebebebebebebebebebebebebebebebebebe, value 1000000000000000 wei/i);
       expect(sigPosts(g)).toHaveLength(1);
+    } finally { await g.close(); }
+  }, 120000);
+
+  it('signs the hash it recomputed, not one the answer names somewhere else', async () => {
+    const { home, publicKey } = await homeWithKey();
+    let right = '';
+    const g = await stub(async (e) => {
+      if (e.path === `/v1/identity/${ID}`) return { body: identity };
+      if (!isOpen(e)) return { body: { ok: true, intent_id: 'intent-1', status: 'submitted' } };
+      const h = await honestIntent(e.body, { adiUrl: ADI });
+      const { hash_to_sign, ...sd } = (h.body as any).signing_data;
+      right = hash_to_sign;
+      return { ...h, body: { ...(h.body as object), signing_data: { ...sd, data_for_signature: right }, signingData: { hashToSign: 'cd'.repeat(32), dataToSign: 'cd'.repeat(32) } } };
+    });
+    try {
+      const r = await certen(CREATE, g.url, home);
+      expect(r.code, r.stdout + r.stderr).toBe(0);
+      const key = createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(publicKey, 'hex')]), format: 'der', type: 'spki' });
+      const { signature } = sigPosts(g)[0]!.body as { signature: string };
+      expect([right, 'cd'.repeat(32)].map((x) => verify(null, Buffer.from(x, 'hex'), key, Buffer.from(signature, 'hex')))).toEqual([true, false]);
     } finally { await g.close(); }
   }, 120000);
 

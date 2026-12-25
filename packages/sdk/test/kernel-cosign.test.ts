@@ -117,7 +117,7 @@ describe('a second signature on a kernel payment', () => {
     const w = (x: string | bigint) => (typeof x === 'bigint' ? x.toString(16) : x.slice(2)).padStart(64, '0');
     const said = async (data: string, to = EVIL, more = {}) => (await vote(await payment({ to, value: 0n, data, ...more }), 'approve')).text.join('\n');
     expect(await said(`0xa9059cbb${w(PAYEE)}${w(1_000_000_000_000n)}`)).toContain(`transfers 1000000000000 base units of token ${EVIL} to ${PAYEE}`);
-    expect(await said(`0x23b872dd${w(KERNEL)}${w(PAYEE)}${w(7n)}`)).toContain(`transfers 7 base units of token ${EVIL} from ${KERNEL} to ${PAYEE}`);
+    expect(await said(`0x23b872dd${w(KERNEL)}${w(PAYEE)}${w(7n)}`)).toContain(`transfers 7 base units (or, of an NFT, number 7) of token ${EVIL} from ${KERNEL} to ${PAYEE}`);
     expect(await said(`0x095ea7b3${w(PAYEE)}${w((1n << 256n) - 1n)}`)).toContain(`lets ${PAYEE} spend any amount of token ${EVIL}`);
     // Not the call it looks like: a dirty address word, a byte too many, another function.
     for (const odd of [`0xa9059cbb${'01'.padEnd(24, '0')}${PAYEE.slice(2)}${w(5n)}`, `0xa9059cbb${w(PAYEE)}${w(5n)}00`, `0xdeadbeef${w(PAYEE)}`]) {
@@ -154,6 +154,18 @@ describe('a second signature on other entries of a kernel account', () => {
     expect((await yes(KNOWN)).text[1]).toMatch(/^  WARNING: 0x5a/);
     for (const v of ['reject', 'abstain'] as const) expect((await vote(tx, v)).text[1]).toMatch(/^  WARNING: 0x5a/);
     expect((await vote(await control([]), 'approve', undefined, undefined, KNOWN)).text[1]).toMatch(/^  WARNING: this changes who controls the account/);
+  });
+
+  it('an unknown helper is treated as an unknown verifier, and a list nobody can read keeps nobody from a no', async () => {
+    const HELPER = `0x${'ee'.repeat(20)}`, tx = await control([{ kind: 'set_helper', addr: HELPER, codeHash: CODE }]);
+    const list = (helpers?: object[]) => ({ release: { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address: HELPER, codeHash: CODE, name: 'V1' }], ...(helpers ? { helpers } : {}) } } } }) as ControlVoteOptions;
+    expect(await refusal(vote(tx, 'approve', undefined, undefined, list()))).toMatch(/^SIGNING_DATA_MISMATCH .*helper 0xeeee.* is not on the release list/);
+    expect((await vote(tx, 'approve', undefined, undefined, { ...list(), ...KNOWN })).text[1]).toMatch(/^  WARNING: 0xeeee/);
+    expect((await vote(tx, 'approve', undefined, undefined, list([{ address: HELPER, codeHash: CODE, name: 'H1' }]))).text.join('\n')).not.toContain('WARNING');
+    expect(await vote(await control([{ kind: 'set_helper', addr: `0x${'00'.repeat(20)}` }]), 'approve', undefined, undefined, list())).toMatchObject({ kind: 'kernel control change' });
+    const odd = { release: { chains: { 84532: { verifiers: 7 } } } } as never;
+    expect(await refusal(vote(tx, 'approve', undefined, undefined, odd))).toMatch(/^SIGNING_DATA_MISMATCH .*Nothing was signed/);
+    expect((await vote(await control(), 'reject', undefined, undefined, odd)).text[0]).toMatch(/a no to/);
   });
 
   it('payments and a change of attestors on Midnight are read too', async () => {

@@ -14,11 +14,11 @@ import { CertenError } from './errors.js';
 import { chainInfo, type ChainCatalogueEntry } from './chains.js';
 import { recipientAddress } from './address.js';
 import { MIDNIGHT_CONTRACT_RECIPIENT_REASON } from './midnight-address.js';
-import { KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_OP_ADD, kernelKeccak } from './kernel/wire.js';
+import { KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_OP_ADD, KERNEL_OP_SET_HELPER, kernelKeccak } from './kernel/wire.js';
 import { hexToBytes as hexBytes } from './bytes.js';
 import { checkKernelSigningData, matchKernelPayment, readKernelEntry, type KernelPaymentChain } from './kernel/signing.js';
 import { describeKernelOrder, kernelOrderOf, type KernelLegOrder } from './kernel/order.js';
-import { describeKernelCall, describeKernelMidnightOps, describeKernelOps, reviewKernelIntent, type KernelReleaseList } from './kernel/review.js';
+import { describeKernelCall, describeKernelMidnightOps, describeKernelOps, reviewKernelIntent, type KernelReleaseList, type KernelReviewFinding } from './kernel/review.js';
 import { KERNEL_DEFAULT_MIN_GAS, type KernelIntent, type KernelIntentLeg } from './kernel/build.js';
 import { KERNEL_MIDNIGHT_ATTESTATION, type KernelMidnightPayment } from './kernel/midnight.js';
 import type { Expectation, ExpectedLeg, ExpectedOperation, SigningSummary } from '@certen.io/proof-verify';
@@ -498,8 +498,14 @@ async function checkKernelEntry(signingData: unknown, check: (v: Verifier) => Si
   }
   // A change of control hands the account over: as for the first signer, a yes needs the published list, or the caller's word that they know who is put in.
   const unlisted: string[] = [];
-  for (const f of reviewKernelIntent(intent, { release: list.release ?? null })) {
-    if ((f.rule === 'release_list_missing' && f.level === 'refuse') || f.rule === 'verifier_not_released') {
+  let findings: KernelReviewFinding[];
+  try { findings = reviewKernelIntent(intent, { release: list.release ?? null }); } catch (e) {
+    // A list of the wrong shape names nobody. It must not keep anybody from a no.
+    if (yes) return asSigningError(new CertenError(`refusing to sign: the release list cannot be read: ${e instanceof Error ? e.message : String(e)}. Nothing was signed.`, 0, 'kernel_release_list_missing'));
+    findings = reviewKernelIntent(intent);
+  }
+  for (const f of findings) {
+    if ((f.rule === 'release_list_missing' && f.level === 'refuse') || f.rule === 'verifier_not_released' || f.rule === 'helper_not_released') {
       if (yes && !list.acceptUnlistedVerifiers) {
         return asSigningError(new CertenError(`refusing to sign: ${f.message}. This changes who controls the account; give the release list, or say that you know every verifier it puts in (acceptUnlistedVerifiers). Nothing was signed.`, 0, `kernel_${f.rule}`));
       }
@@ -512,7 +518,7 @@ async function checkKernelEntry(signingData: unknown, check: (v: Verifier) => Si
     notes.push(f.message);
   }
   const what = intent.kind === 'control' ? 'a change of who controls a kernel account' : 'a kernel payment';
-  const added = intent.legs.flatMap((l) => (l.midnight?.kind === KERNEL_KIND_CONTROL ? l.midnight.ops.filter((o) => o.op === 'add').map((o) => o.id) : (l.ops ?? []).filter((o) => o.kind === KERNEL_OP_ADD).map((o) => o.addr)));
+  const added = intent.legs.flatMap((l) => (l.midnight?.kind === KERNEL_KIND_CONTROL ? l.midnight.ops.filter((o) => o.op === 'add').map((o) => o.id) : (l.ops ?? []).filter((o) => (o.kind === KERNEL_OP_ADD || o.kind === KERNEL_OP_SET_HELPER) && o.addr !== `0x${'00'.repeat(20)}`).map((o) => o.addr)));
   const warning = !unlisted.length ? undefined : added.length
     ? `  WARNING: ${added.join(' and ')} will be able to move everything this account holds, and was NOT checked against a published list. If you do not know it, vote no.`
     : '  WARNING: this changes who controls the account, and was NOT checked against a published list. If you did not expect it, vote no.';

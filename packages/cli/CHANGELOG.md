@@ -7,6 +7,9 @@ Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
 ### Security
 - `certen pending sign --sign-with` signed the field `data_for_signature` of the gateway's answer, while the check read `hash_to_sign` when both were there. It now signs only the hash that was
   recomputed here. Every earlier version is affected.
+- `certen tx create --sign-with` took the hash to sign from `signingData.hashToSign` when `signing_data.hash_to_sign` was missing, unchecked. It now signs only the recomputed hash.
+- `certen signup --with-key` and `certen setup` sign a text that says it opens an account, no longer the bare number the gateway chose, which could have been the hash of a transaction.
+  They need a gateway that sends `message` with the challenge (`SIGNUP_GATEWAY_TOO_OLD` otherwise).
 
 ### Changed
 - `certen pending sign` and `certen keys sign` need `--release <file>` or `--accept-unlisted-verifiers` for a yes to a change of who controls a kernel account.
