@@ -65,7 +65,7 @@ export * as identity from './proof-v2/identity/index.js';
 export { correctionChain, isLegEntry, readLegEntry, standingOf, withStanding, CORRECTION_FORMAT, ENTRY_DIFFERS, NO_ENTRY, STANDING_NOT_KNOWN, standingMissing, OUTCOME_CORRECTED, RESULT_FORMAT } from './entries.js';
 export type { AccountEntry, AccountRead, EntryKey, EntrySays, LegEntry, Standing, StandingAnswer, StandingOutcome } from './entries.js';
 export { verifyZkevFile, isZkev } from './zk/index.js';
-export { approvedBy } from './zk/index.js';
+export { approvedBy, withoutApproval } from './zk/index.js';
 export type { Approvers, Signer as ApprovingSigner, ZkevAnswer, ZkevOptions } from './zk/index.js';
 export { verifyMidnightEntry, MIDNIGHT_ENTRY_REFUSALS } from './mn/verify.js';
 export type { MnVerdict, MnAuthorization, MnExecution, MnVerifyOptions } from './mn/verify.js';

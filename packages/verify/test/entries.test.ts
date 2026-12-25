@@ -52,6 +52,17 @@ describe('a file against the account', () => {
     expect(r).toMatchObject({ verdict: 'verified', standing: { state: 'holds', corrections: 0, ruled: false } });
     expect(r.summary.at(-1)).toMatch(/says the same outcome .* and no correction of it/);
   });
+  it('who approved is said of a verified file only: not when the account that was named says something else, nothing, or cannot be read', () => {
+    const names = { ...v, summary: [v.summary[0]!, 'Approved by acc://a.acme/book: page acc://a.acme/book/1.', ...v.summary.slice(1)] };
+    const said = (r: { summary: string[] }) => r.summary.filter((x) => x.startsWith('Approved by')).length;
+    expect(said(withStanding(names, account([first])))).toBe(1);
+    expect(said(withStanding(names))).toBe(1);
+    for (const read of [account([wrong]), account([])]) {
+      const r = withStanding(names, read);
+      expect([r.verdict, said(r)]).toEqual(['unverifiable', 0]);
+      expect(r.summary.length).toBe(names.summary.length - 1);
+    }
+  });
   it('corrected later: refused by name, with what holds now and what was written first', () => {
     const r = withStanding(v, account([first, correct(first, other)]));
     expect(r).toMatchObject({ verdict: 'refused', reason: 'outcome_corrected', outcome: null, effects: null, intentProven: null, standing: { state: 'corrected', corrections: 1, ruled: false, first: { status: 'executed' }, now: { status: 'not_executed', reason: 'window_passed' } } });

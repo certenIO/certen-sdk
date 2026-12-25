@@ -8,7 +8,7 @@
 import { sha256, unhex, type Hex } from './zk/bytes.js';
 import { bytes, canonicalText, leaf, list, num, obj, oneOf, orNull, parse, plain, small, type Of } from './zk/json.js';
 import { need, Refusal } from './zk/refusal.js';
-import type { ZkevAnswer } from './zk/index.js';
+import { withoutApproval, type ZkevAnswer } from './zk/index.js';
 
 export const RESULT_FORMAT = 'certen-exec-result/1';
 export const CORRECTION_FORMAT = 'certen-exec-correction/1';
@@ -204,7 +204,7 @@ export function withStanding<A extends ZkevAnswer>(v: A, read?: AccountRead): A 
     return { ...v, standing, verdict: 'refused', reason: OUTCOME_CORRECTED, detail: standing.text, intentProven: null, outcome: null, effects: null, approvers: 'not_shown', trust: [], notShown: [], summary: [`Refused: ${OUTCOME_CORRECTED}. ${standing.text}`] };
   }
   const missing = v.verdict === 'verified' || standing?.state === 'differs' ? standingMissing(standing, read) : null;
-  if (standing && missing) return { ...v, standing, verdict: 'unverifiable', reason: missing, detail: standing.text, summary: [`Not established: ${missing}. ${standing.text}`, ...v.summary.slice(1)] };
+  if (standing && missing) return { ...v, standing, verdict: 'unverifiable', reason: missing, detail: standing.text, summary: [`Not established: ${missing}. ${standing.text}`, ...withoutApproval(v.summary.slice(1))] };
   return { ...v, standing, ...(standing ? { summary: [...v.summary, standing.text] } : {}) };
 }
 

@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { ENTRY_DIFFERS, isZkev, OUTCOME_CORRECTED, standingMissing, standingOf, verifyMidnightEntry, verifyZkevFile, type AccountRead, type Approvers, type Standing, type ZkevAnswer, type ZkevOptions } from '@certen.io/proof-verify';
+import { ENTRY_DIFFERS, isZkev, OUTCOME_CORRECTED, standingMissing, standingOf, verifyMidnightEntry, verifyZkevFile, withoutApproval, type AccountRead, type Approvers, type Standing, type ZkevAnswer, type ZkevOptions } from '@certen.io/proof-verify';
 import type { CertenClient } from './client.js';
 import { MAX_EVIDENCE_FILE } from './defaults.js';
 import { CertenError } from './errors.js';
@@ -227,7 +227,9 @@ export async function nodesOf(o: Pick<VerifyPaymentEvidenceOptions, 'rpc' | 'fet
   return out;
 }
 
-const leg = (at: { leg_index: number; chain_id: number }, rest: Partial<PaymentEvidenceLeg>): PaymentEvidenceLeg => ({
+/** Who approved is said of a verified leg only, in its field and in its lines. */
+const onlyIfVerified = (l: PaymentEvidenceLeg): PaymentEvidenceLeg => (l.state === 'verified' ? l : { ...l, approvers: null, summary: withoutApproval(l.summary) });
+const leg = (at: { leg_index: number; chain_id: number }, rest: Partial<PaymentEvidenceLeg>): PaymentEvidenceLeg => onlyIfVerified({
   leg_index: at.leg_index, chain_id: at.chain_id, state: 'not_established', outcome: null, target_tx: null, account: null, intent_proven: null, approvers: null, basis: null, finality_level: null, reason: null, standing: null, gateway_correction: null, summary: [], ...rest,
 });
 
@@ -381,7 +383,7 @@ export async function verifyPaymentEvidence(src: PaymentEvidenceSource, options:
   // All legs are of one transaction: the one the caller asked about, else the one the gateway states, else the one that they all name.
   const named = done.find((d) => d.tx)?.tx ?? null;
   const tx = asked ?? stated ?? named;
-  const legs = done.map(({ leg: l, tx: t }) => (t !== null && t !== tx ? { ...l, state: 'failed' as const, outcome: null, target_tx: null, approvers: null, finality_level: null, reason: `the evidence is about transaction ${t}, not about ${tx}` } : l))
+  const legs = done.map(({ leg: l, tx: t }) => (t !== null && t !== tx ? onlyIfVerified({ ...l, state: 'failed' as const, outcome: null, target_tx: null, finality_level: null, reason: `the evidence is about transaction ${t}, not about ${tx}` }) : l))
     .sort((a, b) => a.leg_index - b.leg_index);
   // How many legs there are is what the transaction itself says, never what the gateway says.
   const count = done.find((d) => d.legs !== null && d.tx === tx)?.legs ?? null;

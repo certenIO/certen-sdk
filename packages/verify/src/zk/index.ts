@@ -61,7 +61,10 @@ const short = (key: string): string => `${key.slice(2, 10)}…`;
 const signers = (d: Decided): string =>
   `page ${d.page}, version ${d.version}, ${d.signers.length} of the needed ${d.threshold}: ${d.signers.map((s) => ('key' in s ? `${s.type} ${short(s.key)}` : `${s.delegate} (${signers(s)})`)).join(', ')}`;
 /** One line for each authority. */
-export const approvedBy = (a: Approvers): string[] => a.authorities.map((x) => `Approved by ${x.authority}: ${signers(x)}.`);
+export const approvedBy = (a: Approvers): string[] => a.authorities.map((x) => `${APPROVED}${x.authority}: ${signers(x)}.`);
+const APPROVED = 'Approved by ';
+/** The lines of an answer that turned out to be no more than partly established: who approved is said of a verified one only. */
+export const withoutApproval = (summary: readonly string[]): string[] => summary.filter((x) => !x.startsWith(APPROVED));
 
 export function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseList']): string[] {
   if (v.verdict === 'refused') return [`Refused: ${v.reason}. ${v.detail}`];
