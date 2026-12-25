@@ -64,6 +64,8 @@ describe('a gateway that takes only kernel accounts', () => {
 
     const dry = envelope(await call('--dry-run')).data!;
     expect([dry.from_address, dry.execution, g.count('POST /v1/transaction')]).toEqual([FAKE.kernel, 'kernel', 0]);
+    // Named with --from, it is the kernel account all the same.
+    expect(envelope(await call('--dry-run', '--from', FAKE.kernel)).data!.execution).toBe('kernel');
     // It forwards more than the account holds: refused before anything is opened. `--from` another account: refused too.
     const poor = envelope(await call('--value', '1000')).error!;
     expect([poor.code, poor.details.readiness.first_blocker.code, poor.message.startsWith('Not calling')]).toEqual(['NOT_READY', 'KERNEL_ACCOUNT_UNDERFUNDED', true]);

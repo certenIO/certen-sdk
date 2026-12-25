@@ -350,6 +350,7 @@ describe('writeKernelIntent', () => {
         if (yes) expect(await done).toMatchObject({ signedBy: 'principal', status: 'submitted' });
         else await expect(done).rejects.toMatchObject({ code: 'SIGNING_DECLINED' });
         expect(gw.seen.map((e) => e.path)).toEqual(yes ? ['/v1/governance', '/v1/governance/gov-k/signature'] : []);
+        if (yes) expect(gw.seen[1]!.body.signature).toMatch(/^[0-9a-f]{128}$/);
         expect(seen.join('\n')).toMatch(new RegExp(`who can move what kernel account ${K1} holds is changed[^]*add verifier ${VERIFIER_A} \\(A\\)[^]*remove verifier ${VERIFIER_V} \\(V1\\)`));
       } finally { gw.close(); }
     }
