@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
+import { withStanding } from '../src/entries.js';
 import { sha256, word } from '../src/zk/bytes.js';
 import { approvedBy, summaryOf, verifyZkevFile } from '../src/zk/index.js';
 import { canonical } from '../src/zk/json.js';
@@ -10,7 +11,7 @@ import { checkReleaseList } from '../src/zk/release.js';
 import { verifyZkev, type Options } from '../src/zk/run.js';
 import { readHeader } from '../src/zk/target/block.js';
 import { page, Scene } from './helpers/authority-scene.js';
-import { headerOf, hx, stateOf, un } from './helpers/authority-world.js';
+import { headerOf, hx, KEY_TYPES, sha, stateOf, un } from './helpers/authority-world.js';
 
 const load = (p: string): any => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
 const list = checkReleaseList(load('../spec/release-list.json'));
@@ -68,6 +69,34 @@ describe('a file with an authority addition', () => {
     expect(r.evidenceHash).toBe(alone.evidenceHash);
     // the check stands before those of the blocks and of what the caller asked for
     expect(ask([authority()], { trustedBlocks: [] }).checks.map((c: any) => c.id).slice(-4)).toEqual(['headers', 'authority', 'block_authentication', 'block_authentication']);
+  });
+  it('says it in the form that the outcome worker and the gateway read', () => {
+    // proofs service pkg/outcome/worker/approvers.go, and api-gateway src/services/kernel/approvers.ts
+    const REASON = /^[a-z][a-z0-9_]{0,63}$/;
+    const read = (r: any): unknown => {
+      const a = JSON.parse(JSON.stringify(withStanding({ summary: [], ...r }), (_, v: unknown) => (typeof v === 'bigint' ? String(v) : v)));
+      if (a.approvers !== 'not_shown') return [a.approvers, a.verdict === 'verified', a.verdict === 'verified' ? null : a.reason];
+      const why = a.checks.find((c: any) => c.id === 'authority')?.reason ?? a.notShown.find((x: string) => x.startsWith('authority_'));
+      return why === undefined ? null : ['not_shown', false, REASON.test(why) ? why : 'no form'];
+    };
+    const form = (x: any): void => {
+      expect(Object.keys(x).filter((k) => k !== 'authority' && k !== 'delegate').sort()).toEqual(['page', 'signers', 'threshold', 'version']);
+      expect([/^acc:\/\/[^\s]{1,500}$/.test(x.page), x.version >= 1, x.threshold >= 1, x.signers.length > 0]).toEqual([true, true, true, true]);
+      for (const y of x.signers) if ('delegate' in y) form(y); else expect([Object.keys(y).sort(), /^0x([0-9a-f]{2}){20,64}$/.test(y.key), /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(y.type)]).toEqual([['key', 'type'], true, true]);
+    };
+    const full: any = read(ask([authority()]));
+    expect(full).toEqual([names, true, null]);
+    for (const x of full[0].authorities) form(x);
+    expect(read(ask([authority()], { trustedBlocks: [] }))).toEqual([names, false, 'block_authentication']);
+    expect(read(alone)).toEqual(['not_shown', false, 'authority_not_given']);
+    const short = authority();
+    short.accounts = short.accounts.filter((x: any) => !Buffer.from(x.state.slice(2), 'hex').includes(P));
+    expect(read(ask([short]))).toEqual(['not_shown', false, 'authority_bytes_missing']);
+    // a refused file is no evidence: its own reason says why, and the worker keeps nothing of its approvers
+    const wrong = ask([authority({ header: { ...authority().header, appHash: hx(sha(Buffer.from('x'))) } })]);
+    expect([wrong.verdict, wrong.approvers, wrong.reason, read(wrong)]).toEqual(['refused', 'not_shown', 'authority_header', null]);
+    // every name for a key type that is given has the gateway's form
+    expect(KEY_TYPES.filter((t) => !/^[A-Za-z][A-Za-z0-9]{0,63}$/.test(t))).toEqual([]);
   });
   it('has steps that follow one another up to the height of its header', () => {
     const w = wordsOf(step.publicValues);

@@ -198,6 +198,8 @@ const CASES: [name: string, want: unknown, made: () => Made][] = [
   ['only a vote for another transaction', R('authority_missing'), () => two({ vote: { txID: idOf('66'.repeat(32), S.p.source) } })],
   ['one authority twice', R('authority_twice'), () => two({ votes: (c) => [S.vote(book, P, c), S.vote(book.toUpperCase().replace('ACC:', 'acc:'), P, c)] })],
   ['another kind of account in the place of the page', R('authority_page'), () => two({ edit: (w) => { w.state = accountBytes({ type: 'dataAccount', url: P }); } })],
+  ['a vote that is for a delegator is none of an authority of the account', AB, () => two({ votes: (c) => [S.vote(book, P, c), S.vote(S.url('x'), S.url('x/1'), c, { delegator: [S.p.source] })] })],
+  ['only votes for a delegator', R('authority_missing'), () => two({ votes: (c) => [S.vote(book, P, c, { delegator: [S.p.source] })] })],
   ['a page of another book', R('authority_page'), () => two({ votes: (c) => [S.vote(S.url('other'), P, c)] })],
   ['a page of another book whose name is as long', R('authority_page'), () => two({ votes: (c) => [S.vote(S.url('bank'), P, c)] })],
   ['the account of the payment as a page', R('authority_page'), () => { const m = two({ votes: (c) => [S.vote(S.p.source, S.p.source, c)] }); return { accounts: [m.accounts[0]!] }; }],
@@ -482,6 +484,7 @@ describe('a chain by itself', () => {
     expect(close([one, two, three, last5])).toBe('taken');
     expect(close([under, three, last5])).toBe('authority_chain');                              // its first entry is not there by itself
     expect(close([one, two, { hash: join(three.hash, last5.hash), height: 1 }])).toBe('authority_chain'); // nor its last
+    expect(close([at(0, 5), at(4, 6), under])).toBe('authority_chain');                         // more of the index follows
     expect(close([one, two, three])).toBe('authority_chain');                                  // it ends before the chain does
     expect(close([one, two, three, at(5, 9)])).toBe('authority_chain');                        // or after it
     // entries 2 and 3 of the index are not shown: the next one that is there says nothing of what they cover
