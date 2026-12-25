@@ -877,6 +877,233 @@
     }
    }
   },
+  "authorityNode": {
+   "oneOf": [
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "hash",
+      "height"
+     ],
+     "properties": {
+      "hash": {
+       "type": "string",
+       "pattern": "^0x[0-9a-f]{64}$"
+      },
+      "height": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 2147483648
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "data"
+     ],
+     "properties": {
+      "data": {
+       "type": "string",
+       "pattern": "^0x([0-9a-f]{2})*$"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "body",
+      "header",
+      "signature"
+     ],
+     "properties": {
+      "body": {
+       "type": "string",
+       "pattern": "^0x([0-9a-f]{2})*$"
+      },
+      "header": {
+       "type": "string",
+       "pattern": "^0x([0-9a-f]{2})*$"
+      },
+      "signature": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "type": "string",
+         "pattern": "^0x([0-9a-f]{2})*$"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "authority": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "accounts",
+    "core",
+    "format",
+    "header",
+    "kind",
+    "roots"
+   ],
+   "properties": {
+    "accounts": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "chains",
+       "e1",
+       "e3",
+       "path",
+       "root",
+       "state"
+      ],
+      "properties": {
+       "chains": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "name",
+          "nodes"
+         ],
+         "properties": {
+          "name": {
+           "type": "string",
+           "pattern": "^[ -~]{0,4096}$"
+          },
+          "nodes": {
+           "type": "array",
+           "items": {
+            "$ref": "#/$defs/authorityNode"
+           }
+          }
+         }
+        }
+       },
+       "e1": {
+        "type": "string",
+        "pattern": "^0x[0-9a-f]{64}$"
+       },
+       "e3": {
+        "type": "string",
+        "pattern": "^0x[0-9a-f]{64}$"
+       },
+       "path": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "hash",
+          "right"
+         ],
+         "properties": {
+          "hash": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "right": {
+           "type": "boolean"
+          }
+         }
+        }
+       },
+       "root": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483648
+       },
+       "state": {
+        "type": "string",
+        "pattern": "^0x([0-9a-f]{2})*$"
+       }
+      }
+     }
+    },
+    "core": {
+     "type": "string",
+     "pattern": "^0x[0-9a-f]{64}$"
+    },
+    "format": {
+     "const": "zkev-add/1"
+    },
+    "header": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "appHash",
+      "aunts",
+      "height",
+      "steps"
+     ],
+     "properties": {
+      "appHash": {
+       "type": "string",
+       "pattern": "^0x[0-9a-f]{64}$"
+      },
+      "aunts": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "pattern": "^0x[0-9a-f]{64}$"
+       }
+      },
+      "height": {
+       "type": "string",
+       "pattern": "^(0|[1-9][0-9]{0,19})$"
+      },
+      "steps": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/step"
+       }
+      }
+     }
+    },
+    "kind": {
+     "const": "authority"
+    },
+    "roots": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "account",
+       "chain",
+       "hash"
+      ],
+      "properties": {
+       "account": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2147483648
+       },
+       "chain": {
+        "type": "string",
+        "pattern": "^[ -~]{0,4096}$"
+       },
+       "hash": {
+        "type": "string",
+        "pattern": "^0x[0-9a-f]{64}$"
+       }
+      }
+     }
+    }
+   }
+  },
   "file": {
    "type": "object",
    "additionalProperties": false,
@@ -897,6 +1124,9 @@
      "type": "array",
      "items": {
       "oneOf": [
+       {
+        "$ref": "#/$defs/authority"
+       },
        {
         "$ref": "#/$defs/control"
        },

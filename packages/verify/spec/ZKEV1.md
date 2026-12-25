@@ -39,9 +39,9 @@ A needed block that nobody names is `unverifiable{block_authentication}`, with a
 | Format | Content |
 |---|---|
 | `zkev/1` | the **core**. `evidenceHash = sha256(core bytes)`. Never changes once written |
-| `zkev-add/1` | one addition (section 9): `finality`, `state` or `records`, which name the core they belong to, or `control` or `hop`, which serve every core that asks for them. Many may exist. Never changes the core hash |
+| `zkev-add/1` | one addition (section 9): `authority`, `finality`, `state` or `records`, which name the core they belong to, or `control` or `hop`, which serve every core that asks for them. Many may exist. Never changes the core hash |
 | `zkev-seg/1` | 100 header steps that the core names by hash (6.4) |
-| `zkev-file/1` | `{"additions":[…],"core":{…},"format":"zkev-file/1","segments":[…]}`, for handing over. `additions`: ascending by `kind`, and inside a kind `control` by (header, index, log index) of the event, `finality` by (block, level), `hop` by (from, to) as numbers, `records` and `state` by block. `segments`: the bytes of segment files as hex, ascending by their SHA-256. No repeats |
+| `zkev-file/1` | `{"additions":[…],"core":{…},"format":"zkev-file/1","segments":[…]}`, for handing over. `additions`: ascending by `kind`, at most one `authority` (two are `authority_form`), and inside a kind `control` by (header, index, log index) of the event, `finality` by (block, level), `hop` by (from, to) as numbers, `records` and `state` by block. `segments`: the bytes of segment files as hex, ascending by their SHA-256. No repeats |
 
 A verifier accepts a bare core or a `zkev-file/1`. The hash is always over the canonical bytes of the core object: it covers no addition and no segment file, only the names of the segments.
 
@@ -56,7 +56,7 @@ The encoding of `certen-exec-result/1` (midnight-attestor `pkg/canon`): UTF-8 JS
 
 A reader re-encodes what it read and refuses the file (`format`) if one byte differs.
 **The schema holds the shape and nothing else.** What breaks a count or a rule that has a name of its own gets that name, not `format`: 100 or more steps in `rest` and a segment without 100 (`step_cut`), a wrapped step in a hop (`step_statement`), a list in `epochEnds` without two blocks (`epoch_edges`), a finality level other than 2 or 3 (`finality_invalid`).
-**Size.** This verifier takes files up to 64 MiB and 8,192 nodes in a set. A file above that is `unverifiable{too_large}`, not refused: it may be true, and another verifier may take it. The size of the file is looked at before all else, and the length of each `nodes` as soon as the shape of the core, or of the addition, that holds it is found right. So for the core it comes before everything that the file says. There is no limit on steps and none on one node: whoever relays a leg through a wrapper can make its receipt as long as he likes (C07 11, item 20).
+**Size.** This verifier takes files up to 64 MiB and 8,192 nodes in a set. A file above that is `unverifiable{too_large}`, not refused: it may be true, and another verifier may take it. The size of the file is looked at before all else, and the length of each `nodes` as soon as the shape of the core, or of the addition, that holds it is found right. So for the core it comes before everything that the file says. For an `authority` addition the limits are 256 accounts, 255 hops in a path and 65,536 nodes in all. There is no limit on steps and none on one node: whoever relays a leg through a wrapper can make its receipt as long as he likes (C07 11, item 20).
 
 ### 2.2 Proof node sets
 A `nodes` array holds Merkle-Patricia nodes (RLP), **strictly ascending by keccak-256, unique, and each one used** by a walk this document requires. Another order, or a node twice, is `format`. An extra node is `refused{node_unused}`. A missing one is `unverifiable` with the name of the fact it was needed for. Nodes shorter than 32 bytes live inside their parent and are not listed. The root node is always listed. Annex A.1 says how a walk goes.
@@ -359,7 +359,7 @@ An `unverifiable` is recorded and checking goes on where it can. **Each slot of 
   "block": { "basis": "finality" | "caller" | "none", "level": 1 | 2 | 3 },
   "blocks": [ { "role", "number", "hash", "basis", "level" } ],   // every block that the answer rests on
   "finality": [ { "block": hash, "level": 2 | 3, "restsOn": text } ],   // each finality proof of the file that holds, and who could still make it false
-  "approvers": "not_shown" | { … },
+  "approvers": "not_shown" | { "authorities": [ { "authority", "page", "version", "threshold", "signers": [ { "key", "type" } | { "delegate", "page", "version", "threshold", "signers" } ] } ] },
   "checks": [ { "id", "verdict", "reason", "detail" } ],
   "trust": [ name ], "notShown": [ name ], "summary": [ plain sentences ] }
 ```
@@ -378,6 +378,7 @@ This entry is one string, also where it has two full stops. A page or API that s
 | `checked_by_contract` | the leg ran (7.3) |
 | `proof_checked_by_contract` | the proof call is wrapped (6.2) |
 | `block_from_caller` | the caller vouches for one of the blocks |
+| `accumulate_votes` | `approvers` has names. The line says that Accumulate's executor took and counted the votes by its own rules, that a page on another partition rests also on the validators of that partition and of the directory, and what annex B.4 assumes |
 | `kernel_other_verifiers` | slots 2 to 9 in the state of W hold a verifier that is not ours: that party can also move this account |
 
 | `notShown` | Present when |
@@ -386,6 +387,9 @@ This entry is one string, also where it has two full stops. A page or API that s
 | `verifier_not_in_release` | that status (6.5) |
 | `release_list_older_than_block` | D is later than the list's `readAt` (section 5) |
 | `finality_not_judged` | a finality addition could not be judged (9.1) |
+| `authority_not_given` | the file has no `authority` addition |
+| `authority_unverifiable` | it has one, and that does not show enough (9.6) |
+| `rejections` | `approvers` has names: votes against, and signatures after the decision, are not named. A key is not a person |
 
 `verifyingKeys` names the two keys by the hashes that their makers use: for SP1 the verifier hash, whose first 4 bytes are the selector of proof A; for RISC Zero the digest of the verifying key (`public-inputs.md` 2 and 3).
 
@@ -394,12 +398,12 @@ This entry is one string, also where it has two full stops. A page or API that s
 - `intentProven` is `null` when `outcome` is, **and when one of `blocks` has the basis `none`**: such a block, and all that it shows, may be made up. Else it says whether `outcome.authorization` is `proven_on_chain`. `require: proven` adds `not_proven` to the checks whenever `intentProven` is not `true`; a block without a basis still gives the name.
 - `block` is the weakest of `blocks`: `none` before `caller` before `finality`, and the lowest level. Whenever `outcome` is `null` it is `none`, level 1.
 - `blocks` stands in the order in which the checks first need each block, and a block is there once, with the role of its first use: `the deciding block`; for each state `the block of the state` and then `an end of the chain's epoch`, those of `before` first; `the kernel's creation`; `a CONTROL`, those of the core, then those of each state; for each state `a later run of the same hash`; `the run of afterTx`, that of the core, then those of the states; for each state `the first proof` of `later.proofs`; `the block of a records file`; `the first proof` of `authorization`. It is empty when the file was refused or too large.
-- `checks[].id` is one of: `format`, `release`, `intent`, `kernel`, `block`, `state`, `kernel_state`, `control_receipt`, `after_tx`, `epoch_ends`, `outcome`, `kernel_call`, `anchor_state`, `header_state`, `authorization`, `statement`, `groth16`, `headers`, `anchored`, `effects`, `finality`, `block_authentication`, `require`; for what ended the check, the name of the refusal (or `too_large`). One id can stand there more than once. Its `detail` is for people and not fixed.
+- `checks[].id` is one of: `format`, `release`, `intent`, `kernel`, `block`, `state`, `kernel_state`, `control_receipt`, `after_tx`, `epoch_ends`, `outcome`, `kernel_call`, `anchor_state`, `header_state`, `authorization`, `statement`, `groth16`, `headers`, `anchored`, `effects`, `finality`, `authority`, `block_authentication`, `require`; for what ended the check, the name of the refusal (or `too_large`). One id can stand there more than once. Its `detail` is for people and not fixed.
 - A caller may ask for more: `require: ["proven" | "finality:2" | "finality:3" | "authority"]`. Missing is `unverifiable` with the name `not_proven`, `finality_level` or `authority`. Another word is no answer, never passed over. **Whoever pays, ships or books on the strength of an intent asks for `proven`.** **Stripping an addition therefore lowers the answer, never silently:** without finality the blocks are not authenticated, without the state a leg that did not run is not `verified`, and without `authority` the answer always says `approvers: not_shown`.
 
 ## 9. Additions
 
-`finality`, `state` and `records` are keyed by `core`, the hash of the core. `control` and `hop` have no such key, as one file serves every core. The core's hash covers none of them, and the entry names the core only. That costs nothing: each proves itself against a block or by its proofs, so it does not matter who supplies it. **A false file says nothing about the core.** The verdict is about what was handed over: whoever gets `refused` for one of these files can ask for another copy.
+`authority`, `finality`, `state` and `records` are keyed by `core`, the hash of the core. `control` and `hop` have no such key, as one file serves every core. The core's hash covers none of them, and the entry names the core only. That costs nothing: each proves itself against a block or by its proofs, so it does not matter who supplies it. **A false file says nothing about the core.** The verdict is about what was handed over: whoever gets `refused` for one of these files can ask for another copy.
 
 ### 9.1 `finality`
 `{"block":<hash>,"core":<hash>,"evidence":<hex>,"format":"zkev-add/1","kind":"finality","level":2|3}`
@@ -444,7 +448,7 @@ An event "after D and up to W" has a number between the two, or is in W itself. 
 
 Slots (KS 1.2; annex A.6 has the bytes): epoch 1, verifiers 2 to 5, their code hashes 6 to 9, `used` at `keccak256(keccak256(kind, txHash), 12)`. Anchor record of `txHash` at `keccak256(txHash, 0)`, four slots. Light client record of height h at `keccak256(h, 3)`, three slots. Both contract layouts are confirmed with `forge inspect … storageLayout` on `dcce98ac`.
 
-Reserved, refused as `addition_unknown` by this draft: `authority` (who approved, C08 WP1; outside the core because signatures can be added later), `accumulate` (6.5), `outcome_proof` (Infrix).
+Reserved, refused as `addition_unknown` by this draft: `accumulate` (6.5), `outcome_proof` (Infrix).
 
 ### 9.3 `control`
 `{"event":Inclusion of ControlApplied,"format":"zkev-add/1","kind":"control"}`
@@ -468,7 +472,17 @@ For the wrapped step with the same `from` and `to`. `steps` holds one direct ste
 
 A hop has no date and no author. Whoever has the proofs can make it, and any later prover can make them again from Accumulate's headers.
 
-### 9.6 Segment files
+### 9.6 `authority`
+Who approved the leg: the keys, on which page of which authority, and through which delegates. It is outside the core because it can be made later. Form, checks and reasons are in annex B; in short: accounts of Accumulate, each with its state and all its chains, under a state root that a proven header holds. The votes on the account of the payment lead to the pages, a page's main chain gives what it was at each vote, and each key's signature over this transaction is checked.
+
+Only for a core with `proven_on_chain`, else `addition_core`; at most one in a file. The check stands after the finality proofs and before the blocks (section 8, after 14).
+- **Refused** in this check refuses the file, as for every addition.
+- **Unverifiable does not lower the verdict:** the outcome does not rest on who approved. `approvers` is then `not_shown`, `checks` has `authority` with the name, and `notShown` has `authority_unverifiable`. When a segment file of the core is missing, the check is not made and only `notShown` says so.
+- `require: authority` is met only by names, else `unverifiable{authority}`.
+- `approvers`: authorities ascending by URL; the signers in the order in which their counted votes came, only accepting ones. `key` is the hash that the page has, `type` Accumulate's name of the signature type (`ed25519`, `rcd1`, ...). A threshold of 0 is told as 1. The names stay when a block has no basis, as `outcome` does, and count only with `verified`.
+- `summary` has one line for each authority: "Approved by acc://…/book: page acc://…/book/2, version 2, 2 of the needed 2: ed25519 b7591d06…, ed25519 2144cf40…." A delegate stands with its own page in brackets.
+
+### 9.7 Segment files
 A segment is no addition: it is part of what the core names (6.4). It is handed over in `segments` of a `zkev-file/1`, or as a file of its own. Any copy will do. A lost one can be made again from the light client's logs and the input of its transactions.
 
 ## 10. Canonical choice, for builders
@@ -659,3 +673,114 @@ CREATE2: the address is the low 20 bytes of `keccak256(0xff || deployer || salt 
 Packed words, by byte, 0 the highest:
 - anchor, r + 3: byte 7 is 1 when there is a record; 8 to 11 executor version; 12 to 15 flags; 16 to 23 statement word 10; 24 to 31 statement word 3. Bytes 0 to 6 are unused and not compared.
 - light client, h + 2: 20 to 23 nanoseconds; 24 to 31 seconds. Bytes 0 to 19 are unused and not compared.
+
+## Annex B. The addition `authority`
+Checked by `packages/verify` (`src/zk/authority`). Rules of Accumulate's executor v2 are named as in LC `spec/SPEC-C-governance.md` (`C-n.m`). A step with a letter is one of B.2.
+
+### B.1 Form
+```
+{ "accounts":[Account], "core":<hash>, "format":"zkev-add/1", "header":Header, "kind":"authority", "roots":[Root] }
+Header  = { "appHash", "aunts":[4 hashes], "height":dec, "steps":[direct Step] }
+Root    = { "account":n, "chain":text, "hash" }           // an entry of that chain of accounts[n]
+Account = { "chains":[Chain], "e1", "e3", "path":[Hop], "root":n, "state":hex }
+Hop     = { "hash", "right" }                             // right: this other hash stands on the right
+Chain   = { "name", "nodes":[Node] }                      // from entry 0 to the end, nothing left out; empty: []
+Node    = { "hash", "height" }                            // 2^height entries as one subtree; height 0 is one entry
+        | { "data" }                                      // signature chain: the bytes of the message
+        | { "body", "header", "signature":hex|null }      // main chain: the transaction
+```
+`root` = 0 is `header.appHash`; `root` = k > 0 is `roots[k-1]`. `account`, `root` and `height` of a node are JSON numbers; `header.height` is a decimal string. `roots[k-1].account` names an account whose own `root` is below k. `accounts` ascending by (`root`, URL in lower case), each pair once; the same principal or page twice, under two roots, is refused. At most one `authority` addition in a file. Only for a core with `proven_on_chain`, else `addition_core`. At most 256 accounts, 255 hops in a path and 65,536 nodes in all, else `unverifiable{too_large}`. H(a,b) = sha256(a || b). URLs are compared in lower case.
+
+**Fold.** v := H(v, hash) when `right`, else H(hash, v).
+**Chain.** Begin with count 0 and no slots. A node of height h (at most 62) needs count mod 2^h = 0. Its value is carried like an appended subtree: from k = h up, while slot k is taken: value := H(slot k, value), and slot k is free; then it is put into the free slot. count += 2^h. The anchor is the slots folded from the smallest up: a := slot, then a := H(slot, a); of an empty chain it is 32 zero bytes (SB B-6.2). So every entry has a fixed number, and what is not opened is seen. Else `authority_chain`.
+The hash of `data` is its SHA-256; of a transaction it is H(sha256(header), sha256(body)). A body of type 5 (WriteData) hashes otherwise and never stands on a page: opened, it is `authority_chain`. `data` of 64 bytes is refused (`authority_chain`). `header` and `body` may have 64: a header with a principal of 29 characters and an initiator has. No inner node can pass for a transaction all the same: the closing fixes the count of the chain, the count fixes the shape of the tree, and so the place of each entry.
+
+**Account.** e0 = sha256(state); e2: the anchors of `chains` in order, folded like a chain of so many entries; V = H(H(e0,e1),H(e2,e3)); `path` leads from V to `root`. Else `authority_state`.
+The directions of `path` have to fit the key of the URL (SB B-7.1, B-7.5): from the root side there are rising heights h in 0..254 with `right` = bit h of the key. (As I-7 of STATEMENTS: this binds little alone, as heights are not hashed.)
+`state` is Accumulate's strict encoding (SB 1, 8), of the type and URL that the check at hand asks for: 11 (data account), 9 (key page), 14 (partition ledger), 1 (anchors). Of 14 only fields 1 to 3 are read, of 1 fields 1, 2 and the URLs in 7; the rest must still be well formed. Else `authority_state`.
+
+**The names of chains** are not hashed, so the list is fixed by rule and closed by the index chains:
+| Account | Chains, exactly, in this order |
+|---|---|
+| 11, 9 | `main, main-index, signature, signature-index`, or these with `scratch, scratch-index` after `main-index` |
+| `<P>/ledger` | `bpt, bpt-index, main, root, root-index` |
+| `<P>/anchors` | for each x: `anchor(x)-bpt, anchor(x)-bpt-index, anchor(x)-root, anchor(x)-root-index`; then `anchor-sequence, anchor-sequence-index, main, main-index, major-block, signature, signature-index`. x is `directory` on a block partition; on the directory it is each `bvn-x.acme` of field 7 and `directory`, ascending |
+
+Another list, or a chain of these without an entry: `unverifiable{authority_chains_unknown}`. (Only `scratch`, `signature` and their index chains of 11 and 9 may be empty, both together.) `main` of a ledger and `major-block` of `anchors` have no index chain, so their size is not closed. Nothing is read from them, no root may name them, and as in every chain of 14 and 1 no node with bytes stands there.
+**Closing.** For every pair X, X-index, whether it is used or not: entry 0 and the last entry of X-index are opened (a `hash` of height 0) and decode by the narrow rule SB B-5.32 to (source, block); opened entries rise in both; the last one has source = count of X - 1. An entry of `root-index` of a ledger has exactly the fields 1 (source, left out when 0), 3 (block) and 4 (time), as the executor writes it (`block_end.go`), and at most 18 bytes of content like the others. Else `authority_chain`. *Block of entry i* of X: that of the first index entry with source >= i. The one before it must be opened too, unless it is the first; else `authority_bytes_missing`.
+
+### B.2 Checks, in this order
+The check ends at its first finding.
+
+1. **Form** (`authority_form`): the rules above on numbers and order, a second `authority` in the file.
+2. **Header.** `steps`: one update path as in a hop (9.5; refusals `step_statement`, `step_chain_gap`, and those of 6.3), from any header that the core's paths reach, to `height`. Without steps, `height` is a header that the core's paths reach. `appHash` is field 10 of the 14 of that header (CometBFT): leaf = sha256(00 || 0a 20 || appHash), inner = sha256(01 || l || r); `aunts` from below: field 11 (right), 8-9 (left), 12-13 (right), 0-7 (left). Else `authority_header`.
+3. **Networks.** The network of the core's row is on the list of B.4, else `unverifiable{authority_state_unproven}`.
+4. **For k = 0, 1, ...**: root k, then the accounts with `root` = k in their order: names, chains, closing, state, path. Every root belongs to a partition: root 0 to that of the core's row. Root k > 0 is an opened entry (height 0) with this `hash` in this `chain` of its account, and that account is
+   - `<P>/ledger`, type 14, P the partition of the root it stands under, `chain` = `bpt`: the root belongs to P. The block of the last entry of `bpt-index` is not above field 3 (`Index`) of the state; or
+   - `<P>/anchors`, type 1, P likewise, `chain` = `anchor(x)-bpt`: the root belongs to x (`directory`: `dn.acme`; else `bvn-x.acme`). P or x is the directory.
+   Anything else is `authority_root`. `<P>` is made from the partition by STATEMENTS 16.2. Under any root the accounts that a root names are only these two; all others are of type 11 or 9.
+5. **Principal.** The account with the source URL (6.1), type 11; none: `authority_state`. N = word 3 - 1. `signature-index` has an opened entry with block N, else `authority_block`. Entry number *word 10* of `main` is `leg.txHash`, else `authority_transaction`. *The stretch:* the entries of `signature` from the `CreditPayment` with this `TxID` and `Initiator` true (none opened: `authority_start`) to the `source` of block N. All of it is opened (else `unverifiable{authority_bytes_missing}`), and each `data` is a message of type 6 or 7 or a signature of type 13, else `authority_chain`.
+   *The votes* are those of type 13 in it with this `TxID`, no `Delegator`, and `Vote` accept. No vote of type 13 with this `TxID` and no `Delegator` at all: `authority_missing`. Some, and none accepts: `unverifiable{authority_none_accepted}`, as an account whose authorities are all disabled runs a transaction after a vote of any kind (C-1.24). Two of one `Authority`: `authority_twice`.
+6. **For each vote, ascending by `Authority`:** step 7 for its Authority, Origin, Cause, and the empty way.
+7. **Page P = Origin, for a book B and a way W** (the pages that B signs for, nearest first; at most 20). P is a page of B (`B/n`), else `authority_page`. The account P is in the file (else `authority_bytes_missing`), of type 9 (else `authority_page`).
+   - a. *History.* `main` and `main-index` are opened whole (else `unverifiable{authority_history_missing}`). The replay (B.3) ends in `state`, but for credits, last use, block threshold and blacklist, else `authority_history`.
+   - b. *Range.* In `signature`, the entry whose hash is that of `Cause` (none: `unverifiable{authority_cause_elsewhere}` when every entry of the chain is there by itself, else `authority_bytes_missing`), and the opened entries directly before it without a gap. Each `data` is a signature of type 13, a key signature, type 11 around one, or a message of type 6 or 7, else `authority_chain`. `Cause` itself given as a hash only: `authority_bytes_missing`.
+   - c. *Votes for this transaction by the way W:* a vote of type 13 with this TxID and `Delegator` = [P] + W; or a key signature whose signer is P, whose wrappers from the inside out name W, and which verifies over **this** `txHash` (SPEC-C 2.3, `sigtypes`; no gate on the executor's version, as the chain shows that it was taken). All others are passed over. One that verifies only in the Merkle form, which does not sign the vote (C-2.27), is `unverifiable{authority_vote_unsigned}`. One whose signer and way fit and that the library cannot judge (`named:` in `sigtypes`) is `unverifiable{authority_vote_unjudged}`. `Cause` must be such a vote, else `authority_cause`.
+   - d. *Page at a vote.* The states that P had in the vote's block: the last one of an earlier block, and those made in it. A key vote: those of version `SignerVersion` (none: `authority_version`) with an entry for the hash of its key; a delegate's vote: those with an entry for that `Authority`. None: `authority_key`. Two that differ in version: `unverifiable{authority_order}`. Two of one version: the later.
+   - e. *Count* like the executor (C-3.18, C-3.20). The set begins empty. For each vote: when its page has another version than the set, the set is emptied. A vote belongs to the **number** of its entry on that page, by whichever of key and delegate it came; a second vote of one entry replaces the first and takes its place in time. All votes of a set have to stand on one state of the page: when an `updateKey` lies between two of them, or in the block of one so that the order is open, `unverifiable{authority_key_replaced}`, judged before the count, as `updateKey` can move the entries (C-1.9, C-1.15). Then, with a, r, all = accepting, rejecting, all votes and n = entries of the page: nothing while all < response threshold; else accept if a >= accept threshold (0 is 1); else reject if r >= reject threshold (0: the accept threshold); else abstain if a + n - all and r + n - all are both too few.
+     A decision before `Cause` empties the set, as the executor does with each vote it sends, and counting goes on. At `Cause` the set decides *accept*, else `unverifiable{authority_threshold}`: what else empties a set (its expiry, a vote by another way, a decision of another page of the book) is not seen, so a count that does not come out says nothing against the file.
+   - f. *Delegate:* step 7 for each counted accepting vote of type 13, in the order of the votes, with its Authority, Origin, Cause and its `Delegator` as the way. A rejecting one is counted and not followed.
+8. Every account and root was used, else `authority_not_needed`.
+
+### B.3 Replay of a page
+Entry 0 makes it: `createIdentity` (its `KeyHash`) and `createKeyPage` (the key hashes of its `Keys`; the executor drops a `Delegate` there): version 1, accept 1; `createKeyBook` (its `PublicKeyHash`): version 1, accept **0**, which the executor leaves unset. 0 counts as 1 only in step 7e and in the answer; `syntheticCreateIdentity`: the account with this URL. Another beginning (genesis): `unverifiable{authority_history_missing}`.
+`updateKeyPage`: its operations in order, then version + 1, by the table below. `updateKey`: the version stays. `signature` of the node is the signature that began it: its metadata or Merkle hash is `Initiator` in `header`. Signer = this page: the entry with its key; else the entry that delegates to the signer's book. That entry gets the new key hash. No `signature` there: `authority_history_missing`; a wrong one: `authority_history`. An operation that Accumulate would refuse is `authority_history`. `syntheticDepositCredits` and `burnCredits` change nothing here. Any other type is `unverifiable{authority_history_missing}`: what it does to a page is not known here. An updateKeyPage or updateKey for another principal is `authority_history`. The block of a state is that of its entry in `main`.
+
+| Operation (type) | What it does; what Accumulate would refuse is `authority_history` |
+|---|---|
+| update (1) | finds the old entry, by key hash if it has one and that is found, else by delegate; the new one, found likewise, must not be at another position. So an entry may get a delegate that another one has. It gets the new key hash and the new delegate, also none |
+| remove (2) | finds the entry likewise and takes it out; not the last one of page 1. Each of the three thresholds above the number of entries becomes that number |
+| add (3) | an entry that is not found likewise, not empty |
+| setThreshold (4) | the accept threshold: 1 to the number of entries |
+| updateAllowed (5) | nothing here |
+| setRejectThreshold (6), setResponseThreshold (7) | below the number of entries |
+
+An updateKey finds its entry as said, keeps the delegate, and the new hash must not be another entry's. A delegate is found by its URL; a page's URL counts as its book. The end fits `state` when version, the three thresholds and the entries (key hash, delegate) are the same, the entries in any order. A state with one key hash in two entries is `unverifiable{authority_key_twice}`: the executor's search picks one of them, and which is not known here.
+
+### B.4 Why each value is what it is taken for
+Under a state root there are also values that users had a part in, and the tree hashes neither a leaf's key nor its depth. So a path alone shows nothing, and the check never takes the end of a path for more than its opened content shows. A node counts as the value of account A only if its first element is the hash of bytes *in the file* that strictly decode as an account of the asked type with the URL A, its chain list is the fixed one, and all its index chains close. That nothing but an account can have this form was examined for the core's own statement (STATEMENTS 3.4, residuals 2 and 9, two reviews): transactions, messages and data entries of executor v2 cannot. An old entry type of executor v1 can. So the check holds **only for networks where that is excluded**. The list has one line, Kermit (`DevNet.*`): genesis at an executor v2, no imported history (`KERMIT-EXECUTOR-SCAN.md`). Every other network is `authority_state_unproven` until it has been examined.
+
+Every place where a path ends:
+| Value | Why it can be nothing else |
+|---|---|
+| `appHash` | fixed place 10 of 14, fixed depth, under a header hash that the core or a step proves |
+| state root in `<P>/ledger` `bpt` | the account as said above; URL and type are the partition's own, which no user can create or write. The chain is at its fixed place, and entry and count are closed by `bpt-index`. The executor writes there only its own state root at the start of a block (SB B-9.2) |
+| state root in `anchor(x)-bpt` | likewise; written only when an anchor of x was accepted (SB B-9.20 to B-9.22). A sum over chains (`-root`) is not a state root and stands at another fixed place |
+| entry of a main chain | opened: header and body decode strictly and the hash is computed. The closed count fixes its place, so it is no inner node. The executor appends only what ran (SB B-6.20) |
+| entry of a signature chain | opened: strictly decoded message, hash computed. It means: taken by this account, no more. Which transaction it is for is in `TxID`, or is checked by the key's signature |
+| index entry | the narrow decoder; a random value passes below 2^-100 (SB B-5.32) |
+| entry of `root-index` | fields 1, 3, 4 and no other, at most 18 bytes: at least 13 zero bytes after the 0x20, and the two or three field numbers at their places. A random value passes below 2^-100 here too. Nothing is read from it but that it closes `root` |
+| a `hash` or subtree that is not opened | nothing is concluded from it but its size, and the size is closed by the index chain, but for `main` of a ledger and `major-block` of `anchors`, of which nothing is concluded |
+| `e1`, `e3` | nothing is ever read from them |
+
+What remains an assumption, and is said in `trust`:
+- *The chain lists.* No hash shows the names. Residual 2 of STATEMENTS 3.4 examined data accounts, with the two lists. Pages meet its premise (`main` is never empty, no entry is chosen freely); 4 chains read as 6 and 6 read as 4 both fail at the first or last index entry. For the ledgers and `anchors`: when the real list is the fixed one, other contents need a collision of SHA-256; for another real list nothing was examined. The evidence for Kermit: the lists and anchors of all eight accounts of its four partitions, read on 2026-12-24, give exactly the value in the node's own receipt (test "the chains of the system accounts of Kermit").
+- *The root an account stands under.* A ledger's `bpt` and an `anchors` account hold older and foreign roots under the present one, and neither depth nor heights are hashed. So one long `path` can run through them, and `root` says where the way was said to begin, no more: the account may be an older view, or of another partition. An older view is harmless: the principal's must hold block N, a page's the deciding vote with all changes before it, and chains only grow. For another partition the assumption is **one URL, one partition**. No rule asks for the partition of a data account or page; only `<P>/ledger` and `<P>/anchors` are tied to one, by their own URL.
+
+### B.5 Rules of reading
+1. A vote *suggest* (3) stands only on the signature chain (C-3.17): passed over, not counted in `all`; as `Cause` it is `authority_cause`.
+2. Every opened node is strictly decoded where its chain is folded, used or not. `data` is a message 6 or 7, or a signature 11, 13 or one of the nine key types; the first bytes `01 06` and `01 07` are read as messages. Else, and for a node form in the wrong chain (`data` outside `signature`; a transaction outside `main`; either in accounts 14 and 1), `authority_chain`. The limits of steps 5 and step 7b come there.
+3. Strict: the decoded value encodes to the same bytes at every depth; URLs by SB B-2.3, TxIDs by B-2.8 (no escape, user info or query).
+4. `root` numbers and their order, `roots[k].account`, a height above 62, the count of aunts and a second `authority` are judged in step 1. The order of URLs and a URL twice under one root, when the state is decoded: `authority_form` too.
+5. Within an account: state decodes, type (`authority_state`); order of URLs; chain names (`authority_chains_unknown`); then each chain, fold and decode (`authority_chain`); closing; then directions and fold of the path (`authority_state`).
+6. `too_large` counts for the whole file, as for every `nodes`. The builder never writes such an addition.
+7. A segment file of the core is missing: the check is not made, `notShown` has `authority_unverifiable`.
+8. A first step that does not begin at a reached header, a gap, or an end other than `header.height`: `step_chain_gap`. Steps to a height that is reached anyway are allowed.
+9. Step 5: the start is the lowest such payment at or below `source`. Entry word 10 of `main` inside a subtree: `authority_transaction`. No opened entry of block N: `authority_block`.
+10. step 7c, typedData: the transaction is `intent.transaction`; the network's name is the part of the row's chain ID before the last dot.
+11. `approvers` stand only when `outcome` is not null. Else `notShown` has `authority_unverifiable`, and neither `accumulate_votes` nor `rejections` is there.
+12. `signature` of a transaction node is not null and the body is no updateKey, or it does not decode strictly: `authority_chain`.
+13. `Cause` stands twice on the opened part: the first one counts.
+14. A way of more than 20 pages: `authority_page`. So is an Origin that is no `B/n`, thus also a lite identity.
+15. Entry 0 of a page is one of the four creations, but makes another page: `authority_history`.
+16. `roots`: `chain` is no chain of the account, or no opened entry of it has the hash: `authority_root`.

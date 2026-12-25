@@ -155,8 +155,10 @@ function checkNotRun(core: Core, files: Files, f: LegFacts, D: Header, parent: H
   return { views, chosen: life.sets.at(life.epochs.indexOf(f.leg.epoch))! };
 }
 
-/** 9.1 and 1.1: what speaks for each block that the answer rests on. */
-function checkBlocks(additions: readonly AdditionOf<'finality'>[], chain: string, o: Options, S: Session): Pick<Verdict, 'blocks' | 'finality'> {
+/** Which blocks have a finality proof that holds, or one that cannot be judged. */
+interface Finals { finality: Verdict['finality']; final: ReadonlyMap<Hex, number>; unjudged: ReadonlyMap<Hex, string> }
+/** 9.1: the finality proofs. */
+function checkFinality(additions: readonly AdditionOf<'finality'>[], chain: string, o: Options, S: Session): Finals {
   const finality: Verdict['finality'] = [];
   const final = new Map<Hex, number>();
   const unjudged = new Map<Hex, string>();
@@ -171,6 +173,11 @@ function checkBlocks(additions: readonly AdditionOf<'finality'>[], chain: string
     } else if (said.holds === null) unjudged.set(h.hash, said.why); // that says nothing about the file
     else throw new Refusal('finality_invalid', said.why);
   }
+  return { finality, final, unjudged };
+}
+
+/** 1.1: what speaks for each block that the answer rests on. */
+function checkBlocks({ final, unjudged }: Finals, chain: string, o: Options, S: Session): Verdict['blocks'] {
   const trusted = o.trustedBlocks ?? [];
   const blocks = S.blocks.map(({ role, block }) => {
     const here = trusted.some((x) => x.hash === block.hash && x.chainId === chain);
@@ -184,7 +191,7 @@ function checkBlocks(additions: readonly AdditionOf<'finality'>[], chain: string
     if (unjudged.has(b.hash)) S.unverifiable('finality', 'finality_not_judged', `this verifier cannot judge the finality proof of block ${b.number} (${b.role}): ${unjudged.get(b.hash)}`, true);
     else S.unverifiable('block_authentication', 'block_authentication', `nothing shows that block ${b.number} is on the chain (${b.role})`, true);
   }
-  return { blocks, finality };
+  return blocks;
 }
 
 /** Names of missing parts that only make the answer weaker: what the file shows is told all the same. */
@@ -247,17 +254,17 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
     }
     // then nothing is told, so the answer below never says "no effect" for such a release
     if (ran && f.release.effectAsserter !== null) S.unverifiable('effects', 'effects_format', 'this version cannot read effect declarations');
-    const { blocks, finality } = checkBlocks(files.finality, ref.chainId, o, S);
+    const finals = checkFinality(files.finality, ref.chainId, o, S);
     const approvers = checkAuthority(files.authority, row === null || proof === null || proof.heads === null ? null : {
       row, source: f.intent.principal, txHash: f.intent.hash, transaction: unhex(core.intent.transaction), height: BigInt(proof.pv[3]!), entry: BigInt(proof.pv[10]!), heads: proof.reached,
     }, S, prove);
+    const blocks = checkBlocks(finals, ref.chainId, o, S);
     if (blocks.some((b) => b.basis === 'caller')) S.trust.add('block_from_caller');
     const level = Math.min(...blocks.map((b) => b.level));
     for (const r of o.require ?? []) {
       if (r === 'authority') {
         if (approvers === null) S.unverifiable('require', 'authority', 'the file does not show who approved');
-      }
-      else if (r === 'proven') {
+      } else if (r === 'proven') {
         if (auth.status !== 'proven_on_chain' || blocks.some((b) => b.basis === 'none')) S.unverifiable('require', 'not_proven', 'no proof that Accumulate executed this transaction, so nothing shows that it was signed');
       } else if (r !== 'finality:2' && r !== 'finality:3') throw new RangeError(`unknown requirement ${String(r)}`);
       else if (level < Number(r.slice(-1))) S.unverifiable('require', 'finality_level', `level ${level}, asked for ${r.slice(-1)}`);
@@ -265,7 +272,7 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
     const first = S.missing[0];
     if (first !== undefined) [verdict, reason, detail] = ['unverifiable', first.reason, first.detail];
     facts = {
-      actionKey: { chainId: ref.chainId, kernel: ref.kernel, kind: ref.kind, legIndex: ref.legIndex, txHash: ref.txHash }, blocks, finality, approvers: approvers ?? 'not_shown',
+      actionKey: { chainId: ref.chainId, kernel: ref.kernel, kind: ref.kind, legIndex: ref.legIndex, txHash: ref.txHash }, blocks, finality: finals.finality, approvers: approvers ?? 'not_shown',
       effects: { declaration: null, verdict: ran ? 'no_effect_declared' : 'not_executed', which: [], why: null },
       outcome: { authorization: auth.status, block: { hash: D.hash, number: String(D.number), timestamp: String(D.timestamp) }, leaf: f.leaf, reason: out.reason, status: out.status, transaction: run && run.transaction },
     };

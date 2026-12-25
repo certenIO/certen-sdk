@@ -7,7 +7,7 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | Name | Section | When |
 |---|---|---|
 | `format` | 2.1, 2.2 | not canonical JSON of the schema, a number wider than its field, or nodes, additions or segments out of order or twice |
-| `addition_core` | 9 | the addition names another core, or is a state for a leg that ran |
+| `addition_core` | 9 | the addition names another core, is a state for a leg that ran, or shows the approvers of a leg that is not proven |
 | `control_receipt` | 9.3 | the receipt of a CONTROL shows another block, epoch or changes than the core and the state give, is no CONTROL of this kernel, is there twice, or nobody asks for it and a state is there |
 | `addition_unknown` | 9 | a kind of addition this version does not know |
 | `release_unknown` | 5 | the id is not in the list, or the hash is not that release's |
@@ -83,7 +83,7 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `step_record` | 6.4, 9.4 | the light client holds another header than the wrapped step states, or none |
 | `step_hop` | 6.4, 9.5 | the proofs of a hop end at another header than the wrapped step states |
 | `step_cut` | 6.4 | a segment that does not hold 100 steps, or 100 or more steps outside the segments |
-| `segment_hash` | 6.4, 9.6 | a segment file under the name of another |
+| `segment_hash` | 6.4, 9.7 | a segment file under the name of another |
 | `segment_format` | 6.4 | a segment file that is not canonical, or is of another light client |
 | `header_anchored` | 9.2 | the light client has no header at this height |
 | `header_fork` | 9.2 | the steps and the light client give different headers |
@@ -95,6 +95,22 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `proof_event_missing` | 9.2 | an anchor holds a record, and its first event is not shown |
 | `finality_invalid` | 9.1 | the finality evidence was judged and does not hold, its level is neither 2 nor 3, or it is for a block that the answer does not rest on |
 | `block_authentication` | 1.1 | the caller names a needed block for another chain |
+| `authority_form` | 9.6, B.1 | wrong numbers or order of accounts and roots, not four aunts, a subtree higher than 62, or a second such addition |
+| `authority_header` | 9.6, B.2 | the core does not reach the header, or the header has another state root |
+| `authority_root` | 9.6, B.2 | another state root is not an entry that only the system writes, in the ledger or the anchors of its partition |
+| `authority_state` | 9.6, B.1 | an account does not decode, has another type, is not under its root, or the account of the payment is not there |
+| `authority_chain` | 9.6, B.1 | a chain does not fold, is not closed by its index, or an entry of it is none that this chain can have |
+| `authority_block` | 9.6, B.2 | no signature on the account of the payment is shown for the block in which it ran |
+| `authority_transaction` | 9.6, B.2 | the main chain of the account has another transaction at the place that the statement names |
+| `authority_start` | 9.6, B.2 | the payment of credits that began the transaction is not shown before the votes |
+| `authority_missing` | 9.6, B.2 | no authority voted |
+| `authority_twice` | 9.6, B.2 | one authority accepted twice |
+| `authority_page` | 9.6, B.2 | a vote comes from an account that is no page of the book, or by way of more than 20 pages |
+| `authority_history` | 9.6, B.3 | the main chain of a page does not lead to its state |
+| `authority_cause` | 9.6, B.2 | what a vote names as its cause is no vote of that page for this transaction |
+| `authority_version` | 9.6, B.2 | a key signed for a version that the page did not have then |
+| `authority_key` | 9.6, B.2 | a voter was not on the page then |
+| `authority_not_needed` | 9.6, B.2 | an account or a root that nothing uses |
 
 ## Unverifiable: something is not shown
 
@@ -102,7 +118,7 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 |---|---|---|
 | `too_large` | 2.1 | the file or a list of nodes is larger than this verifier takes |
 | `state` | 9.2 | a leg that did not run without a state proof, or a node is missing |
-| `segment_missing` | 6.4, 9.6 | nobody gave the file of a segment |
+| `segment_missing` | 6.4, 9.7 | nobody gave the file of a segment |
 | `control_receipt_missing` | 9.3 | nobody gave the receipt of a CONTROL |
 | `epoch_edges_missing` | 7.4 | the ends of the epoch of the deciding block on Adiri are not shown |
 | `step_record_missing` | 6.4, 9.4 | nothing shows that the light client holds the header of a wrapped step |
@@ -113,3 +129,15 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `authority` | 8 | the caller asked who approved, and the file does not show it |
 | `finality_not_judged` | 9.1 | the only thing that speaks for a needed block is a finality proof that this verifier cannot judge |
 | `not_proven` | 8 | the caller asked for a proven intent, and nothing proves that Accumulate executed it |
+| `authority_chains_unknown` | 9.6, B.1 | an account has other chains than those known here, or an empty one. This and the names below do not lower the verdict: they only leave the approvers out |
+| `authority_state_unproven` | 9.6, B.4 | nobody examined what the state of this Accumulate network can hold |
+| `authority_bytes_missing` | 9.6, B.2 | a page, or the bytes of a signature or an index entry that is needed, is not in the file |
+| `authority_history_missing` | 9.6, B.3 | the history of a page is not all there, or has something whose effect is not known here |
+| `authority_none_accepted` | 9.6, B.2 | authorities voted and none accepted, as can be when all of them are disabled |
+| `authority_order` | 9.6, B.2 | a page changed in the block of a vote, and which came first is open |
+| `authority_key_replaced` | 9.6, B.2 | an updateKey stands between two votes that count together, or may stand there |
+| `authority_key_twice` | 9.6, B.3 | a page has one key in two entries |
+| `authority_threshold` | 9.6, B.2 | the votes that are shown do not decide at the one that Accumulate decided at |
+| `authority_cause_elsewhere` | 9.6, B.2 | the whole signature chain of a page is shown, and the cause of a vote is not on it |
+| `authority_vote_unsigned` | 9.6, B.2 | a signature does not cover the vote that it was counted for |
+| `authority_vote_unjudged` | 9.6, B.2 | a signature that this verifier cannot judge |

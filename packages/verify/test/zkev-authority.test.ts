@@ -38,6 +38,14 @@ const PAYMENTS: [name: string, principal: string, hash: string, N: bigint, pages
 ];
 const short = (d: any): unknown[] => [d.page, d.version, d.threshold, d.signers.map((s: any) => (s.key ? `${s.type} ${s.key.slice(2, 10)}` : [s.delegate, ...short(s)]))];
 const names = (a: any): unknown[] => a.authorities.map((x: any) => [x.authority, ...short(x)]);
+/** every name that a case ended with */
+const seen = new Set<string>();
+function no(e: unknown): string {
+  if (!(e instanceof Refusal || e instanceof Unshown)) throw e;
+  const s = `${e instanceof Refusal ? 'refused' : 'unverifiable'} ${e.reason}`;
+  seen.add(s);
+  return s;
+}
 const HEIGHT = 20_600_000n;
 const proven = (principal: string, hash: string, N: bigint, header: { hash: string }): Proven => ({
   row: { partition: 'DevNet.BVN1' } as Proven['row'], source: principal, txHash: '0x' + hash, transaction: transactionBytes(kermit.transactions[hash]), height: N + 1n,
@@ -92,9 +100,7 @@ function judge(m: Made): unknown {
   try {
     return names(readAuthority(a.twice ? (delete a.twice, [...list, ...list]) : list, facts, never));
   } catch (e) {
-    if (e instanceof Refusal) return `refused ${e.reason}`;
-    if (e instanceof Unshown) return `unverifiable ${e.reason}`;
-    throw e;
+    return no(e);
   }
 }
 /** Two of three keys of one page. */
@@ -298,6 +304,7 @@ describe('each refusal', () => {
     const about = { hash: S.p.hash, id: S.id.toLowerCase(), transaction: decodeTransaction(S.p.transaction) };
     const run = (network: string) => (): unknown => new Pages(new Map([[u, a]]), { ...about, network }).judge(book, u, idOf(hashOf(d), u), []);
     expect(run('DevNet')).not.toThrow();
+    try { run('')(); } catch (e) { no(e); }
     expect(run('')).toThrow('authority_vote_unjudged');
   });
 });
@@ -334,9 +341,7 @@ function layered(top: (old: Buffer) => { accounts: World[]; via: string; chain: 
     return names(readAuthority([a], { row: { partition: 'DevNet.BVN3' } as Proven['row'], source: S.p.source, txHash: S.p.hash, transaction: S.p.transaction, height: S.p.N + 1n, entry: 5n,
       heads: new Map([[HEIGHT, { hash: headerOf(s.root).hash, next: '', seconds: 0n, nanos: 0n }]]) }, never));
   } catch (e) {
-    if (e instanceof Refusal) return `refused ${e.reason}`;
-    if (e instanceof Unshown) return `unverifiable ${e.reason}`;
-    throw e;
+    return no(e);
   }
 }
 describe('other roots', () => {
@@ -379,4 +384,9 @@ describe('the chains of the system accounts of Kermit', () => {
     expect(e([4, 3])).toEqual({ source: 6n, block: 900n });
     expect([e([]), e([4, 3, 5, 2]), e([4, 3], 7), e([4, 0])]).toEqual([null, null, null, null]);
   });
+});
+
+it('each name of 9.6 in the catalogue has a case above, and each case a name there', () => {
+  const all = JSON.parse(readFileSync(new URL('../spec/refusals.json', import.meta.url), 'utf8')) as { name: string; section: string; verdict: string }[];
+  expect([...seen].filter((x) => x.includes(' authority_')).sort()).toEqual(all.filter((x) => x.section.startsWith('9.6')).map((x) => `${x.verdict} ${x.name}`).sort());
 });

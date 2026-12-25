@@ -150,8 +150,8 @@ export async function doorCases(read: (path: string) => string, bytes: ReadBytes
   add('what a reader is told of a leg that ran', [`Leg 0 of Accumulate transaction ${L} ran on account K, chain 84532.`, 'Deciding block: N.', noEffect, nobody, ...older(ran), accumulate, yours, contract, proof, given, chain], () => plain(ran));
   add('of one that did not', [`Leg 0 of Accumulate transaction ${L} did not run on account K, chain 84532, and can no longer run (window_passed).`, 'Deciding block: N.', nobody, ...older(notRun), accumulate, yours, other, proof, given, chain], () => plain(notRun));
   add('of one that nobody showed to be signed', [
-    `NOT SHOWN: that anyone signed transaction ${L}, or that Accumulate holds it. Leg 0 of the file's transaction with this hash ran on account K, chain 84532.`, 'Deciding block: N.', noEffect, nobody,
-    'Not shown: That Accumulate holds this transaction, or that anyone signed it. What the account did does not depend on it.', 'Not shown: The time at which Accumulate took the leg. It is only stated.', ...older(unsigned),
+    `NOT SHOWN: that anyone signed transaction ${L}, or that Accumulate holds it. Leg 0 of the file's transaction with this hash ran on account K, chain 84532.`, 'Deciding block: N.', noEffect,
+    'Not shown: That Accumulate holds this transaction, or that anyone signed it. What the account did does not depend on it.', nobody, 'Not shown: The time at which Accumulate took the leg. It is only stated.', ...older(unsigned),
     'Not shown: Who let this leg pass, or could have. A verifier of the account is not in the release list.', accumulate, yours, contract, given, chain,
   ], () => plain(unsigned));
   add('of one whose blocks nobody vouches for', ['Not established: block_authentication. nothing shows that block N is on the chain (the deciding block)', noEffect, nobody], () => plain(unsure).slice(0, 3));
@@ -170,7 +170,7 @@ export async function doorCases(read: (path: string) => string, bytes: ReadBytes
   }, () => CONSENSUS);
   add('the words for a chain of many, and for one of few', ['', '', CONSENSUS[2017]], () => [undefined, '11155111', '2017'].map(consensusOf));
   add('a finality proof is told of with the number of its block', ['Trusted: for block 8 being final (level 3): them.'], () => {
-    const v: any = { verdict: 'refused', reason: 'x', detail: 'y', notShown: [], trust: [], blocks: [{ hash: '0x07', number: '7' }, { hash: '0x08', number: '8' }], finality: [{ block: '0x08', level: 3, restsOn: 'them' }] };
+    const v: any = { verdict: 'refused', reason: 'x', detail: 'y', approvers: 'not_shown', checks: [], notShown: [], trust: [], blocks: [{ hash: '0x07', number: '7' }, { hash: '0x08', number: '8' }], finality: [{ block: '0x08', level: 3, restsOn: 'them' }] };
     return summaryOf({ ...v, verdict: 'unverifiable' }, true, { readAt: '0', sha256: '0x00' }).slice(-1);
   });
   const beside = await (async () => {
