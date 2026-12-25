@@ -8,6 +8,7 @@
 - `verifySigningData` refuses an answer whose `hash_to_sign` and `data_for_signature` differ. It checked the first, and a caller that signed the second signed something unchecked.
 
 ### Added
+- `withoutSlots`: a summary without the lines that say what a storage slot holds.
 - `verifyZkevFile(bytes, options)` judges an evidence file of format `zkev/1` (`spec/ZKEV1.md`): both zero-knowledge proofs (SP1 and RISC Zero), the
   kernel's address and release, the run on the target chain or the proof that the leg can never run, and the finality of the blocks. No network.
 - `certen-verify FILE` does the same on a command line, for these files and for proof v2 documents and bundles. Exit 0 verified, 1 refused,

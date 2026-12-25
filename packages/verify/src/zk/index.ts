@@ -13,7 +13,7 @@ import { verifyZkev, type Options, type Verdict } from './run.js';
 import { slotLines } from './slots.js';
 
 export type { Approvers, Signer } from './authority/index.js';
-export { slotLines, slotsMet, slotsNotShown, type ExpectedSlot, type SlotAnswer } from './slots.js';
+export { slotLines, slotsMet, slotsNotShown, withoutSlots, type ExpectedSlot, type SlotAnswer } from './slots.js';
 
 export interface ZkevOptions {
   /** Blocks that you vouch for, with hashes from a source of your own. A block that the file proves final needs none. */
