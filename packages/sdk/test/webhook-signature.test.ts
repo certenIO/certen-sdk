@@ -559,7 +559,7 @@ describe('the event registry', () => {
     expect(Object.values(WEBHOOK_EVENTS).sort()).toEqual([
       'billing.account_reinstated', 'billing.account_suspended', 'billing.balance_low', 'billing.charged', 'billing.credit_warning',
       'billing.deposit_unattributed', 'billing.payment_received', 'billing.trial_expiring', 'governance.completed', 'inbox.action_pending',
-      'inbox.action_signed', 'kernel_account.at_risk', 'kernel_account.well', 'transaction.completed', 'transaction.effect_not_shown', 'transaction.evidence_pending',
+      'inbox.action_signed', 'kernel_account.at_risk', 'kernel_account.well', 'transaction.approvers_shown', 'transaction.completed', 'transaction.effect_not_shown', 'transaction.evidence_pending',
       'transaction.executed', 'transaction.failed', 'transaction.proof_unavailable',
       'webhook.verify',
     ]);
@@ -569,11 +569,14 @@ describe('the event registry', () => {
     expect(gateway_commit).toMatch(/^[0-9a-f]{7,40}$/);
     expect(WEBHOOK_EVENTS).toEqual(events);
   });
-  it('types what the two events of a kernel payment say of their leg', () => {
+  it('types what the three events of a kernel payment say of their leg', () => {
     const leg = { intent_id: 'i', identity_id: null, tx_hash: 't', leg_index: 1, chain_id: 84532, execute_tx: '0x1' };
     const pending: WebhookEventPayloads['transaction.evidence_pending'] = { ...leg, status: 'processing', reason: 'r', execution_mode: 'kernel' };
     const effect: WebhookEventPayloads['transaction.effect_not_shown'] = { ...leg, execution_mode: 'kernel', effects: 'unprovable', effects_why: 'w' };
-    for (const name of ['transaction.evidence_pending', 'transaction.effect_not_shown']) expect(isKnownWebhookEvent(name)).toBe(true);
+    const shown: WebhookEventPayloads['transaction.approvers_shown'] = { ...leg, status: 'completed', execution_mode: 'kernel', evidence_sha256: 'ab', evidence_url: '/v1/transaction/i/evidence',
+      approvers: { state: 'checked', authorities: [{ authority: 'acc://a.acme/book', page: 'acc://a.acme/book/1', version: 1, threshold: 1, signers: [{ delegate: 'acc://b.acme/book', page: 'acc://b.acme/book/1', version: 1, threshold: 1, signers: [{ key: '0x11', type: 'ed25519' }] }] }] } };
+    expect(shown.approvers.state).toBe('checked');
+    for (const name of ['transaction.evidence_pending', 'transaction.effect_not_shown', 'transaction.approvers_shown']) expect(isKnownWebhookEvent(name)).toBe(true);
     expect([pending.leg_index, effect.effects]).toEqual([1, 'unprovable']);
   });
 });

@@ -9470,7 +9470,7 @@
                     "enum": [
                       "kernel"
                     ],
-                    "description": "`kernel`: the payment is made from your kernel account and needs no CERTEN validator. The legs of one chain become one payment that runs whole or not at all; each chain runs on its own unless an order is asked for. `executionMode` `sequential`, `rollbackPolicy` `stop`, or a `dependsOnLegs` on a leg of another chain run the chains one after the other in the order of the legs (`continue_on_failure` with `sequential`: the later ones run even when one before could not). The order is written in the metadata of the transaction header (`certen-order/1;on-failure=stop` or `=continue`), so it is signed; the answer carries `order` with `guarantee` `serviced`: CERTEN proves and sends a leg only when those before it are over in a final block, but a third party who proves a later leg himself can run it early. Each leg gets its own window end, the time of the legs after it before `expires_at` (422 `ORDER_WINDOW_TOO_SHORT` names an end that is long enough); a chain may not come back after another (400); `atomic` between chains is refused (422 `ORDER_NEEDS_LINKED_INTENTS`). The status gives each leg `order_status` `waiting_for_leg` or `held_back`. A contract call must name an event it will emit (422 `EFFECT_REQUIRED`). `expires_at` is at most seven days away, 24 hours when absent. `intent.account` names the data account when more than one could pay. On a Midnight network a leg is one payment (`targetKind` `user`, or `shielded` with the type and the decimals of its token), and one intent makes one payment there; its outcome is attested by 3 of CERTEN's 4 Midnight attestors, one operator. Rebuild `signing_data.kernel.items` with the SDK (`decodeKernelIntent`, `checkKernelSigningData`) before you sign. It is charged when it is admitted, so it takes no `quote_id`. Absent: CERTEN validators settle it."
+                    "description": "`kernel`: the payment is made from your kernel account and needs no CERTEN validator. The legs of one chain become one payment that runs whole or not at all; each chain runs on its own unless an order is asked for. `executionMode` `sequential`, `rollbackPolicy` `stop`, or a `dependsOnLegs` on a leg of another chain run the chains one after the other in the order of the legs (`continue_on_failure` with `sequential`: the later ones run even when one before could not). The order is written in the metadata of the transaction header (`certen-order/1;on-failure=stop` or `=continue`), so it is signed; the answer carries `order` with `guarantee` `serviced`: CERTEN proves and sends a leg only when those before it are over in a final block, but a third party who proves a later leg himself can run it early. Each leg gets its own window end, the time of the legs after it before `expires_at` (422 `ORDER_WINDOW_TOO_SHORT` names an end that is long enough); a chain may not come back after another (400); `atomic` between chains is refused (422 `ORDER_NEEDS_LINKED_INTENTS`). The status gives each leg `order_status` `waiting_for_leg` or `held_back`. A contract call must name an event it will emit (422 `EFFECT_REQUIRED`; 422 `EFFECT_UNPROVABLE` for an effect that no event can show). When it has run, `effects` of its leg says `met`, `unmet`, `unprovable` (the execution came inside a transaction of somebody else, who could have planted the event) or `no_effect_declared`, with `effects_why`. Once the evidence of an EVM leg is verified, its `finality_level` says how final that evidence proves the block to be (1, 2 or 3; null while none is stated), and its `approvers` who approved the payment, with `state` `checked` only when CERTEN's separate verifier confirmed the names (`GET /v1/transaction/{id}/evidence` explains both). Should a chain replace the block that decided a leg, the leg says what holds now and `corrections` lists what held before (`was`, and `told` as this API said it; `ruled` when a person ruled), and an ended payment sends its webhook again with `corrected_from`. `expires_at` is at most seven days away, 24 hours when absent. `intent.account` names the data account when more than one could pay. On a Midnight network a leg is one payment (`targetKind` `user`, or `shielded` with the type and the decimals of its token), and one intent makes one payment there; its outcome is attested by 3 of CERTEN's 4 Midnight attestors, one operator. Rebuild `signing_data.kernel.items` with the SDK (`decodeKernelIntent`, `checkKernelSigningData`) before you sign. It is charged when it is admitted, so it takes no `quote_id`. Absent: CERTEN validators settle it."
                   },
                   "idempotency_key": {
                     "type": "string",
@@ -10497,7 +10497,7 @@
                     },
                     "destination": {
                       "type": "object",
-                      "description": "The one transaction this intent made on its destination chain, on the VALIDATORS' word (`source`): the `settlement_tx` of the member for the chain the intent declares. It is the validators' record, not a fact the gateway checked and not the proof - the proof artifact is what lets anyone check it against the chain. `settlement` says what became of it: `reverted` is a transaction that exists and did not succeed. Null while the validators have not recorded a transaction for that chain yet (that is \"not yet\", not \"none\"), and ALWAYS null for an intent on several chains or with a leg whose chain cannot be read: it has more than one destination transaction and none is named as the destination, so read each `validator.members` entry. An intent that never reaches the validators has none.",
+                      "description": "The one transaction this intent made on its destination chain, on the VALIDATORS' word (`source`): the `settlement_tx` of the member for the chain the intent declares. It is the validators' record, not a fact the gateway checked and not the proof - the proof artifact is what lets anyone check it against the chain. `settlement` says what became of it: `reverted` is a transaction that exists and did not succeed. Null while the validators have not recorded a transaction for that chain yet (that is \"not yet\", not \"none\"), and ALWAYS null for an intent on several chains or with a leg whose chain cannot be read: it has more than one destination transaction and none is named as the destination, so read each `validator.members` entry. An intent that never reaches the validators has none. A kernel payment with one leg names the transaction that ran it (`outcome_service`; `settlement` is null until the outcome is final), and one with several legs is null: read `legs`.",
                       "additionalProperties": false,
                       "properties": {
                         "chain_id": {
@@ -10523,9 +10523,10 @@
                         "source": {
                           "type": "string",
                           "enum": [
-                            "validators"
+                            "validators",
+                            "outcome_service"
                           ],
-                          "description": "Whose word this is. Always `validators`: the hash is their record, not verified by the gateway."
+                          "description": "Whose word this is, not verified by the gateway. `validators`: their record. `outcome_service`: a kernel payment, whose transaction CERTEN read from the chain; the evidence of the leg is what lets anyone check it."
                         }
                       },
                       "nullable": true
@@ -11756,7 +11757,7 @@
         "tags": [
           "Proof"
         ],
-        "description": "Retrieve the cryptographic proof artifact for a proof ID, proxied from the proof-service. The proof payload is defined by the downstream service. Requires the proof:read scope.",
+        "description": "Retrieve the cryptographic proof artifact for a proof ID, proxied from the proof-service. The proof payload is defined by the downstream service. Requires the proof:read scope. For your own payment from a kernel account (its id, or its Accumulate transaction hash, in place of the proof id): 404 `KERNEL_EVIDENCE_ELSEWHERE`, which names where its evidence is (`evidence_url`, null while there is none; `transaction_url`, `contract_identity_url`, `custody_url`) and what stands in the place of each part of a proof (`instead`).",
         "parameters": [
           {
             "schema": {
@@ -11973,7 +11974,7 @@
         "tags": [
           "Proof"
         ],
-        "description": "Retrieve the proof bundle for a proof ID, proxied from the proof-service. When the downstream returns a binary bundle the response is streamed as application/octet-stream (Content-Disposition attachment); otherwise the bundle is returned as JSON. No success response schema is declared so the raw binary body is passed through unmodified. Requires the proof:read scope.",
+        "description": "Retrieve the proof bundle for a proof ID, proxied from the proof-service. When the downstream returns a binary bundle the response is streamed as application/octet-stream (Content-Disposition attachment); otherwise the bundle is returned as JSON. No success response schema is declared so the raw binary body is passed through unmodified. Requires the proof:read scope. For your own payment from a kernel account (its id, or its Accumulate transaction hash, in place of the proof id): 404 `KERNEL_EVIDENCE_ELSEWHERE`, which names where its evidence is (`evidence_url`, null while there is none; `transaction_url`, `contract_identity_url`, `custody_url`) and what stands in the place of each part of a proof (`instead`).",
         "parameters": [
           {
             "schema": {
@@ -12161,7 +12162,7 @@
         "tags": [
           "Proof"
         ],
-        "description": "The portable proof v2 document for a proof ID (`certen-proof-v2-accumulate-portable/1`), proxied from the proof-service: the incarnation pin and genesis, the Directory's major blocks from the first, and the evidence (the transaction's receipt to a certified Directory root, the partition anchor, the governing pages, the validator set in force) with the govRoot v3 inputs when the intent's certificate has been built, and, once the validators have stored any, the `finality` member (`certen-finality-addenda/1`: the leg's block and the append-only addenda that carry it to `l1_posted` and `finalized`, composed at request time; absent when there are none; it is evidence for the offline verifier, not a statement that the level holds). A verifier (`@certen.io/proof-verify`, certen-sdk `proof.portable()`) checks it offline; nothing in it is a verdict. 404 `PROOF_V2_NOT_AVAILABLE` when this proof has no v2 document (an older proof, or a build that failed). Requires the proof:read scope.",
+        "description": "The portable proof v2 document for a proof ID (`certen-proof-v2-accumulate-portable/1`), proxied from the proof-service: the incarnation pin and genesis, the Directory's major blocks from the first, and the evidence (the transaction's receipt to a certified Directory root, the partition anchor, the governing pages, the validator set in force) with the govRoot v3 inputs when the intent's certificate has been built, and, once the validators have stored any, the `finality` member (`certen-finality-addenda/1`: the leg's block and the append-only addenda that carry it to `l1_posted` and `finalized`, composed at request time; absent when there are none; it is evidence for the offline verifier, not a statement that the level holds). A verifier (`@certen.io/proof-verify`, certen-sdk `proof.portable()`) checks it offline; nothing in it is a verdict. 404 `PROOF_V2_NOT_AVAILABLE` when this proof has no v2 document (an older proof, or a build that failed). Requires the proof:read scope. For your own payment from a kernel account (its id, or its Accumulate transaction hash, in place of the proof id): 404 `KERNEL_EVIDENCE_ELSEWHERE`, which names where its evidence is (`evidence_url`, null while there is none; `transaction_url`, `contract_identity_url`, `custody_url`) and what stands in the place of each part of a proof (`instead`).",
         "parameters": [
           {
             "schema": {
@@ -12449,7 +12450,7 @@
         "tags": [
           "Proof"
         ],
-        "description": "The state of the contract-identity container the validators recorded for this proof (certen-contract-identity/1): recorded (with the leg, the digest and the member), absent, malformed or too_large, each with a fixed status text. It is the validators record: the gateway has not verified it; verify it offline with proofverify or @certen.io/proof-verify. ETag follows the recorded row; a matching If-None-Match is 304. Requires the proof:read scope.",
+        "description": "The state of the contract-identity container the validators recorded for this proof (certen-contract-identity/1): recorded (with the leg, the digest and the member), absent, malformed or too_large, each with a fixed status text. It is the validators record: the gateway has not verified it; verify it offline with proofverify or @certen.io/proof-verify. ETag follows the recorded row; a matching If-None-Match is 304. For your own payment from a kernel account (its id or its Accumulate transaction hash): `state` `kernel`, and for each leg the kernel, its verifiers (adapters) and their light client, with addresses and code hashes: `on_chain` as the chain says them now (`state` `read`, or `unread` when it cannot be read reliably), `recorded` as CERTEN wrote them down for the account, or null. Requires the proof:read scope.",
         "parameters": [
           {
             "schema": {
@@ -12515,35 +12516,6 @@
               "x-ratelimit-reset": {
                 "schema": {
                   "type": "integer"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "KERNEL_EVIDENCE_ELSEWHERE: the id is your own payment from a kernel account; `evidence_url` lists its evidence.",
-            "headers": {
-              "x-ratelimit-limit": {
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "x-ratelimit-remaining": {
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "x-ratelimit-reset": {
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "KERNEL_EVIDENCE_ELSEWHERE: the id is your own payment from a kernel account; `evidence_url` lists its evidence.",
-                  "type": "object",
-                  "additionalProperties": true
                 }
               }
             }
@@ -12628,7 +12600,7 @@
         "tags": [
           "Proof"
         ],
-        "description": "Retrieve the custody chain for a proof ID, proxied from the proof-service. The custody payload is defined by the downstream service. Requires the proof:read scope.",
+        "description": "Retrieve the custody chain for a proof ID, proxied from the proof-service. The custody payload is defined by the downstream service. For your own payment from a kernel account (its id or its Accumulate transaction hash): its dated steps as CERTEN recorded them, `prepared` and `signed` for the payment, and for each leg `captured`, `proven`, `sent`, `executed`, `evidence_built`, `verified`, `written` and `final`, each with `state` (`done`, `waiting`, `none`) and `at`, which is null when no date is recorded. Requires the proof:read scope.",
         "parameters": [
           {
             "schema": {
@@ -12954,7 +12926,7 @@
             }
           },
           "404": {
-            "description": "Proof not found for the given transaction hash. `code` NOT_FOUND: the proof service holds no artifact (yet). `code` PROOF_WILL_NOT_EXIST: no artifact, and none will ever exist, because the caller's own intent for this transaction ended without one; `reason_code` and `intent_status` are the intent's (as on GET /v1/transaction/{id}), `intent_id` names it and `basis` says whose final word that is (`validators`, `accumulate`, or `operator` for `completed_unproven`: executed, proof declared impossible). `code` KERNEL_EVIDENCE_ELSEWHERE: your own payment from a kernel account, which has evidence files and no proof artifact; `evidence_url` lists them, or is null while there are none.",
+            "description": "Proof not found for the given transaction hash. `code` NOT_FOUND: the proof service holds no artifact (yet). `code` PROOF_WILL_NOT_EXIST: no artifact, and none will ever exist, because the caller's own intent for this transaction ended without one; `reason_code` and `intent_status` are the intent's (as on GET /v1/transaction/{id}), `intent_id` names it and `basis` says whose final word that is (`validators`, `accumulate`, or `operator` for `completed_unproven`: executed, proof declared impossible). `code` KERNEL_EVIDENCE_ELSEWHERE: your own payment from a kernel account, which has evidence files and no proof artifact; `evidence_url` lists them, or is null while there are none; `transaction_url`, `contract_identity_url` and `custody_url` say the rest, and `instead` what stands in the place of each part of a proof.",
             "headers": {
               "x-ratelimit-limit": {
                 "schema": {
@@ -12975,7 +12947,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Proof not found for the given transaction hash. `code` NOT_FOUND: the proof service holds no artifact (yet). `code` PROOF_WILL_NOT_EXIST: no artifact, and none will ever exist, because the caller's own intent for this transaction ended without one; `reason_code` and `intent_status` are the intent's (as on GET /v1/transaction/{id}), `intent_id` names it and `basis` says whose final word that is (`validators`, `accumulate`, or `operator` for `completed_unproven`: executed, proof declared impossible). `code` KERNEL_EVIDENCE_ELSEWHERE: your own payment from a kernel account, which has evidence files and no proof artifact; `evidence_url` lists them, or is null while there are none.",
+                  "description": "Proof not found for the given transaction hash. `code` NOT_FOUND: the proof service holds no artifact (yet). `code` PROOF_WILL_NOT_EXIST: no artifact, and none will ever exist, because the caller's own intent for this transaction ended without one; `reason_code` and `intent_status` are the intent's (as on GET /v1/transaction/{id}), `intent_id` names it and `basis` says whose final word that is (`validators`, `accumulate`, or `operator` for `completed_unproven`: executed, proof declared impossible). `code` KERNEL_EVIDENCE_ELSEWHERE: your own payment from a kernel account, which has evidence files and no proof artifact; `evidence_url` lists them, or is null while there are none; `transaction_url`, `contract_identity_url` and `custody_url` say the rest, and `instead` what stands in the place of each part of a proof.",
                   "type": "object",
                   "additionalProperties": true
                 }
@@ -13062,7 +13034,7 @@
         "tags": [
           "transaction"
         ],
-        "description": "For each leg on a Midnight network whose outcome is proven: the entry that 3 of CERTEN's 4 Midnight attestors, one operator, signed, the header bundles it names and the release it is checked against, each by its SHA-256 (`legs`). For each leg on an EVM chain whose outcome is proven (`evm_legs`): the one file that proves it, with the blocks, receipts and proofs its check needs. `core_sha256` is the leg's evidence_sha256; `file` is null while that file cannot be read. With these files the outcome is checked offline. Requires the transaction:read or transaction:write scope.",
+        "description": "For each leg on a Midnight network whose outcome is proven: the entry that 3 of CERTEN's 4 Midnight attestors, one operator, signed, the header bundles it names and the release it is checked against, each by its SHA-256 (`legs`). For each leg on an EVM chain whose outcome is proven (`evm_legs`): the one file that proves it, with the blocks, receipts and proofs its check needs. `core_sha256` is the leg's evidence_sha256; `file` is null while that file cannot be read. `finality_level` is how final that file proves the block to be, as CERTEN's separate verifier found it: 1, the block is taken as CERTEN read it; 2, its data is in a batch in finalized Ethereum state; 3, it is final under the chain's own consensus or L1 contracts; null, no level is stated. It rises as the chain becomes final, with a new file. `approvers` says who approved the payment by that file, on Accumulate: `state` `checked`, CERTEN's separate verifier confirmed the names in it; `stated`, only the file says so, and `reason` says why they are not confirmed; `not_shown`, with the `reason` (`authority_not_given`: the file does not carry them). `authorities` gives for each authority the page that decided, its version, its threshold and its signers: a key by its hash, or a delegate with its own page. Votes against, and signatures after the decision, are not named. The names can come later than the outcome, with a new file. No `approvers`: nothing is stated of them. With these files the outcome is checked offline. Requires the transaction:read or transaction:write scope.",
         "parameters": [
           {
             "schema": {
@@ -13186,7 +13158,7 @@
             }
           },
           "503": {
-            "description": "KERNEL_EVIDENCE_UNAVAILABLE: the evidence cannot be read now.",
+            "description": "KERNEL_EVIDENCE_UNAVAILABLE: the evidence cannot be read now. KERNEL_EVIDENCE_BUSY (with Retry-After): too many evidence files are being downloaded.",
             "headers": {
               "x-ratelimit-limit": {
                 "schema": {
@@ -13207,7 +13179,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "KERNEL_EVIDENCE_UNAVAILABLE: the evidence cannot be read now.",
+                  "description": "KERNEL_EVIDENCE_UNAVAILABLE: the evidence cannot be read now. KERNEL_EVIDENCE_BUSY (with Retry-After): too many evidence files are being downloaded.",
                   "type": "object",
                   "additionalProperties": true
                 }
@@ -13327,7 +13299,7 @@
             }
           },
           "503": {
-            "description": "KERNEL_EVIDENCE_UNAVAILABLE: the evidence cannot be read now.",
+            "description": "KERNEL_EVIDENCE_UNAVAILABLE: the evidence cannot be read now. KERNEL_EVIDENCE_BUSY (with Retry-After): too many evidence files are being downloaded.",
             "headers": {
               "x-ratelimit-limit": {
                 "schema": {
@@ -13348,7 +13320,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "KERNEL_EVIDENCE_UNAVAILABLE: the evidence cannot be read now.",
+                  "description": "KERNEL_EVIDENCE_UNAVAILABLE: the evidence cannot be read now. KERNEL_EVIDENCE_BUSY (with Retry-After): too many evidence files are being downloaded.",
                   "type": "object",
                   "additionalProperties": true
                 }
@@ -13364,7 +13336,7 @@
         "tags": [
           "Proof"
         ],
-        "description": "Mint a time-boxed, revocable link that lets someone WITHOUT a Certen account fetch this proof bundle. The raw token is returned ONCE and is not recoverable afterwards — store the url or mint a new share. Requires the proof:read scope.",
+        "description": "Mint a time-boxed, revocable link that lets someone WITHOUT a Certen account fetch this proof bundle. The raw token is returned ONCE and is not recoverable afterwards — store the url or mint a new share. For your own payment from a kernel account (its id or its Accumulate transaction hash) the link is the one of POST /v1/transaction/{id}/evidence/share and needs its scopes too; 404 `KERNEL_EVIDENCE_ELSEWHERE` while there is no evidence. Requires the proof:read scope.",
         "requestBody": {
           "required": true,
           "content": {
@@ -13634,7 +13606,7 @@
         "tags": [
           "Transaction"
         ],
-        "description": "Mint a time-boxed, revocable link that lets someone WITHOUT a Certen account list and download the evidence files of this payment and check its outcome offline. max_views counts openings of the list; the files it names can be read until the link expires or is revoked. The raw token is returned ONCE. It is listed and revoked with the other links under /v1/proof/shares. Requires the proof:read scope.",
+        "description": "Mint a time-boxed, revocable link that lets someone WITHOUT a Certen account list and download the evidence files of this payment and check its outcome offline. max_views counts openings of the list; the files it names can be read until the link expires or is revoked. The raw token is returned ONCE. It is listed and revoked with the other links under /v1/proof/shares. Requires the proof:read scope, and transaction:read or transaction:write, as reading the evidence does.",
         "requestBody": {
           "required": true,
           "content": {
@@ -13682,7 +13654,9 @@
         "x-retry-safety": "unsafe",
         "x-retry-note": "Each call mints another live share link. A link is a credential — a retry leaves one you did not intend to hand out.",
         "x-required-scopes": [
-          "proof:read"
+          "proof:read",
+          "transaction:read",
+          "transaction:write"
         ],
         "x-scope-mode": "any",
         "responses": {
@@ -14293,7 +14267,7 @@
         "tags": [
           "Proof"
         ],
-        "description": "Redeem a share link and receive the full proof bundle. NO AUTHENTICATION — this is the endpoint a counterparty uses, and requiring a Certen credential to verify a Certen proof would defeat the purpose. Authorization is possession of the token.",
+        "description": "Redeem a share link and receive the full proof bundle. NO AUTHENTICATION — this is the endpoint a counterparty uses, and requiring a Certen credential to verify a Certen proof would defeat the purpose. Authorization is possession of the token. A link to a kernel payment gives its `evidence` as GET /v1/transaction/{id}/evidence does, with who approved it (`evm_legs[].approvers`), and file addresses under this link.",
         "parameters": [
           {
             "schema": {

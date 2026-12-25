@@ -14,7 +14,7 @@
  * `X-Certen-Event` header, which the signature does NOT cover. See `ReceivedWebhook`.
  */
 
-import type { KernelLegCorrection, WebhookEndpoint } from './types.js';
+import type { KernelLegCorrection, StatedApprovers, WebhookEndpoint } from './types.js';
 
 export const WEBHOOK_EVENTS = {
   TransactionCompleted: 'transaction.completed',
@@ -27,6 +27,8 @@ export const WEBHOOK_EVENTS = {
   TransactionProofUnavailable: 'transaction.proof_unavailable',
   /** A payment from a kernel account ran, and an event that its contract call was to cause is not shown. The payment stays executed. */
   TransactionEffectNotShown: 'transaction.effect_not_shown',
+  /** The evidence of a leg of a payment from a kernel account now shows who approved it, and CERTEN's separate verifier confirmed the names. It can come long after the outcome, and changes nothing of it. */
+  TransactionApproversShown: 'transaction.approvers_shown',
   GovernanceCompleted: 'governance.completed',
   /** A transaction is NEWLY awaiting this organization's signature — the push signal that replaces polling `GET /v1/pending`. */
   InboxActionPending: 'inbox.action_pending',
@@ -169,6 +171,21 @@ export interface WebhookEventPayloads {
     /** `unmet`: the event is not in the receipt. `unprovable`: the execution came inside a transaction of somebody else, who could have planted it. `effects_why` says more. */
     effects: 'unmet' | 'unprovable';
     effects_why: string;
+  };
+  /** Once for each leg and evidence, and never for names that are not checked. */
+  'transaction.approvers_shown': {
+    intent_id: string;
+    identity_id: string | null;
+    tx_hash: string;
+    execution_mode: 'kernel';
+    /** The status of the payment at that time, which this event does not change. */
+    status: string;
+    leg_index: number;
+    chain_id: number;
+    execute_tx: string | null;
+    evidence_sha256: string;
+    evidence_url: string;
+    approvers: Extract<StatedApprovers, { state: 'checked' }>;
   };
   'transaction.proof_unavailable': {
     intent_id: string;

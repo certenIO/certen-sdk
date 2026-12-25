@@ -804,7 +804,7 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           "object",
           "null"
         ],
-        "description": "The one transaction this intent made on its destination chain, on the VALIDATORS' word (`source`): the `settlement_tx` of the member for the chain the intent declares. It is the validators' record, not a fact the gateway checked and not the proof - the proof artifact is what lets anyone check it against the chain. `settlement` says what became of it: `reverted` is a transaction that exists and did not succeed. Null while the validators have not recorded a transaction for that chain yet (that is \"not yet\", not \"none\"), and ALWAYS null for an intent on several chains or with a leg whose chain cannot be read: it has more than one destination transaction and none is named as the destination, so read each `validator.members` entry. An intent that never reaches the validators has none.",
+        "description": "The one transaction this intent made on its destination chain, on the VALIDATORS' word (`source`): the `settlement_tx` of the member for the chain the intent declares. It is the validators' record, not a fact the gateway checked and not the proof - the proof artifact is what lets anyone check it against the chain. `settlement` says what became of it: `reverted` is a transaction that exists and did not succeed. Null while the validators have not recorded a transaction for that chain yet (that is \"not yet\", not \"none\"), and ALWAYS null for an intent on several chains or with a leg whose chain cannot be read: it has more than one destination transaction and none is named as the destination, so read each `validator.members` entry. An intent that never reaches the validators has none. A kernel payment with one leg names the transaction that ran it (`outcome_service`; `settlement` is null until the outcome is final), and one with several legs is null: read `legs`.",
         "additionalProperties": false,
         "properties": {
           "chain_id": {
@@ -832,9 +832,10 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           "source": {
             "type": "string",
             "enum": [
-              "validators"
+              "validators",
+              "outcome_service"
             ],
-            "description": "Whose word this is. Always `validators`: the hash is their record, not verified by the gateway."
+            "description": "Whose word this is, not verified by the gateway. `validators`: their record. `outcome_service`: a kernel payment, whose transaction CERTEN read from the chain; the evidence of the leg is what lets anyone check it."
           }
         }
       },
@@ -2695,7 +2696,7 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           "object",
           "null"
         ],
-        "description": "The one transaction this intent made on its destination chain, on the VALIDATORS' word (`source`): the `settlement_tx` of the member for the chain the intent declares. It is the validators' record, not a fact the gateway checked and not the proof - the proof artifact is what lets anyone check it against the chain. `settlement` says what became of it: `reverted` is a transaction that exists and did not succeed. Null while the validators have not recorded a transaction for that chain yet (that is \"not yet\", not \"none\"), and ALWAYS null for an intent on several chains or with a leg whose chain cannot be read: it has more than one destination transaction and none is named as the destination, so read each `validator.members` entry. An intent that never reaches the validators has none.",
+        "description": "The one transaction this intent made on its destination chain, on the VALIDATORS' word (`source`): the `settlement_tx` of the member for the chain the intent declares. It is the validators' record, not a fact the gateway checked and not the proof - the proof artifact is what lets anyone check it against the chain. `settlement` says what became of it: `reverted` is a transaction that exists and did not succeed. Null while the validators have not recorded a transaction for that chain yet (that is \"not yet\", not \"none\"), and ALWAYS null for an intent on several chains or with a leg whose chain cannot be read: it has more than one destination transaction and none is named as the destination, so read each `validator.members` entry. An intent that never reaches the validators has none. A kernel payment with one leg names the transaction that ran it (`outcome_service`; `settlement` is null until the outcome is final), and one with several legs is null: read `legs`.",
         "additionalProperties": false,
         "properties": {
           "chain_id": {
@@ -2723,9 +2724,10 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           "source": {
             "type": "string",
             "enum": [
-              "validators"
+              "validators",
+              "outcome_service"
             ],
-            "description": "Whose word this is. Always `validators`: the hash is their record, not verified by the gateway."
+            "description": "Whose word this is, not verified by the gateway. `validators`: their record. `outcome_service`: a kernel payment, whose transaction CERTEN read from the chain; the evidence of the leg is what lets anyone check it."
           }
         }
       },

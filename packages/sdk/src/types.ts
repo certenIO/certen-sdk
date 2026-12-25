@@ -581,7 +581,7 @@ export interface TransactionResponse {
   /** Kernel payment: why a leg did not run. */
   kernel_reason?: string | null;
   /** Kernel payment: each leg with its outcome, as CERTEN recorded it. The outcome is the one that holds now; `corrections` is there when another one was told before. */
-  legs?: Array<Record<string, unknown> & { corrections?: KernelLegCorrection[] }>;
+  legs?: Array<Record<string, unknown> & { corrections?: KernelLegCorrection[]; /** Who approved the payment, as the gateway says it. Absent: nothing is stated. */ approvers?: StatedApprovers }>;
   /** Kernel payment: the address of its evidence files, or null while there are none. `loadPaymentEvidence` reads them. Absent from an older gateway. */
   evidence_url?: string | null;
   /** What the validators recorded for this intent. Null until first observed. */
@@ -1984,7 +1984,21 @@ export interface ChainDripResponse {
   note: string;
 }
 
-/** A kernel account of an identity on one chain. */
+/** The page of an authority or a delegate that decided, its version and threshold then, and who signed: keys, or delegates with a page of their own. */
+export interface ApprovingPage {
+  page: string; version: number; threshold: number;
+  /** `key`: the hash of the key as the page has it. A key is not a person. */
+  signers: ({ key: string; type: string } | ({ delegate: string } & ApprovingPage))[];
+}
+/**
+ * Who approved a kernel payment, as the gateway says it. `checked`: CERTEN's separate verifier confirmed the names from the signatures in the evidence. `stated`: only the file says
+ * so, and `reason` says why they are not confirmed: do not show them as checked. `not_shown`: no names, and why. `verifyPaymentEvidence` checks them itself (`legs[].approvers`).
+ */
+export type StatedApprovers =
+  | { state: 'checked'; authorities: ({ authority: string } & ApprovingPage)[] }
+  | { state: 'stated'; reason: string; authorities: ({ authority: string } & ApprovingPage)[] }
+  | { state: 'not_shown'; reason: string };
+
 /** A file of a kernel payment's evidence: its SHA-256 and where it is served. */
 export interface EvidenceFileRef { sha256: string; url: string }
 /** `GET /v1/transaction/{id}/evidence`: for each leg with evidence, the files its check needs. `verifyPaymentEvidence` (`@certen.io/sdk/verify`) checks them. */
@@ -1997,6 +2011,8 @@ export interface TransactionEvidence {
     leg_index: number; chain_id: number; core_sha256: string; file: EvidenceFileRef | null;
     /** How final the gateway says that the file proves the block to be: 1, 2 or 3; null, not stated. Not there from an older gateway. `verifyPaymentEvidence` finds it itself. */
     finality_level?: 1 | 2 | 3 | null;
+    /** Who approved the payment by this file, as the gateway says it. Absent: nothing is stated of it. */
+    approvers?: StatedApprovers;
   }[];
 }
 
@@ -2012,6 +2028,7 @@ export interface KernelOrderCheck {
   light_client_max_age_s: number;
 }
 
+/** A kernel account of an identity on one chain. */
 export interface IdentityKernel {
   chain: string;
   chain_id: number;

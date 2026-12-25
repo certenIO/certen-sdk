@@ -353,6 +353,13 @@ async function midnightLeg(l: TransactionEvidence['legs'][number], src: PaymentE
 
 const listed = (n: readonly number[]): string => (n.length === 1 ? `Leg ${n[0]}` : `Legs ${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`);
 
+/** Whether two answers name the same approvers, whatever the order of their fields. */
+const sameNames = (a: unknown, b: unknown): boolean => {
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return a === b;
+  const [x, y] = [a, b] as [Record<string, unknown>, Record<string, unknown>];
+  return Object.keys(x).length === Object.keys(y).length && Object.keys(x).every((k) => k in y && sameNames(x[k], y[k]));
+};
+
 /** Checks every leg that has evidence. It throws when a node you named cannot answer or a file is not what its name says; a verdict is never made of that. */
 export async function verifyPaymentEvidence(src: PaymentEvidenceSource, options: VerifyPaymentEvidenceOptions = {}): Promise<PaymentEvidenceVerdict> {
   const evidence = readEvidenceList(src.evidence);
@@ -399,6 +406,9 @@ export async function verifyPaymentEvidence(src: PaymentEvidenceSource, options:
   for (const l of evm) {
     const mine = legs.find((x) => x.leg_index === l.leg_index)?.finality_level ?? null;
     if (l.finality_level && mine !== null && l.finality_level > mine) notes.push(`The gateway says finality level ${l.finality_level} for leg ${l.leg_index}; its file proves level ${mine} here. Only what was proven here counts.`);
+    const at = legs.find((x) => x.leg_index === l.leg_index);
+    if (l.approvers?.state === 'checked' && at?.state === 'verified' && !sameNames(at.approvers?.authorities, l.approvers.authorities))
+      notes.push(`The gateway names who approved leg ${l.leg_index}, and its evidence shows ${at.approvers === null ? 'nobody' : 'others'} here. Only what was proven here counts.`);
   }
   const whole = legs.every((l) => l.state === 'verified') && !twice && count !== null && missing.length === 0 && (says === null || says === count);
   return {
