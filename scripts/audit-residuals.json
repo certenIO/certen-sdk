@@ -1,13 +1,29 @@
 {
-  "//": "Production advisories that remain because accumulate-sdk-opendlt 2.5.2 still declares axios ^0.27.2 and sprintf-js (RB7b F9/F11). Each is listed by id with an expiry and the upstream ask that removes it (drafts are under the runbook folder evidence/rb7b/upstream/, posted by the owner). scripts/check-audit.mjs fails CI for any other id, for an expired entry, and for an entry the audit no longer reports.",
+  "//": "Production advisories that remain because accumulate-sdk-opendlt 2.5.2 still declares axios ^0.27.2 and sprintf-js (RB7b F9/F11). Each is listed by id with an expiry and the upstream ask that removes it (drafts are under the runbook folder evidence/rb7b/upstream/, posted by the owner). scripts/check-audit.mjs fails CI for any other id, for an expired entry, and for an entry the audit no longer reports. The first repaired version of the 0.x line for all of them is 0.36.0, which ^0.27.2 does not admit. An override in the root package.json would silence this check without helping anybody: npm does not hand it on to who installs @certen.io/proof-verify, so it is not used.",
+  "//reachable": "false: the package loads this axios (its index re-exports its API clients), and only RpcClient in api_v2/rpc-client.js sends with it. Our packages take only core, messaging, /encoding and /common, make no client and send nothing with it; packages/sdk/test/audit-gate.test.ts holds them to that. A program that uses the API clients of accumulate-sdk-opendlt itself is exposed.",
   "residuals": [
+    {
+      "advisory": "GHSA-26pv-57r2-4g6r",
+      "package": "axios",
+      "severity": "moderate",
+      "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
+      "title": "Axios: allowAbsoluteUrls bypass can redirect requests from a slash-only baseURL",
+      "reachable": false,
+      "reason": "joining a baseURL with the URL of a request; neither is ever set",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
+      "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
+    },
     {
       "advisory": "GHSA-3g43-6gmg-66jw",
       "package": "axios",
       "severity": "high",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "axios Vulnerable to Credential Theft and Response Hijacking via Prototype Pollution Gadget in Config Merge",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "config merge of a request: needs an Object.prototype polluted by other code in the process AND a request made with this axios; none is made",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -16,7 +32,10 @@
       "severity": "moderate",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "Axios has a NO_PROXY Hostname Normalization Bypass that Leads to SSRF",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "NO_PROXY is read when a request is sent; none is sent",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -25,7 +44,10 @@
       "severity": "high",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "Axios is Vulnerable to Denial of Service via __proto__ Key in mergeConfig",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "needs a request config or axios.create argument taken from outside; no caller hands one over",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -34,7 +56,10 @@
       "severity": "moderate",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "Axios' HTTP adapter-streamed uploads bypass maxBodyLength when maxRedirects: 0",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "streamed upload of the http adapter; nothing is uploaded",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -43,7 +68,10 @@
       "severity": "moderate",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "Axios: unbounded recursion in toFormData causes DoS via deeply nested request data",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "toFormData of request data; no request has data",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -52,7 +80,10 @@
       "severity": "high",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "Axios: Header Injection via Prototype Pollution",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "request headers: needs an Object.prototype polluted by other code in the process AND a request made with this axios; none is made",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -61,7 +92,10 @@
       "severity": "moderate",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "Axios: Nested axios option objects can consume polluted prototype values",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "nested request options: needs an Object.prototype polluted by other code in the process AND a request made with this axios; none is made",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -70,7 +104,10 @@
       "severity": "moderate",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "axios has DoS & Header Injection via Prototype Pollution Read-Side Gadgets in axios merge functions",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "merge functions of a request: needs an Object.prototype polluted by other code in the process AND a request made with this axios; none is made",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -79,7 +116,10 @@
       "severity": "moderate",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "Axios: Prototype-Pollution Gadget in the Default Instance Allows Inherited Object.prototype.method to Override HTTP Method",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "method of a request by the default instance: needs an Object.prototype polluted by other code in the process AND a request made with this axios; none is made",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -88,7 +128,10 @@
       "severity": "moderate",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "Axios has Unrestricted Cloud Metadata Exfiltration via Header Injection Chain",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "request headers taken from outside; no request has headers",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -97,7 +140,10 @@
       "severity": "high",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "Axios: Regular Expression Denial of Service (ReDoS) via Cookie Name Injection",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "reads a browser cookie by the XSRF name when a request is sent; none is sent",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -106,7 +152,10 @@
       "severity": "high",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "Axios: Proxy-Authorization header leaks to redirect target when proxy is re-evaluated to direct connection",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "proxy credentials on a redirect; no request, so no proxy and no redirect",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -115,7 +164,10 @@
       "severity": "high",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "axios Requests Vulnerable To Possible SSRF and Credential Leakage via Absolute URL",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "absolute URL in a request; no URL is handed to this axios",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -124,7 +176,10 @@
       "severity": "moderate",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "Axios: no_proxy bypass via IP alias allows SSRF",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "no_proxy is read when a request is sent; none is sent",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -133,7 +188,10 @@
       "severity": "moderate",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "Axios: Prototype pollution gadgets can alter axios request construction",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "request construction: needs an Object.prototype polluted by other code in the process AND a request made with this axios; none is made",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -142,7 +200,10 @@
       "severity": "high",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "Axios: Proxy-Authorization Credential Leak to Origin Server Across HTTP-to-HTTPS Redirect in Axios Node.js HTTP Adapter",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "proxy credentials on an HTTP to HTTPS redirect; no request, so no proxy and no redirect",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -151,7 +212,10 @@
       "severity": "high",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "Axios: Prototype Pollution Gadgets - Response Tampering, Data Exfiltration, and Request Hijacking",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "request and response handling: needs an Object.prototype polluted by other code in the process AND a request made with this axios; none is made",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -160,7 +224,10 @@
       "severity": "high",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "axios's shouldBypassProxy does not recognize IPv4-mapped IPv6 addresses, allowing NO_PROXY bypass (incomplete fix for CVE-2025-62718)",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "NO_PROXY is read when a request is sent; none is sent",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -169,7 +236,10 @@
       "severity": "high",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "Axios: Incomplete Fix for CVE-2025-62718 — NO_PROXY Protection Bypassed via RFC 1122 Loopback Subnet (127.0.0.0/8) in Axios 1.15.0",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "NO_PROXY is read when a request is sent; none is sent",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -178,7 +248,10 @@
       "severity": "moderate",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "Axios: HTTP adapter streamed responses bypass maxContentLength",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "streamed response of the http adapter; no response is ever read",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -187,7 +260,10 @@
       "severity": "moderate",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "Axios: Authentication Bypass via Prototype Pollution Gadget in `validateStatus` Merge Strategy",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "validateStatus of a response: needs an Object.prototype polluted by other code in the process AND a request made with this axios; none is made",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -196,7 +272,10 @@
       "severity": "moderate",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "Axios Cross-Site Request Forgery Vulnerability",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "the XSRF header a browser puts on a request; none is sent",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -205,7 +284,10 @@
       "severity": "low",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "Axios: Null Byte Injection via Reverse-Encoding in AxiosURLSearchParams",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "encoding of the params of a request; no request has params",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     },
     {
@@ -214,7 +296,10 @@
       "severity": "moderate",
       "via": "accumulate-sdk-opendlt@2.5.2 (dependency of @certen.io/proof-verify)",
       "title": "Axios: XSRF Token Cross-Origin Leakage via Prototype Pollution Gadget in `withXSRFToken` Boolean Coercion",
-      "expires": "2026-12-31",
+      "reachable": false,
+      "reason": "withXSRFToken of a request in a browser: needs an Object.prototype polluted by other code in the process AND a request made with this axios; none is made",
+      "judged": "2026-12-25",
+      "expires": "2027-03-25",
       "ask": "evidence/rb7b/upstream/01-axios-and-optional-api-clients.md"
     }
   ]

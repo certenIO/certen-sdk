@@ -17,6 +17,7 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
 - `CertenAgent` pays only from the data account that it checked the owner's limits for: an entry on another one is refused before signing. `execute.send`, `transfer` and `contractCall` take `account`.
 - A payment to the zero address is refused before signing too, also when the gateway built the entry (`SIGNING_DATA_MISMATCH`, rule `zero_target`).
 - A helper that the release list does not name (`helpers`) is refused like an unknown verifier (`helper_not_released`), for the first signer too.
+- `axios` is `^1.22.0`: 1.20.0 has GHSA-6746-99mh-37fc and GHSA-26pv-57r2-4g6r. The axios 0.27.2 that `@certen.io/proof-verify` brings along is loaded and never sends anything.
 
 ### Changed
 - Types for what the gateway adds: `kernel.new_accounts` and the contracts' `status` in the chain registry, `control_voids` in the signing data and in the answer to a signature, and the
