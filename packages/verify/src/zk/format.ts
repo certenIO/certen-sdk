@@ -31,8 +31,16 @@ export const CORE = obj({
   }),
 });
 const ADD = oneOf('zkev-add/1');
+/** 9.6. The numbers are bound there, so a wrong one has its own name. */
+const N = small(0, 2 ** 31);
+const NODE = either({ hash: H32, height: N }, { data: HEX }, { body: HEX, header: HEX, signature: orNull(HEX) });
+const ACCOUNT = obj({ chains: list(obj({ name: plain, nodes: list(NODE) })), e1: H32, e3: H32, path: list(obj({ hash: H32, right: yesNo })), root: N, state: HEX });
 /** `control` and `hop` name no core: one file serves every core that asks for it. */
 export const ADDITION = kinds({
+  authority: {
+    accounts: list(ACCOUNT), core: H32, format: ADD, header: obj({ appHash: H32, aunts: list(H32), height: num(64), steps: list(STEP) }),
+    roots: list(obj({ account: N, chain: plain, hash: H32 })),
+  },
   control: { event: INCLUSION, format: ADD },
   finality: { block: H32, core: H32, evidence: HEX, format: ADD, level: small(0, 9) },
   hop: { format: ADD, from: num(64), steps: list(STEP), to: num(64) },
@@ -42,7 +50,7 @@ export const ADDITION = kinds({
     later: obj({ afterRun: orNull(INCLUSION), epochs: EPOCHS, legRun: orNull(INCLUSION), proofs: list(obj({ adapter: ADDRESS, event: INCLUSION })) }),
   },
 });
-export const ADDITION_KINDS = ['control', 'finality', 'hop', 'records', 'state'] as const;
+export const ADDITION_KINDS = ['authority', 'control', 'finality', 'hop', 'records', 'state'] as const;
 export type Core = Of<typeof CORE>;
 export type Addition = Of<typeof ADDITION>;
 export type Inclusion = Of<typeof INCLUSION>;
@@ -51,4 +59,6 @@ export type Path = Of<typeof PATH>;
 export type Steps = Of<typeof STEPS>;
 export type AccumulateReceipt = Of<typeof RECEIPT>;
 export type AdditionOf<K extends Addition['kind']> = Extract<Addition, { kind: K }>;
+export type AuthorityAccount = Of<typeof ACCOUNT>;
+export type AuthorityNode = Of<typeof NODE>;
 export const isHex = (v: unknown): v is string => typeof v === 'string' && /^0x(?:[0-9a-f]{2})*$/.test(v);

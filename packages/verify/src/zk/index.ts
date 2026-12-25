@@ -2,6 +2,7 @@
  * The door to src/zk: the verdict on one evidence file of zkev/1 (spec/ZKEV1.md). It needs no network, no server and no key of CERTEN. What the caller has to
  * know for himself is in the options: which blocks he trusts, when the file has no finality proof for them.
  */
+import type { Approvers, Decided } from './authority/index.js';
 import { hex, sha256, type Hex } from './bytes.js';
 import { RISC0_KEY_DIGEST, SP1_VERIFIER_HASH } from './groth16/index.js';
 import { builtInFinality } from './finality.js';
@@ -24,8 +25,6 @@ export interface ZkevAnswer extends Verdict {
   release: { id: string; sha256: Hex; source: 'embedded' | 'caller' } | null;
   releaseList: { readAt: string; sha256: Hex };
   verifyingKeys: { risc0: Hex; sp1: Hex };
-  /** The file cannot show yet who approved. */
-  approvers: 'not_shown';
   /** Sentences for people. The first says what is proven, and no more. */
   summary: string[];
 }
@@ -56,9 +55,18 @@ function headline({ actionKey: k, outcome: o }: Verdict): string {
   return `NOT SHOWN: that anyone signed transaction ${k!.txHash}, or that Accumulate holds it. Leg ${k!.legIndex} of the file's transaction with this hash ${end}`;
 }
 
+const short = (key: string): string => `${key.slice(2, 10)}…`;
+const signers = (d: Decided): string =>
+  `page ${d.page}, version ${d.version}, ${d.signers.length} of the needed ${d.threshold}: ${d.signers.map((s) => ('key' in s ? `${s.type} ${short(s.key)}` : `${s.delegate} (${signers(s)})`)).join(', ')}`;
+/** One line for each authority. */
+export const approvedBy = (a: Approvers): string[] => a.authorities.map((x) => `Approved by ${x.authority}: ${signers(x)}.`);
+
 export function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseList']): string[] {
   if (v.verdict === 'refused') return [`Refused: ${v.reason}. ${v.detail}`];
   const notShown: Record<string, string> = {
+    authority_not_given: 'who approved. The file carries no signature of a key holder.',
+    authority_unverifiable: `who approved. The file has a part for that, and it is not enough: ${v.checks.find((c) => c.id === 'authority')?.detail ?? 'the headers of the evidence are not all there'}.`,
+    rejections: 'Votes against, and signatures that came after the decision. A key is not a person.',
     accumulate_not_proven: 'That Accumulate holds this transaction, or that anyone signed it. What the account did does not depend on it.',
     finality_not_judged: 'Whether a finality proof in the file holds: this verifier has no module, no rule or no pins for it. It was not counted.',
     leg_time_unproven: 'The time at which Accumulate took the leg. It is only stated.',
@@ -66,6 +74,7 @@ export function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseLis
     verifier_not_in_release: 'Who let this leg pass, or could have. A verifier of the account is not in the release list.',
   };
   const trust: Record<string, string> = {
+    accumulate_votes: "That Accumulate's executor took and counted these votes by its own rules. Its state root holds the contents of its chains, not their names. The keys' signatures were checked here. A page on another partition rests also on the validators of that partition and of the directory. Assumed, as no hash shows it: that these accounts have the chains that Accumulate gives them, and that an address lives on one partition only.",
     accumulate_consensus: "Accumulate's own validators, for what is on Accumulate.",
     release_list: `The release list ${own ? 'in this verifier' : 'that you gave'}, ${list.sha256}, read at ${list.readAt}: the addresses, programs and checkpoints ${own ? 'in it' : 'in it are only as good as your source for them'}. A newer list may refuse what this one accepts.`,
     target_chain_consensus: `The target chain's consensus.${consensusOf(v.actionKey?.chainId)}`,
@@ -79,7 +88,7 @@ export function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseLis
   if (v.effects?.verdict === 'no_effect_declared') said.push('The leg declares no effect, so none was checked: what its calls did inside other contracts is not shown.');
   return [
     ...said,
-    'Not shown: who approved. The file carries no signature of a key holder.',
+    ...(v.approvers === 'not_shown' ? [] : approvedBy(v.approvers)),
     ...v.notShown.map((x) => `Not shown: ${notShown[x]}`),
     ...v.trust.map((x) => `Trusted: ${trust[x]}`),
     ...v.finality.map((x) => `Trusted: for block ${v.blocks.find((b) => b.hash === x.block)!.number} being final (level ${x.level}): ${x.restsOn}.`),
@@ -94,6 +103,6 @@ export async function verifyZkevFile(raw: Uint8Array, options: ZkevOptions = {})
   const v = verifyZkev(raw, list, { trustedBlocks, require, segments: new Map(segments.map((b) => [sha256(b), b])), finality: await builtInFinality() });
   const releaseList = { readAt: list.readAt, sha256: sha256(canonical(list)) };
   return {
-    ...v, release: v.release && { ...v.release, source: own ? 'embedded' : 'caller' }, releaseList, verifyingKeys: KEYS, approvers: 'not_shown', summary: summaryOf(v, own, releaseList),
+    ...v, release: v.release && { ...v.release, source: own ? 'embedded' : 'caller' }, releaseList, verifyingKeys: KEYS, summary: summaryOf(v, own, releaseList),
   };
 }

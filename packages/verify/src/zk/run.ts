@@ -1,11 +1,12 @@
 /** The verdict on one zkev/1 file (ZKEV1 1.1, 2, 7.3, 7.4, 8, 9): of a leg that ran, or of one that did not and no longer can. */
+import { checkAuthority, type Approvers } from './authority/index.js';
 import { hex, sha256, tail20, unhex, ZERO, type Hex } from './bytes.js';
 import { ADDITION, ADDITION_KINDS, CORE, isHex, type Addition, type AdditionOf, type Core } from './format.js';
 import { verifyBothStacks } from './groth16/index.js';
-import { canonical, parse, sized } from './json.js';
+import { canonical, parse, sized, sizedAuthority } from './json.js';
 import { isKernelCall } from './kernel/abi.js';
 import { accountId } from './kernel/address.js';
-import { checkAccumulateReceipt, checkLeg, checkProof, claimedRow, type LegFacts } from './leg.js';
+import { checkAccumulateReceipt, checkLeg, checkProof, claimedRow, type LegFacts, type ProofFacts } from './leg.js';
 import { need, Refusal } from './refusal.js';
 import { inForce, type ReleaseList } from './release.js';
 import { Session, type Check } from './session.js';
@@ -43,12 +44,14 @@ export interface Verdict {
   blocks: { role: string; number: string; hash: Hex; basis: Basis; level: number }[];
   /** the finality proofs that hold, and what each rests on */
   finality: { block: Hex; level: 2 | 3; restsOn: string }[];
+  /** who approved: the pages of each authority and the keys on them. Counts only with `verified` */
+  approvers: Approvers | 'not_shown';
   checks: Check[];
   trust: string[];
   notShown: string[];
 }
 
-interface Files { control: AdditionOf<'control'>[]; finality: AdditionOf<'finality'>[]; hop: AdditionOf<'hop'>[]; records: AdditionOf<'records'>[]; state: AdditionOf<'state'>[] }
+interface Files { authority: AdditionOf<'authority'>[]; control: AdditionOf<'control'>[]; finality: AdditionOf<'finality'>[]; hop: AdditionOf<'hop'>[]; records: AdditionOf<'records'>[]; state: AdditionOf<'state'>[] }
 
 /** 2: a bare core, or a container with its additions and segments in their order. */
 function open(raw: Uint8Array, S: Session, sawCore: (bytes: Uint8Array) => void): { core: Core; files: Files; segments: Map<Hex, Uint8Array> } {
@@ -75,19 +78,21 @@ function open(raw: Uint8Array, S: Session, sawCore: (bytes: Uint8Array) => void)
   sawCore(bytes);
   const name = sha256(bytes);
   S.ok('format', `${bytes.length} bytes`);
-  const files: Files = { control: [], finality: [], hop: [], records: [], state: [] };
+  const files: Files = { authority: [], control: [], finality: [], hop: [], records: [], state: [] };
   let last: string | null = null;
   for (const a of adds) {
     const kind = (a as { kind?: unknown } | null)?.kind;
     need(typeof kind === 'string', 'format', 'addition');
     need((ADDITION_KINDS as readonly string[]).includes(kind), 'addition_unknown', kind.slice(0, 40));
     ADDITION(a, 'addition');
-    sized(a);
     const x = a as Addition;
+    if (x.kind === 'authority') sizedAuthority(x);
+    else sized(a);
     need(!('core' in x) || x.core === name, 'addition_core');
     need(x.kind !== 'state' || core.outcome.status === 'not_executed', 'addition_core', 'a state for a leg that ran');
+    need(x.kind !== 'authority' || core.authorization.status === 'proven_on_chain', 'addition_core', 'approvers of a leg that is not proven');
     const place = orderKey(x);
-    need(last === null || place > last, 'format', 'the additions are not in order, or one is there twice');
+    need(last === null || place > last || (x.kind === 'authority' && place === last), 'format', 'the additions are not in order, or one is there twice');
     last = place;
     (files[x.kind] as Addition[]).push(x);
   }
@@ -98,7 +103,7 @@ function orderKey(a: Addition): string {
   const n = (x: number | string): string => String(x).padStart(20, '0');
   const place = a.kind === 'control' ? [a.event.header, n(a.event.index), n(a.event.logIndex)]
     : a.kind === 'finality' ? [a.block, n(a.level)]
-      : a.kind === 'hop' ? [n(a.from), n(a.to)] : [a.block];
+      : a.kind === 'hop' ? [n(a.from), n(a.to)] : a.kind === 'authority' ? [] : [a.block];
   return [a.kind, ...place].join(' ');
 }
 
@@ -191,7 +196,7 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
   const prove = o.prove ?? verifyBothStacks;
   let evidence: Uint8Array | null = null;
   /** what the file shows, once nothing in it is wrong */
-  let facts: Pick<Verdict, 'actionKey' | 'blocks' | 'effects' | 'finality'> & { outcome: NonNullable<Verdict['outcome']> } | null = null;
+  let facts: Pick<Verdict, 'actionKey' | 'approvers' | 'blocks' | 'effects' | 'finality'> & { outcome: NonNullable<Verdict['outcome']> } | null = null;
   let [verdict, reason, detail]: [Verdict['verdict'], string | null, string | null] = ['verified', null, null];
   try {
     const { core, files, segments } = open(raw, S, (b) => (evidence = b));
@@ -221,11 +226,12 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
     need(run === null || row === null || run.adapter === row.adapter, 'canonical_choice', 'the leg ran through another adapter of the release');
     const trusted = f.rows.filter((r) => isIn(chosen, [r.adapter, r.adapterCodeHash]));
     for (const v of views) checkRecords(v, auth.adapter, trusted, f, S);
+    let proof: ProofFacts | null = null;
     if (row !== null) {
       need(trusted.includes(row), 'authorization_status', 'the kernel did not trust this adapter');
       const records = files.records.map((x) => new RecordsFile(x, S));
       const given = { segments: new Map([...(o.segments ?? []), ...segments]), given: new Set(segments.keys()), records, hops: files.hop };
-      const proof = checkProof(core, f, row, D, out.event, given, S, prove);
+      proof = checkProof(core, f, row, D, out.event, given, S, prove);
       for (const v of views) checkAnchored(v, proof, row, f, S);
     } else {
       const unknown = auth.status === 'verifier_not_in_release';
@@ -242,10 +248,15 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
     // then nothing is told, so the answer below never says "no effect" for such a release
     if (ran && f.release.effectAsserter !== null) S.unverifiable('effects', 'effects_format', 'this version cannot read effect declarations');
     const { blocks, finality } = checkBlocks(files.finality, ref.chainId, o, S);
+    const approvers = checkAuthority(files.authority, row === null || proof === null || proof.heads === null ? null : {
+      row, source: f.intent.principal, txHash: f.intent.hash, transaction: unhex(core.intent.transaction), height: BigInt(proof.pv[3]!), entry: BigInt(proof.pv[10]!), heads: proof.reached,
+    }, S, prove);
     if (blocks.some((b) => b.basis === 'caller')) S.trust.add('block_from_caller');
     const level = Math.min(...blocks.map((b) => b.level));
     for (const r of o.require ?? []) {
-      if (r === 'authority') S.unverifiable('require', 'authority', 'the file does not show who approved');
+      if (r === 'authority') {
+        if (approvers === null) S.unverifiable('require', 'authority', 'the file does not show who approved');
+      }
       else if (r === 'proven') {
         if (auth.status !== 'proven_on_chain' || blocks.some((b) => b.basis === 'none')) S.unverifiable('require', 'not_proven', 'no proof that Accumulate executed this transaction, so nothing shows that it was signed');
       } else if (r !== 'finality:2' && r !== 'finality:3') throw new RangeError(`unknown requirement ${String(r)}`);
@@ -254,7 +265,7 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
     const first = S.missing[0];
     if (first !== undefined) [verdict, reason, detail] = ['unverifiable', first.reason, first.detail];
     facts = {
-      actionKey: { chainId: ref.chainId, kernel: ref.kernel, kind: ref.kind, legIndex: ref.legIndex, txHash: ref.txHash }, blocks, finality,
+      actionKey: { chainId: ref.chainId, kernel: ref.kernel, kind: ref.kind, legIndex: ref.legIndex, txHash: ref.txHash }, blocks, finality, approvers: approvers ?? 'not_shown',
       effects: { declaration: null, verdict: ran ? 'no_effect_declared' : 'not_executed', which: [], why: null },
       outcome: { authorization: auth.status, block: { hash: D.hash, number: String(D.number), timestamp: String(D.timestamp) }, leaf: f.leaf, reason: out.reason, status: out.status, transaction: run && run.transaction },
     };
@@ -264,6 +275,10 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
     S.checks.push({ id: reason, verdict, reason, detail });
   }
   const told = S.missing.every((x) => ONLY_WEAKER.includes(x.reason)) ? facts : null;
+  if (told === null && S.trust.delete('accumulate_votes')) { // names count only with an outcome
+    S.notShown.delete('rejections');
+    S.notShown.add('authority_unverifiable');
+  }
   /** the weakest of what speaks for the blocks */
   const basis: Basis = told === null ? 'none' : (['none', 'caller', 'finality'] as const).find((b) => told.blocks.some((x) => x.basis === b))!;
   const bytes = evidence as Uint8Array | null;
@@ -272,6 +287,6 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
     intentProven: basis === 'none' ? null : told!.outcome.authorization === 'proven_on_chain',
     actionKey: told && told.actionKey, outcome: told && told.outcome, effects: told && told.effects,
     block: { basis, level: told === null ? 1 : Math.min(...told.blocks.map((b) => b.level)) }, blocks: facts === null ? [] : facts.blocks, finality: facts === null ? [] : facts.finality,
-    checks: S.checks, trust: [...S.trust].sort(), notShown: [...S.notShown].sort(),
+    approvers: told === null ? 'not_shown' : told.approvers, checks: S.checks, trust: [...S.trust].sort(), notShown: [...S.notShown].sort(),
   };
 }

@@ -112,17 +112,18 @@ export function checkProof(core: Core, f: LegFacts, row: Row, D: Header, run: { 
     S.ok('groth16', 'both stacks');
   }
   const heights = ([[3, 4], [16, 15], [18, 17]] as const).map(([height, hash]) => [BigInt(pv[height]!), pv[hash]!] as const);
-  const heads = followSteps(steps!, row, heights, files, S, prove);
-  if (heads === null) return { pv, heights, heads };
+  const reached = new Map<bigint, Head>();
+  const heads = followSteps(steps!, row, heights, files, S, prove, undefined, reached);
+  if (heads === null) return { pv, heights, heads, reached };
   const base = heads.get(heights[0]![0])!;
   need(base.seconds === BigInt(core.leg.time), 'leg_time', `the header of the statement has the time ${base.seconds}`);
   need(run === null || f.leg.notAfter <= base.seconds + WEEK, 'time_rule');
   S.ok('headers', 'from the checkpoint');
-  return { pv, heights, heads };
+  return { pv, heights, heads, reached };
 }
 
 /** The statement, the headers that it names, and those that the steps lead to; null when a segment file is missing. */
-export interface ProofFacts { pv: Statement; heights: readonly (readonly [bigint, Hex | null])[]; heads: Map<bigint, Head> | null }
+export interface ProofFacts { pv: Statement; heights: readonly (readonly [bigint, Hex | null])[]; heads: Map<bigint, Head> | null; /** every header that a path leads to */ reached: ReadonlyMap<bigint, Head> }
 
 /** The path inside Accumulate of a leg that was never proven. Its end is not proven either (6.5). */
 export function checkAccumulateReceipt(r: AccumulateReceipt, txHash: Hex): void {
