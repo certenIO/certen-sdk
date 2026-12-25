@@ -186,7 +186,7 @@ describe('certen_readiness: it calls no node the caller names', () => {
     expect(w.gateway.hits, 'nothing was sent').toEqual([]);
     expect(w.accumulate.hits).toEqual([]);
     const tool = ALL_TOOLS.find((t) => t.name === 'certen_readiness')!;
-    expect(Object.keys(tool.inputSchema.properties).sort()).toEqual(['amount', 'chain', 'identityId', 'keyHash', 'tokenSymbol']);
+    expect(Object.keys(tool.inputSchema.properties).sort()).toEqual(['amount', 'chain', 'execution', 'identityId', 'keyHash', 'tokenSymbol']);
     expect(tool.inputSchema.additionalProperties).toBe(false);
   });
 });

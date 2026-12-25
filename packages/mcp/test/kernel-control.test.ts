@@ -1,0 +1,91 @@
+import { describe, it, expect } from 'vitest';
+import http from 'node:http';
+import Ajv2020 from 'ajv/dist/2020.js';
+import { CertenClient, buildKernelIntent, kernelIntentToJson } from '@certen.io/sdk';
+import { dispatch } from '../src/protocol.js';
+import { createHandlers } from '../src/server.js';
+import { outputSchemaFor } from '../src/output-schemas.js';
+import { honestGovernance } from '../../sdk/test/helpers/honest-gateway.js';
+import { CODE, CONTROL, VERIFIER, now } from '../../sdk/test/helpers/kernel-pending.js';
+import { ADI, KERNEL } from '../../sdk/test/helpers/honest-kernel.js';
+
+/** `certen_kernel_control_open`: a person reads the change in plain words before the gateway hears of it, and this server signs nothing. */
+const PAGE = `${ADI}/control-book/1`;
+const KEY = '12'.repeat(32);
+const release = { kernelCreationHash: `0x${'aa'.repeat(32)}`, chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: CODE, name: 'A' }] } } };
+const evm = { getCode: async () => '0x6080', call: async () => `0x${'07'.repeat(32)}` };
+const build = async (over: object = {}) => kernelIntentToJson(await buildKernelIntent({ principalOrControlUrl: CONTROL, evm, legs: [{ chainId: 84532, kernel: KERNEL, ops: [{ kind: 'add', addr: VERIFIER, codeHash: CODE }], salt: `0x${'01'.repeat(32)}` }], ...over } as any));
+const fits = new Ajv2020({ strict: false, allErrors: true }).compile(outputSchemaFor('certen_kernel_control_open')!);
+
+async function run(calls: (Record<string, unknown> | ((before: any) => Record<string, unknown>))[], o: { authorities?: object[]; entries?: (e: string[]) => string[]; provider?: boolean } = {}) {
+  const asked: string[] = [];
+  const srv = http.createServer(async (req, res) => {
+    let raw = '';
+    for await (const c of req) raw += c;
+    const q = JSON.parse(raw || '{}');
+    const send = (status: number, body: unknown) => void res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    if (req.url === '/acc') return send(200, { jsonrpc: '2.0', id: 1, result: { account: { type: 'dataAccount', url: q.params.scope, authorities: o.authorities ?? [{ url: `${ADI}/control-book` }] } } });
+    asked.push(`${req.method} ${req.url}`);
+    if (o.provider) return send(201, { governance_op_id: 'g1', status: 'pending_signatures', signing_mode: 'provider', tx_hash: 'cd'.repeat(32) });
+    const op = q.operations[0];
+    const made = honestGovernance({ ...op, entries: o.entries ? o.entries(op.entries) : op.entries }, ADI, { publicKey: q.signer_public_key, keyPage: q.signer_key_page });
+    return send(201, made.body);
+  });
+  await new Promise<void>((r) => { srv.listen(0, '127.0.0.1', r); });
+  try {
+    const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+    const env = { CERTEN_API_KEY: 'k', CERTEN_API_URL: url, CERTEN_MCP_ALLOW_WRITES: '1', CERTEN_ACCUMULATE_RPC: `${url}/acc` } as NodeJS.ProcessEnv;
+    const handlers = createHandlers({ env, client: new CertenClient({ apiKey: 'k', baseUrl: url, maxRetries: 0 }) } as any);
+    const out: any[] = [];
+    for (const c of calls) {
+      const args = typeof c === 'function' ? c(out.at(-1)) : c;
+      const res: any = (await dispatch({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'certen_kernel_control_open', arguments: { keyPage: PAGE, signerPublicKey: KEY, confirm: true, ...args } } }, handlers))?.result;
+      const body = JSON.parse(res.content[0].text);
+      if (!res.isError) expect(fits(body), JSON.stringify(fits.errors)).toBe(true);
+      out.push(body);
+    }
+    return { out, asked };
+  } finally { srv.closeAllConnections?.(); srv.close(); }
+}
+
+describe('certen_kernel_control_open', () => {
+  it('answers first with the change in plain words, sends nothing, and opens it only for the hash of that text', async () => {
+    const intent = await build();
+    const { out: [first], asked } = await run([{ intent, release }]);
+    expect([first.state, asked]).toEqual(['to_confirm', []]);
+    const text = first.text.join('\n');
+    for (const w of [`who can move what kernel account ${KERNEL} holds is changed`, `add verifier ${VERIFIER} (A)`, `${ADI}/control-book`, KEY]) expect(text).toContain(w);
+    expect([first.signing_data, first.how]).toEqual([undefined, expect.stringContaining('THEIR yes')]);
+
+    const next = await run([{ intent, release }, (b) => ({ intent, release, acceptedText: b.text_hash })]);
+    expect(next.asked).toEqual(['POST /v1/governance']);
+    expect(next.out[1]).toMatchObject({ state: 'opened', signing: { kind: 'kernel control change', text: expect.arrayContaining([...first.text]) }, signing_data: { hash_to_sign: expect.stringMatching(/^[0-9a-f]{64}$/) } });
+    expect(next.out[1].signing_check).toBeUndefined();
+  });
+  it('a yes to another change opens nothing, also where the gateway would sign by itself', async () => {
+    const other = await build({ legs: [{ chainId: 84532, kernel: KERNEL, ops: [{ kind: 'remove', addr: VERIFIER }], salt: `0x${'01'.repeat(32)}` }] });
+    const intent = await build();
+    const { out, asked } = await run([{ intent: other, release }, (b) => ({ intent, release, acceptedText: b.text_hash })], { provider: true });
+    expect([out[1].error.code, asked]).toEqual(['KERNEL_TEXT_NOT_ACCEPTED', []]);
+  });
+  it('needs the release list, and refuses a verifier that is not on it, a payment, and an account without books of its own', async () => {
+    const intent = await build();
+    const code = async (args: object, o = {}) => { const r = await run([args as any], o); expect(r.asked).toEqual([]); return [r.out[0].error?.code, /verifier_not_released|own_authority/.exec(r.out[0].error?.message ?? '')?.[0]]; };
+    expect(await code({ intent })).toEqual(['KERNEL_RELEASE_LIST_MISSING', undefined]);
+    expect(await code({ intent, release: { ...release, chains: { 84532: { verifiers: [] } } } })).toEqual(['KERNEL_REVIEW_REFUSED', 'verifier_not_released']);
+    expect(await code({ intent, release }, { authorities: [] })).toEqual(['KERNEL_REVIEW_REFUSED', 'own_authority']);
+    expect((await code({ intent: await build({ principalOrControlUrl: `${ADI}/kernel`, legs: [{ chainId: 84532, kernel: KERNEL, calls: [{ target: VERIFIER, value: 1n }] }] }), release }))[0]).toBe('INVALID_ARGUMENT');
+  });
+  it('a window that is over is refused by the clock of this server, whatever the context says', async () => {
+    const t = now();
+    const intent = await build({ now: t - 7200, notBefore: t - 7200, notAfter: t - 60 });
+    const { out, asked } = await run([{ intent, release, context: { now: t - 3600 } }]);
+    expect([out[0].error.code, asked]).toEqual(['KERNEL_REVIEW_REFUSED', []]);
+  });
+  it('signing data for something else is said to be that, and is not to be signed', async () => {
+    const intent = await build();
+    const { out } = await run([{ intent, release }, (b) => ({ intent, release, acceptedText: b.text_hash })], { entries: (e) => [...e.slice(0, -1), 'ff'.repeat(40)] });
+    expect(out[1]).toMatchObject({ state: 'opened', signing_check: { ok: false }, how: expect.stringMatching(/^DO NOT SIGN/) });
+    expect(out[1].signing).toBeUndefined();
+  });
+});

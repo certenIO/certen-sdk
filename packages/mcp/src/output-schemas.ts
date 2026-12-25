@@ -294,6 +294,27 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
 
   // Readiness (packages/sdk/src/readiness.ts). Closed at the top and in each check, so a field added to the SDK result fails the structured-output
   // test until this says what it is; `data` is open on purpose (the SDK documents it as open: fields are only ever added).
+  // runKernelControlOpen() in agent-tools.ts: `to_confirm` has the words for a person and nothing else happened; `opened` has the signing data.
+  certen_kernel_control_open: {
+    type: 'object',
+    properties: {
+      state: { type: 'string', enum: ['to_confirm', 'opened'] }, account: str, how: str, text_hash: str,
+      text: { type: 'array', items: str }, changes: { type: 'array', items: str },
+      findings: {
+        type: 'array',
+        items: {
+          type: 'object', properties: { rule: str, level: { type: 'string', enum: ['refuse', 'warn'] }, message: str, leg: { type: 'integer' }, call: { type: 'integer' } },
+          required: ['rule', 'level', 'message'], additionalProperties: false,
+        },
+      },
+      governance_op_id: str, status: str, tx_hash: str,
+      signing_data: { type: 'object', additionalProperties: true },
+      signing: { type: 'object', additionalProperties: true },
+      signing_check: { type: 'object', properties: { ok: { type: 'boolean', enum: [false] }, code: str, message: str }, required: ['ok', 'code', 'message'], additionalProperties: false },
+    },
+    required: ['state', 'account', 'how', 'text', 'text_hash', 'changes', 'findings'],
+    additionalProperties: false,
+  },
   // runKernelSetupPlan() in agent-tools.ts, over the SDK's kernelSetupSteps().
   certen_kernel_setup_plan: {
     type: 'object',

@@ -3,7 +3,7 @@ import { EXPOSURE_WINDOW_STATEMENT, openRejectVote } from '@certen.io/sdk';
 import { CertenError, CertenSigningDataError, intentOutcome, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
 import type { CertenClient, WebhookDeliveryStatus } from '@certen.io/sdk';
 import { assertChainUsable, assertIntentChains, enabledChainReport } from './chains.js';
-import { runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
+import { runKernelControlOpen, runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
 import { withDestinationNote, withDestinationNotes } from './destination.js';
 import {
   runChainBalanceTool, runCreditsTopupTool, runGasDripTool, runIdentityReadinessTool, runIntentQuoteTool,
@@ -959,6 +959,7 @@ const READ_TOOLS: ToolDef[] = [
         keyHash: str('SHA-256 of the signing key\'s PUBLIC key, 64 hex characters. Never the key itself. Without it the key page is not compared with Accumulate.'),
         amount: str('The native amount about to be moved, in whole units as a string ("0.001"), never wei. Judged together with an estimate of the gas.'),
         tokenSymbol: str('The token being moved when it is not the chain\'s native one: the amount is then not counted against the gas balance.'),
+        execution: { type: 'string', enum: ['kernel'], description: 'OPTIONAL. Judge for a payment from the identity\'s kernel account. Left out, that is judged by itself where the chain takes nothing else, or where the identity has a kernel account there and no abstract account. `context.kernel_account` is the address to pay from; open the payment with `execution: "kernel"`.' },
       },
       required: ['identityId', 'chain'],
       additionalProperties: false,
@@ -1450,7 +1451,7 @@ const WRITE_TOOLS: ToolDef[] = [
           type: 'string',
           enum: ['kernel'],
           description:
-            'OPTIONAL. `kernel`: the payment runs from the identity\'s kernel account. State it as `legs` (amounts in WHOLE units, e.g. "0.5"; a call\'s value in wei); '
+            'OPTIONAL. `kernel`: the payment or call runs from the identity\'s kernel account; the only way where the chain takes nothing else (certen_readiness then has `context.kernel_account`). State it as `legs` (amounts in WHOLE units, e.g. "0.5"; a call\'s value in wei); '
             + 'the legs of one chain run together or not at all, each chain on its own unless the intent asks for an order: `executionMode` `sequential` '
             + '(or `rollbackPolicy` `stop`) runs the chains one after the other in the order of the legs, held back after one that cannot run; with '
             + '`rollbackPolicy` `continue_on_failure` the later ones run all the same. The order is signed (the header\'s metadata) and is SERVICED, not '
@@ -1679,6 +1680,36 @@ const WRITE_TOOLS: ToolDef[] = [
         signature: s(a, 'signature'),
         publicKey: s(a, 'publicKey'),
       }),
+  },
+  {
+    name: 'certen_kernel_control_open',
+    tier: 'write',
+    mutates: true,
+    destructive: false,
+    idempotent: false,
+    endpoint: 'POST /v1/governance',
+    description:
+      'Open a change of WHO CONTROLS a kernel account (a CONTROL intent: verifiers or attestors added or removed). Whoever such a change puts in charge can move everything the account holds. '
+      + 'Two calls, with a PERSON between them. The first sends and signs nothing: it reviews the change against the release list and answers `to_confirm` with `text`, the change in plain words. '
+      + 'Show it word for word to the person who controls the account. Only after THEIR yes, call again with `acceptedText` set to `text_hash`; do not say yes for them. Then the entry is prepared, '
+      + 'and `signing` is there if the signing data is exactly this change; with `signing_check` instead, DO NOT SIGN. '
+      + 'THIS SERVER DOES NOT SIGN AND HOLDS NO KEY: sign `signing_data.hash_to_sign` where the key lives, then certen_governance_submit_signature. '
+      + 'A verifier that is not on `release` is refused (KERNEL_REVIEW_REFUSED); there is no default list, and an agent must not make one up.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        intent: { type: 'object', description: 'The CONTROL intent as `certen kernel build` or kernelIntentToJson() writes it' },
+        release: { type: 'object', description: 'The release list that the person trusts: { kernelCreationHash, chains: { "<chain id>": { verifiers: [{ address, codeHash, name }] } } }. Required' },
+        keyPage: str('The key page that signs, of a key book that holds the control account, e.g. acc://harbor.acme/control-book/1'),
+        signerPublicKey: str('The PUBLIC key that will sign, 64-char hex'),
+        context: { type: 'object', description: 'OPTIONAL facts for the review: { currentVerifiers, pendingControlIntents, authorities }' },
+        acceptedText: str('`text_hash` of the text that the person said yes to. Leave it out the first time'),
+        confirm: CONFIRM,
+      },
+      required: ['intent', 'release', 'keyPage', 'signerPublicKey', 'confirm'],
+      additionalProperties: false,
+    },
+    run: (c, a, env = process.env) => runKernelControlOpen(c, a, env),
   },
   {
     name: 'certen_governance_submit_signature',

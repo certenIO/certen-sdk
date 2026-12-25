@@ -13,6 +13,9 @@ Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
   own bytes; before, `signing_check` refused each of them.
 
 ### Added
+- **`certen_kernel_control_open`** (write tier) opens a change of who controls a kernel account, in two calls: the first sends nothing and answers with the change in plain
+  words for a person; the second needs the hash of that text. The release list is an argument without a default. The server signs nothing.
+- `certen_readiness` takes `execution: "kernel"`, to judge for the kernel account of an identity that has both kinds.
 - **`certen_kernel_setup_plan`** (read tier) shows what setting up a kernel account will have signed, in order and by which key page, and refuses by name
   what no kernel account may have: control keys nobody named, too few of them, or a key or key book that can also pay. Public keys only. `accounts` says who holds each account
   afterwards and `node` which Accumulate node said so: the public one, or `CERTEN_ACCUMULATE_RPC`; never one that the gateway names.

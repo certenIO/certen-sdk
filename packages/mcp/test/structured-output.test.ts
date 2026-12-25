@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
-import { intentOutcome, INTENT_STATUS_CLASS } from '@certen.io/sdk';
+import { buildKernelIntent, intentOutcome, INTENT_STATUS_CLASS, kernelIntentToJson } from '@certen.io/sdk';
 import { dispatch } from '../src/protocol.js';
 import { createHandlers } from '../src/server.js';
 import { ALL_TOOLS, type ToolDef } from '../src/tools.js';
@@ -33,7 +33,17 @@ let gateway: SpecGateway;
 let baseUrl = '';
 /** The Accumulate node of the operator, for the tool that reads key books. */
 const world = new World();
-beforeAll(async () => { gateway = await startSpecGateway(); baseUrl = gateway.url; await world.start(); });
+/** A change of who controls an account of `world`, for the tool that shows it. */
+const STEER = 'acc://harbor.acme/steer';
+let control: Record<string, unknown> = {};
+const controlArgs = async () => ({
+  intent: kernelIntentToJson(await buildKernelIntent({
+    principalOrControlUrl: STEER, evm: { getCode: async () => '0x6080', call: async () => `0x${'07'.repeat(32)}` },
+    legs: [{ chainId: 84532, kernel: `0x${'1a'.repeat(20)}`, ops: [{ kind: 'remove', addr: `0x${'5a'.repeat(20)}` }] }],
+  } as never)),
+  release: { kernelCreationHash: `0x${'aa'.repeat(32)}`, chains: { 84532: { verifiers: [] } } },
+});
+beforeAll(async () => { gateway = await startSpecGateway(); baseUrl = gateway.url; await world.start(); world.accounts[STEER] = { type: 'dataAccount', url: STEER, authorities: [{ url: 'acc://harbor.acme/book' }] }; control = await controlArgs(); });
 afterAll(async () => { world.stop(); await gateway.close(); });
 
 // ── arguments for each tool ────────────────────────────────────────────────────────────────────────
@@ -43,6 +53,7 @@ function argsFor(tool: ToolDef): Record<string, unknown> {
   const props = (tool.inputSchema.properties ?? {}) as Record<string, any>;
   const out: Record<string, unknown> = {};
   if (tool.name === 'certen_kernel_setup_plan') return { identity: 'acc://harbor.acme', keyPage: 'acc://harbor.acme/book/1', controlKeys: ['21'.repeat(32), '22'.repeat(32)] };
+  if (tool.name === 'certen_kernel_control_open') return { ...control, keyPage: 'acc://harbor.acme/book/1', signerPublicKey: HEX64, confirm: true };
   if (tool.name === 'certen_payment_evidence_verify') return { target: HEX64 };
   for (const name of (tool.inputSchema.required ?? []) as string[]) {
     const p = props[name] ?? {};
@@ -75,7 +86,7 @@ const handlersFor = () => createHandlers({ env: { CERTEN_API_KEY: 'k', CERTEN_AP
 
 describe('every tool declares an outputSchema', () => {
   it('has one for each of the tools, generated for most and written for the rest', () => {
-    expect(ALL_TOOLS.length).toBe(58);
+    expect(ALL_TOOLS.length).toBe(59);
     for (const t of ALL_TOOLS) expect(outputSchemaFor(t.name), t.name).toBeDefined();
     expect(Object.keys(GENERATED_OUTPUT_SCHEMAS).length + Object.keys(CUSTOM_OUTPUT_SCHEMAS).length).toBe(ALL_TOOLS.length);
     expect(Object.keys(CUSTOM_OUTPUT_SCHEMAS).sort()).toEqual([...CUSTOM_TOOLS].sort());

@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import {
-  CertenError, DEFAULT_BASE_URL, chainInfo, evmAddressProblem, kernelSetupSteps, nativeSymbolFor, wholeUnitAmountProblem,
+  CertenError, CertenSigningDataError, DEFAULT_ACCUMULATE_RPC, DEFAULT_BASE_URL, chainInfo, describeKernelControl, evmAddressProblem, kernelIntentFromJson, kernelReviewRefuses, kernelSetupSteps, nativeSymbolFor,
+  openKernelIntent, readKernelAccountAuthorities, reviewKernelIntent, wholeUnitAmountProblem,
 } from '@certen.io/sdk';
-import type { CertenClient, Readiness, Receipt, ReceiptRequest } from '@certen.io/sdk';
+import type { CertenClient, KernelReleaseList, KernelReviewContext, Readiness, Receipt, ReceiptRequest } from '@certen.io/sdk';
 import { ALLOW_ANY_CHAIN_ENV_VAR, assertChainUsable, configuredChains, receiptNodeFor } from './chains.js';
 import { receiptDestination } from './destination.js';
 
@@ -122,6 +124,65 @@ export async function runKernelSetupPlan(client: CertenClient, args: Record<stri
   };
 }
 
+/**
+ * Open a change of who controls a kernel account, in two calls. The first sends nothing: it answers with the changes in plain words, for a person to say yes to.
+ * The second needs the hash of exactly that text. It is asked for before the gateway hears of the change, because a gateway that holds the key signs at once.
+ */
+export async function runKernelControlOpen(client: CertenClient, args: Record<string, unknown>, env: Env): Promise<Record<string, unknown>> {
+  onlyKnown('certen_kernel_control_open', 'arguments', args, ['intent', 'release', 'keyPage', 'signerPublicKey', 'context', 'acceptedText', 'confirm'],
+    `The Accumulate node that is read is the public one, or the operator's ${ACCUMULATE_RPC_ENV_VAR}.`);
+  const release = plain(args.release);
+  if (!release || !plain(release.chains)) throw refuse('release must be the release list, { kernelCreationHash, chains: { <chain id>: { verifiers: [{ address, codeHash, name }] } } }, as the person trusts it. There is no default: ask for it.', 'KERNEL_RELEASE_LIST_MISSING');
+  const keyPage = typeof args.keyPage === 'string' ? args.keyPage.toLowerCase() : '';
+  if (!/^acc:\/\/[^/]+\/.+\/\d+$/.test(keyPage)) throw refuse('keyPage must be the key page that signs, of a key book that holds the control account, e.g. acc://harbor.acme/control-book/1.', 'INVALID_ARGUMENT');
+  const key = typeof args.signerPublicKey === 'string' ? args.signerPublicKey.toLowerCase() : '';
+  if (!/^[0-9a-f]{64}$/.test(key)) throw refuse('signerPublicKey must be the PUBLIC key that will sign: 64 hex digits.', 'INVALID_ARGUMENT');
+  if (given(args.context) && !plain(args.context)) throw refuse('context must be an object.', 'INVALID_ARGUMENT');
+  const whole = plain(args.intent);
+  const intent = kernelIntentFromJson(plain(whole?.intent) ?? whole);
+  if (intent.kind !== 'control') throw refuse('This intent is a payment. certen_transaction_open with execution "kernel" opens those.', 'INVALID_ARGUMENT');
+
+  const { authorities } = await readKernelAccountAuthorities(intent.account, { rpc: env[ACCUMULATE_RPC_ENV_VAR]?.trim() || DEFAULT_ACCUMULATE_RPC });
+  // The clock is this server's: a window that is over stays over, whatever the context says.
+  const { now: _now, ...context } = (plain(args.context) ?? {}) as KernelReviewContext;
+  const review: KernelReviewContext = { ...context, release: release as unknown as KernelReleaseList, accountAuthorities: authorities };
+  const findings = reviewKernelIntent(intent, review);
+  if (kernelReviewRefuses(findings)) {
+    throw new CertenError(`the review refuses this change, and nothing was sent: ${findings.filter((f) => f.level === 'refuse').map((f) => `${f.rule}: ${f.message}`).join(' | ')}`, 0, 'KERNEL_REVIEW_REFUSED', { details: { findings } });
+  }
+
+  const changes = describeKernelControl(intent, review.release);
+  const text = [
+    `You are asked to change who controls a kernel account, by an entry on ${intent.account}`, ...changes.map((l) => `  ${l}`),
+    `The account is held by ${authorities.filter((x) => !x.disabled).map((x) => x.url).join(', ')}, and the change runs only when each has signed.`,
+    `Signed with the key ${key} on ${keyPage}`, `Entry ${intent.entryHash}`,
+  ];
+  const text_hash = createHash('sha256').update(text.join('\n')).digest('hex');
+  const seen = { account: intent.account, text, text_hash, changes, findings };
+  if (!given(args.acceptedText)) {
+    return { state: 'to_confirm', ...seen, how: 'Nothing was sent or signed. Show `text` to the person, word for word. Only after THEIR yes, call again with acceptedText: text_hash. Do not answer for them.' };
+  }
+  if (args.acceptedText !== text_hash) throw refuse('acceptedText is not the hash of the text for this change: what the person said yes to is something else. Nothing was sent. Call without it, and show the text again.', 'KERNEL_TEXT_NOT_ACCEPTED');
+
+  const { created, check } = await openKernelIntent(client, { intent, identity: /^acc:\/\/[^/]+/i.exec(intent.account)![0], page: keyPage, signerPublicKey: key });
+  const opened = {
+    state: 'opened', ...seen, governance_op_id: created.governance_op_id, ...(created.status ? { status: created.status } : {}), ...(created.tx_hash ? { tx_hash: created.tx_hash } : {}),
+    ...(created.signing_data ? { signing_data: created.signing_data } : {}),
+  };
+  if (!created.signing_data) return { ...opened, how: 'The gateway holds the key and has signed it. If the account needs more signatures, they are given with certen_sign_create.' };
+  try {
+    const { summary } = await check();
+    return {
+      ...opened, signing: { ...summary, kind: 'kernel control change', text: [...text, `signing hash ${summary.hashes.toSign}`] },
+      how: 'THIS SERVER DOES NOT SIGN. Sign the raw bytes of signing_data.hash_to_sign where the key lives, then certen_governance_submit_signature.',
+    };
+  } catch (e) {
+    // It is open at the gateway now, so both are said: that it is, and that its hash must not be signed.
+    if (!(e instanceof CertenSigningDataError || e instanceof CertenError)) throw e;
+    return { ...opened, signing_check: { ok: false, code: e.code, message: e.message }, how: 'DO NOT SIGN: what the gateway returned is not this change, or could not be checked.' };
+  }
+}
+
 // ── share links ───────────────────────────────────────────────────────────────────────────────────────
 
 /** Other deployments whose proof share links this server may open, set by whoever runs it (comma-separated origins). Never an argument. */
@@ -180,7 +241,7 @@ export function shareSource(target: string, env: Env): { baseUrl: string } {
 /** Is this identity, on this chain, able to act right now? One call, ordered checks, never ready over an unknown. */
 export async function runReadinessTool(client: CertenClient, args: Record<string, unknown>, env: Env): Promise<Readiness> {
   // Every check on the arguments comes before the first request.
-  onlyKnown('certen_readiness', 'arguments', args, ['identityId', 'chain', 'keyHash', 'amount', 'tokenSymbol'],
+  onlyKnown('certen_readiness', 'arguments', args, ['identityId', 'chain', 'keyHash', 'amount', 'tokenSymbol', 'execution'],
     `The Accumulate node for the key page read is the public Kermit node, never one the gateway names, or the operator's ${ACCUMULATE_RPC_ENV_VAR}.`);
   const identityId = uuid(args, 'identityId', 'INVALID_IDENTITY_ID', 'the identity\'s id (an acc:// URL is not accepted: certen_portfolio_get lists the ids)');
   const rawChain = chainName(args.chain, 'certen_readiness');
@@ -195,9 +256,11 @@ export async function runReadinessTool(client: CertenClient, args: Record<string
   const tokenSymbol = typeof args.tokenSymbol === 'string' && args.tokenSymbol !== '' ? args.tokenSymbol : undefined;
   if (given(args.tokenSymbol) && tokenSymbol === undefined) throw refuse('tokenSymbol must be a token symbol such as "USDC".', 'INVALID_TOKEN');
 
+  if (given(args.execution) && args.execution !== 'kernel') throw refuse('execution takes "kernel", or is left out.', 'INVALID_ARGUMENT');
+
   const chain = await assertChainUsable(client, rawChain, env);
   return client.readiness({
-    execution: 'auto',
+    execution: args.execution === 'kernel' ? 'kernel' : 'auto',
     identityId,
     chain,
     keyHash,

@@ -46,13 +46,13 @@ the others. They are exact-pinned **devDependencies**, never installed with the 
 ## What a tool tells a client
 
 Every tool carries MCP **annotations** derived from the metadata the server already enforces with: `readOnlyHint` is false exactly
-for the 14 tools that change something; revoke, retire, rotate, update and the signature submissions are `destructiveHint: true`;
+for the 16 tools that change something; revoke, retire, rotate, update and the signature submissions are `destructiveHint: true`;
 every tool is `openWorldHint: true`. Annotations are hints, not enforcement: the `confirm:true` stop and `CERTEN_MCP_ALLOW_WRITES`
 are what enforce.
 
 Every tool also declares an **`outputSchema`** and returns **`structuredContent`** that conforms to it, alongside the JSON text. Most
-schemas are generated from the gateway's own response schemas (`npm run agentgen`; CI fails if they are stale); the ten tools that
-build their own result have schemas written beside the server code, and a test runs all 58 tools and validates what each returns. A
+schemas are generated from the gateway's own response schemas (`npm run agentgen`; CI fails if they are stale); the 14 tools that
+build their own result have schemas written beside the server code, and a test runs all 59 tools and validates what each returns. A
 `confirmation_required` stop and any failure are returned with `isError: true` and no `structuredContent`.
 
 ## It also serves the documentation
@@ -79,7 +79,7 @@ with "please don't call this" in its description can be called by all three.
 
 ```bash
 certen-mcp                              # 40 read tools
-CERTEN_MCP_ALLOW_WRITES=1 certen-mcp    # 58 tools
+CERTEN_MCP_ALLOW_WRITES=1 certen-mcp    # 59 tools
 ```
 
 Every tool that changes something additionally requires `confirm: true`. Called without it, the tool
@@ -193,12 +193,19 @@ says whether its own hash came from the `proof` or only from the `validators`. `
 **Write tier** (`CERTEN_MCP_ALLOW_WRITES=1`)
 
 Identity `create` / `update` / `retire`; `credits_topup` and `gas_drip` (they spend the platform's funds); `transaction_open` and `transaction_submit_signature`;
-`sign_create` and `sign_submit_signature`; `governance_submit_signature`; and the admin tools
+`sign_create` and `sign_submit_signature`; `kernel_control_open`; `governance_submit_signature`; and the admin tools
 (`list_api_keys`, `audit_log`, `usage`, `rotate_api_key`, `revoke_api_key`).
 
 The admin read tools sit in the write tier because they enumerate credentials and belong behind the
 same door as rotating them — but they do not ask for confirmation, because there is nothing to
 confirm about a list, and demanding it for reads trains a model to pass `confirm:true` reflexively.
+
+### Change who controls a kernel account
+
+**`certen_kernel_control_open { intent, release, keyPage, signerPublicKey, context?, acceptedText?, confirm }`** (write tier) takes a CONTROL intent of `certen kernel build` and
+the release list that the person trusts (there is no default). The first call sends and signs nothing: `state` is `to_confirm` and `text` says in plain words who is put in
+charge. A person reads it. Only the second call, with `acceptedText` set to `text_hash`, has the entry prepared; `signing` is then what a signature authorises, or
+`signing_check` says why its hash must not be signed. `certen_governance_submit_signature` takes the signature, made where the key lives.
 
 ### Cancel an agent's pending transaction by reject vote
 

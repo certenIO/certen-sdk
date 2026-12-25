@@ -182,6 +182,8 @@ a proof share link given to `certen_proof_verify` is opened only on the server's
 
 A kernel account is set up by the holder of its keys, not by this server. `certen_kernel_setup_plan { identity, keyPage, controlKeys, controlThreshold? }` shows beforehand what will be signed and by which key page,
 and refuses by name what no kernel account may have: control keys nobody named, too few of them, or a key or key book that can also pay. Public keys only.
+Pay and call from one with `certen_transaction_open { ..., execution: "kernel" }`. `certen_kernel_control_open` changes WHO CONTROLS it: the first call returns the change in plain words; show it to the person,
+and only after their yes call again with `acceptedText`. Never say yes for them, and never make up a `release` list.
 
 Three more read tools look before you act, and two write tools spend the **platform's** funds (CERTEN's sponsor account, never the organization's balance):
 - `certen_chain_balance { chain, address }` — the native balance of ANY EVM address on a chain the server enables. `balance` is a decimal string and `"0"` is a real read; a balance that could not be read is the
