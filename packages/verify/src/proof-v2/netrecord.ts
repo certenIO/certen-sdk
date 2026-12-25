@@ -109,6 +109,7 @@ const GLOBALS: Schema = {
     { n: 5, name: 'feeSchedule', kind: { ref: FEE_SCHEDULE } },
     { n: 6, name: 'limits', kind: { ref: LIMITS } },
     { n: 7, name: 'blockInterval', kind: 'duration' },
+    { n: 8, name: 'kourouPatch', kind: 'uint' },
   ],
 };
 const PARTITION: Schema = { name: 'PartitionInfo', fields: [{ n: 1, name: 'id', kind: 'string' }, { n: 2, name: 'type', kind: 'enum' }] };

@@ -180,8 +180,25 @@ function enumList(n: WireNode, name: string): number[] {
   return Array.isArray(v) ? v.filter((x): x is bigint => typeof x === 'bigint').map((x) => Number(x)) : [];
 }
 
-/** Apply applies one main chain transaction to the page, as the executor applied it. */
-export function applyEvent(page: KeyPage, ev: ReplayEvent): Effect {
+/**
+ * The first updateKey of a page that raised its version, as an index into its events, or undefined when none did. An updateKey raises the version from
+ * KourouPatch1 on and did not before, and a network never takes the patch back: so the ones that raised it are the last ones, and the page's proven version
+ * says how many. No statement about when the network took the patch is needed. A version that no such number explains is left for the comparison of the pages.
+ */
+export function firstRaising(genesis: KeyPage, events: readonly ReplayEvent[], version: bigint): number | undefined {
+  const of = (cls: string): number[] => events.flatMap((e, i) => (bodyOf(e.txn)?.cls === cls ? [i] : []));
+  const keys = of('UpdateKey');
+  const raised = version - genesis.version - BigInt(of('UpdateKeyPage').length);
+  if (raised <= 0n || raised > BigInt(keys.length)) return undefined;
+  const at = keys.length - Number(raised);
+  if (at > 0 && events[keys[at - 1]!]!.localBlock === events[keys[at]!]!.localBlock) {
+    throw new ReplayError(`two updateKeys of ${genesis.url} in block ${events[keys[at]!]!.localBlock}, of which only one raised the page's version`);
+  }
+  return keys[at];
+}
+
+/** Apply applies one main chain transaction to the page, as the executor applied it. raises: an updateKey raises the version (firstRaising). */
+export function applyEvent(page: KeyPage, ev: ReplayEvent, raises = false): Effect {
   const txn = ev.txn;
   const principal = principalOf(txn);
   const body = bodyOf(txn);
@@ -227,12 +244,13 @@ export function applyEvent(page: KeyPage, ev: ReplayEvent): Effect {
         }
         old.keyHash = ev.initiator.keyHash;
       } else throw divergence(ev, `initiator ${ev.initiator.payer} is neither the principal nor a delegate`);
-      // "Do not update the key page version, do not reset LastUsedOn"
+      // Before KourouPatch1: "Do not update the key page version, do not reset LastUsedOn". From it on the version rises, and LastUsedOn stays.
       try {
         replayUpdateKey(next, old, { keyHash: newKeyHash }, true);
       } catch (e) {
         throw divergence(ev, (e as Error).message);
       }
+      if (raises) next.version += 1n;
       assign(page, next);
       return 'authority';
     }
@@ -293,12 +311,16 @@ export interface Replayed extends State {
   eventIndex: number;
 }
 
-/** Replay replays a page from its genesis state through its main chain events, and returns every state its authority passed through and the head. */
-export function replay(genesis: KeyPage, genesisBlock: number, events: ReplayEvent[]): { states: Replayed[]; head: KeyPage } {
+/**
+ * Replay replays a page from its genesis state through its main chain events, and returns every state its authority passed through and the head.
+ * version: the version of the page's proven state, which the history has to lead to.
+ */
+export function replay(genesis: KeyPage, genesisBlock: number, events: ReplayEvent[], version: bigint): { states: Replayed[]; head: KeyPage } {
   const page = genesis.copy();
   const out: Replayed[] = [{ block: genesisBlock, page: page.copy(), eventIndex: -1 }];
+  const raising = firstRaising(genesis, events, version) ?? events.length;
   for (let i = 0; i < events.length; i++) {
-    const effect = applyEvent(page, events[i]!);
+    const effect = applyEvent(page, events[i]!, i >= raising);
     if (effect === 'authority') out.push({ block: events[i]!.localBlock, page: page.copy(), eventIndex: i });
   }
   return { states: out, head: page };

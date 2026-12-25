@@ -1,7 +1,7 @@
 /** The history of a key page, and how it decides (ZKEV1 9.6: steps 6 and 7, Replay). The operations are those of src/s3/govvote.ts. */
 import { compareBytes, KeyPage, signatureDidInitiate, signerOf, type KeySpec } from '../../s3/model.js';
 import { AccUrl, payerOf } from '../../s3/acc.js';
-import { applyEvent, genesisPage, type Initiator } from '../../s3/govvote.js';
+import { applyEvent, firstRaising, genesisPage, type Initiator, type ReplayEvent } from '../../s3/govvote.js';
 import { DELEGATION_DEPTH_LIMIT, DelegationDepthExceeded, NotKeySignature, publicKeyHash, SigtypeError, unwrap, verifyKeySignature } from '../../sigtypes/verify.js';
 import { hex, unhex, type Hex } from '../bytes.js';
 import { need, Refusal } from '../refusal.js';
@@ -50,23 +50,26 @@ function history(a: Account): State[] {
   const main = a.chains.get('main')!;
   const index = a.chains.get('main-index')!;
   shown(main.whole && index.whole && [...main.entries.values()].every((e) => e.transaction !== undefined), 'authority_history_missing', `the main chain of ${a.url} is not opened whole`);
+  const now = KeyPage.from(a.state);
   const states: State[] = [];
   let page: KeyPage | undefined;
+  let raising: number | undefined;
+  const events = [...main.entries].map(([at, e]): ReplayEvent => ({ entryHash: e.hash.slice(2), localBlock: Number(index.blockOf(at)), txn: e.transaction! }));
   for (const [at, e] of main.entries) {
     const transaction = e.transaction!;
     const body = inner(transaction, 'body');
     const known = page === undefined ? BEGINS.includes(body.cls) : body.cls === 'UpdateKeyPage' || body.cls === 'UpdateKey' || NOTHING_HERE.includes(body.cls);
     shown(known, 'authority_history_missing', `entry ${at} of ${a.url} is a ${body.cls}: what it does to a page is not known here`);
     if (NOTHING_HERE.includes(body.cls)) continue;
-    const event = { entryHash: e.hash.slice(2), localBlock: 0, txn: transaction, ...(body.cls === 'UpdateKey' && { initiator: initiator(e, a.url) }) };
+    const event = { ...events[Number(at)]!, ...(body.cls === 'UpdateKey' && { initiator: initiator(e, a.url) }) };
     const next = page?.copy();
-    page = replayed(a.url, () => (next === undefined ? genesisPage(a.url, transaction) : (applyEvent(next, event), next)));
+    page = replayed(a.url, () => (next === undefined ? genesisPage(a.url, transaction) : (applyEvent(next, event, raising !== undefined && at >= raising), next)));
+    if (next === undefined) raising = replayed(a.url, () => firstRaising(page!, events, now.version));
     if (body.cls === 'CreateKeyPage') for (const k of page.keys) k.delegate = null; // the executor takes the hashes only
     const hashes = page.keys.map((k) => hex(k.publicKeyHash)).filter((h) => h !== '0x');
     shown(new Set(hashes).size === hashes.length, 'authority_key_twice', `${a.url} has one key in two entries`);
     states.push({ block: index.blockOf(at), page: page.copy() });
   }
-  const now = KeyPage.from(a.state);
   const fits = page !== undefined && page.version === now.version && page.acceptThreshold === now.acceptThreshold && page.rejectThreshold === now.rejectThreshold
     && page.responseThreshold === now.responseThreshold && entries(page) === entries(now);
   need(fits, 'authority_history', `the main chain of ${a.url} does not lead to its state`);

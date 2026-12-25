@@ -17,9 +17,17 @@ export interface PageVotes { keys: Map<string, Set<number>>; delegates: Set<stri
 /** A transaction that waits for signatures on an account: the votes given for each key page (`votesOn` says which count), and the key books that have voted for it. */
 export interface PendingTransaction { hash: string; principal: string; body: Record<string, unknown>; signed: Map<string, PageVotes>; voted: Set<string>; /** What its header has besides `OWN_HEADER`. */ extra: { name: string; value: unknown }[] }
 
-/** What the header of every step of these set-ups has. Whatever else stands in one (holdUntil, expire, authorities, a memo, or what nobody knows yet) was put there by somebody else. */
+/**
+ * What the header of every step of these set-ups has. Whatever else stands in one (holdUntil, expire, authorities, a memo, or what nobody knows yet) was put there by
+ * somebody else. The one exception is the bridge's own memo, and only where it needs one: principal and initiator alone are exactly 64 bytes for a URL of 29
+ * characters, and from KourouPatch1 on Accumulate refuses a header of that length.
+ */
 const OWN_HEADER = ['principal', 'initiator'];
-export const extraOf = (header: object): { name: string; value: unknown }[] => Object.entries(header).filter(([name]) => !OWN_HEADER.includes(name)).map(([name, value]) => ({ name, value }));
+const SIZE_MEMO = 'CERTEN';
+const needsMemo = (principal: unknown): boolean => typeof principal === 'string' && new TextEncoder().encode(principal).length === 29;
+export const extraOf = (header: object): { name: string; value: unknown }[] => Object.entries(header)
+  .filter(([name, value]) => !OWN_HEADER.includes(name) && !(name === 'memo' && value === SIZE_MEMO && needsMemo((header as { principal?: unknown }).principal)))
+  .map(([name, value]) => ({ name, value }));
 
 export interface AccumulateNode {
   /** Which node this is, without the rest of its address, which may hold a key. */

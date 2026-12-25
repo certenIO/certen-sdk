@@ -155,6 +155,8 @@ const swap = (more: any = {}): any => {
   const initiator = root([sha(kc.publicKey), sha(Buffer.from(P)), sha(uv(2)), sha(uv(5))]).toString('hex');
   return { block: 50, body: { type: 'updateKey', newKeyHash: keyHash(kd) }, initiator, signature: start, ...more };
 };
+const raisedPage = (): any => ({ main: [begin(ka, kb, kc), { block: 2, body: threshold }, swap()], state: state(3, [ka, kb, kd]) });
+const at = (version: number, key: Key): Uint8Array => S.sign({ key, signer: P, version });
 const swapped = (change: any, keys = [ka, kb, kd]): Made => two({ page: { main: [begin(ka, kb, kc), { block: 2, body: threshold }, change], state: state(2, keys) } });
 
 const CASES: [name: string, want: unknown, made: () => Made][] = [
@@ -219,6 +221,13 @@ const CASES: [name: string, want: unknown, made: () => Made][] = [
   ['a state with another key', R('authority_history'), () => two({ page: { state: state(2, [ka, kb, kd]) } })],
   ['a state with a delegate more', R('authority_history'), () => two({ page: { state: pageState(P, 2, [ka, kb, kc].map((k, i) => ({ publicKeyHash: keyHash(k), ...(i === 0 && { delegate: S.url('x') }) })), { acceptThreshold: 2 }) } })],
   ['a new key, begun by the old one', AB, () => swapped(swap())],
+  // from KourouPatch1 on an updateKey raises the version of the page; the page's state says whether this one did
+  ['a new key that raised the version, and votes at the old one before it', AB, () => two({ page: { ...raisedPage(), signed: signedIn([40, 41], [by(ka), by(kb)]) } })],
+  ['the same with votes after it', [[book, P, 3, 2, of(ka, kb)]], () => { const l = [at(3, ka), at(3, kb)]; return two({ signed: l, page: { ...raisedPage(), signed: signedIn([51, 60], l) } }); }],
+  ['the new key and another one after it', [[book, P, 3, 2, of(kd, kb)]], () => { const l = [at(3, kd), at(3, kb)]; return two({ signed: l, page: { ...raisedPage(), signed: signedIn([50, 50], l) } }); }],
+  ['a vote before a new key that raised the version does not count after it', U('authority_threshold'), () => { const l = [by(ka), at(3, kb)]; return two({ signed: l, page: { ...raisedPage(), signed: signedIn([40, 60], l) } }); }],
+  ['a vote at the old version after it', R('authority_version'), () => { const l = [by(ka), by(kb)]; return two({ signed: l, page: { ...raisedPage(), signed: signedIn([51, 60], l) } }); }],
+  ['a page two versions above its history', R('authority_history'), () => two({ page: { ...raisedPage(), state: state(4, [ka, kb, kd]) } })],
   ['a new key without the signature that began it', U('authority_history_missing'), () => swapped(swap({ signature: undefined }))],
   ['a new key with another signature', R('authority_history'), () => swapped(swap({ initiator: '77'.repeat(32) }))],
   ['a cause that is not on the page', U('authority_cause_elsewhere'), () => two({ votes: () => [S.vote(book, P, Buffer.from('elsewhere'))] })],
@@ -515,16 +524,27 @@ describe('the chains of the system accounts of Kermit', () => {
     expect(known(union('Account', accountBytes(x.state)), url.toLowerCase(), names.slice(1))).toBe(false);
     for (const r of x.receipts) expect(sha(root(x.chains.map((c: any) => anchorOf(c.state))), Buffer.alloc(32)).toString('hex')).toBe(r[1].hash);
   });
+  it('a ledger has two more chains from KourouPatch1 on, the outcomes from the first transaction on', () => {
+    const [url, x] = Object.entries<any>(kermit.systems).find(([, y]) => y.state.type === 'systemLedger')!;
+    const has = (...more: string[]): boolean => known(union('Account', accountBytes(x.state)), url.toLowerCase(), [...x.chains.map((c: any) => c.name), ...more].sort());
+    const [blocks, outcomes] = [['block-hash', 'block-hash-index'], ['outcome', 'outcome-index']] as const;
+    expect([has(), has(...blocks), has(...blocks, ...outcomes)]).toEqual([true, true, true]);
+    expect([has(...outcomes), has('block-hash'), has(...blocks, 'outcome'), has(...blocks, ...outcomes, 'other')]).toEqual([false, false, false, false]);
+  });
   it('an index entry of the root chain has a source, a block and a time', () => {
     const e = (more: number[], anchor = 0): unknown => readIndex(hx(indexEntry(6, 900, anchor, Buffer.from(more))), true);
     expect(e([4, 3])).toEqual({ source: 6n, block: 900n });
     expect([e([]), e([4, 3, 5, 2]), e([4, 3], 7), e([4, 0])]).toEqual([null, null, null, null]);
+    // from KourouPatch1 on it names the executor's version, in the root index only
+    expect([e([4, 3, 6, 9]), e([4, 3, 6, 0]), e([6, 9]), e([4, 3, 6, 9, 7, 1])]).toEqual([{ source: 6n, block: 900n }, null, null, null]);
+    expect(readIndex(hx(indexEntry(6, 900, 5, Buffer.from([6, 9]))), false)).toBeNull();
     const raw = (...b: number[]): unknown => readIndex(hx(Buffer.concat([Buffer.from(b), Buffer.alloc(32)]).subarray(0, 32)), true);
     expect(raw(1, 6, 3, 9, 4, 3, 32)).toEqual({ source: 6n, block: 9n });
     expect([raw(1, 6, 3, 9, 4, 3, 32, 0, 5), raw(1, 6, 3, 9, 4, 3, 32, ...Array(24).fill(0), 1)]).toEqual([null, null]);     // something after the end
     const wide = Array(8).fill(255);
     expect([raw(3, 9, 4, ...wide, 1, 32), raw(1, ...wide, 1, 3, 9, 4, ...Array(4).fill(255), 1, 32), raw(1, ...wide, 1, 3, 9, 4, ...Array(5).fill(255), 1, 32)])
       .toEqual([{ source: 0n, block: 9n }, { source: 2n ** 57n - 1n, block: 9n }, null]);                             // 18 bytes and 19
+    expect([raw(1, ...wide, 1, 3, 9, 4, ...Array(4).fill(255), 1, 6, 9, 32), raw(1, ...wide, 1, 3, 9, 4, ...Array(5).fill(255), 1, 6, 9, 32)]).toEqual([{ source: 2n ** 57n - 1n, block: 9n }, null]);
   });
 });
 

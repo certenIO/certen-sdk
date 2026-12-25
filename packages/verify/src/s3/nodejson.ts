@@ -7,7 +7,7 @@
 import { core } from 'accumulate-sdk-opendlt';
 import { TRANSACTION_TYPE_NAMES } from '../sigtypes/eip712-schema.js';
 import { binaryBytes } from '../sigtypes/gourl.js';
-import { flatFields, registryType, type TimeValue, type Value, type WireNode } from '../sigtypes/wire.js';
+import { DurationValue, flatFields, registryType, type TimeValue, type Value, type WireNode } from '../sigtypes/wire.js';
 import { JSON_IGNORES_EPILOGUE } from './jsonwire.js';
 
 interface Named {
@@ -75,6 +75,7 @@ function jsonOf(v: Value, union: string | undefined): unknown {
   if (typeof v === 'string') return text(v);
   if (v instanceof Uint8Array) return hex(v);
   if (Array.isArray(v)) return v.map((x) => jsonOf(x, union));
+  if (v instanceof DurationValue) return { ...(v.seconds !== 0n && { seconds: Number(v.seconds) }), ...(v.nanos !== 0n && { nanoseconds: Number(v.nanos) }) };
   if ('seconds' in v && !('cls' in v)) return timeJson(v as TimeValue);
   return nodeToJson(v as WireNode, union);
 }
@@ -88,6 +89,10 @@ export function nodeToJson(n: WireNode, union?: string): Record<string, unknown>
     if (d.name === 'type' && union) continue;
     const v = n.fields.get(d.name);
     if (v === undefined) continue;
+    if (d.kind === 'bigint' && typeof v === 'bigint') {
+      out[d.name] = v.toString();
+      continue;
+    }
     let u: string | undefined;
     if (d.kind === 'union') u = unionOf(n.cls, d.name);
     if (d.kind === 'enum' && !d.repeatable && typeof v === 'bigint') {
