@@ -1,12 +1,18 @@
 import { createHash, createPrivateKey, createPublicKey, sign as nodeSign, generateKeyPairSync } from 'node:crypto';
 import { checkGovernanceSigning, type ExpectedOperation } from './signing-check.js';
 import type { CertenClient } from './client.js';
-import type { SignFn, OpenedIntent } from './resources/execute.js';
+import type { BeforeSign, SignFn, OpenedIntent } from './resources/execute.js';
+import { chainSlug } from './chains.js';
+import { DEFAULT_ACCUMULATE_RPC } from './defaults.js';
+import { nativeAmountOf } from './funding.js';
+import { accumulateNode } from './kernel/node.js';
+import { openKernelAccounts, type OpenKernelAccountsParams } from './kernel/open.js';
 import type {
   ChainAccount,
   ContractCall,
   CreateGovernanceResponse,
   Identity,
+  IdentityKernel,
   ProofClass,
   ProofShare,
   TransactionResponse,
@@ -24,7 +30,9 @@ import { asOneWrite, sentWrite, type Left } from './send-state.js';
  * into the core. This is that composition, written once, escrow-free.
  *
  * What an agent is here: an Accumulate ADI (its identity), a key book (who may sign for it), and
- * one abstract account per chain (its `msg.sender` there, derived from the ADI). The verbs:
+ * one account per chain (its `msg.sender` there): a kernel account, or an abstract account derived from
+ * the ADI. With both on a chain it pays from the kernel account, and the answer says so (`execution`,
+ * `fromAddress`). The verbs:
  *
  *   provision()        create the ADI and its first chain account(s), wait until active
  *   linkChain()        reach another chain with the same ADI — no new identity, no new key
@@ -88,6 +96,33 @@ export interface CertenAgentState {
   keyPageUrl: string | null;
   /** chain id → abstract account address on that chain. */
   accounts: Record<string, string>;
+  /** chain id → the kernel account on that chain. Absent in the state of an agent that has none. */
+  kernels?: Record<string, AgentKernelAccount>;
+}
+
+export interface AgentKernelAccount {
+  address: string;
+  /** The data account whose entries pay, and the one whose entries change who can move what the account holds. */
+  account: string;
+  control: string;
+}
+
+/**
+ * What a kernel account needs besides the agent's own key: the keys of the control key book, which must not be the agent's. See
+ * `openKernelAccounts`; without them it stops with `KERNEL_CONTROL_KEYS_MISSING`, and an account that is there already needs none.
+ */
+export type AgentKernelSetup = Pick<OpenKernelAccountsParams, 'controlKeys' | 'controlThreshold' | 'controlBook' | 'controlSigners' | 'moreSigners' | 'sponsorKeyHashes' | 'beforeSign' | 'account' | 'control' | 'register' | 'onStep'>;
+
+/** What an action opened. From a kernel account it says so, with the account; from an abstract account it is what it always was. */
+export interface AgentIntent extends OpenedIntent {
+  execution?: 'kernel';
+  fromAddress?: string;
+}
+
+export interface AgentOptions {
+  /** The Accumulate node that says, for a kernel account, who holds it and its key page. Default: the public Kermit node; never the one the gateway names. */
+  accumulateRpc?: string;
+  fetch?: typeof fetch;
 }
 
 export interface ProvisionParams {
@@ -101,6 +136,8 @@ export interface ProvisionParams {
   /** Poll cadence while waiting for accounts. Leave unset outside tests. */
   pollIntervalMs?: number;
   onPoll?: (identity: Identity) => void;
+  /** Open kernel accounts on `chains`, and no abstract ones. The way where the gateway takes nothing else (`LEGACY_INTAKE_CLOSED`). `timeoutMs` is then 30 minutes. */
+  kernel?: AgentKernelSetup;
 }
 
 /** Common knobs on every proof-gated action. */
@@ -119,7 +156,12 @@ interface ActionOpts {
   signerKeyPage?: string;
   /** Submit even if the account is known to hold no gas. */
   skipFundingCheck?: boolean;
+  /** Called with what the signature authorises, checked; `false` signs nothing. */
+  beforeSign?: BeforeSign;
 }
+
+/** What a change of a required signer opened: the answer for the first account, and those for the kernel data accounts. */
+export type AuthorityChange = CreateGovernanceResponse & { kernel_accounts?: CreateGovernanceResponse[] };
 
 export class CertenAgent {
   readonly state: CertenAgentState;
@@ -129,18 +171,20 @@ export class CertenAgent {
    *                authority is the signer, which is what the key book knows.
    * @param signer  The agent's Ed25519 key, as a signer — see `ed25519Signer`.
    * @param state   An already-provisioned identity, to resume. Omit to `provision()` a new one.
+   * @param options Which Accumulate node answers for a kernel account.
    */
   constructor(
     private readonly client: CertenClient,
     readonly signer: AgentSigner,
     state?: CertenAgentState,
+    private readonly options: AgentOptions = {},
   ) {
     this.state = state ?? { identityId: '', adiUrl: '', keyPageUrl: null, accounts: {} };
   }
 
-  /** The agent's abstract account on a chain, or a clear error if it has none there yet. */
+  /** The account the agent pays from on a chain (its kernel account where it has one), or a clear error if it has none there yet. */
   account(chain: string): string {
-    const addr = this.state.accounts[chain];
+    const addr = this.kernelOn(chain)?.address ?? this.state.accounts[chain];
     if (!addr) {
       throw new CertenError(
         `agent ${this.state.adiUrl || '(unprovisioned)'} has no account on ${chain} — call linkChain('${chain}') first`,
@@ -148,6 +192,10 @@ export class CertenAgent {
       );
     }
     return addr;
+  }
+
+  private kernelOn(chain: string): AgentKernelAccount | undefined {
+    return this.state.kernels?.[chainSlug(chain)];
   }
 
   private requireIdentity(): void {
@@ -160,7 +208,8 @@ export class CertenAgent {
 
   /**
    * Create the agent's identity: an ADI bound to this signer's key, with an abstract account on each
-   * chain in `chains`. Waits until the identity is active and every requested account has an address.
+   * chain in `chains`, or with `kernel` a kernel account. Waits until the identity is active and every
+   * requested account has an address. After a stop on the way to a kernel account, `linkChain(chain, { kernel })` goes on.
    */
   provision(p: ProvisionParams): Promise<CertenAgentState> {
     return asOneWrite((left) => this.provisionSteps(p, left));
@@ -174,7 +223,7 @@ export class CertenAgent {
       name: p.name,
       publicKey: this.signer.publicKey,
       publicKeyHash: this.signer.publicKeyHash,
-      chains: p.chains,
+      chains: p.kernel ? [] : p.chains,
       credits: p.credits,
     }, { timeoutMs: p.timeoutMs, intervalMs: p.pollIntervalMs, onPoll: p.onPoll });
     this.state.identityId = identity.id;
@@ -182,16 +231,26 @@ export class CertenAgent {
     this.state.adiUrl = identity.adi_url;
     this.state.keyPageUrl = identity.key_page_url;
     this.absorbAccounts((identity as Identity & { chain_accounts?: ChainAccount[] }).chain_accounts);
-    await this.waitForAccounts(p.chains, p.timeoutMs, p.pollIntervalMs);
+    if (p.kernel) await this.openKernels(p.chains, p.kernel, p.timeoutMs, p.pollIntervalMs);
+    else await this.waitForAccounts(p.chains, p.timeoutMs, p.pollIntervalMs);
     return this.state;
   }
 
   /**
    * Reach another chain with the same identity. One PATCH and an account deploy; the ADI, the key
    * book and every policy on it are unchanged. Resolves to the new account's address.
+   *
+   * With `kernel` it is a kernel account: made as `certen kernel create` makes it, or found when it is there
+   * already. The same call after a stop goes on from it.
    */
-  async linkChain(chain: string, { timeoutMs, pollIntervalMs }: { timeoutMs?: number; pollIntervalMs?: number } = {}): Promise<string> {
+  async linkChain(chain: string, { timeoutMs, pollIntervalMs, kernel }: { timeoutMs?: number; pollIntervalMs?: number; kernel?: AgentKernelSetup } = {}): Promise<string> {
     this.requireIdentity();
+    const has = this.kernelOn(chain);
+    if (has) return has.address;
+    if (kernel) {
+      await this.openKernels([chain], kernel, timeoutMs, pollIntervalMs);
+      return this.account(chain);
+    }
     if (this.state.accounts[chain]) return this.state.accounts[chain];
     const updated = await this.client.identity.update(this.state.identityId, { linkChains: [chain] });
     this.absorbAccounts((updated as Identity & { chain_accounts?: ChainAccount[] }).chain_accounts);
@@ -206,6 +265,7 @@ export class CertenAgent {
     this.state.adiUrl = identity.adi_url ?? this.state.adiUrl;
     this.state.keyPageUrl = identity.key_page_url ?? this.state.keyPageUrl;
     this.absorbAccounts((identity as Identity & { chain_accounts?: ChainAccount[] }).chain_accounts);
+    this.absorbKernels(identity.kernels);
     return this.state;
   }
 
@@ -215,6 +275,56 @@ export class CertenAgent {
       const address = (a as { address?: string }).address;
       if (chain && address) this.state.accounts[chain] = address;
     }
+  }
+
+  private absorbKernels(kernels?: IdentityKernel[]): void {
+    const there = (kernels ?? []).filter((k) => k.state === 'deployed' && k.address);
+    // Of several on one chain, the one named as `certen kernel create` names it, as `readiness()` picks it.
+    for (const k of [...there.filter((x) => !x.account.endsWith('/kernel')).reverse(), ...there.filter((x) => x.account.endsWith('/kernel')).reverse()]) {
+      (this.state.kernels ??= {})[chainSlug(k.chain)] = { address: k.address!, account: k.account, control: k.control };
+    }
+  }
+
+  private async openKernels(chains: string[], setup: AgentKernelSetup, timeoutMs?: number, pollMs?: number): Promise<void> {
+    const { accumulateRpc, fetch: f } = this.options;
+    const done = await openKernelAccounts(this.client, {
+      ...setup, identityId: this.state.identityId, chains, signer: this.signer, timeoutMs, pollMs, ...(accumulateRpc ? { accumulateRpc } : {}), ...(f ? { fetch: f } : {}),
+    });
+    this.absorbKernels(done);
+    const open = done.filter((k) => k.state !== 'deployed' || !k.address);
+    if (open.length > 0) {
+      throw new CertenError(
+        `certen: the kernel account of ${this.state.adiUrl} is not there yet on ${open.map((k) => `${k.chain} (${k.reason ?? k.state})`).join(', ')}. linkChain(chain, { kernel }) goes on from here.`,
+        0, open.some((k) => k.state === 'failed') ? 'KERNEL_ACCOUNT_FAILED' : 'KERNEL_ACCOUNT_PENDING', { details: { kernels: done } },
+      );
+    }
+  }
+
+  /**
+   * What `certen send` checks before it opens a kernel payment, and that the owner's limits reach the kernel account: a key book that the identity
+   * demands and the account does not would not be asked. Throws by name; what could not be answered comes back in words.
+   */
+  private async kernelReady(chain: string, kernel: AgentKernelAccount, amount: string | undefined, skipFundingCheck?: boolean): Promise<{ code: string; message: string }[]> {
+    const { accumulateRpc = DEFAULT_ACCUMULATE_RPC, fetch: f } = this.options;
+    const r = await this.client.readiness({
+      identityId: this.state.identityId, chain, keyHash: this.signer.publicKeyHash, execution: 'kernel', accumulateRpc, ...(amount !== undefined ? { amount } : {}), ...(f ? { fetch: f } : {}),
+    });
+    const bad = r.checks.find((c) => c.status === 'fail' && !(skipFundingCheck && c.code === 'KERNEL_ACCOUNT_UNDERFUNDED'));
+    if (bad) throw new CertenError(`certen: not paying: ${bad.name} is failing on ${chain}. ${bad.detail} Nothing was opened or signed.`, 0, bad.code ?? 'NOT_READY', { details: { readiness: r } });
+
+    const node = accumulateNode(accumulateRpc, f ? { fetch: f } : {});
+    const [identity, account] = await Promise.all([node.account(this.state.adiUrl.toLowerCase()), node.account(kernel.account)]);
+    if (!identity || !account) throw new CertenError(`certen: not paying: ${node.host} has no account ${identity ? kernel.account : this.state.adiUrl}. Nothing was opened or signed.`, 0, 'KERNEL_ACCOUNT_UNREADABLE');
+    const books = (a: typeof identity) => (a.authorities ?? []).filter((x) => x.disabled !== true).map((x) => String(x.url ?? '').toLowerCase().replace(/\/+$/, ''));
+    const own = String(this.state.keyPageUrl ?? '').toLowerCase().replace(/\/\d+$/, '');
+    const missing = books(identity).filter((b) => b !== own && !books(account).includes(b));
+    if (missing.length > 0) {
+      throw new CertenError(
+        `certen: not paying: ${missing.join(', ')} must sign for ${this.state.adiUrl} and not for its kernel account ${kernel.account}, so this payment would pass by the owner's limits. `
+        + `Add it with governance.requireSigner(<book>, { account: 'kernel' }). Nothing was opened or signed.`, 0, 'KERNEL_ACCOUNT_LACKS_SIGNER', { details: { missing, account: kernel.account } },
+      );
+    }
+    return r.checks.filter((c) => c.status === 'unknown').map((c) => ({ code: c.code ?? 'UNKNOWN', message: `not confirmed: ${c.name}: ${c.detail}` }));
   }
 
   private async waitForAccounts(chains: string[], timeoutMs = 300_000, intervalMs = 8_000): Promise<void> {
@@ -235,8 +345,16 @@ export class CertenAgent {
   // ---- proof-gated actions --------------------------------------------------------------------
 
   /** Move native value from the agent's account on `chain`. `amount` is WHOLE units, e.g. "0.001". */
-  async transfer(p: { chain: string; to: string; amount: string } & ActionOpts): Promise<OpenedIntent> {
+  async transfer(p: { chain: string; to: string; amount: string } & ActionOpts): Promise<AgentIntent> {
     this.requireIdentity();
+    const kernel = this.kernelOn(p.chain);
+    if (kernel) {
+      const notes = await this.kernelReady(p.chain, kernel, p.amount, p.skipFundingCheck);
+      const { intentId, signing, accumTxHash, signingMode, status, warnings } = await this.client.execute.send({
+        execution: 'kernel', chain: p.chain, toAddress: p.to, amount: p.amount, fromChain: p.chain, ...this.common(p, kernel.address),
+      });
+      return { intentId, signing, accumTxHash, signingMode, status, warnings: [...(warnings ?? []), ...notes], execution: 'kernel', fromAddress: kernel.address };
+    }
     return this.client.execute.transfer({
       identityId: this.state.identityId,
       adiUrl: this.state.adiUrl,
@@ -253,7 +371,15 @@ export class CertenAgent {
       skipFundingCheck: p.skipFundingCheck,
       additionalAuthorities: p.additionalAuthorities,
       expiresAt: p.expiresAt,
+      beforeSign: p.beforeSign,
     });
+  }
+
+  private common(p: ActionOpts, fromAddress: string) {
+    return {
+      identityId: this.state.identityId, adiUrl: this.state.adiUrl, fromAddress, sign: this.signer.sign, publicKey: this.signer.publicKey, signerKeyPage: p.signerKeyPage,
+      proofClass: p.proofClass, idempotencyKey: p.idempotencyKey, additionalAuthorities: p.additionalAuthorities, expiresAt: p.expiresAt, beforeSign: p.beforeSign,
+    };
   }
 
   /**
@@ -261,8 +387,15 @@ export class CertenAgent {
    * (target, value, calldata) or nothing. `value` is wei. Name the events the call must emit so
    * the proof is of the effect, not merely of non-revert.
    */
-  async call(p: { chain: string; call: ContractCall; chainId?: number } & ActionOpts): Promise<OpenedIntent> {
+  async call(p: { chain: string; call: ContractCall; chainId?: number } & ActionOpts): Promise<AgentIntent> {
     this.requireIdentity();
+    const kernel = this.kernelOn(p.chain);
+    if (kernel) {
+      const value = nativeAmountOf(p.chain, { amount: p.call.value ?? '0', amountUnit: 'base' });
+      const notes = await this.kernelReady(p.chain, kernel, value, p.skipFundingCheck);
+      const opened = await this.client.execute.contractCall({ execution: 'kernel', chain: chainSlug(p.chain), chainId: p.chainId, contractCall: p.call, ...this.common(p, kernel.address) });
+      return { ...opened, warnings: [...(opened.warnings ?? []), ...notes], execution: 'kernel', fromAddress: kernel.address };
+    }
     return this.client.execute.contractCall({
       identityId: this.state.identityId,
       adiUrl: this.state.adiUrl,
@@ -278,6 +411,7 @@ export class CertenAgent {
       skipFundingCheck: p.skipFundingCheck,
       additionalAuthorities: p.additionalAuthorities,
       expiresAt: p.expiresAt,
+      beforeSign: p.beforeSign,
     });
   }
 
@@ -286,7 +420,7 @@ export class CertenAgent {
    * contract. `amount` is in the token's base units as a string (USDC has 6 decimals: "1000000" is
    * one USDC). The policy signer decodes this calldata and gates on the token amount.
    */
-  async token(p: { chain: string; token: string; to: string; amount: string; chainId?: number } & ActionOpts): Promise<OpenedIntent> {
+  async token(p: { chain: string; token: string; to: string; amount: string; chainId?: number } & ActionOpts): Promise<AgentIntent> {
     if (!/^\d+$/.test(p.amount)) {
       throw new CertenError(`token: amount must be an integer in the token's base units, got ${JSON.stringify(p.amount)}`, 0, 'BAD_AMOUNT');
     }
@@ -334,13 +468,17 @@ export class CertenAgent {
   }
 
   /**
-   * A link a counterparty verifies against CERTEN with no account of its own. Resolves the intent's
-   * proof first; throws NO_PROOF_YET if only the Accumulate receipt exists (proofs anchor 60–120 s
+   * A link a counterparty verifies against CERTEN with no account of its own. For a payment from a kernel account it is
+   * to its evidence. For any other it resolves the intent's proof first; throws NO_PROOF_YET if only the Accumulate receipt exists (proofs anchor 60–120 s
    * after the leg completes — wait and retry).
    */
   async share(intentId: string, params: { label?: string; expiresInHours?: number; maxViews?: number } = {}): Promise<ProofShare> {
     const p = await this.proof(intentId);
     if (p.kind !== 'certen-proof') {
+      if (p.intent.execution_mode === 'kernel') {
+        const made = await this.client.transaction.shareEvidence(intentId, { expiresInHours: params.expiresInHours ?? 72, label: params.label, maxViews: params.maxViews });
+        return { ...made.share, url: made.url };
+      }
       throw new CertenError(`intent ${intentId} has no proof artifact yet — it anchors after the leg completes; retry shortly`, 0, 'NO_PROOF_YET');
     }
     return this.client.proof.share(p.proofId, { expiresInHours: params.expiresInHours ?? 72, label: params.label, maxViews: params.maxViews });
@@ -375,14 +513,37 @@ export class CertenAgent {
      * `addSeat` / `setThreshold` on the agent's page. Pass `{ account: 'book' }` (or a full account
      * URL under the identity) to name the book on the key book too: then who may act for the agent
      * is also the owner's decision, and the agent cannot undo it with its own key.
+     *
+     * A kernel account has authorities of its own, so an agent with one names the book on the identity AND on each
+     * kernel data account (one operation each; `kernel_accounts` has the further answers). `{ account: 'identity' }`,
+     * `'kernel'` or `'control'` is that one alone.
      */
-    requireSigner: (bookUrl: string, opts: { signerKeyPage?: string; account?: 'identity' | 'book' | string } = {}) =>
-      this.governanceOp({ type: 'add_authority', authority_url: bookUrl, ...this.authorityTarget(opts.account) }, opts),
+    requireSigner: (bookUrl: string, opts: { signerKeyPage?: string; account?: 'identity' | 'book' | 'kernel' | 'control' | string } = {}) =>
+      this.authorityOp({ type: 'add_authority', authority_url: bookUrl }, opts),
 
-    /** Remove a required authority (from the identity, or from the account named by `account`). */
-    releaseSigner: (bookUrl: string, opts: { signerKeyPage?: string; account?: 'identity' | 'book' | string } = {}) =>
-      this.governanceOp({ type: 'remove_authority', authority_url: bookUrl, ...this.authorityTarget(opts.account) }, opts),
+    /** Remove a required authority: from the same accounts, or from the one named by `account`. */
+    releaseSigner: (bookUrl: string, opts: { signerKeyPage?: string; account?: 'identity' | 'book' | 'kernel' | 'control' | string } = {}) =>
+      this.authorityOp({ type: 'remove_authority', authority_url: bookUrl }, opts),
   };
+
+  private async authorityOp(op: { type: string; authority_url: string }, opts: { signerKeyPage?: string; account?: string }): Promise<AuthorityChange> {
+    this.requireIdentity();
+    const kernels = Object.values(this.state.kernels ?? {});
+    const named = opts.account === 'kernel' || opts.account === 'control' ? opts.account : undefined;
+    if (named || (opts.account === undefined && kernels.length > 0)) {
+      if (kernels.length === 0) throw new CertenError(`agent ${this.state.adiUrl} has no kernel account - call linkChain(chain, { kernel }) first`, 0, 'KERNEL_ACCOUNT_MISSING');
+      const urls = [...new Set(kernels.map((k) => (named === 'control' ? k.control : k.account)))];
+      return asOneWrite(async (left) => {
+        const done: CreateGovernanceResponse[] = [];
+        for (const url of [...(named ? [] : [undefined]), ...urls]) {
+          done.push(await this.governanceOp({ ...op, ...(url ? { account_url: url } : {}) }, opts));
+          left(sentWrite('POST', '/v1/governance', done.at(-1)));
+        }
+        return { ...done[0]!, kernel_accounts: named ? done : done.slice(1) };
+      });
+    }
+    return this.governanceOp({ ...op, ...this.authorityTarget(opts.account) }, opts);
+  }
 
   /** The `account_url` for an authority operation: nothing for the identity, the key book for 'book', a URL as given. */
   private authorityTarget(account?: string): { account_url?: string } {

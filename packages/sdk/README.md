@@ -210,6 +210,20 @@ await agent.governance.requireSigner('acc://owner-policy.acme/book', { account: 
 Resume an existing agent by passing its saved `state` (identity id, ADI, accounts) as the third
 constructor argument. An escrow or any other contract ABI belongs on top of `call()`, not inside.
 
+With `kernel` an agent gets a kernel account instead (the only kind where a gateway answers `LEGACY_INTAKE_CLOSED`): made as `certen kernel create`
+makes it, or found when it is there. It needs a second key book with keys that are not the agent's.
+
+```ts
+const kernel = { controlKeys: [ownerPublicKey, spareOwnerPublicKey], controlSigners: [ownerSigner] };
+await agent.linkChain('base-sepolia', { kernel });                // or provision({ name, chains, kernel })
+const paid = await agent.transfer({ chain: 'base-sepolia', to, amount: '0.001' });
+paid.execution;                                                   // 'kernel', from paid.fromAddress
+```
+
+An agent with both kinds on a chain pays from the kernel account. Before it opens such a payment it makes the checks of `certen send`, and it refuses one
+(`KERNEL_ACCOUNT_LACKS_SIGNER`) that a key book on the identity must sign and the kernel account does not ask for: a kernel account has authorities of
+its own. `governance.requireSigner(book)` sets both. An older saved state still loads; `refresh()` finds a kernel account that was made elsewhere.
+
 ## A principal's interventions, and the seat's record
 
 `revokeGrant`, `revokeAgentKey`, `cancelByRejectVote` and `replaceAgent` are the principal's acts on its agent, each held by a named

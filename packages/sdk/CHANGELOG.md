@@ -55,6 +55,10 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
 - An account that exists and inherits is refused as before; one whose control account obeys the paying book is refused with `KERNEL_CONTROL_BOOK_SHARED`.
 
 ### Added
+- `CertenAgent` works with a kernel account: `provision({ kernel })` and `linkChain(chain, { kernel })` make or find it with `openKernelAccounts`, `state.kernels` keeps it, and `transfer`, `token`
+  and `call` pay from it when there is one, after the checks of `certen send`; the answer has `execution: 'kernel'` and `fromAddress`. A payment that a signer of the identity would not be asked for is refused
+  (`KERNEL_ACCOUNT_LACKS_SIGNER`), and `governance.requireSigner` / `releaseSigner` reach the kernel account too. `share()` links to the evidence of such a payment. `beforeSign` on every action.
+  Agents without a kernel account do as before, and their saved state loads.
 - The evidence of a payment from a kernel account is checked here: `loadPaymentEvidence` (your own payment) or `fetchSharedEvidence` (a share link, no key), then
   `verifyPaymentEvidence`, from `@certen.io/sdk/verify`. `client.transaction.shareEvidence()` makes the link. `TransactionEvidence` has `evm_legs`.
   Needs a gateway that serves the evidence of EVM legs.

@@ -11,7 +11,7 @@ export { fetchSharedProof, decodeSharedBundle } from './shared-proof.js';
 // An autonomous agent's identity and every proof-gated verb it needs, composed once. Node-only: it holds and uses a local ed25519 key
 // through node:crypto. See agent.ts.
 export { CertenAgent, ed25519Signer } from './agent.js';
-export type { AgentSigner, CertenAgentState, ProvisionParams } from './agent.js';
+export type { AgentIntent, AgentKernelAccount, AgentKernelSetup, AgentOptions, AgentSigner, AuthorityChange, CertenAgentState, ProvisionParams } from './agent.js';
 
 export {
   CertenSigningDataError, checkIntentSigning, checkCosigning, checkGovernanceSigning, inspectSigningData, kernelChainsFromIntent, kernelOrderFromIntent, legsFromIntent, toBaseUnits,
