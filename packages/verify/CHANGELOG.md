@@ -5,6 +5,8 @@
 0.6.0 does not know these files. It never calls one verified, but its answer (`verifyProofDocument`: `failed`; `verifyPortable`: an unknown format) reads like a bad proof and only means an old package.
 
 ### Security
+- `npm audit` names axios 0.27.2 below `accumulate-sdk-opendlt` in an install of this package. Nothing here uses it: only the API clients of accumulate-sdk-opendlt do, and this package takes only its encoding and
+  its hashes. A program of yours that uses those clients itself is exposed; an `overrides` entry for axios in your own package.json changes that.
 - `verifySigningData` refuses an answer whose `hash_to_sign` and `data_for_signature` differ. It checked the first, and a caller that signed the second signed something unchecked.
 
 ### Added
