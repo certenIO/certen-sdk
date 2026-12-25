@@ -23,6 +23,7 @@
   the verdicts and refusal names of the Go reference (midnight-attestor `pkg/zkevmn`): the authorization from both proofs and header bundles, the
   execution as attested by a threshold of the release's attestors. `MIDNIGHT_ENTRY_REFUSALS` lists the names of the
   Go module's own list, in its order, the thirteen light-client `header:` rules included. An option the function does not have is refused as `options:unknown`.
+- `verifySigningData` with `dataEntry` checks the hashes, the vote and the signer of a data entry that is no CERTEN intent and that the caller reads itself.
 - `verifySigningData` matches a `create_key_book` operation: the ADI as principal, exactly the book and the first key asked for, and no authority besides.
 
 Known limits: who approved is shown only when the file has an `authority` addition for it. An effect declaration cannot be read yet and gives `effects_format`.
