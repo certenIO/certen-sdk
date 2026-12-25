@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { ENTRY_DIFFERS, isZkev, OUTCOME_CORRECTED, standingMissing, standingOf, verifyMidnightEntry, verifyZkevFile, type AccountRead, type Standing, type ZkevAnswer, type ZkevOptions } from '@certen.io/proof-verify';
+import { ENTRY_DIFFERS, isZkev, OUTCOME_CORRECTED, standingMissing, standingOf, verifyMidnightEntry, verifyZkevFile, type AccountRead, type Approvers, type Standing, type ZkevAnswer, type ZkevOptions } from '@certen.io/proof-verify';
 import type { CertenClient } from './client.js';
 import { MAX_EVIDENCE_FILE } from './defaults.js';
 import { CertenError } from './errors.js';
@@ -29,6 +29,8 @@ export interface PaymentEvidenceSource {
   statedLegCount?: number | null;
   /** The legs whose outcome the gateway says was corrected. Its word proves nothing, and it is never passed over either. */
   statedCorrections?: StatedCorrection[];
+  /** It came from a share link, which says nothing of corrections. */
+  shared?: boolean;
 }
 
 
@@ -55,6 +57,8 @@ export interface PaymentEvidenceLeg {
   account: string | null;
   /** That the account's signers approved it is proven too. null: not known. */
   intent_proven: boolean | null;
+  /** Who approved it: the keys, on which page of which authority, and through which delegates. null: the evidence does not show it, or the leg is not `verified`. */
+  approvers: Approvers | null;
   /** On Midnight the outcome is the signed word of CERTEN's attestors, not a proof. */
   basis: 'proof' | 'attestors' | null;
   /**
@@ -194,6 +198,7 @@ export function sharedEvidenceOf(link: string, shared: { evidence?: TransactionE
   if (!shared.evidence) return null;
   const { token, baseUrl } = parseShareTarget(link, options.baseUrl);
   return {
+    shared: true,
     evidence: readEvidenceList(shared.evidence),
     file: async (sha) => {
       // The address is made here from the link itself: a list that names another host is never followed.
@@ -223,7 +228,7 @@ export async function nodesOf(o: Pick<VerifyPaymentEvidenceOptions, 'rpc' | 'fet
 }
 
 const leg = (at: { leg_index: number; chain_id: number }, rest: Partial<PaymentEvidenceLeg>): PaymentEvidenceLeg => ({
-  leg_index: at.leg_index, chain_id: at.chain_id, state: 'not_established', outcome: null, target_tx: null, account: null, intent_proven: null, basis: null, finality_level: null, reason: null, standing: null, gateway_correction: null, summary: [], ...rest,
+  leg_index: at.leg_index, chain_id: at.chain_id, state: 'not_established', outcome: null, target_tx: null, account: null, intent_proven: null, approvers: null, basis: null, finality_level: null, reason: null, standing: null, gateway_correction: null, summary: [], ...rest,
 });
 
 /**
@@ -295,7 +300,7 @@ async function evmLeg(l: EvmRef, src: PaymentEvidenceSource, o: VerifyPaymentEvi
   if (v.intentProven !== true) return open('the outcome holds, but the evidence does not show that the account\'s signers approved this payment');
   const missing = standingMissing(standing, read);
   if (standing && missing) return open(`${missing}: ${standing.text}`);
-  return { leg: leg(l, { ...about, state: 'verified', finality_level: v.block.level as 1 | 2 | 3 }), ...known };
+  return { leg: leg(l, { ...about, state: 'verified', approvers: v.approvers === 'not_shown' ? null : v.approvers, finality_level: v.block.level as 1 | 2 | 3 }), ...known };
 }
 
 interface MidnightCore {
@@ -339,7 +344,8 @@ async function midnightLeg(l: TransactionEvidence['legs'][number], src: PaymentE
   if (used.has(key)) return say({ ...about, state: 'failed', reason: `an entry for leg ${is.leg_index} was counted already, and a leg counts once` });
   used.add(key);
   const ran = outcome?.status === 1 ? 'executed' as const : 'not_executed' as const;   // 1 is settled; the verifier takes only 1 to 4, and 2 to 4 are the ways to expire
-  const summary = [`${v.execution.power} attestors signed that it ${ran === 'executed' ? 'ran' : 'did not run, and no longer can'} (${v.execution.threshold} are needed). That is their word, not a proof of the Midnight block.`];
+  const summary = [`${v.execution.power} attestors signed that it ${ran === 'executed' ? 'ran' : 'did not run, and no longer can'} (${v.execution.threshold} are needed). That is their word, not a proof of the Midnight block.`,
+    ...(o.resultsAccount === undefined ? [] : ['The results account that you named was not asked about this leg: the entries of legs on Midnight are not corrected there.'])];
   // Until the approval is proven the items, and with them the number of legs, are only what the entry says.
   if (v.authorization.result !== 'verified') return say({ ...about, summary, reason: `the approval is not shown: ${v.authorization.missing} missing` });
   return say({ ...about, summary, state: 'verified', outcome: ran, target_tx: ran === 'executed' ? outcome?.settlingTx ?? null : null }, is.legs);
@@ -368,7 +374,7 @@ export async function verifyPaymentEvidence(src: PaymentEvidenceSource, options:
   // All legs are of one transaction: the one the caller asked about, else the one the gateway states, else the one that they all name.
   const named = done.find((d) => d.tx)?.tx ?? null;
   const tx = asked ?? stated ?? named;
-  const legs = done.map(({ leg: l, tx: t }) => (t !== null && t !== tx ? { ...l, state: 'failed' as const, outcome: null, target_tx: null, finality_level: null, reason: `the evidence is about transaction ${t}, not about ${tx}` } : l))
+  const legs = done.map(({ leg: l, tx: t }) => (t !== null && t !== tx ? { ...l, state: 'failed' as const, outcome: null, target_tx: null, approvers: null, finality_level: null, reason: `the evidence is about transaction ${t}, not about ${tx}` } : l))
     .sort((a, b) => a.leg_index - b.leg_index);
   // How many legs there are is what the transaction itself says, never what the gateway says.
   const count = done.find((d) => d.legs !== null && d.tx === tx)?.legs ?? null;
@@ -384,7 +390,8 @@ export async function verifyPaymentEvidence(src: PaymentEvidenceSource, options:
     if (at) at.gateway_correction = c;
     notes.push(`${describeStatedCorrection(c)}${at?.state === 'verified' ? ' The evidence here proves the one that it says holds now.' : ''}${at?.standing?.state === 'not_known' ? ' That is the gateway\'s word: CERTEN\'s results account says it, and you can name it for this check.' : ''}`);
   }
-  if (options.resultsAccount !== undefined && evidence.legs.length > 0) notes.push('The results account that you named was not asked about the legs on Midnight: their entries are not corrected there.');
+  if (src.shared && options.resultsAccount === undefined && evm.length > 0) notes.push('A share link does not say whether an outcome was corrected later. CERTEN\'s results account says it: name it for this check, or ask whoever sent the link.');
+  if (options.resultsAccount !== undefined && evidence.legs.length > 0) notes.push(`The results account that you named was not ${evm.length === 0 ? 'read at all: this payment has no evidence on an EVM chain' : 'asked about the legs on Midnight'}. The entries of legs on Midnight are not corrected there.`);
   if (count !== null && says !== null && says !== count) notes.push(`The gateway says that the payment has ${says} leg${says === 1 ? '' : 's'}; its transaction has ${count}. Only the transaction counts.`);
   if (asked === null && named !== null) notes.push(`What was checked is Accumulate transaction ${named}, the one that the evidence is about. That this is the payment you mean is yours to compare.`);
   else if (asked === null && stated !== null) notes.push(`The gateway says that this is Accumulate transaction ${stated}. No evidence here shows it.`);

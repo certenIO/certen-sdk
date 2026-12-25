@@ -113,6 +113,18 @@ describe('the evidence file of a kernel payment', () => {
     expect(paymentVerdictOfFile(await verifyEvidenceFile(raw))).toMatchObject({ overall: 'partial', legs: [{ outcome: null }] });
   });
 
+  it('names who approved in the leg, only when it is verified', async () => {
+    const good = await verifyEvidenceFile(raw, { trustedBlocks });
+    const approvers = { authorities: [{ authority: 'acc://a.acme/book', page: 'acc://a.acme/book/1', version: 1, threshold: 1, signers: [{ key: '0x11' as const, type: 'ed25519' }] }] };
+    expect([good.approvers, paymentVerdictOfFile(good).legs[0]!.approvers]).toEqual(['not_shown', null]);
+    expect(paymentVerdictOfFile({ ...good, approvers }).legs[0]!.approvers).toEqual(approvers);
+    expect(paymentVerdictOfFile({ ...good, approvers, intentProven: false }).legs[0]!.approvers).toBeNull();
+    expect(paymentVerdictOfFile({ ...good, approvers, verdict: 'unverifiable' }).legs[0]!.approvers).toBeNull();
+    expect(await verifyEvidenceFile(raw, { trustedBlocks, require: ['authority'] })).toMatchObject({ verdict: 'unverifiable', reason: 'authority' });
+    // a file that is refused here names nobody
+    expect((await verifyEvidenceFile(raw, { trustedBlocks, payment: 'ab'.repeat(32) })).approvers).toBe('not_shown');
+  });
+
   it('is the verdict of the whole payment when its transaction has one leg', async () => {
     const one = JSON.parse(readFileSync(new URL('zk/core-vectors.json', fx), 'utf8')).find((x: any) => x.name === 'executed-27a6f15d');
     const v = await verifyEvidenceFile(readFileSync(new URL('zk/bases/executed-27a6f15d.json', fx)), { trustedBlocks: one.trustedBlocks, releaseList: JSON.parse(readFileSync(new URL('zk/release-lists/test-only-two-releases.json', fx), 'utf8')) });

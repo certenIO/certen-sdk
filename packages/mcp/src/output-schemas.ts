@@ -19,6 +19,16 @@ const bool: Schema = { type: 'boolean' };
 const strOrNull: Schema = { type: ['string', 'null'] };
 
 /** An outcome as the results account says it (StandingOutcome in packages/verify/src/entries.ts). */
+/** A page that decided, as part of an answer on who approved. A delegate's own page is one level down, and may go on. */
+const page = (more: Schema, required: string[], signer: Schema): Schema => ({
+  type: 'object',
+  properties: { ...more, page: str, version: { type: 'integer' }, threshold: { type: 'integer' }, signers: { type: 'array', items: signer } },
+  required: [...required, 'page', 'version', 'threshold', 'signers'],
+  additionalProperties: false,
+});
+const keySigner: Schema = { type: 'object', properties: { key: str, type: str }, required: ['key', 'type'], additionalProperties: false };
+const approvingPage = (more: Schema, required: string[]): Schema =>
+  page(more, required, { anyOf: [keySigner, page({ delegate: str }, ['delegate'], { type: 'object' })] });
 const standingOutcome: Schema = {
   type: ['object', 'null'],
   properties: {
@@ -196,6 +206,12 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
             target_tx: { type: ['string', 'null'] },
             account: { type: ['string', 'null'] },
             intent_proven: { type: ['boolean', 'null'] },
+            approvers: {
+              type: ['object', 'null'],
+              properties: { authorities: { type: 'array', items: approvingPage({ authority: str }, ['authority']) } },
+              required: ['authorities'],
+              additionalProperties: false,
+            },
             basis: { type: ['string', 'null'], enum: ['proof', 'attestors', null] },
             finality_level: { type: ['integer', 'null'], enum: [1, 2, 3, null] },
             reason: { type: ['string', 'null'] },
@@ -216,7 +232,7 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
             },
             summary: { type: 'array', items: str },
           },
-          required: ['leg_index', 'chain_id', 'state', 'outcome', 'target_tx', 'account', 'intent_proven', 'basis', 'finality_level', 'reason', 'standing', 'gateway_correction', 'summary'],
+          required: ['leg_index', 'chain_id', 'state', 'outcome', 'target_tx', 'account', 'intent_proven', 'approvers', 'basis', 'finality_level', 'reason', 'standing', 'gateway_correction', 'summary'],
           additionalProperties: false,
         },
       },

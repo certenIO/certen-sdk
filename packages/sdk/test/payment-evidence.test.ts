@@ -188,6 +188,12 @@ describe('the evidence of a kernel payment on Midnight', () => {
     expect(v.overall).toBe('verified');
     expect(v.legs[0]).toMatchObject({ outcome: 'executed', basis: 'attestors', intent_proven: true, target_tx: '0x7a240f776a7a77206a10dbcd50e85466b5f0861d05a646151b76b50d53e136f6' });
     expect(v.legs[0]!.summary[0]).toMatch(/^4 attestors signed.*not a proof/);
+    expect([v.legs[0]!.approvers, v.legs[0]!.summary.length, v.notes.length]).toEqual([null, 1, 0]);
+    // an account that was named and not asked is told of at the leg and for the payment
+    const named = await verifyPaymentEvidence(src(), { midnightRelease: set.release, resultsAccount: 'acc://certen-protocol.acme/execution-results' });
+    expect([named.overall, named.legs[0]!.standing]).toEqual(['verified', null]);
+    expect(named.legs[0]!.summary[1]).toMatch(/^The results account that you named was not asked about this leg/);
+    expect(named.notes[0]).toMatch(/^The results account that you named was not read at all: this payment has no evidence on an EVM chain/);
   });
   it('counts for the leg it proves, once: listed as another leg or listed twice it fails', async () => {
     const o = { midnightRelease: set.release };
@@ -292,7 +298,12 @@ describe('where the evidence comes from', () => {
   it('reads a share link without a key, and each file from the host of the link, whatever address the list gives', async () => {
     const g = await stub((p) => (p === '/v1/proof/shared/cps_t' ? [200, { proof_id: null, shared: true, expires_at: '', view_count: 1, evidence: list }] : p === `/v1/proof/shared/cps_t/${sha(core)}` ? [200, core] : [404, {}]));
     const src = (await fetchSharedEvidence(`${g.url}/v1/proof/shared/cps_t`))!;
-    expect((await verifyPaymentEvidence(src, vouched)).legs[0]!.state).toBe('verified');
+    const v = await verifyPaymentEvidence(src, vouched);
+    expect(v.legs[0]!.state).toBe('verified');
+    // a link carries nothing of corrections, so its user is told where they stand; a payment read with a key is not told so
+    const link = /^A share link does not say whether an outcome was corrected later/;
+    expect(v.notes.filter((n) => link.test(n))).toHaveLength(1);
+    expect((await verifyPaymentEvidence(of({ evm_legs: [evm()] }), vouched)).notes.filter((n) => link.test(n))).toEqual([]);
     expect(g.asked).toEqual([['/v1/proof/shared/cps_t', undefined], [`/v1/proof/shared/cps_t/${sha(core)}`, undefined]]);
     expect(sharedEvidenceOf('cps_t', await stub(() => [200, { proof_id: 'p', bundle: {} }]).then((b) => fetchSharedProof('cps_t', { baseUrl: b.url })))).toBeNull();
   });

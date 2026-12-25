@@ -67,7 +67,7 @@ export async function verifyEvidenceFile(raw: Uint8Array, options: VerifyEvidenc
   const is = subjectOfFile(v, raw);
   const answer: EvidenceFileVerdict = { ...v, standing: null, about: is, file_sha256: Array.from(sha256(raw), (x) => x.toString(16).padStart(2, '0')).join('') };
   const refuse = (reason: string, detail: string): EvidenceFileVerdict => ({
-    ...answer, verdict: 'refused', reason, detail, intentProven: null, outcome: null, effects: null, trust: [], notShown: [], summary: [`Refused: ${reason}. ${detail}`],
+    ...answer, verdict: 'refused', reason, detail, intentProven: null, outcome: null, effects: null, approvers: 'not_shown', trust: [], notShown: [], summary: [`Refused: ${reason}. ${detail}`],
   });
   if (v.verdict === 'refused') return file.json ? answer : { ...answer, detail: 'the file is not JSON', summary: ['Refused: the file is not JSON.'] };
   if (want !== null && is !== null && is.tx !== want) return refuse('other_payment', `The file is about Accumulate transaction ${is.tx}, not about ${want}.`);
@@ -96,7 +96,7 @@ export function paymentVerdictOfFile(v: EvidenceFileVerdict): PaymentEvidenceVer
     tx_hash: is?.tx ?? null, leg_count: count,
     legs: is ? [{
       leg_index: is.leg_index, chain_id: Number(is.chain), state, outcome: holds ? v.outcome?.status ?? null : null, target_tx: holds ? v.outcome?.transaction ?? null : null,
-      account: k?.kernel ?? null, intent_proven: v.intentProven, basis: 'proof', finality_level: holds ? v.block.level as 1 | 2 | 3 : null, reason, standing: v.standing, gateway_correction: null, summary: v.summary,
+      account: k?.kernel ?? null, intent_proven: v.intentProven, approvers: holds && v.approvers !== 'not_shown' ? v.approvers : null, basis: 'proof', finality_level: holds ? v.block.level as 1 | 2 | 3 : null, reason, standing: v.standing, gateway_correction: null, summary: v.summary,
     }] : [],
     notes: [
       ...(is ? [] : v.summary),

@@ -106,7 +106,9 @@ certen proof verify certen-evidence-<...>-leg0.json --payment <Accumulate transa
   verified but not that the intent was signed. `@<file>` is the same. `--payment` refuses a file about another transaction, however good its evidence is.
 - Mostly the file cannot show that its blocks are on the chain. It is then `NOT ESTABLISHED` until you name them with `--trusted-block chain:hash` or let
   a node of yours confirm them with `--rpc <url>`. Without `--rpc` nothing is asked over the network.
-- Read the lines `Not shown:` and `Trusted:`. The file speaks of one leg (with `--json`, `about` says which, and of how many), and it cannot show who approved.
+- Read the lines `Not shown:` and `Trusted:`. The file speaks of one leg (with `--json`, `about` says which, and of how many).
+- Who approved: a line `Approved by <authority>: page <page>, version <n>, 2 of the needed 2: ed25519 b7591d06…, …` for each authority, with a delegate's own page in brackets (`--json`: `approvers`).
+  Not every file has the part for it; then the answer says `Not shown: who approved`, and `--require authority` makes that `NOT ESTABLISHED`. The keys' signatures are checked here. A key is not a person.
 - A leg on Midnight is proven by several files, which are checked together through the share link. One of them alone is refused, as is any file that is neither
   such evidence nor a CERTEN proof (`EVIDENCE_FILE_UNKNOWN`).
 - An outcome can be corrected later, when a chain replaced a block or a person ruled. That stands on CERTEN's results account on Accumulate, and no file shows it. Name

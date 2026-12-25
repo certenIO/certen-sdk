@@ -54,6 +54,7 @@ describe('the evidence file of a kernel payment', () => {
     ['the same, where nobody proved the intent', save('not-proven.json', base('not-executed-epoch-moved-80b43429')), [...trustOf('not-executed-epoch-moved-80b43429'), ...TEST_LIST], 4],
     ['an outcome without a proven intent', save('foreign.json', base('executed-verifier-not-in-release-synthetic')), [...trustOf('executed-verifier-not-in-release-synthetic'), ...TEST_LIST], 4],
     ['a requirement that does not hold', FILE, [...trust, '--require', 'finality:3'], 2],
+    ['who approved, which this file does not show', FILE, [...trust, '--require', 'authority'], 2],
   ])('has the verdict, the words and the exit code of certen-verify: %s', async (_, file, more, code) => {
     const [at, bare, twin] = await Promise.all([certen(`@${file}`, ...more), certen(file, ...more), run(TWIN, [file, ...more])]);
     expect(twin.code).toBe(code);

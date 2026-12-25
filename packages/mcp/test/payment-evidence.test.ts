@@ -50,6 +50,16 @@ describe('certen_payment_evidence_verify', () => {
   it('refuses the evidence of another payment than the hash asked about, whatever the gateway maps it to', async () => {
     expect(await call(await gateway(), { target: 'ab'.repeat(32), trustedBlocks })).toMatchObject({ overall: 'failed', tx_hash: 'ab'.repeat(32), legs: [{ state: 'failed', outcome: null }] });
   });
+  it('has a place for who approved, through delegates too, and takes nothing else there', async () => {
+    const r = await call(await gateway(), { target: TX, trustedBlocks });
+    expect(r.legs[0].approvers).toBeNull();
+    const key = { key: '0x11', type: 'ed25519' };
+    const page = (signers: object[], more: object = {}) => ({ page: 'acc://b.acme/book/1', version: 1, threshold: 1, signers, ...more });
+    const by = (approvers: unknown) => ({ ...r, legs: [{ ...r.legs[0], approvers }] });
+    const deep = page([{ delegate: 'acc://b.acme/book', ...page([{ delegate: 'acc://c.acme/book', ...page([key]) }]) }, key], { authority: 'acc://a.acme/book' });
+    fits(by({ authorities: [deep] }));
+    for (const bad of ['not_shown', {}, { authorities: [page([key])] }, { authorities: [{ ...deep, signers: [{ key: '0x11' }] }] }, { authorities: [{ ...deep, more: 1 }] }]) expect(schema(by(bad)), JSON.stringify(bad)).toBe(false);
+  });
   it('says what the gateway says of a correction', async () => {
     const was = { outcome: 'executed', reason: null, execute_tx: '0xee', block_number: 5, block_hash: '0x04' };
     const g = await gateway('kernel', [{ leg_index: 0, chain_id: 84532, outcome: 'not_executed', reason: 'window_passed', execute_tx: null, block_number: 6, block_hash: '0x05', corrections: [{ number: 1, was, ruled: true }] }]);
