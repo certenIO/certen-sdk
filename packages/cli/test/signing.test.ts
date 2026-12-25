@@ -9,6 +9,7 @@ import http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { reconstructSigning } from '@certen.io/proof-verify';
 import { honestIntent, honestGovernance, honestCosign } from '../../sdk/test/helpers/honest-gateway.js';
+import { broken, payment, PAYEE } from '../../sdk/test/helpers/kernel-pending.js';
 
 /**
  * Sign what you see, through the CLI.
@@ -236,6 +237,28 @@ describe('pending sign --sign-with', () => {
       expect(errorOf(r)).toMatchObject({ code: 'SIGNING_DATA_MISMATCH', details: { field: 'transaction_hash' } });
       expect(sigPosts(g)).toHaveLength(0);
     } finally { await g.close(); }
+  }, 120000);
+
+  it('a waiting payment of a kernel account is shown in words and signed, yes or no; one that cannot be read, or another one, is only turned down', async () => {
+    const { home, publicKey } = await homeWithKey();
+    const tx = await payment();
+    const unreadable = broken(tx);
+    const vote = async (named: string, returned: typeof tx, v: 'approve' | 'reject') => {
+      const g = await stub((e) => (e.path === '/v1/sign' ? honestCosign(returned, { publicKey, signer: 'acc://panel.acme/book/1', vote: v === 'approve' ? 'accept' : v }) : { body: { status: 'submitted' } }));
+      try {
+        const r = await certen([...SIGN(publicKey).map((a) => (a === TXID ? named : a)), '--vote', v], g.url, home);
+        return { code: r.code, signed: sigPosts(g).length, said: r.stderr, error: r.code === 0 ? undefined : errorOf(r) };
+      } finally { await g.close(); }
+    };
+    const yes = await vote(tx.txid, tx, 'approve');
+    expect(yes, yes.said).toMatchObject({ code: 0, signed: 1 });
+    expect(yes.said).toMatch(new RegExp(`a kernel payment[^]*on base-sepolia[^]*plain transfer to ${PAYEE}, value 1000 wei`));
+    const no = await vote(tx.txid, tx, 'reject');
+    expect(no, no.said).toMatchObject({ code: 0, signed: 1 });
+    expect(no.said).toContain('a no to a kernel payment');
+    expect(await vote(unreadable.txid, unreadable, 'approve')).toMatchObject({ code: 1, signed: 0, error: { code: 'SIGNING_DATA_MISMATCH' } });
+    expect(await vote(unreadable.txid, unreadable, 'reject')).toMatchObject({ code: 0, signed: 1 });
+    expect(await vote(tx.txid, await payment({ value: 1001n }), 'approve')).toMatchObject({ code: 1, signed: 0, error: { code: 'SIGNING_DATA_MISMATCH' } });
   }, 120000);
 
   it('without --sign-with it creates the request and warns, in the output, that the data was NOT checked when the gateway returned nothing to check', async () => {

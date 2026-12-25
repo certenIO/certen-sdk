@@ -235,6 +235,12 @@ What stops the set-up before anything is signed:
 that waits on Accumulate gets the signatures it still lacks, and no second one is made. When another key book of the identity has to sign too, its holders sign that
 transaction (`certen pending sign`), and then the same call goes on.
 
+An account whose authorities need more than one signature has its payments and control changes wait on Accumulate too. Each further signer votes with
+`certen pending sign <transaction hash> --vote approve|reject|abstain`, `execute.cosign`, or `certen_sign_create`. What they are shown is read from the
+transaction's own bytes: the account, the chain, every payment or change, and the end of the window. A yes is refused when the entry cannot be read whole,
+when no light client could prove it (a header of 64 bytes), or when its window is over. A no and an abstention always pass, and say what was wrong.
+A key that is on the account's page only through a delegated key book cannot vote this way yet: that takes a delegated signature, which the gateway does not make.
+
 The order of the steps keeps the account yours at every point. The control book is made with one of your keys and gets the others, with its
 threshold, in one transaction. The control account is created only afterwards, and Accumulate runs that transaction only when the control book
 has signed it too, so there is never a control account that its book cannot sign for. `kernelSetupSteps` (SDK) and `certen_kernel_setup_plan`
