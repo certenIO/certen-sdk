@@ -336,6 +336,34 @@ describe('writeKernelIntent', () => {
       } finally { gw.close(); }
     }
   });
+  it('asks before anything reaches the gateway, with the changes of a CONTROL in plain words, and signs only after a yes', async () => {
+    const intent = await buildKernelIntent({ principalOrControlUrl: CONTROL, evm: fakeEvm().evm, now: NOW, legs: [{ chainId: SEPOLIA, kernel: K1, ops: [{ kind: 'add', addr: VERIFIER_A, codeHash: VERIFIER_A_CODE }, { kind: 'remove', addr: VERIFIER_V }], salt: '0x' + '01'.repeat(32) }] });
+    for (const yes of [false, true]) {
+      const gw = await gateway((e) => (e.path === '/v1/governance' ? writeAnswer(e, { memo: KERNEL_MEMO }) : { body: { status: 'submitted' } }));
+      try {
+        const seen: string[] = [];
+        const key = ed25519Signer();
+        const done = writeKernelIntent(clientFor(gw.url), {
+          intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: { publicKey: key.publicKey, sign: async (h) => key.sign(h) }, review: { now: NOW, release },
+          beforeSign: async (x) => { expect(gw.seen).toEqual([]); seen.push(...x.text); expect(x.findings.map((f) => f.rule)).toContain('control_change'); return yes; },
+        });
+        if (yes) expect(await done).toMatchObject({ signedBy: 'principal', status: 'submitted' });
+        else await expect(done).rejects.toMatchObject({ code: 'SIGNING_DECLINED' });
+        expect(gw.seen.map((e) => e.path)).toEqual(yes ? ['/v1/governance', '/v1/governance/gov-k/signature'] : []);
+        expect(seen.join('\n')).toMatch(new RegExp(`who can move what kernel account ${K1} holds is changed[^]*add verifier ${VERIFIER_A} \\(A\\)[^]*remove verifier ${VERIFIER_V} \\(V1\\)`));
+      } finally { gw.close(); }
+    }
+  });
+  it('a window that ends while the person reads is noticed after the yes', async () => {
+    const end = Math.floor(Date.now() / 1000) + 1;
+    const intent = await pay({ now: end - 100, notBefore: end - 160, notAfter: end });
+    const gw = await gateway(() => ({ status: 500 }));
+    try {
+      await expect(writeKernelIntent(clientFor(gw.url), { intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: ed25519Signer(), review: { release }, beforeSign: async () => { await new Promise((r) => { setTimeout(r, 2100); }); return true; } }))
+        .rejects.toMatchObject({ code: 'KERNEL_REVIEW_REFUSED' });
+      expect(gw.seen).toEqual([]);
+    } finally { gw.close(); }
+  });
   it('a refusing review sends nothing', async () => {
     const intent = await pay();
     const gw = await gateway(() => ({ status: 500 }));

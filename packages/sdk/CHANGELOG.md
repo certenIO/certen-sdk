@@ -7,6 +7,8 @@ Requires `@certen.io/proof-verify` `^0.7.0`.
 Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_hashes`; with an older one the set-up stops by name.
 
 ### Changed
+- `writeKernelIntent` takes `beforeSign`: asked before the gateway hears of the intent, with a CONTROL's changes in plain words (`describeKernelControl`). After the yes
+  the review runs again. Its signer may be asynchronous, and the result has the gateway's `status`. `openKernelIntent` prepares and checks one without signing.
 - The receipt of a payment from a kernel account is built from its evidence, checked here leg by leg: `Receipt.proof.legs` has the verdict, the outcome, the target transaction and the
   finality level of each. Evidence that is not there yet is `pending`; before, every such receipt said that there was no evidence. `buildReceipt` takes
   `evidence` (nodes of further chains, blocks you vouch for, the Midnight release). New gap code `LEG_NOT_EXECUTED`.

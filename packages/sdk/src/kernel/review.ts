@@ -167,6 +167,24 @@ export function describeKernelMidnightOps(p: Extract<KernelMidnightPayload, { ki
   return said.length ? said : ['no operations (the epoch changes)'];
 }
 
+/**
+ * What a CONTROL intent changes, in the words a person reads before signing: for each kernel whose verifiers it changes, and until when it can run. A verifier on
+ * the release list has its name there beside its address.
+ */
+export function describeKernelControl(intent: KernelIntent, release?: KernelReleaseList | null): string[] {
+  const name = (chainId: bigint) => (id: string): string => { const n = nameOf(release, chainId, id.toLowerCase()); return n === id.toLowerCase() ? id : `${id} (${n})`; };
+  return intent.legs.filter((l) => l.kind === KERNEL_KIND_CONTROL).flatMap((leg) => {
+    const said = leg.midnight?.kind === KERNEL_KIND_CONTROL ? describeKernelMidnightOps(leg.midnight, name(leg.chainId))
+      : describeKernelOps(leg.ops ?? []).map((line, i) => { const a = leg.ops?.[i]?.addr; return a ? line.replace(a, name(leg.chainId)(a)) : line; });
+    return [
+      `on ${chainInfo(Number(leg.chainId))?.slug ?? 'a chain'} (chain ${leg.chainId}), who can move what kernel account ${leg.midnight?.address ?? leg.kernel} holds is changed, not after ${new Date(Number(leg.notAfter) * 1000).toISOString()}:`,
+      ...(/^0x0+$/.test(leg.afterTx) ? [] : [`  only after transaction ${leg.afterTx}`]),
+      ...said.map((x) => `  ${x}`),
+      '  whoever these changes put in charge can move what the account holds',
+    ];
+  });
+}
+
 /** What a change of attestors of a Midnight kernel does, and whether each added record is released. */
 function reviewMidnightChange(p: Extract<KernelMidnightPayload, { kind: 2 }>, at: { i: number; key: string; chainId: bigint }, context: KernelReviewContext, out: KernelReviewFinding[]): void {
   const name = (id: string): string => nameOf(context.release, at.chainId, id);
