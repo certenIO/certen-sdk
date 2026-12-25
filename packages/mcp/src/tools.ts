@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { EXPOSURE_WINDOW_STATEMENT, openRejectVote } from '@certen.io/sdk';
 import { CertenError, CertenSigningDataError, intentOutcome, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
-import type { CertenClient, WebhookDeliveryStatus } from '@certen.io/sdk';
+import type { CertenClient, KernelReleaseList, WebhookDeliveryStatus } from '@certen.io/sdk';
 import { assertChainUsable, assertIntentChains, enabledChainReport } from './chains.js';
 import { runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
 import { withDestinationNote, withDestinationNotes } from './destination.js';
@@ -1551,6 +1551,7 @@ const WRITE_TOOLS: ToolDef[] = [
         signerUrl: str('Signer URL — required with a transaction hash'),
         publicKey: str('Public key that will sign, 64-char hex — required with a transaction hash'),
         vote: { type: 'string', enum: ['approve', 'reject', 'abstain'], description: 'Vote to cast' },
+        releaseList: { type: 'object', description: 'Published release list, from the person and never from a transaction: needed for an approve of a change of who controls a kernel account' },
         confirm: CONFIRM,
       },
       // Only targetId is unconditionally required: an inbox id derives the other three. The hash
@@ -1563,6 +1564,7 @@ const WRITE_TOOLS: ToolDef[] = [
     run: async (c, a) => {
       const target = resolveSignTarget(s(a, 'targetId'));
       const vote = optS(a, 'vote') ?? 'approve';
+      const list = a.releaseList ? { release: a.releaseList as KernelReleaseList } : {};
       if (target.type === 'pending_action') {
         const created = await c.sign.create({
           type: 'pending_action',
@@ -1574,7 +1576,7 @@ const WRITE_TOOLS: ToolDef[] = [
         });
         // An inbox id does not name the transaction, so the data can be rebuilt and described but not matched to anything the caller named.
         const sd = (created as unknown as { signing_data?: unknown }).signing_data as { transaction?: unknown } | undefined;
-        const signing = await signingFor(created as never, () => inspectSigningData(sd, { existing: true }));
+        const signing = await signingFor(created as never, () => inspectSigningData(sd, { existing: true, ...list }));
         return { ...(created as unknown as Record<string, unknown>), ...signing };
       }
       const missing = (['identity', 'signerUrl', 'publicKey'] as const).filter((k) => !optS(a, k));
@@ -1605,6 +1607,7 @@ const WRITE_TOOLS: ToolDef[] = [
         signerPublicKey: optS(a, 'publicKey')!,
         signerKeyPage: optS(a, 'signerUrl')!,
         vote: vote as 'approve' | 'reject' | 'abstain',
+        ...list,
       }));
       return { ...(created as unknown as Record<string, unknown>), ...signing };
     },

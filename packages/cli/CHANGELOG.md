@@ -4,7 +4,12 @@
 
 Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
 
+### Security
+- `certen pending sign --sign-with` signed the field `data_for_signature` of the gateway's answer, while the check read `hash_to_sign` when both were there. It now signs only the hash that was
+  recomputed here. Every earlier version is affected.
+
 ### Changed
+- `certen pending sign` and `certen keys sign` need `--release <file>` or `--accept-unlisted-verifiers` for a yes to a change of who controls a kernel account.
 - From the moment a signature or a write may have left, every failure of the run (a 5xx, a lost answer, a later read: `send --no-wait` whose next read fails) exits `1` with `retryable: false`,
   `error.guidance`, `error.sent` (the ids) and a `next` that asks for the status; before, it could exit `3`, which promises that nothing was submitted. `credits topup` and `gas --drip` too.
 - `certen kernel create`, `separate-control`, `own-authority` and `register`, and `certen setup` where it opens a kernel account, show what they will sign and who holds the accounts

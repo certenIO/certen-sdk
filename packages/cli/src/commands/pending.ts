@@ -1,5 +1,6 @@
 import { Command } from 'commander';
 import { CertenClient, CertenSigningDataError, resolveSignTarget, checkCosigning, inspectSigningData, type SignRequestParams } from '@certen.io/sdk';
+import { ACCEPT_UNLISTED_OPTION, RELEASE_OPTION, controlVoteOptions } from '../control-vote.js';
 import { getApiKey, getApiUrl } from '../config.js';
 import { printOutput, hint, human, isJsonMode } from '../output.js';
 import { resolveSignature, resolveSigner } from '../signer.js';
@@ -89,6 +90,8 @@ export function registerPendingCommands(program: Command): void {
     // `abstain`; `accept` is rejected. The help text was sending people to a value that fails.
     .option('--vote <vote>', 'Vote: approve | reject | abstain')
     .option('--sign-with <key>', 'Local key (the one for --public-key): rebuild the transaction, check it, show it, then sign and submit in one step. Transaction hashes only')
+    .option(...RELEASE_OPTION)
+    .option(...ACCEPT_UNLISTED_OPTION)
     .option('--yes', 'Say yes to the confirmation in advance (it is only asked at a terminal, with --sign-with). The check of what is signed is never skipped')
     .action(async (rawTarget: string, opts) => {
       // Inferred from the argument, not from a flag: an inbox id is a UUID and a transaction is a
@@ -174,9 +177,10 @@ export function registerPendingCommands(program: Command): void {
             signerPublicKey: opts.publicKey,
             signerKeyPage: opts.signerUrl,
             vote: (opts.vote ?? 'approve') as 'approve' | 'reject' | 'abstain',
+            ...controlVoteOptions(opts),
           });
         } else if (sd && (sd as { transaction?: unknown }).transaction) {
-          summary = await inspectSigningData(sd, { existing: true });
+          summary = await inspectSigningData(sd, { existing: true, ...controlVoteOptions(opts) });
         }
       } catch (err) {
         if (signer || !(err instanceof CertenSigningDataError)) throw err;
@@ -197,9 +201,9 @@ export function registerPendingCommands(program: Command): void {
       }
 
       if (signer) {
-        const r = result as unknown as { sign_request_id: string; signing_data: { data_for_signature: string } };
+        const r = result as unknown as { sign_request_id: string };
         const submitted = await client.sign.submitSignature(r.sign_request_id, {
-          signature: signer.sign(r.signing_data.data_for_signature),
+          signature: signer.sign(summary!.hashes.toSign),
           publicKey: signer.publicKey,
         });
         printOutput({ ...(result as unknown as Record<string, unknown>), ...(submitted as unknown as Record<string, unknown>), signing: summary } as Record<string, unknown>);
@@ -215,7 +219,7 @@ export function registerPendingCommands(program: Command): void {
         signing_data?: { hash_to_sign?: string; data_for_signature?: string };
       };
       const requestId = r.sign_request_id;
-      const hash = r.signing_data?.data_for_signature ?? r.signing_data?.hash_to_sign;
+      const hash = summary?.hashes.toSign ?? r.signing_data?.data_for_signature ?? r.signing_data?.hash_to_sign;
       if (requestId && hash) {
         hint('');
         hint('This opened a sign request — the vote is not cast until the signature is submitted:');

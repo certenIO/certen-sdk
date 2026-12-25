@@ -6,7 +6,12 @@ Requires `@certen.io/proof-verify` `^0.7.0`.
 
 Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_hashes`; with an older one the set-up stops by name.
 
+### Security
+- `execute.cosign` signed the field `data_for_signature` of the gateway's answer, while `checkCosigning` checked `hash_to_sign` when both were there: a gateway that lied could get a signature on
+  another transaction than the one shown. It now signs only the hash that was recomputed here, and two different hashes are refused. Every earlier version is affected.
+
 ### Changed
+- A yes to a change of who controls a kernel account is refused by `checkCosigning`, `inspectSigningData` and `execute.cosign` without `release` (the published list) or `acceptUnlistedVerifiers`.
 - `isRetryable` is the gateway's own word for each of its codes, no longer the HTTP status: `WRITE_NOT_SEEN` (504) and 22 other codes with a 5xx or 429 are not retryable, `ACCOUNT_BUSY` and
   three other 409s are. From the moment a signature or a write may have left (any 5xx to it but the 21 codes the gateway marks `nothing_done`, a 408, no answer, or a later read of the same call that failed) an error has
   `outcomeUnknown: true` and is never retryable, whatever its code; `sent` names what left, by id and transaction, and `guidance` says how to find out, `idempotencyKey` is the key to repeat it with. The client repeats a write by itself only where the gateway says that a second one does no harm,

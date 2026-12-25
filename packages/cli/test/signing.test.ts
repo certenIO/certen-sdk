@@ -9,7 +9,7 @@ import http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { reconstructSigning } from '@certen.io/proof-verify';
 import { honestIntent, honestGovernance, honestCosign } from '../../sdk/test/helpers/honest-gateway.js';
-import { broken, payment, PAYEE } from '../../sdk/test/helpers/kernel-pending.js';
+import { broken, control, cosignData, payment, CODE, PAYEE, VERIFIER } from '../../sdk/test/helpers/kernel-pending.js';
 
 /**
  * Sign what you see, through the CLI.
@@ -237,6 +237,32 @@ describe('pending sign --sign-with', () => {
       expect(errorOf(r)).toMatchObject({ code: 'SIGNING_DATA_MISMATCH', details: { field: 'transaction_hash' } });
       expect(sigPosts(g)).toHaveLength(0);
     } finally { await g.close(); }
+  }, 120000);
+
+  it('a yes to a change of control needs the list or the switch, and a second hash under the other name is never signed', async () => {
+    const { home, publicKey } = await homeWithKey();
+    const tx = await control(), pay = await payment();
+    const list = join(home, 'release.json');
+    writeFileSync(list, JSON.stringify({ kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: CODE, name: 'V1' }] } } }));
+    const vote = async (named: typeof tx, extra: string[], change: object = {}) => {
+      const g = await stub((e) => {
+        if (e.path !== '/v1/sign') return { body: { status: 'submitted' } };
+        const r = honestCosign(named, { publicKey, signer: 'acc://panel.acme/book/1', vote: 'accept' });
+        return { ...r, body: { ...r.body, signing_data: { ...r.body.signing_data, ...change } } };
+      });
+      try {
+        const r = await certen([...SIGN(publicKey).map((x) => (x === TXID ? named.txid : x)), '--vote', 'approve', ...extra], g.url, home);
+        return { code: r.code, signed: sigPosts(g).length, said: r.stderr, error: r.code === 0 ? undefined : errorOf(r) };
+      } finally { await g.close(); }
+    };
+    expect(await vote(tx, [])).toMatchObject({ code: 1, signed: 0, error: { code: 'SIGNING_DATA_MISMATCH' } });
+    expect((await vote(tx, ['--release', list])).signed).toBe(1);
+    const known = await vote(tx, ['--accept-unlisted-verifiers']);
+    expect(known).toMatchObject({ code: 0, signed: 1 });
+    expect(known.said).toContain(`WARNING: ${VERIFIER}`);
+    const page = 'acc://panel.acme/book/1';
+    const two = { hash_to_sign: cosignData(pay, 'approve', page, publicKey).data_for_signature, data_for_signature: cosignData(tx, 'approve', page, publicKey).data_for_signature };
+    expect(await vote(pay, [], two)).toMatchObject({ code: 1, signed: 0, error: { code: 'SIGNING_DATA_MISMATCH' } });
   }, 120000);
 
   it('a waiting payment of a kernel account is shown in words and signed, yes or no; one that cannot be read, or another one, is only turned down', async () => {

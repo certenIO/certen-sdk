@@ -153,6 +153,28 @@ function setRow(names: string[]): string {
   return row ? `this is row "${row.set}" of table 3.4: controls the account besides the ADI: ${row.controls}; freezes it: ${row.freezes}` : 'table 3.4 has no row for this set';
 }
 
+const CALL_WORDS: Record<string, { words: number; addresses: number[]; say: (w: (i: number) => string, n: (i: number) => bigint, target: string) => string }> = {
+  [sel('transfer(address,uint256)')]: { words: 2, addresses: [0], say: (w, n, t) => `transfers ${n(1)} base units of token ${t} to ${w(0)}` },
+  [sel('transferFrom(address,address,uint256)')]: { words: 3, addresses: [0, 1], say: (w, n, t) => `transfers ${n(2)} base units of token ${t} from ${w(0)} to ${w(1)}` },
+  [sel('approve(address,uint256)')]: { words: 2, addresses: [0], say: (w, n, t) => `lets ${w(0)} spend ${n(1) === (1n << 256n) - 1n ? 'any amount' : `up to ${n(1)} base units`} of token ${t}, at any later time` },
+};
+const KERNEL_CALL_WORDS: typeof CALL_WORDS = {
+  [sel('approveHash(bytes32,address,uint64)')]: { words: 3, addresses: [1], say: (w, n) => `approves the hash 0x${n(0).toString(16).padStart(64, '0')} for ${w(1)} until second ${n(2)}: whoever holds what it stands for can use it in the account's name` },
+  [sel('revokeHash(bytes32,address)')]: { words: 2, addresses: [1], say: (w, n) => `takes back the approval of the hash 0x${n(0).toString(16).padStart(64, '0')} for ${w(1)}` },
+};
+
+/** What a call does, for someone who did not ask for it: the common token calls in words, any other with all of its bytes. */
+export function describeKernelCall(call: Pick<KernelCall, 'target' | 'data'>, kernel: string): string {
+  const data = call.data.toLowerCase();
+  const known = (call.target.toLowerCase() === kernel.toLowerCase() ? KERNEL_CALL_WORDS : CALL_WORDS)[data.slice(0, 10)];
+  const word = (i: number): string => data.slice(10 + 64 * i, 74 + 64 * i);
+  // An address has 12 zero bytes before it; anything else is not the call it looks like.
+  if (known && data.length === 10 + 64 * known.words && known.addresses.every((i) => /^0{24}/.test(word(i)))) {
+    return known.say((i) => `0x${word(i).slice(24)}`, (i) => BigInt(`0x${word(i)}`), call.target);
+  }
+  return `what this call does is not known here; all of its bytes: ${data}`;
+}
+
 /** Each change of a control entry, in words. */
 export function describeKernelOps(ops: KernelOp[]): string[] {
   const said = ops.map((o) => o.kind === KERNEL_OP_ADD ? `add verifier ${o.addr} (code ${o.codeHash})` : o.kind === KERNEL_OP_REMOVE ? `remove verifier ${o.addr}`

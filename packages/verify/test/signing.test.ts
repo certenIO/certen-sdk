@@ -126,6 +126,13 @@ describe('what used to be signed, and is refused now (fail-before: a hash for an
     throw new Error('was accepted');
   };
 
+  it('a second hash under the other name, whichever of the two is right', () => {
+    const sd = gatewaySigningData(v), wrong = gatewaySigningData(other).hash_to_sign;
+    expect(() => verifySigningData({ ...sd, data_for_signature: sd.hash_to_sign })).not.toThrow();
+    expect(fieldOf(() => verifySigningData({ ...sd, data_for_signature: wrong }))).toBe('data_for_signature');
+    expect(fieldOf(() => verifySigningData({ ...sd, hash_to_sign: wrong, data_for_signature: sd.hash_to_sign }))).not.toBeUndefined();
+  });
+
   it('a hash_to_sign that is the hash of a different transaction', () => {
     const sd = { ...gatewaySigningData(v), hash_to_sign: gatewaySigningData(other).hash_to_sign };
     expect(fieldOf(() => verifySigningData(sd))).toBe('hash_to_sign');

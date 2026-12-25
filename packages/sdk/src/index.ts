@@ -17,7 +17,7 @@ export {
   CertenSigningDataError, checkIntentSigning, checkCosigning, checkGovernanceSigning, inspectSigningData, kernelChainsFromIntent, kernelOrderFromIntent, legsFromIntent, toBaseUnits,
   SIGNING_DATA_MISMATCH, SIGNING_DATA_ABSENT, SIGNING_VERIFIER_UNAVAILABLE, SIGNING_EXPECTATION_UNAVAILABLE,
 } from './signing-check.js';
-export type { SigningSummary, ExpectedLeg, ExpectedOperation, Expectation } from './signing-check.js';
+export type { SigningSummary, ExpectedLeg, ExpectedOperation, Expectation, ControlVoteOptions } from './signing-check.js';
 export type { BeforeSign } from './resources/execute.js';
 // Kernel intents: review, then sign and submit through the governance write_data route (Node: the signing check needs proof-verify). See kernel/write.ts.
 export { writeKernelIntent, checkKernelSigningData } from './kernel/write.js';
