@@ -10,6 +10,7 @@
   "own_authority",
   "warm_up_write",
   "chains_not_provable",
+  "length_not_provable",
   "shared_key_book",
   "shared_key",
   "too_many_keys",

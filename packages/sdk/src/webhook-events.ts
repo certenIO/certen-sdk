@@ -71,7 +71,7 @@ export interface WebhookIntentHeader {
  * a rule this SDK does not list yet: the `message` says what to do either way.
  */
 export const KERNEL_ACCOUNT_RULES = [
-  'sponsor_key', 'not_a_data_account', 'own_authority', 'warm_up_write', 'chains_not_provable', 'shared_key_book', 'shared_key', 'too_many_keys',
+  'sponsor_key', 'not_a_data_account', 'own_authority', 'warm_up_write', 'chains_not_provable', 'length_not_provable', 'shared_key_book', 'shared_key', 'too_many_keys',
   'spare_control_key', 'partition_differs', 'partition_not_served', 'code_not_confirmed', 'verifier_missing', 'light_client_old', 'release_entry_missing', 'unreadable',
 ] as const;
 

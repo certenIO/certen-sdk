@@ -22,7 +22,7 @@ const PROBLEM_FIELDS: Record<keyof WebhookKernelAccount['problems'][number], 'st
 
 describe('kernel_account.at_risk and kernel_account.well', () => {
   it('are the bytes the gateway has', () => {
-    expect(createHash('sha256').update(TEXT).digest('hex')).toBe('ba1065d4eea47f4436e1c64d7477e3a56447ed7581f02e29c2c23884449f0bde');
+    expect(createHash('sha256').update(TEXT).digest('hex')).toBe('8b52333ee609c07341e9fb1f5550d9b1b46b6e3e6784c24a9dc4aedb9a1ce85e');
   });
 
   it('are known events with a payload type', () => {

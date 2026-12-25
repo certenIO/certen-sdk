@@ -24,7 +24,7 @@ import { CertenError } from '../errors.js';
 import { asOneWrite, type Left } from '../send-state.js';
 import { bytesToHex, utf8 } from '../bytes.js';
 import { KERNEL_WARM_UP_ITEM, kernelFail, kernelUrlProblem } from './wire.js';
-import { KERNEL_AUTHORITY_REFUSED, checkKernelAuthorityOperations, kernelNetworkHostProblem, kernelOwnAuthorityProblem } from './lightclient.js';
+import { KERNEL_AUTHORITY_REFUSED, checkKernelAuthorityOperations, kernelNetworkHostProblem, kernelOwnAuthorityProblem, kernelStateLengthProblem } from './lightclient.js';
 import {
   KERNEL_CONTROL_BOOK_DIFFERS, KERNEL_CONTROL_BOOK_SHARED, KERNEL_CONTROL_SIGNERS_MISSING, KERNEL_SETUP_WAITING, KERNEL_SPONSOR_KEYS_UNKNOWN,
   kernelControlProblem, keyHashOf, planKernelControl, plannedSigners, type ControlPage, type KernelControlPlan, type KernelSigner, type Signers,
@@ -91,12 +91,16 @@ export function planKernelAccounts(p: KernelAccountPlanParams): KernelAccountPla
   const host = kernelNetworkHostProblem(identity);
   if (host) planFail(host);
   const warm = p.warmUp !== false;
-  const make = (role: 'principal' | 'control', url: string, own: string): KernelAccountPlanned => ({
-    role, url,
-    operation: { type: 'create_data_account', account_url: url, ...(own === book ? {} : { authority_url: own }) },
-    expected: { type: 'create_data_account', account_url: url, authorities: [own] },
-    ...(warm ? { warmUp: { type: 'write_data' as const, account_url: url, entries: [bytesToHex(utf8(KERNEL_WARM_UP_ITEM))] as [string] } } : {}),
-  });
+  const make = (role: 'principal' | 'control', url: string, own: string): KernelAccountPlanned => {
+    const length = kernelStateLengthProblem(url, [{ url: own }]);
+    if (length) planFail(length);
+    return {
+      role, url,
+      operation: { type: 'create_data_account', account_url: url, ...(own === book ? {} : { authority_url: own }) },
+      expected: { type: 'create_data_account', account_url: url, authorities: [own] },
+      ...(warm ? { warmUp: { type: 'write_data' as const, account_url: url, entries: [bytesToHex(utf8(KERNEL_WARM_UP_ITEM))] as [string] } } : {}),
+    };
+  };
   const principal = accountUrl(identity, book, p.principal ?? 'kernel', 'principal');
   const accounts = [make('principal', principal, book)];
   if (p.control === undefined || p.control === null) return { identity, book, page, accounts };
@@ -431,6 +435,8 @@ const giveOwn = (account: string) => `Give it its own, held by the same books as
 function refuseInherited(url: string, has: OwnBooks | null, remedy: string): void {
   const p = has && kernelOwnAuthorityProblem(has);
   if (p) kernelFail(KERNEL_AUTHORITY_REFUSED, `${url} already exists and ${p.replace(/^the account /, 'it ')}. ${remedy}`, { account: url, rule: 'K-1' });
+  const length = has && kernelStateLengthProblem(url, has);
+  if (length) planFail(length);
 }
 
 async function paymentAccountOnly(r: Run, acc: KernelAccountPlanned, plan: KernelAccountPlan, a: KernelSetupParams): Promise<KernelAccountSetupResult> {
@@ -626,6 +632,8 @@ async function separation(client: CertenClient, a: KernelSetupParams & { control
   // signature; the same check runs again at the end, against what Accumulate then shows.
   const staying = own.filter((b) => b.url !== c.book && !payers.books.has(b.url));
   if (staying.length > 0) {
+    const length = kernelStateLengthProblem(url, [...staying, { url: c.book }]);
+    if (length) planFail(length);
     const kept = await node.signers(every(staying));
     const planned = plannedSigners(c);
     const after = { books: new Set([...kept.books, ...planned.books]), pages: [...kept.pages, ...planned.pages] };
