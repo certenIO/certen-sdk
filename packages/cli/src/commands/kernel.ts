@@ -12,7 +12,7 @@ import { resolveSigner } from '../signer.js';
 import { commandPrompter } from '../prompt.js';
 import { parseRpc } from '../flag-parsers.js';
 import { signingDeclined } from '../card.js';
-import { askBeforeKernelSign, confirmed } from '../kernel-plan.js';
+import { askBeforeKernelSign, askBeforeVoids, confirmed } from '../kernel-plan.js';
 import { controlParams, withControlOptions, type ControlFlags } from '../control-keys.js';
 
 /**
@@ -273,6 +273,7 @@ export function registerKernelCommands(program: Command): void {
           if (!(await confirmed(opts.yes === true, { text: lines.join('\n'), changes: text, findings }, 'Sign this?', prompter))) throw signingDeclined();
           return true;
         },
+        beforeVoids: askBeforeVoids(opts.yes === true, prompter),
       });
       if (!isJsonMode()) human('  Signed and sent. If its key book needs more signatures, it waits for them: certen pending list.');
       printOutput({ account: intent.account, changes: describeKernelControl(intent, review.release), ...done } as unknown as Record<string, unknown>);

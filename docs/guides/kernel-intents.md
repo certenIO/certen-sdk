@@ -185,6 +185,9 @@ A CONTROL intent (who controls the account) is signed and sent by
 certen kernel send intent.json --release release.json --key-page acc://harbor.acme/control-book/1 --sign-with control-1
 ```
 
+Before the key signs, it shows what the change voids: every payment of the account that has not run, and on an EVM chain every digest that the account approved before (EIP-1271).
+CERTEN lists the payments it knows of. When there are any, the command asks once more.
+
 It demands the release list, reads from Accumulate which key books hold the account, reviews by its own clock, shows the changes in plain words and asks; a script
 needs `--yes`. `writeKernelIntent(client, { ..., beforeSign })` is the same in the SDK. The MCP tool `certen_kernel_control_open` answers first with that text and opens
 the change only for the hash of the text (`acceptedText`), after a person's yes; it holds no key. A key book that needs more signatures waits for them:

@@ -12,6 +12,7 @@ Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
   They need a gateway that sends `message` with the challenge (`SIGNUP_GATEWAY_TOO_OLD` otherwise).
 
 ### Changed
+- `certen kernel send` shows what a change of control voids before it signs, and asks again when CERTEN lists payments that have not run.
 - `--wait` and `certen watch` end when the gateway has closed a payment from a kernel account at `executed`, and say whether its evidence is there yet (`evidence_note`); before, they ran to their
   limit. `tx create`, `tx status` and `call` with `--wait` exit `4` when only a part of such a payment ran.
 - The receipt of a payment from a kernel account is built from its evidence, checked here leg by leg: `receipt.proof.legs` has the verdict, the outcome, the target transaction and the

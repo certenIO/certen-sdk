@@ -9,6 +9,7 @@ import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildKernelIntent, kernelIntentToJson } from '@certen.io/sdk';
 import { AT, World, hashOf } from '../../sdk/test/helpers/kernel-world.js';
+import { askBeforeVoids } from '../src/kernel-plan.js';
 import { certen, envelope, newHome, readKeyFile } from './helpers/run-cli.js';
 
 const SEPOLIA = 11155111;
@@ -277,6 +278,21 @@ describe('certen kernel create and separate-control', () => {
       expect(done.code, done.stdout + done.stderr).toBe(0);
       expect(envelope(done).data).toMatchObject({ account: `${ADI}/control`, signedBy: 'principal', changes: expect.arrayContaining([`  add verifier ${VERIFIER} (A) (code ${VERIFIER_CODE})`]) });
       expect([g.signatures, g.log]).toEqual([1, ['writeData control']]);
+    }, 60_000);
+    it('shows what the change voids before it signs, and asks again only when a payment is lost', async () => {
+      const { world: g, run, home } = await start();
+      g.oneBook();
+      g.voids = { as_of: 'x', chain_id: 84532, kernel: K1, payments: [{ tx_hash: '0a'.repeat(32) }], approvals: { voided: 'all', listed: false }, message: 'm' };
+      await file(home);
+      const done = await run([...send, ...list]);
+      expect(done.code, done.stdout + done.stderr).toBe(0);
+      expect(done.stderr).toMatch(new RegExp(`is void, and so is every digest the account approved before[^]*CERTEN knows of 1 that has not run[^]*${'0a'.repeat(32)}`));
+      expect(envelope(done).data).toMatchObject({ voidedPayments: ['0a'.repeat(32)] });
+      for (const [payments, yes, says, want, asked] of [[['0a'], false, false, false, 1], [['0a'], false, true, true, 1], [['0a'], true, false, true, 0], [[], false, false, true, 0], [null, false, false, true, 0]] as const) {
+        let n = 0;
+        const prompter = { interactive: true, confirm: async () => { n += 1; return says; } } as unknown as Parameters<typeof askBeforeVoids>[1];
+        expect([await askBeforeVoids(yes, prompter)({ lines: ['x'], payments: payments && [...payments] }), n]).toEqual([want, asked]);
+      }
     }, 60_000);
     it('demands the release list, and refuses what is not on it, a payment, a window that is over and an account without books of its own', async () => {
       const { world: g, run, home } = await start();

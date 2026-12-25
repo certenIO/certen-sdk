@@ -55,6 +55,14 @@ export function confirmed(yes: boolean, details: Record<string, unknown>, questi
   return prompter.confirm(question, false);
 }
 
+/** Show what a change of control voids. The first yes was to the change itself; a payment that it takes away is news, so that is asked for again. */
+export function askBeforeVoids(yes: boolean, prompter: Prompter) {
+  return async ({ lines, payments }: { lines: string[]; payments: string[] | null }): Promise<boolean> => {
+    hint(['', ...lines, ''].map((l) => `  ${l}`).join('\n'));
+    return !payments?.length || confirmed(yes, { voids: lines }, 'Sign it all the same?', prompter);
+  };
+}
+
 export function askBeforeKernelSign(yes: boolean, prompter: Prompter = commandPrompter()): BeforeKernelSign {
   return async (plan) => {
     hint(['', ...planLines(plan), ''].map((l) => `  ${l}`).join('\n'));
