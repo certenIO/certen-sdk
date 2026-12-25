@@ -13,7 +13,7 @@ import { parseExpiresIn, EXPIRES_IN_HELP } from '../header-flags.js';
 import { resolveContext, requireIdentity, requireChain, echoFromContext, sourceLabel } from '../context.js';
 import { resolveCommandIdentity, assertContextKeyExists } from '../command-context.js';
 import { parseGasReserve, parseRpc, parseNodeRpc } from '../flag-parsers.js';
-import { finishReadiness, renderReadiness, signingKeyCheck } from '../readiness-render.js';
+import { finishReadiness, refuseUnlessReady, signingKeyCheck } from '../readiness-render.js';
 import { commandPrompter } from '../prompt.js';
 import { assertCanConfirm, confirmSigning, contextValues, feeLine, signingDeclined } from '../card.js';
 import { renderReceipt } from '../receipt-render.js';
@@ -42,8 +42,6 @@ import {
  * passphrase. It is a convenience and nothing more: it is labelled an estimate with the gates it did and did not look at, and an estimate that
  * cannot be had (no route on an older gateway, a timeout, a refusal) prints "unavailable" and the send goes on exactly as it would have.
  */
-
-const GAS_CODES = new Set(['ABSTRACT_ACCOUNT_UNFUNDED', 'ABSTRACT_ACCOUNT_UNDERFUNDED', 'KERNEL_ACCOUNT_UNDERFUNDED']);
 
 export function registerSendCommands(program: Command): void {
   program
@@ -130,24 +128,7 @@ export function registerSendCommands(program: Command): void {
       // A failing check refuses. An unknown one is SHOWN and does not: a balance the gateway has not reported yet is not evidence of
       // zero, and a guard that blocked on a lagging view would refuse legitimate work (the funding guard has always worked this way).
       // --force has only ever meant "send although the account is short of gas", so it excuses the gas checks and nothing else.
-      const failing = readiness.checks.filter((c) => c.status === 'fail');
-      const blockers = failing.filter((c) => !(opts.force && GAS_CODES.has(c.code ?? '')));
-      if (blockers.length > 0) {
-        renderReadiness(readiness, chain);
-        const first = blockers[0]!;
-        const down = first.code === 'GATEWAY_UNREACHABLE';
-        throw new CliError(
-          `Not sending: ${first.name} is failing on ${chain}. ${first.detail} Nothing was signed or charged.`,
-          down ? 'NETWORK_ERROR' : 'NOT_READY',
-          down ? EXIT.UNREACHABLE : EXIT.FAILED,
-          down,
-          { readiness: { ...readiness, first_blocker: first } },
-          // The failing check's own fix, so the line a person is told to run is the line `status` would have shown beside it.
-          down ? undefined : first.fix?.command,
-        );
-      }
-      for (const c of failing) hint(`  --force: sending although ${c.name} is failing. ${c.detail}`);
-      for (const c of readiness.checks.filter((x) => x.status === 'unknown')) hint(`  not confirmed: ${c.name}: ${c.detail}`);
+      refuseUnlessReady(readiness, chain, { force: opts.force, doing: 'sending' });
 
       const adiUrl = readiness.context.adi_url;
       const execution = readiness.context.kernel_account !== undefined ? 'kernel' as const : undefined;

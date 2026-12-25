@@ -19,6 +19,10 @@ Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
   (signs now) and `--control-key <key>` (a further one), with `--control-threshold` and `--control-book`. Without them they stop with
   `KERNEL_CONTROL_KEYS_MISSING` before anything is signed. `certen setup` does not take a key named there for the one that pays.
 ### Added
+- `certen kernel send <control.json> --release <file> --key-page <url> --sign-with <key>` signs and sends a change of who controls a kernel account: reviewed against the
+  release list, shown in plain words, signed after a yes (`--yes` in a script and with `--json`).
+- `certen call` takes a kernel account: with `--execution kernel`, and by itself where that is the only account that can call. It makes the checks of `certen send` first
+  (`NOT_READY`). A call from an abstract account is what it was.
 - `certen proof verify`, `share` and `open` take a payment from a kernel account: by intent id, transaction hash or share link. `--rpc` may be repeated, one for
   each chain; `--trusted-block` and `--midnight-release` name what you trust. `verify` shows the finality level that it proved itself for each EVM leg. `open --out` writes its files into a new folder.
 - `certen proof verify <file>` and `@<file>` take the evidence file of a payment from a kernel account, as the web app, a share link or the gateway gives it: offline, without

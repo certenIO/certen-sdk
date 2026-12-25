@@ -178,6 +178,17 @@ For a leg on Midnight name your indexer and node: `--midnight-indexer 6436001=ht
 
 Neither signs nor sends. Both exit 1 when any finding refuses; `build` then prints no intent.
 
+A CONTROL intent (who controls the account) is signed and sent by
+
+```bash
+certen kernel send intent.json --release release.json --key-page acc://harbor.acme/control-book/1 --sign-with control-1
+```
+
+It demands the release list, reads from Accumulate which key books hold the account, reviews by its own clock, shows the changes in plain words and asks; a script
+needs `--yes`. `writeKernelIntent(client, { ..., beforeSign })` is the same in the SDK. The MCP tool `certen_kernel_control_open` answers first with that text and opens
+the change only for the hash of the text (`acceptedText`), after a person's yes; it holds no key. A key book that needs more signatures waits for them:
+`certen pending sign`. Payments go by `certen send` and `certen call`.
+
 ## Kernel accounts for an identity
 
 ```bash

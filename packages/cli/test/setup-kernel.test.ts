@@ -56,6 +56,33 @@ describe('a gateway that takes only kernel accounts', () => {
     expect(asked).toMatchObject({ execution: 'kernel', intent: { legs: [{ chain: 'base-sepolia', toAddress: TO, amount: '0.0001', fromAddress: FAKE.kernel }] } });
   }, 120_000);
 
+  it('call goes through the kernel account by itself, with the checks of send, and says which account it is', async () => {
+    const g = await gateway();
+    const home = await home2();
+    expect((await certen([...NEW, ...node(), ...CONTROL], { home, apiUrl: g.url })).code).toBe(0);
+    const call = (...more: string[]) => certen(['--json', 'call', '--to', TO, '--fn', 'pay(uint256)', '--arg', '7', '--yes', '--no-wait', ...node(), ...more], { home, apiUrl: g.url });
+
+    const dry = envelope(await call('--dry-run')).data!;
+    expect([dry.from_address, dry.execution, g.count('POST /v1/transaction')]).toEqual([FAKE.kernel, 'kernel', 0]);
+    // It forwards more than the account holds: refused before anything is opened. `--from` another account: refused too.
+    const poor = envelope(await call('--value', '1000')).error!;
+    expect([poor.code, poor.details.readiness.first_blocker.code, poor.message.startsWith('Not calling')]).toEqual(['NOT_READY', 'KERNEL_ACCOUNT_UNDERFUNDED', true]);
+    expect(envelope(await call('--execution', 'kernel', '--from', TO)).error!.code).toBe('INVALID_ADDRESS');
+    expect(g.count('POST /v1/transaction')).toBe(0);
+
+    const sent = await call();
+    expect(sent.code, sent.stdout + sent.stderr).toBe(0);
+    expect(sent.stderr).toContain(`${FAKE.kernel} (kernel account on base-sepolia)`);
+    const asked = g.calls.find((c) => c.path === '/v1/transaction')!.body as any;
+    expect(asked).toMatchObject({ execution: 'kernel', intent: { legs: [{ chain: 'base-sepolia', fromAddress: FAKE.kernel, contractCall: { target: TO, functionSignature: 'pay(uint256)', args: ['7'], value: '0' } }] } });
+    expect(g.count('POST /v1/transaction/intent-1/signature')).toBe(1);
+
+    // An account nobody pays for makes no call.
+    g.state.payers.length = 0;
+    const unpaid = envelope(await call()).error!;
+    expect([unpaid.code, unpaid.details.readiness.first_blocker.code]).toEqual(['NOT_READY', 'KERNEL_NOT_REGISTERED']);
+  }, 120_000);
+
   it('without control keys it stops there by name, with everything before it saved; the same command with them goes on', async () => {
     const g = await gateway();
     const home = await home2();

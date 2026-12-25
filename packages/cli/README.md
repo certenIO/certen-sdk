@@ -259,6 +259,8 @@ The ADI URL, the abstract account (`msg.sender` on chain) and the numeric chain 
 from the identity. You do not supply them, and you should not need to know that omitting them
 produces a bodyless 502.
 
+A call leaves from the identity's kernel account with `--execution kernel`, and by itself where that is the only account that can call. The checks of `certen send` come first.
+
 `--dry-run` prints the intent that would be sent without sending it — also the starting point if
 you need a multi-leg intent, which you then pass to `tx create --intent @file.json`.
 

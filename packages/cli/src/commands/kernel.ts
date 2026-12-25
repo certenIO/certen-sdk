@@ -1,10 +1,10 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { Command } from 'commander';
 import {
-  CertenClient, CertenError, chainInfo, openKernelAccounts, giveKernelOwnAuthority, separateKernelControl, buildKernelIntent, kernelEvmReaderFromRpc, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
+  CertenClient, CertenError, DEFAULT_ACCUMULATE_RPC, chainInfo, describeKernelControl, readKernelAccountAuthorities, writeKernelIntent, openKernelAccounts, giveKernelOwnAuthority, separateKernelControl, buildKernelIntent, kernelEvmReaderFromRpc, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
   type BuildKernelIntentParams, type KernelReleaseList, type KernelReviewContext, type KernelReviewFinding,
 } from '@certen.io/sdk';
-import { printOutput, human, isJsonMode } from '../output.js';
+import { printOutput, hint, human, isJsonMode } from '../output.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
 import { getApiKey, getApiUrl } from '../config.js';
 import { assertChain } from '../chains.js';
@@ -21,6 +21,8 @@ import { controlParams, withControlOptions, type ControlFlags } from '../control
  *   kernel build --spec <file> --rpc <chainId>=<url> ...   build the WriteData from calls or verifier ops, review it, print both
  *   kernel review <intent.json>                            review an intent (as `build` wrote it, or {account, items, header})
  *
+ *   kernel send <control.json> --release --key-page --sign-with    sign and send a change of who controls a kernel account, after showing it in words
+ *
  *   kernel accounts                                        the kernel accounts this organization pays for
  *   kernel create <identity> --chain --sign-with --control-sign-with --control-key
  *                                                          control key book, data accounts, first entries, contract and payer, in one command
@@ -28,7 +30,7 @@ import { controlParams, withControlOptions, type ControlFlags } from '../control
  *   kernel own-authority <identity> --account --sign-with  give an account that obeys its identity a list of its own, held by the same key books as today
  *   kernel register --chain --kernel --key-page --sign-with    start paying for one: signs the gateway's text after checking it word for word
  *
- * `build` and `review` neither sign nor send. `build` reads each kernel's code and `epoch()` from the node named for its chain (the only network it touches);
+ * `build` and `review` neither sign nor send; a payment is signed by `certen send` and `certen call`. `build` reads each kernel's code and `epoch()` from the node named for its chain (the only network it touches);
  * `review` reads nothing. Both exit 1 when any finding refuses, and `build` then writes no intent. No release list is published yet:
  * pass one with --release (kernel-spec release/LAUNCH_SETS.md shape), or a control intent is refused and a payment warned.
  */
@@ -234,6 +236,46 @@ export function registerKernelCommands(program: Command): void {
       if (opts.out) writeFileSync(opts.out, JSON.stringify(json, null, 2) + '\n');
       if (!isJsonMode()) human('');
       printOutput({ findings, intent: json }, { forceJson: true });
+    });
+
+  signs(kernel
+    .command('send')
+    .description('Sign and send a change of who controls a kernel account (a CONTROL intent of `kernel build`): reviewed against the release list, shown in plain words, and signed after a yes')
+    .argument('<intent>', 'Intent JSON file, as `kernel build` writes it')
+    .requiredOption('--release <file>', 'The release list you trust: a change to a verifier that is not on it is refused')
+    .requiredOption('--key-page <url>', 'The page your key is on, of a key book that holds the control account, e.g. acc://org.acme/control-book/1')
+    .requiredOption('--sign-with <key>', 'Local key on that page')
+    .option('--context <file>', 'Review context JSON (currentVerifiers, pendingControlIntents, authorities, kernelHasCode)'))
+    .action(async (file: string, opts: { release: string; keyPage: string; signWith: string; context?: string } & SignFlags) => {
+      const raw = readJson(file, 'intent') as Record<string, unknown>;
+      const review = reviewContext(opts);
+      // The window is judged by the clock of this computer, whatever the file says: a signature given after its end is lost.
+      delete review.now;
+      const intent = kernelIntentFromJson(raw.intent && typeof raw.intent === 'object' ? raw.intent : raw);
+      if (intent.kind !== 'control') throw new UsageError('This is a payment. `certen send` and `certen call` sign those; `kernel send` signs a change of who controls a kernel account.', 'INVALID_ARGUMENT');
+      const { authorities } = await readKernelAccountAuthorities(intent.account, { rpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC });
+      review.accountAuthorities = authorities;
+      const before = reviewKernelIntent(intent, review);
+      if (kernelReviewRefuses(before)) { renderFindings(before); refuse(before); }
+
+      const signer = await resolveSigner(opts.signWith);
+      const prompter = commandPrompter();
+      const done = await writeKernelIntent(await getClient(), {
+        // `kernelIntentFromJson` took an account URL and nothing else; its identity is the part before the first name.
+        intent, identity: /^acc:\/\/[^/]+/i.exec(intent.account)![0], page: opts.keyPage, signer, review,
+        beforeSign: async ({ text, findings }) => {
+          const lines = [
+            `This will be signed: a change of who controls a kernel account, written to ${intent.account}`, ...text.map((l) => `  ${l}`),
+            `It is held by ${authorities.filter((x) => !x.disabled).map((x) => x.url).join(', ')}, and runs only when each has signed.`,
+            `With this key: ${signer.publicKey} on ${opts.keyPage}`, ...findings.map((f) => `${f.rule}: ${f.message}`),
+          ];
+          hint(['', ...lines, ''].map((l) => `  ${l}`).join('\n'));
+          if (!(await confirmed(opts.yes === true, { text: lines.join('\n'), changes: text, findings }, 'Sign this?', prompter))) throw signingDeclined();
+          return true;
+        },
+      });
+      if (!isJsonMode()) human('  Signed and sent. If its key book needs more signatures, it waits for them: certen pending list.');
+      printOutput({ account: intent.account, changes: describeKernelControl(intent, review.release), ...done } as unknown as Record<string, unknown>);
     });
 
   kernel

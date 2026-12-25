@@ -1,19 +1,21 @@
 import { Command, Option } from 'commander';
-import { CertenClient, estimateFee, type TransactionResponse } from '@certen.io/sdk';
-import { getApiKey, getApiUrl } from '../config.js';
+import { CertenClient, chainInfo, estimateFee, formatUnits, type TransactionResponse } from '@certen.io/sdk';
+import { getApiKey, getApiUrl, getPortalUrl } from '../config.js';
 import { printOutput, hint, human, isJsonMode } from '../output.js';
 import { confirmBeforeSigning, contextValues } from '../card.js';
 import { commandPrompter } from '../prompt.js';
 import { followIntent } from '../receipt-flow.js';
-import { parseExpectEvent } from '../flag-parsers.js';
+import { parseExpectEvent, parseRpc } from '../flag-parsers.js';
 import { renderReceipt } from '../receipt-render.js';
 import { printTransaction } from '../destination.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
 import { chainArg, uuidArg } from '../next-step.js';
 import { resolveSigner } from '../signer.js';
-import { assertChain, chainIdFor } from '../chains.js';
+import { assertChain, chainIdFor, enabledChains, normalizeChain } from '../chains.js';
 import { parseSignature, checkArgs } from '../solidity-args.js';
 import { resolveWait, parseWaitBudget, waitForTransaction, TX_WAIT } from '../wait.js';
+import { getKeyInfo, keyExists } from '../keystore.js';
+import { finishReadiness, refuseUnlessReady } from '../readiness-render.js';
 import { assertFundedForValue } from '../funding-guard.js';
 import { resolveContext, requireIdentity, requireChain, echoFromContext, sourceLabel } from '../context.js';
 import { resolveCommandIdentity, abstractAccountFor, assertContextKeyExists } from '../command-context.js';
@@ -59,6 +61,8 @@ export function registerCallCommands(program: Command): void {
     .option('--signer-key-page <url>', 'Which key page signs, e.g. acc://org.acme/book/2')
     .addOption(new Option('--proof-class <class>', 'When the proof runs')
       .choices(['on_demand', 'on_cadence']))
+    .addOption(new Option('--execution <how>', 'kernel: call from the identity\'s kernel account (default: where it is the only one that can)').choices(['kernel']))
+    .option('--accumulate-rpc <url>', 'For a call from a kernel account: the Accumulate API to read the key page from (default: the public Kermit node, never the one the gateway names)')
     .option('--from <address>', 'Override the abstract account (derived from the identity by default)')
     .option('--adi-url <url>', 'Override the ADI URL (derived from the identity by default)')
     .option('--chain-id <n>', 'Numeric EVM chain id (derived from the registry by default)', parseInt)
@@ -79,7 +83,7 @@ export function registerCallCommands(program: Command): void {
       signWith?: string; signerKeyPage?: string; proofClass?: 'on_demand' | 'on_cadence';
       from?: string; adiUrl?: string; chainId?: number; idempotencyKey?: string;
       dryRun?: boolean; timeout?: string; pollInterval?: string; force?: boolean; yes?: boolean; expect?: string;
-      authority?: string[]; expiresIn?: string;
+      authority?: string[]; expiresIn?: string; execution?: 'kernel'; accumulateRpc?: string;
     }) => {
       // Everything checkable without the network is checked first, so a typo costs a message
       // rather than a round trip — and, with --sign-with, rather than a passphrase prompt too.
@@ -101,6 +105,7 @@ export function registerCallCommands(program: Command): void {
       const budget = parseWaitBudget(opts.timeout, opts.pollInterval, TX_WAIT);
       // Checked now, before any request: a malformed event would otherwise be reported as an event missing from the receipt.
       const expectEvent = parseExpectEvent(opts.expect);
+      const accumulateRpc = parseRpc(opts.accumulateRpc);
       if (expectEvent !== undefined && !wait) {
         throw new UsageError(
           '--expect is checked when the call completes, so it needs the wait: add --wait (it is on by default at a terminal, and off with --json or --no-wait). '
@@ -153,7 +158,27 @@ export function registerCallCommands(program: Command): void {
       // Derived, not demanded: naming the chain already said which numeric id it has, and making
       // the caller repeat it in another form is a step that can only be got wrong.
       const chainId = opts.chainId ?? chainIdFor(chain);
-      const fromAddress = opts.from ?? abstractAccountFor(identity, chain);
+      // A kernel account is looked at only where the identity has one, where it is asked for, or where there is nothing else to call from; the checks are
+      // then those of `send`, made before the passphrase. Every other call goes the way it always went, with the same requests.
+      const abstractAccount = abstractAccountFor(identity, chain);
+      const mayBeKernel = opts.execution === 'kernel'
+        || (identity.kernels ?? []).some((k) => normalizeChain(k.chain) === chain && (!opts.from || k.address?.toLowerCase() === opts.from.toLowerCase()))
+        || (!opts.from && !abstractAccount);
+      const ready = mayBeKernel ? finishReadiness(await client.readiness({
+        identityId: who.id!, chain, accumulateRpc, configuredChains: enabledChains(), execution: opts.execution ?? (opts.from ? 'kernel' : 'auto'),
+        ...(ctx.key && keyExists(ctx.key.value) ? { keyHash: getKeyInfo(ctx.key.value).publicKeyHash } : {}),
+        ...(/^0+$/.test(opts.value) ? {} : { amount: formatUnits(BigInt(opts.value), chainInfo(chain)!.nativeDecimals) }),
+      }), { localChecks: [], env: { chain, identityId: who.id!, portalUrl: getPortalUrl(), keyName: ctx.key?.value } }) : undefined;
+      const execution = ready && ready.context.kernel_account !== undefined ? 'kernel' as const : undefined;
+      if (ready && execution) {
+        refuseUnlessReady(ready, chain, { force: opts.force, doing: 'calling' });
+        const has = ready.context.kernel_account;
+        if (opts.from && has?.toLowerCase() !== opts.from.toLowerCase()) {
+          throw new UsageError(`--from ${opts.from} is not the kernel account that ${identity.adi_url} calls from on ${chain}: that is ${has}. Leave --from out.`, 'INVALID_ADDRESS');
+        }
+      }
+      const fromAddress = execution ? ready!.context.kernel_account ?? undefined : opts.from ?? abstractAccount;
+      const account = execution ? 'kernel account' : 'abstract account';
 
       if (!fromAddress) {
         // Naming the fix precisely: the identity exists, it simply has no account on this chain.
@@ -185,6 +210,7 @@ export function registerCallCommands(program: Command): void {
           chain,
           chain_id: chainId ?? null,
           from_address: fromAddress,
+          ...(execution ? { execution } : {}),
           contract_call: contractCall,
           proof_class: opts.proofClass ?? null,
           additional_authorities: additionalAuthorities ?? null,
@@ -222,7 +248,7 @@ export function registerCallCommands(program: Command): void {
       // The identity fetched above already carries per-chain balances, so this reuses them instead
       // of reading the same numbers again from /v1/portfolio.
       // `--value` is wei, so it goes under `value` (base units), not `amount` (whole units): the guard compares it with the balance.
-      await assertFundedForValue(
+      if (!execution) await assertFundedForValue(
         client, who.id!, chain, { value: opts.value }, Boolean(opts.force),
         identity.balances,
       );
@@ -235,6 +261,7 @@ export function registerCallCommands(program: Command): void {
       const fee = !opts.yes && !isJsonMode() && prompter.interactive ? await estimateFee(client, chain) : undefined;
 
       const opened = await client.execute.contractCall({
+        ...(execution ? { execution } : {}),
         identityId: who.id!,
         adiUrl,
         fromAddress,
@@ -259,7 +286,7 @@ export function registerCallCommands(program: Command): void {
             ['contract', opts.to],
             ['args', args.length > 0 ? args.map(String).join(', ') : '(none)'],
             ['value', `${opts.value} wei`],
-            ['from', `${adiUrl}  ->  ${fromAddress} (abstract account on ${chain})`],
+            ['from', `${adiUrl}  ->  ${fromAddress} (${account} on ${chain})`],
           ],
           chain, fee, summary, keyName: keyFrom.value,
           fromContext: contextValues([

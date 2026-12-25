@@ -7,6 +7,7 @@ import http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { buildKernelIntent, kernelIntentToJson } from '@certen.io/sdk';
 import { AT, World, hashOf } from '../../sdk/test/helpers/kernel-world.js';
 import { certen, envelope, newHome, readKeyFile } from './helpers/run-cli.js';
 
@@ -251,6 +252,50 @@ describe('certen kernel create and separate-control', () => {
     expect(envelope(await run(own)).data).toMatchObject({ state: 'already' });
     expect(g.signatures).toBe(2);
   }, 120_000);
+  describe('send: a change of who controls the account', () => {
+    const file = async (home: string, over: object = {}) => {
+      const evm = { getCode: async () => '0x6080', call: async () => EPOCH };
+      const intent = await buildKernelIntent({ principalOrControlUrl: `${ADI}/control`, evm, legs: [{ chainId: 84532, kernel: K1, ops: [{ kind: 'add', addr: VERIFIER, codeHash: VERIFIER_CODE }], salt: '0x' + '01'.repeat(32) }], ...over } as any);
+      writeFileSync(join(home, 'intent.json'), JSON.stringify(kernelIntentToJson(intent)));
+      writeFileSync(join(home, 'release.json'), JSON.stringify({ kernelCreationHash: '0x' + 'aa'.repeat(32), chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: VERIFIER_CODE, name: 'A' }] } } }));
+      writeFileSync(join(home, 'other.json'), JSON.stringify({ kernelCreationHash: '0x' + 'aa'.repeat(32), chains: { 84532: { verifiers: [] } } }));
+    };
+    const send = ['send', 'intent.json', '--key-page', `${ADI}/book/1`, '--sign-with', 'me'];
+    const list = ['--release', 'release.json'];
+    it('shows the changes in plain words, signs nothing without --yes, and signs and sends with it', async () => {
+      const { world: g, look, run, home } = await start();
+      g.oneBook();
+      await file(home);
+      const r = await look([...send, ...list]);
+      const e = envelope(r).error!;
+      expect([r.code, e.code, g.signatures, g.log]).toEqual([2, 'CONFIRMATION_REQUIRED', 0, []]);
+      for (const w of [`on base-sepolia (chain 84532), who can move what kernel account ${K1} holds is changed, not after`, `add verifier ${VERIFIER} (A)`, `It is held by ${ADI}/book`]) {
+        expect(r.stderr).toContain(w);
+        expect(e.details.text).toContain(w);
+      }
+      const done = await run([...send, ...list]);
+      expect(done.code, done.stdout + done.stderr).toBe(0);
+      expect(envelope(done).data).toMatchObject({ account: `${ADI}/control`, signedBy: 'principal', changes: expect.arrayContaining([`  add verifier ${VERIFIER} (A) (code ${VERIFIER_CODE})`]) });
+      expect([g.signatures, g.log]).toEqual([1, ['writeData control']]);
+    }, 60_000);
+    it('demands the release list, and refuses what is not on it, a payment, a window that is over and an account without books of its own', async () => {
+      const { world: g, run, home } = await start();
+      g.oneBook();
+      await file(home);
+      const refused = async (...args: string[]) => { const r = await run([...send, ...args]); return [r.code, envelope(r).error!.code, JSON.stringify(envelope(r).error!.details ?? {}).match(/verifier_not_released|own_authority|window/)?.[0]]; };
+      expect((await run(send)).code).toBe(2);
+      expect(await refused('--release', 'other.json')).toEqual([1, 'KERNEL_REVIEW_REFUSED', 'verifier_not_released']);
+      await file(home, { now: NOW - 7200, notBefore: NOW - 7200, notAfter: NOW - 60 });
+      writeFileSync(join(home, 'context.json'), JSON.stringify({ now: NOW - 3600 }));
+      expect(await refused(...list, '--context', 'context.json')).toEqual([1, 'KERNEL_REVIEW_REFUSED', 'window']);
+      await file(home, { principalOrControlUrl: `${ADI}/kernel`, legs: [{ chainId: 84532, kernel: K1, calls: [{ target: '0x' + '77'.repeat(20), value: '1' }] }] });
+      expect((await refused(...list)).slice(0, 2)).toEqual([2, 'INVALID_ARGUMENT']);
+      await file(home);
+      g.accounts[`${ADI}/control`].authorities = [];
+      expect(await refused(...list)).toEqual([1, 'KERNEL_REVIEW_REFUSED', 'own_authority']);
+      expect([g.signatures, g.log]).toEqual([0, []]);
+    }, 90_000);
+  });
   it('one that is not deployed is a failure, said once, with how far each is and no address', async () => {
     const { world: g, run } = await start('c1', 'c2');
     g.fail = true;

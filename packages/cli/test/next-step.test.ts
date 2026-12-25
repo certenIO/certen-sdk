@@ -297,12 +297,12 @@ describe('next-step: the drift gate', () => {
       // No answer on the evidence file of a kernel payment: the code of the SDK, the CLI or a node is carried on, with the exit code of certen-verify.
       'commands/proof-verify.ts code',
       'commands/send.ts err instanceof CertenError ? err.code : \'INVALID_RPC\'',
-      'commands/send.ts down ? \'NETWORK_ERROR\' : \'NOT_READY\'',
       'commands/setup.ts base.code',
       'commands/status.ts err.code',
       'commands/status.ts down ? \'NETWORK_ERROR\' : r.state === \'blocked\' ? \'NOT_READY\' : \'NOT_CONFIRMED\'',
       'duration.ts code',
       'header-flags.ts code',
+      'readiness-render.ts down ? \'NETWORK_ERROR\' : \'NOT_READY\'',
       'receipt-flow.ts err.code',
       // The gateway's refusal of a spend, said in plain words under the code it came with.
       'spend.ts err.code',
