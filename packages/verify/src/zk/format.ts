@@ -45,12 +45,13 @@ export const ADDITION = kinds({
   finality: { block: H32, core: H32, evidence: HEX, format: ADD, level: small(0, 9) },
   hop: { format: ADD, from: num(64), steps: list(STEP), to: num(64) },
   records: { block: HEX, core: H32, format: ADD, nodes: list(HEX) },
+  slots: { accounts: list(obj({ address: ADDRESS, slots: list(H32) })), core: H32, format: ADD, nodes: list(HEX) },
   state: {
     block: HEX, core: H32, epochEnds: orNull(obj({ after: list(HEX), before: list(HEX) })), format: ADD, nodes: list(HEX),
     later: obj({ afterRun: orNull(INCLUSION), epochs: EPOCHS, legRun: orNull(INCLUSION), proofs: list(obj({ adapter: ADDRESS, event: INCLUSION })) }),
   },
 });
-export const ADDITION_KINDS = ['authority', 'control', 'finality', 'hop', 'records', 'state'] as const;
+export const ADDITION_KINDS = ['authority', 'control', 'finality', 'hop', 'records', 'slots', 'state'] as const;
 export type Core = Of<typeof CORE>;
 export type Addition = Of<typeof ADDITION>;
 export type Inclusion = Of<typeof INCLUSION>;

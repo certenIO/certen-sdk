@@ -877,6 +877,60 @@
     }
    }
   },
+  "slots": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "accounts",
+    "core",
+    "format",
+    "kind",
+    "nodes"
+   ],
+   "properties": {
+    "accounts": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "address",
+       "slots"
+      ],
+      "properties": {
+       "address": {
+        "type": "string",
+        "pattern": "^0x[0-9a-f]{40}$"
+       },
+       "slots": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "pattern": "^0x[0-9a-f]{64}$"
+        }
+       }
+      }
+     }
+    },
+    "core": {
+     "type": "string",
+     "pattern": "^0x[0-9a-f]{64}$"
+    },
+    "format": {
+     "const": "zkev-add/1"
+    },
+    "kind": {
+     "const": "slots"
+    },
+    "nodes": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^0x([0-9a-f]{2})*$"
+     }
+    }
+   }
+  },
   "authorityNode": {
    "oneOf": [
     {
@@ -1138,6 +1192,9 @@
        },
        {
         "$ref": "#/$defs/records"
+       },
+       {
+        "$ref": "#/$defs/slots"
        },
        {
         "$ref": "#/$defs/state"

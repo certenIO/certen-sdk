@@ -7,7 +7,7 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | Name | Section | When |
 |---|---|---|
 | `format` | 2.1, 2.2 | not canonical JSON of the schema, a number wider than its field, or nodes, additions or segments out of order or twice |
-| `addition_core` | 9 | the addition names another core, is a state for a leg that ran, or shows the approvers of a leg that is not proven |
+| `addition_core` | 9 | the addition names another core, is a state for a leg that ran, names storage slots of a leg that did not run, or shows the approvers of a leg that is not proven |
 | `control_receipt` | 9.3 | the receipt of a CONTROL shows another block, epoch or changes than the core and the state give, is no CONTROL of this kernel, is there twice, or nobody asks for it and a state is there |
 | `addition_unknown` | 9 | a kind of addition this version does not know |
 | `release_unknown` | 5 | the id is not in the list, or the hash is not that release's |
@@ -129,6 +129,7 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `authority` | 8 | the caller asked who approved, and the file does not show it |
 | `finality_not_judged` | 9.1 | the only thing that speaks for a needed block is a finality proof that this verifier cannot judge |
 | `not_proven` | 8 | the caller asked for a proven intent, and nothing proves that Accumulate executed it |
+| `slot_nodes_missing` | 9.8 | a part of the proof of a storage slot is missing. This does not lower the verdict: nothing is then said of that slot |
 | `authority_chains_unknown` | 9.6, B.1 | an account has other chains than those known here, or an empty one. This and the names below do not lower the verdict: they only leave the approvers out |
 | `authority_state_unproven` | 9.6, B.4 | nobody examined what the state of this Accumulate network can hold |
 | `authority_bytes_missing` | 9.6, B.2 | a page, or the bytes of a signature or an index entry that is needed, is not in the file |

@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { isLegEntry, withStanding } from '../entries.js';
-import { isZkev, verifyZkevFile, type ZkevOptions } from '../zk/index.js';
+import { isZkev, slotsMet, verifyZkevFile, type ZkevOptions } from '../zk/index.js';
 import { judgeOld, type Told } from './old.js';
 
 const USAGE = `certen-verify FILE [options]
@@ -14,6 +14,8 @@ Checks an evidence file here, without any network.
 
   --trusted-block CHAIN:HASH   a block that you took from a source of your own (zkev/1; may be repeated)
   --require WHAT               proven, authority, finality:2 or finality:3 (zkev/1; may be repeated)
+  --expect-slot ACCOUNT:SLOT:VALUE   a storage slot and what it has to hold after the block in which the leg ran, by your
+                               own record (zkev/1; may be repeated)
   --segment FILE               a segment file beside the evidence (zkev/1; may be repeated)
   --release-list FILE          another release list than the one in this program (zkev/1)
   --json                       the whole answer as JSON
@@ -22,18 +24,19 @@ An outcome can be corrected later, when the chain has replaced a block. That sta
 Accumulate, which this program does not read: it says so. "certen proof verify --results-account" reads it.
 
 Exit: 0 verified, 1 refused, 2 not established, 3 no answer (bad use, no such file, or a fault here),
-      4 the outcome is verified, but nobody showed that the intent was signed (zkev/1)`;
+      4 the outcome is verified, but nobody showed that the intent was signed (zkev/1),
+      5 the outcome is verified, but a slot of --expect-slot holds another value, or the file does not show it (zkev/1)`;
 
-const WORD: Record<number, string> = { 0: 'VERIFIED', 1: 'REFUSED', 2: 'NOT ESTABLISHED', 4: 'OUTCOME VERIFIED, INTENT NOT SHOWN' };
+const WORD: Record<number, string> = { 0: 'VERIFIED', 1: 'REFUSED', 2: 'NOT ESTABLISHED', 4: 'OUTCOME VERIFIED, INTENT NOT SHOWN', 5: 'OUTCOME VERIFIED, BUT NOT THE STATE THAT YOU EXPECT' };
 
 async function judgeZkev(raw: Uint8Array, o: ZkevOptions): Promise<Told> {
   const r = withStanding(await verifyZkevFile(raw, o));
-  const exit = r.verdict === 'refused' ? 1 : r.verdict === 'unverifiable' ? 2 : r.intentProven ? 0 : 4;
+  const exit = r.verdict === 'refused' ? 1 : r.verdict === 'unverifiable' ? 2 : !slotsMet(r.expectedState) ? 5 : r.intentProven ? 0 : 4;
   return { json: r, lines: r.summary, exit };
 }
 
 async function main(args: string[]): Promise<number> {
-  const o: Required<Pick<ZkevOptions, 'trustedBlocks' | 'require' | 'segments'>> & ZkevOptions = { trustedBlocks: [], require: [], segments: [] };
+  const o: Required<Pick<ZkevOptions, 'trustedBlocks' | 'require' | 'segments' | 'expectedState'>> & ZkevOptions = { trustedBlocks: [], require: [], segments: [], expectedState: [] };
   const files: string[] = [];
   let json = false;
   const rest = [...args];
@@ -52,7 +55,11 @@ async function main(args: string[]): Promise<number> {
       if (m === null) throw new RangeError('--trusted-block needs CHAIN:0x…, with 64 small hex digits');
       o.trustedBlocks = [...o.trustedBlocks, { chainId: m[1]!, hash: m[2] as `0x${string}` }];
     } else if (a === '--require') o.require = [...o.require, value(a) as NonNullable<ZkevOptions['require']>[number]];
-    else if (a === '--segment') o.segments = [...o.segments, readFileSync(value(a))];
+    else if (a === '--expect-slot') {
+      const [account = '', slot = '', expected = '', ...more] = value(a).split(':');
+      if (more.length > 0) throw new RangeError('--expect-slot needs ACCOUNT:SLOT:VALUE');
+      o.expectedState = [...o.expectedState, { account, slot, value: expected }];
+    } else if (a === '--segment') o.segments = [...o.segments, readFileSync(value(a))];
     else if (a === '--release-list') o.releaseList = JSON.parse(readFileSync(value(a), 'utf8'));
     else if (a.startsWith('-')) throw new RangeError(`unknown option ${a}`);
     else files.push(a);

@@ -39,9 +39,9 @@ A needed block that nobody names is `unverifiable{block_authentication}`, with a
 | Format | Content |
 |---|---|
 | `zkev/1` | the **core**. `evidenceHash = sha256(core bytes)`. Never changes once written |
-| `zkev-add/1` | one addition (section 9): `authority`, `finality`, `state` or `records`, which name the core they belong to, or `control` or `hop`, which serve every core that asks for them. Many may exist. Never changes the core hash |
+| `zkev-add/1` | one addition (section 9): `authority`, `finality`, `state`, `records` or `slots`, which name the core they belong to, or `control` or `hop`, which serve every core that asks for them. Many may exist. Never changes the core hash |
 | `zkev-seg/1` | 100 header steps that the core names by hash (6.4) |
-| `zkev-file/1` | `{"additions":[…],"core":{…},"format":"zkev-file/1","segments":[…]}`, for handing over. `additions`: ascending by `kind`, at most one `authority` (two are `authority_form`), and inside a kind `control` by (header, index, log index) of the event, `finality` by (block, level), `hop` by (from, to) as numbers, `records` and `state` by block. `segments`: the bytes of segment files as hex, ascending by their SHA-256. No repeats |
+| `zkev-file/1` | `{"additions":[…],"core":{…},"format":"zkev-file/1","segments":[…]}`, for handing over. `additions`: ascending by `kind`, at most one `authority` (two are `authority_form`) and at most one `slots`, and inside a kind `control` by (header, index, log index) of the event, `finality` by (block, level), `hop` by (from, to) as numbers, `records` and `state` by block. `segments`: the bytes of segment files as hex, ascending by their SHA-256. No repeats |
 
 A verifier accepts a bare core or a `zkev-file/1`. The hash is always over the canonical bytes of the core object: it covers no addition and no segment file, only the names of the segments.
 
@@ -56,7 +56,7 @@ The encoding of `certen-exec-result/1` (midnight-attestor `pkg/canon`): UTF-8 JS
 
 A reader re-encodes what it read and refuses the file (`format`) if one byte differs.
 **The schema holds the shape and nothing else.** What breaks a count or a rule that has a name of its own gets that name, not `format`: 100 or more steps in `rest` and a segment without 100 (`step_cut`), a wrapped step in a hop (`step_statement`), a list in `epochEnds` without two blocks (`epoch_edges`), a finality level other than 2 or 3 (`finality_invalid`).
-**Size.** This verifier takes files up to 64 MiB and 8,192 nodes in a set. A file above that is `unverifiable{too_large}`, not refused: it may be true, and another verifier may take it. The size of the file is looked at before all else, and the length of each `nodes` as soon as the shape of the core, or of the addition, that holds it is found right. So for the core it comes before everything that the file says. For an `authority` addition the limits are 256 accounts, 255 hops in a path and 65,536 nodes in all. There is no limit on steps and none on one node: whoever relays a leg through a wrapper can make its receipt as long as he likes (C07 11, item 20).
+**Size.** This verifier takes files up to 64 MiB and 8,192 nodes in a set. A file above that is `unverifiable{too_large}`, not refused: it may be true, and another verifier may take it. The size of the file is looked at before all else, and the length of each `nodes` as soon as the shape of the core, or of the addition, that holds it is found right. So for the core it comes before everything that the file says. For an `authority` addition the limits are 256 accounts, 255 hops in a path and 65,536 nodes in all. A `slots` addition names 1,024 slots at most. There is no limit on steps and none on one node: whoever relays a leg through a wrapper can make its receipt as long as he likes (C07 11, item 20).
 
 ### 2.2 Proof node sets
 A `nodes` array holds Merkle-Patricia nodes (RLP), **strictly ascending by keccak-256, unique, and each one used** by a walk this document requires. Another order, or a node twice, is `format`. An extra node is `refused{node_unused}`. A missing one is `unverifiable` with the name of the fact it was needed for. Nodes shorter than 32 bytes live inside their parent and are not listed. The root node is always listed. Annex A.1 says how a walk goes.
@@ -329,16 +329,16 @@ The rule for the parent above is narrower here: with the reason `epoch_moved`, a
 
 ### 7.5 Effects
 `no_effect_declared` for an executed leg, `not_executed` otherwise. If the release names an asserter and a call in the payload targets it, this version answers `unverifiable{effects_format}`: it never says "no effect" when there is one.
-No declared slot is part of the answer or of the entry (lead decision, 2026-12-19).
+No declared slot is part of the outcome, of `effects` or of the entry (lead decision, 2026-12-19). A customer who named storage slots checks them himself, beside the verdict: 9.8.
 
 ## 8. Order of checks and the answer
 
 The first failure in this order names the reason, so that all implementations agree:
-1. `too_large`, `format` 2. additions are known (`addition_unknown`) and name this core (`addition_core`) 3. release, chain 4. intent and leg (7.1) 5. kernel address and source 6. D's header; `parent`, `created` and `event` are there or `null` as the status wants (`outcome_form`); `parent` is the parent; the release in force 7. the other fields of the outcome (`outcome_form`), and the outcome: 7.3, or for a leg that did not run in the order of C07 11: W, the two times, the creation, the history by D, for each state checks 1 and 2 of 9.2, the receipts of the CONTROLs (9.3), for each state check 3, the run of `afterTx` (check 4), the floor, the reason, the parent, for each state the ends of the epoch (7.4, Adiri) 8. adapter, anchor, light client; for each state the records (check 5); the status against the set or the log 9. the event of the proof 10. statement words in order, proof A, proof B 11. the update path, each backfill path, each named height, what is not needed, `leg_time`, `time_rule` 12. for each state checks 6 to 8 of 9.2 13. effects 14. `finality` additions 15. blocks (1.1), then what the caller asked for, in his order.
+1. `too_large`, `format` 2. additions are known (`addition_unknown`) and name this core (`addition_core`) 3. release, chain 4. intent and leg (7.1) 5. kernel address and source 6. D's header; `parent`, `created` and `event` are there or `null` as the status wants (`outcome_form`); `parent` is the parent; the release in force 7. the other fields of the outcome (`outcome_form`), and the outcome: 7.3, or for a leg that did not run in the order of C07 11: W, the two times, the creation, the history by D, for each state checks 1 and 2 of 9.2, the receipts of the CONTROLs (9.3), for each state check 3, the run of `afterTx` (check 4), the floor, the reason, the parent, for each state the ends of the epoch (7.4, Adiri) 8. adapter, anchor, light client; for each state the records (check 5); the status against the set or the log 9. the event of the proof 10. statement words in order, proof A, proof B 11. the update path, each backfill path, each named height, what is not needed, `leg_time`, `time_rule` 12. for each state checks 6 to 8 of 9.2 13. effects 14. `finality` additions, then `authority` (9.6), then `slots` (9.8) 15. blocks (1.1), then what the caller asked for, in his order.
 
 An `unverifiable` is recorded and checking goes on where it can. **Each slot of a state is read on its own** (9.2, 6.5): the code of an account, the epoch, the replay slot, each of the eight slots of the verifiers, each of the four of a record and of the three of a header. A missing node hides the slots behind it and no other, so a wrong slot beside a missing one is `refused`. The top answer is `refused` if any check refused, else `unverifiable` if any is (a block without a basis before the others, then the first in order), else `verified`. A crash or an internal error is never an answer.
 
-**`verified` is about the outcome. It does not say that the intent was signed.** That is `intentProven`. A program has two ways to keep them apart, and must use one: ask for `proven`, or read `intentProven`. So that a script which looks only at the exit code is not misled, a command line has five:
+**`verified` is about the outcome. It does not say that the intent was signed.** That is `intentProven`. A program has two ways to keep them apart, and must use one: ask for `proven`, or read `intentProven`. So that a script which looks only at the exit code is not misled, a command line has a code of its own for it, and one for storage slots:
 
 | Exit | Meaning |
 |---|---|
@@ -347,6 +347,7 @@ An `unverifiable` is recorded and checking goes on where it can. **Each slot of 
 | 2 | `unverifiable` |
 | 3 | no answer |
 | 4 | `verified`, but nobody showed that the intent was signed or that Accumulate holds it |
+| 5 | `verified`, but a storage slot that the caller asked for is `not_met` or `not_shown` (9.8). It comes before 4: the caller asked for the slot himself. `intentProven` still says the other |
 
 ```
 { "verdict": "verified" | "refused" | "unverifiable", "reason": null | name, "detail": text,
@@ -360,6 +361,7 @@ An `unverifiable` is recorded and checking goes on where it can. **Each slot of 
   "blocks": [ { "role", "number", "hash", "basis", "level" } ],   // every block that the answer rests on
   "finality": [ { "block": hash, "level": 2 | 3, "restsOn": text } ],   // each finality proof of the file that holds, and who could still make it false
   "approvers": "not_shown" | { "authorities": [ { "authority", "page", "version", "threshold", "signers": [ { "key", "type" } | { "delegate", "page", "version", "threshold", "signers" } ] } ] },
+  "expectedState": [ { "account", "slot", "value", "result": "met" | "not_met" | "not_shown", "found"?, "why"? } ],   // 9.8: one for each slot that the caller asked for
   "checks": [ { "id", "verdict", "reason", "detail" } ],
   "trust": [ name ], "notShown": [ name ], "summary": [ plain sentences ] }
 ```
@@ -389,6 +391,7 @@ This entry is one string, also where it has two full stops. A page or API that s
 | `finality_not_judged` | a finality addition could not be judged (9.1) |
 | `authority_not_given` | the file has no `authority` addition |
 | `authority_unverifiable` | it has one, and that does not show enough (9.6) |
+| `slot_writer` | a slot of `expectedState` is `met` or `not_met`: which transaction of the block wrote it, and what it holds later |
 | `rejections` | `approvers` has names: votes against, and signatures after the decision, are not named. A key is not a person |
 
 `verifyingKeys` names the two keys by the hashes that their makers use: for SP1 the verifier hash, whose first 4 bytes are the selector of proof A; for RISC Zero the digest of the verifying key (`public-inputs.md` 2 and 3).
@@ -398,12 +401,12 @@ This entry is one string, also where it has two full stops. A page or API that s
 - `intentProven` is `null` when `outcome` is, **and when one of `blocks` has the basis `none`**: such a block, and all that it shows, may be made up. Else it says whether `outcome.authorization` is `proven_on_chain`. `require: proven` adds `not_proven` to the checks whenever `intentProven` is not `true`; a block without a basis still gives the name.
 - `block` is the weakest of `blocks`: `none` before `caller` before `finality`, and the lowest level. Whenever `outcome` is `null` it is `none`, level 1.
 - `blocks` stands in the order in which the checks first need each block, and a block is there once, with the role of its first use: `the deciding block`; for each state `the block of the state` and then `an end of the chain's epoch`, those of `before` first; `the kernel's creation`; `a CONTROL`, those of the core, then those of each state; for each state `a later run of the same hash`; `the run of afterTx`, that of the core, then those of the states; for each state `the first proof` of `later.proofs`; `the block of a records file`; `the first proof` of `authorization`. It is empty when the file was refused or too large.
-- `checks[].id` is one of: `format`, `release`, `intent`, `kernel`, `block`, `state`, `kernel_state`, `control_receipt`, `after_tx`, `epoch_ends`, `outcome`, `kernel_call`, `anchor_state`, `header_state`, `authorization`, `statement`, `groth16`, `headers`, `anchored`, `effects`, `finality`, `authority`, `block_authentication`, `require`; for what ended the check, the name of the refusal (or `too_large`). One id can stand there more than once. Its `detail` is for people and not fixed.
+- `checks[].id` is one of: `format`, `release`, `intent`, `kernel`, `block`, `state`, `kernel_state`, `control_receipt`, `after_tx`, `epoch_ends`, `outcome`, `kernel_call`, `anchor_state`, `header_state`, `authorization`, `statement`, `groth16`, `headers`, `anchored`, `effects`, `finality`, `authority`, `slots`, `block_authentication`, `require`; for what ended the check, the name of the refusal (or `too_large`). One id can stand there more than once. Its `detail` is for people and not fixed.
 - A caller may ask for more: `require: ["proven" | "finality:2" | "finality:3" | "authority"]`. Missing is `unverifiable` with the name `not_proven`, `finality_level` or `authority`. Another word is no answer, never passed over. **Whoever pays, ships or books on the strength of an intent asks for `proven`.** **Stripping an addition therefore lowers the answer, never silently:** without finality the blocks are not authenticated, without the state a leg that did not run is not `verified`, and without `authority` the answer always says `approvers: not_shown`.
 
 ## 9. Additions
 
-`authority`, `finality`, `state` and `records` are keyed by `core`, the hash of the core. `control` and `hop` have no such key, as one file serves every core. The core's hash covers none of them, and the entry names the core only. That costs nothing: each proves itself against a block or by its proofs, so it does not matter who supplies it. **A false file says nothing about the core.** The verdict is about what was handed over: whoever gets `refused` for one of these files can ask for another copy.
+`authority`, `finality`, `state`, `records` and `slots` are keyed by `core`, the hash of the core. `control` and `hop` have no such key, as one file serves every core. The core's hash covers none of them, and the entry names the core only. That costs nothing: each proves itself against a block or by its proofs, so it does not matter who supplies it. **A false file says nothing about the core.** The verdict is about what was handed over: whoever gets `refused` for one of these files can ask for another copy.
 
 ### 9.1 `finality`
 `{"block":<hash>,"core":<hash>,"evidence":<hex>,"format":"zkev-add/1","kind":"finality","level":2|3}`
@@ -485,6 +488,27 @@ Only for a core with `proven_on_chain`, else `addition_core`; at most one in a f
 ### 9.7 Segment files
 A segment is no addition: it is part of what the core names (6.4). It is handed over in `segments` of a `zkev-file/1`, or as a file of its own. Any copy will do. A lost one can be made again from the light client's logs and the input of its transactions.
 
+### 9.8 `slots`
+`{"accounts":[{"address","slots":[<32 bytes>]}],"core":<hash>,"format":"zkev-add/1","kind":"slots","nodes":[]}`
+
+Storage slots of any accounts, by a proof from the state root of D. A customer who named slots that his payment must set checks them alone with it: what the outcome worker, the gateway or anybody else says of them does not count.
+- **The block is D**, whose header is in the core. The addition names no block, no state root and **no value**, and nobody's expectation: the verifier computes each value, and only the caller knows what he expects.
+- `accounts` ascend by address and `slots` inside an account ascend. None is there twice, there is one account at least, and each has one slot at least: else `format`. More than 1,024 slots are `too_large`. `nodes` is one set (2.2) for all of them: the nodes from the state root to each account, and from the storage root of each account that is there to each of its slots.
+- Only for a leg that ran, else `addition_core`; at most one in a file, for all slots.
+- Each slot is read on its own, in the order of the file. A slot, or an account, that is not there is **zero, by the proof that it is not there**. A missing node is no zero: the check `slots` is then `unverifiable{slot_nodes_missing}`, and nothing is said of the slots behind it. A changed node, a node of another block and one of another account have another hash, so that the right one is missing. A node or a value in no form is `refused{state_form}`. When none is missing, each node was used, else `refused{node_unused}`.
+- **Unverifiable does not lower the verdict**, and neither does a value that nobody expects: the leg ran all the same. `outcome`, `effects` and `reason` never depend on this addition, unless it is refused.
+
+The caller gives `expectedState`, a list of `{ account, slot, value }` with 20, 32 and 32 bytes as hex of either case. Another form is no answer (exit 3), as it says nothing about the file. The answer has one element for each, in his order, also when he asks for one slot twice:
+- `met`: the slot holds `value`. `not_met`: it holds `found`.
+- `not_shown`, with `why`: `not_given` (the addition does not name the slot, or there is none), `nodes_missing`, or `not_verified`. **Values count only with `verified`**: an answer that is `refused` or `unverifiable` for any reason, or that the results account takes back (`ENTRIES.md`), has `not_shown` everywhere.
+
+What `met` says and what it does not:
+- it is the state **after the whole block D**. Another transaction of the same block may have written the slot, before or after the leg. `notShown` has `slot_writer`, and `summary` says it;
+- it is as final as D is, on the same basis (1.1, 9.1);
+- it says nothing of any later block.
+
+Whoever makes this addition needs a node that still has the state of D. The outcome worker makes it when it is asked for slots, and keeps it. It learns the accounts and slots, and never the values that are expected. `certen-verify` takes `--expect-slot ACCOUNT:SLOT:VALUE`.
+
 ## 10. Canonical choice, for builders
 
 Two honest builders on different days must write the same core. Additions may differ. All reads are of blocks that end up final.
@@ -536,6 +560,7 @@ Two honest builders on different days must write the same core. Additions may di
 | 13 | Executed leg shown as not executed | used slot at W, and D is past every chance to run |
 | 13a | A made-up intent, run through an own verifier on a kernel with the URL of somebody else, handed over as "signed" | nothing stops the file: its outcome is true. The first sentence, `intentProven`, the exit code and `require: proven` say that no signature was shown |
 | 14 | A finality proof for another block | bound to the hash of a block that the answer rests on |
+| 14a | A storage slot said to hold what it does not, or said to be zero because a part of the proof was taken out | 9.8: the walk starts at the state root of D in the core, a value is computed and never read, and a missing node gives `not_shown` |
 | 15 | Junk that changes the hash but not the meaning | one encoding, sorted and used nodes, no unknown keys. **Not complete:** see below |
 
 Not stopped, and without effect on any fact: `accumulateReceipt` can be any path from `txHash` (6.5), `leg.time` of a leg not proven on chain can be any value that lets the same block decide (7.4), and a step can carry another valid proof of the same hop, or stand as a backfill where the light client took an update (6.4). Each gives another file with the same answer and another `evidenceHash`. So equal facts do not imply equal hashes: a hash names one core, and which one is canonical follows from section 10, not from `verified`.

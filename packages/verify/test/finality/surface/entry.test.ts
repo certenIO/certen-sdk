@@ -52,7 +52,7 @@ const MIDNIGHT_EXECUTION_NAMES = [
   'MIDNIGHT_SHIELDED_TRANSFER_DOMAIN',
 ];
 /** the names the evidence files of kernel accounts (src/zk/index.ts, spec/ZKEV1.md) add */
-const ZKEV_NAMES = ['verifyZkevFile', 'isZkev', 'approvedBy', 'withoutApproval'];
+const ZKEV_NAMES = ['verifyZkevFile', 'isZkev', 'approvedBy', 'withoutApproval', 'slotLines', 'slotsMet', 'slotsNotShown'];
 /** the names for the entries of a leg on the results account and their corrections (src/entries.ts, spec/ENTRIES.md) */
 const ENTRY_NAMES = [
   'correctionChain', 'isLegEntry', 'readLegEntry', 'standingOf', 'withStanding', 'standingMissing',

@@ -170,7 +170,7 @@ export async function doorCases(read: (path: string) => string, bytes: ReadBytes
   }, () => CONSENSUS);
   add('the words for a chain of many, and for one of few', ['', '', CONSENSUS[2017]], () => [undefined, '11155111', '2017'].map(consensusOf));
   add('a finality proof is told of with the number of its block', ['Trusted: for block 8 being final (level 3): them.'], () => {
-    const v: any = { verdict: 'refused', reason: 'x', detail: 'y', approvers: 'not_shown', checks: [], notShown: [], trust: [], blocks: [{ hash: '0x07', number: '7' }, { hash: '0x08', number: '8' }], finality: [{ block: '0x08', level: 3, restsOn: 'them' }] };
+    const v: any = { verdict: 'refused', reason: 'x', detail: 'y', approvers: 'not_shown', expectedState: [], checks: [], notShown: [], trust: [], blocks: [{ hash: '0x07', number: '7' }, { hash: '0x08', number: '8' }], finality: [{ block: '0x08', level: 3, restsOn: 'them' }] };
     return summaryOf({ ...v, verdict: 'unverifiable' }, true, { readAt: '0', sha256: '0x00' }).slice(-1);
   });
   const beside = await (async () => {

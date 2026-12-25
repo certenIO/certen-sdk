@@ -11,7 +11,7 @@
 - `verifyZkevFile(bytes, options)` judges an evidence file of format `zkev/1` (`spec/ZKEV1.md`): both zero-knowledge proofs (SP1 and RISC Zero), the
   kernel's address and release, the run on the target chain or the proof that the leg can never run, and the finality of the blocks. No network.
 - `certen-verify FILE` does the same on a command line, for these files and for proof v2 documents and bundles. Exit 0 verified, 1 refused,
-  2 not established, 3 no answer, 4 outcome verified but nobody showed that the intent was signed.
+  2 not established, 3 no answer, 4 outcome verified but nobody showed that the intent was signed, 5 outcome verified but not the storage slots that you expect.
   A proof v2 document whose walk throws a named state (a signature, a role, a fold that does not hold) is refused with that state, as in Go; a document
   without its bundle's execution, or with page chains not captured, is not established (exit 2). Only a bundle with its document and execution verifies.
 - `readLegEntry`, `correctionChain`, `standingOf` and `withStanding` read the entries of a leg on the results account, `certen-exec-result/1` and `certen-exec-correction/1`
@@ -19,6 +19,9 @@
 - **Who approved.** A file can have an `authority` addition (`spec/ZKEV1.md` 9.6 and annex B). Then `approvers` names the keys, the page of each authority with its version and threshold, and the
   delegates, all checked here from the bytes of Accumulate; `summary` has a line for each authority in a verified file only (`withoutApproval` takes them out for a caller who does not count one), `trust` says what this rests on. `require: ['authority']` asks for it. An addition
   that shows too little leaves `approvers: 'not_shown'` and the verdict as it is; a wrong one refuses the file.
+- **Storage slots.** A file can have a `slots` addition (`spec/ZKEV1.md` 9.8): the proof of storage slots after the block in which the leg ran. Give what you expect as `expectedState: [{ account, slot, value }]`, or
+  `--expect-slot ACCOUNT:SLOT:VALUE` on the command line; the answer says `met`, `not_met` with the value `found`, or `not_shown` with the reason, and never takes a missing proof for zero. The verdict does not depend
+  on it. `slotsMet` tells whether all are met, and `certen-verify` ends with 5 when the outcome is verified and one is not.
 - A key page made by `createKeyPage` does not have the delegate that the transaction names beside a key, as Accumulate's executor makes it. The history of such a page was refused before.
 - So was the history of a page with a transaction whose header or body has exactly 64 bytes, to which Accumulate adds a zero byte: a page with a URL of 62 characters that got credits.
 - `isZkev` tells the two kinds of file apart.

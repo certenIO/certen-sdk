@@ -8,7 +8,7 @@
  {
   "name": "addition_core",
   "section": "9",
-  "rule": "the addition names another core, is a state for a leg that ran, or shows the approvers of a leg that is not proven",
+  "rule": "the addition names another core, is a state for a leg that ran, names storage slots of a leg that did not run, or shows the approvers of a leg that is not proven",
   "verdict": "refused"
  },
  {
@@ -705,6 +705,12 @@
   "name": "not_proven",
   "section": "8",
   "rule": "the caller asked for a proven intent, and nothing proves that Accumulate executed it",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "slot_nodes_missing",
+  "section": "9.8",
+  "rule": "a part of the proof of a storage slot is missing. This does not lower the verdict: nothing is then said of that slot",
   "verdict": "unverifiable"
  },
  {

@@ -131,6 +131,19 @@ describe('certen-verify', () => {
     expect([bad.status, bad.stdout.split('\n')[0]]).toEqual([1, 'REFUSED']);
     expect(run(file('e.json', '{"format":')).status).toBe(1);
   });
+  it('storage slots that the caller expects: 0 when they are met, 5 when not', () => {
+    const f = file('slots.json', gunzipSync(bytes('test/fixtures/worker/executed-cfdc0555-slots.json.gz')));
+    const { additions: [{ accounts: [, { address, slots }] }] } = JSON.parse(readFileSync(f, 'utf8'));
+    const bare = JSON.parse(run(f, '--json').stdout);
+    const trusted = bare.blocks.flatMap((b: { hash: string }) => ['--trusted-block', `84532:${b.hash}`]);
+    const expect0 = (value: string, ...more: string[]) => run(f, ...trusted, '--expect-slot', `${address}:${slots[1]}:0x${value.padStart(64, '0')}`, ...more);
+    const met = expect0('1');
+    expect([met.status, met.stdout.split('\n')[0], met.stdout.includes('As you expect: storage slot')]).toEqual([0, 'VERIFIED', true]);
+    const not = expect0('2');
+    expect([not.status, not.stdout.split('\n')[0], not.stdout.includes('NOT as you expect: storage slot')]).toEqual([5, 'OUTCOME VERIFIED, BUT NOT THE STATE THAT YOU EXPECT', true]);
+    expect(run(f, '--expect-slot', `${address}:${slots[1]}:0x${'1'.padStart(64, '0')}`).status).toBe(2); // not verified, so nothing is said of the slot
+    for (const x of ['', `${address}:${slots[1]}`, `${address}:${slots[1]}:1`, `${address}:${slots[1]}:${slots[1]}:x`]) expect([run(f, '--expect-slot', x).status, x]).toEqual([3, x]);
+  }, 300_000);
   it('--json gives the whole answer', () => {
     const r = JSON.parse(ask(held('not-executed-window-cfdc0555'), '--json').stdout);
     expect([r.verdict, r.outcome.status, r.approvers, r.summary.length > 3]).toEqual(['verified', 'not_executed', 'not_shown', true]);

@@ -9,6 +9,7 @@ import { sha256, unhex, type Hex } from './zk/bytes.js';
 import { bytes, canonicalText, leaf, list, num, obj, oneOf, orNull, parse, plain, small, type Of } from './zk/json.js';
 import { need, Refusal } from './zk/refusal.js';
 import { withoutApproval, type ZkevAnswer } from './zk/index.js';
+import { slotLines, slotsNotShown, withoutSlots } from './zk/slots.js';
 
 export const RESULT_FORMAT = 'certen-exec-result/1';
 export const CORRECTION_FORMAT = 'certen-exec-correction/1';
@@ -200,11 +201,13 @@ export type StandingAnswer = ZkevAnswer & { standing: Standing | null };
  */
 export function withStanding<A extends ZkevAnswer>(v: A, read?: AccountRead): A & { standing: Standing | null } {
   const standing = v.verdict === 'refused' ? null : standingOf(v, read);
+  const expectedState = slotsNotShown(v.expectedState);
+  const unsaid = slotLines(expectedState);
   if (standing?.state === 'corrected') {
-    return { ...v, standing, verdict: 'refused', reason: OUTCOME_CORRECTED, detail: standing.text, intentProven: null, outcome: null, effects: null, approvers: 'not_shown', trust: [], notShown: [], summary: [`Refused: ${OUTCOME_CORRECTED}. ${standing.text}`] };
+    return { ...v, standing, verdict: 'refused', reason: OUTCOME_CORRECTED, detail: standing.text, intentProven: null, outcome: null, effects: null, approvers: 'not_shown', expectedState, trust: [], notShown: [], summary: [`Refused: ${OUTCOME_CORRECTED}. ${standing.text}`, ...unsaid] };
   }
   const missing = v.verdict === 'verified' || standing?.state === 'differs' ? standingMissing(standing, read) : null;
-  if (standing && missing) return { ...v, standing, verdict: 'unverifiable', reason: missing, detail: standing.text, summary: [`Not established: ${missing}. ${standing.text}`, ...withoutApproval(v.summary.slice(1))] };
+  if (standing && missing) return { ...v, standing, verdict: 'unverifiable', reason: missing, detail: standing.text, expectedState, summary: [`Not established: ${missing}. ${standing.text}`, ...withoutSlots(withoutApproval(v.summary.slice(1))), ...unsaid] };
   return { ...v, standing, ...(standing ? { summary: [...v.summary, standing.text] } : {}) };
 }
 
