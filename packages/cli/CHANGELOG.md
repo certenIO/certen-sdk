@@ -9,6 +9,8 @@ Requires `@certen.io/sdk` `^0.20.0`.
 - **`certen kernel next`** leads a kernel account to the next pair of adapters: it reads the verifiers and the partition, says which of the two changes comes now, and writes its spec and context.
   `kernel build`, `kernel review`, `pending sign` and `keys sign` take `--partition`, and the last two `--context`. A verifier for another partition than the account's is refused, and a release list has to
   name the partition of a light-client verifier.
+- `kernel next` says why it is not yet time for the next change (`KERNEL_NEXT_NOT_YET`, exit 1, no spec written): it waits for signatures, has not run, or would void a payment (`--void-payments` goes on). `--wait <minutes>` asks again
+  until it is time. `--account` names a payment account that is not `kernel`. A kernel whose two data accounts are on two partitions is refused (`KERNEL_TWO_PARTITIONS`), also by `build`, `review` and `send` with its context.
 - `kernel next` takes `--payments-adapter` and `--control-adapter` where an anchor has two adapters of one role; `kernel send` reads the partition for a removal too.
 
 ## 0.20.0 — `kernel create` and `setup` make a second key book; `kernel separate-control` (unreleased; tag cli-v0.20.0 publishes it)
