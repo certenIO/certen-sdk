@@ -4,7 +4,7 @@
 usage: python gen_release.py <folder with the records> <plan.json> <out release-list.json>
 
 Records (packages/verify/spec/records/, copies of files of other repositories, named in SOURCES.json with commit and sha256):
-  testnet-*.json       deployment records of accumulate-zk-lightclient
+  testnet-*.json       deployment records of accumulate-zk-lightclient. One for statement version 5 has two adapters over one anchor and gives two rows a chain
   checkpoints.json     the first stored header and the constants of each light client, read from the chains by snapshot.mjs
   code-hashes.json     runtime code hash of each deployed contract, read from two providers per chain by snapshot.mjs
   kernel-build*.json   creation code and runtime code of CertenKernel, one file per compiler setting, written by kernel_build.py
@@ -49,6 +49,15 @@ def risky(code):
     return sorted(found)
 
 
+def rules_of(r, name):
+    """the pairs of a record for version 5, each version + 65536 * level, as the list writes them: one to four that rise from version 9 at level 2 (zkev/1, 5.1)"""
+    x = r.get("rules")
+    check(isinstance(x, list) and all(type(n) is int and 0 <= n < 1 << 32 for n in x), name + ": its rules are no list of numbers")
+    pairs = [(n & 0xffff, n >> 16) for n in x]
+    check(1 <= len(pairs) <= 4 and all(a < b for a, b in zip([(9, 1)] + pairs, pairs)) and all(v < 65535 and lv < 65535 for v, lv in pairs), name + ": its rules do not rise from version 9 at level 2")
+    return [{"level": lv, "version": v} for v, lv in pairs]
+
+
 def generate(folder, plan):
     def rd(n):
         with open(os.path.join(folder, n), encoding="utf-8") as f:
@@ -70,6 +79,14 @@ def generate(folder, plan):
             check(e["risky"] == [], "%s on %s can change or replace its records: %s" % (address, chain, ", ".join(e["risky"])))
         return e["codeHash"]
 
+    # A record for version 5 does not name the verifiers of the two proof systems. Its anchor takes them from its light client, and that one's record of version 4 names them.
+    systems = {}
+    for d in (d for p in plan for d in p["deployments"]):
+        a = {k: v.lower() for k, v in rd(d["record"])["addresses"].items()}
+        if "SP1Verifier" in a and "RiscZeroGroth16Verifier" in a:
+            two = a["SP1Verifier"], a["RiscZeroGroth16Verifier"]
+            check(systems.setdefault(a["AccumulateLightClient"], two) == two, "two records name other verifiers for the light client " + a["AccumulateLightClient"])
+
     releases, times, seen = [], set(), set()
     for p in plan:
         check(p["id"] not in seen, "release id used twice")
@@ -82,28 +99,41 @@ def generate(folder, plan):
             r = rd(d["record"])
             used.add(d["record"])
             a = {k: v.lower() for k, v in r["addresses"].items()}
-            check(r["statementVersion"] == 4 and r["stepStatementVersion"] == 3, d["record"] + ": statement versions")
-            chain_id = d["partition"]
+            check(r["statementVersion"] in (4, 5) and r["stepStatementVersion"] == 3, d["record"] + ": statement versions")
+            chain_id, five = d["partition"], r["statementVersion"] == 5
+            if five:
+                check(r.get("partition") == chain_id, "%s: its partition is not %s" % (d["record"], chain_id))
+                check("requiredFlags" not in r and "allowedExecutorVersions" not in r, d["record"] + ": fields of version 4 in a record for version 5")
+                check(a["AccumulateLightClient"] in systems, "no record names the proof systems' verifiers of the light client " + a["AccumulateLightClient"])
+                anchor, adapters = a["CertenAnchorZKV5"], [(a["KernelAdapterV9"], "payments"), (a["KernelAdapterV9Control"], "control")]
+                says = {"rules": rules_of(r, d["record"]), "statementVersion": 5}
+            else:
+                anchor, adapters = a["CertenAnchorZK"], [(a["KernelAdapter"], None)]
+                says = {"allowedExecutorVersions": r["allowedExecutorVersions"], "requiredFlags": r["requiredFlags"]}
             for chain in sorted(r["chains"], key=int):
                 lc = a["AccumulateLightClient"]
                 m = marks["chains"][chain][lc]
                 check(m["chainIdHash"] == tohex(sha256(chain_id.encode())), "the light client %s does not follow %s" % (lc, chain_id))
-                check(m["stepProgramA"] == r["programIds"]["stepA"] and m["stepProgramB"] == r["programIds"]["stepB"], "step programs of " + lc)
-                rows.append({
-                    "adapter": a["KernelAdapter"], "adapterCodeHash": code(chain, a["KernelAdapter"], "adapter"),
+                ids, (sp1, risc0) = r["programIds"], systems[lc]
+                # a record for version 5 names the programs of its anchor only
+                check(all(ids[k] == m["stepProgram" + k[-1]] for k in ("stepA", "stepB") if not five or k in ids), "step programs of " + lc)
+                shared = {
                     "aggProgramA": m["aggProgramA"], "aggProgramB": m["aggProgramB"],
-                    "allowedExecutorVersions": r["allowedExecutorVersions"],
-                    "anchor": a["CertenAnchorZK"], "anchorCodeHash": code(chain, a["CertenAnchorZK"], "anchor", True),
+                    "anchor": anchor, "anchorCodeHash": code(chain, anchor, "anchor", True),
                     "chainId": chain, "chainIdHash": m["chainIdHash"],
                     "checkpoint": {k: m[k] for k in ("height", "headerHash", "nextValsHash", "timeSeconds", "timeNanos")},
-                    "intentProgramA": r["programIds"]["intentA"], "intentProgramB": r["programIds"]["intentB"],
+                    "intentProgramA": ids["intentA"], "intentProgramB": ids["intentB"],
                     "lightClient": lc, "lightClientCodeHash": code(chain, lc, "light client", True),
-                    "minHeaderHeight": marks["chains"][chain][a["KernelAdapter"]]["minHeaderHeight"],
-                    "partition": chain_id, "requiredFlags": r["requiredFlags"],
-                    "stepProgramA": r["programIds"]["stepA"], "stepProgramB": r["programIds"]["stepB"],
-                    "verifierA": a["SP1Verifier"], "verifierACodeHash": code(chain, a["SP1Verifier"], "SP1 verifier"),
-                    "verifierB": a["RiscZeroGroth16Verifier"], "verifierBCodeHash": code(chain, a["RiscZeroGroth16Verifier"], "RISC Zero verifier"),
-                })
+                    "partition": chain_id, "stepProgramA": m["stepProgramA"], "stepProgramB": m["stepProgramB"],
+                    "verifierA": sp1, "verifierACodeHash": code(chain, sp1, "SP1 verifier"),
+                    "verifierB": risc0, "verifierBCodeHash": code(chain, risc0, "RISC Zero verifier"), **says,
+                }
+                for adapter, role in adapters:
+                    row = dict(shared, adapter=adapter, adapterCodeHash=code(chain, adapter, "adapter"), minHeaderHeight=marks["chains"][chain][adapter]["minHeaderHeight"])
+                    if five:
+                        check(row["minHeaderHeight"] == r.get("minHeaderHeight"), "%s: the minHeaderHeight of %s on %s is %s" % (d["record"], adapter, chain, row["minHeaderHeight"]))
+                        row["role"] = role
+                    rows.append(row)
         check(len({(r["chainId"], r["adapter"]) for r in rows}) == len(rows), "an adapter is listed twice")
         kernels = []
         for k in p["kernels"]:
