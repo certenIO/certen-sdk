@@ -59,17 +59,16 @@ export const isValidatorVerifier = (v: KernelReleaseVerifier): boolean => !isPai
 /** Reads the blocks of one partition. */
 const readsOnePartition = (v: KernelReleaseVerifier): boolean => !isValidatorVerifier(v);
 
-/** Whether these operations add a verifier that reads one partition, so that the account's own has to be known. */
-export function addsOnePartition(release: KernelReleaseList | null | undefined, chainId: bigint, ops: readonly KernelOp[]): boolean {
+/** Whether the account's partition has to be known for these operations: one adds a verifier that reads one partition, or removes any, and what stays has to work there. */
+export function needsPartition(release: KernelReleaseList | null | undefined, chainId: bigint, ops: readonly KernelOp[]): boolean {
   const rows: unknown = release?.chains?.[chainId.toString()]?.verifiers;
-  return Array.isArray(rows) && ops.some((o) => o.kind === KERNEL_OP_ADD && rows.some((r: KernelReleaseVerifier) => low(r?.address) === low(o.addr) && readsOnePartition(r)));
+  return Array.isArray(rows) && ops.some((o) => o.kind === KERNEL_OP_REMOVE || o.kind === KERNEL_OP_ADD && rows.some((r: KernelReleaseVerifier) => low(r?.address) === low(o.addr) && readsOnePartition(r)));
 }
 
-/** The other half of `v` in the list, by the anchor, the partition and the role. */
-function partnerOf(rows: readonly KernelReleaseVerifier[], v: KernelReleaseVerifier): KernelReleaseVerifier | undefined {
-  if (!v.anchor || !v.partition || (v.role !== 'payments' && v.role !== 'control')) return undefined;
-  const all = rows.filter((x) => x.role === (v.role === 'payments' ? 'control' : 'payments') && x.anchor && low(x.anchor) === low(v.anchor!) && x.partition && samePartition(x.partition, v.partition!));
-  return all.length === 1 ? all[0] : undefined;
+/** The rows that can be the other half of `v`: of the other role, with its anchor and its partition. An anchor can have two adapters of one role. */
+function partnersOf(rows: readonly KernelReleaseVerifier[], v: KernelReleaseVerifier): KernelReleaseVerifier[] {
+  if (!v.anchor || !v.partition || (v.role !== 'payments' && v.role !== 'control')) return [];
+  return rows.filter((x) => x.role === (v.role === 'payments' ? 'control' : 'payments') && x.anchor && low(x.anchor) === low(v.anchor!) && x.partition && samePartition(x.partition, v.partition!));
 }
 
 export interface VerifierChange {
@@ -92,6 +91,8 @@ export function verifierProblems(c: VerifierChange): VerifierProblem[] {
   const now = c.current && new Set(c.current.map(low).filter((a) => a !== NOBODY));
   const byAddress = (a: string): KernelReleaseVerifier | undefined => c.rows.find((r) => low(r.address) === a);
   const word = (a: string): string => { const n = byAddress(a)?.name; return n ? `${n} (${a})` : a; };
+
+  const noRole = (a: string): string => `the release list names an anchor for ${word(a)} and no role, so nobody can say whether it is the adapter for payments or the one for changes of control`;
 
   const added = c.ops.filter((o) => o.kind === KERNEL_OP_ADD).map((o) => low(o.addr));
   const removed = c.ops.filter((o) => o.kind === KERNEL_OP_REMOVE).map((o) => low(o.addr));
@@ -121,29 +122,37 @@ export function verifierProblems(c: VerifierChange): VerifierProblem[] {
   const last = new Map(c.ops.filter((o) => o.kind === KERNEL_OP_ADD || o.kind === KERNEL_OP_REMOVE).map((o) => [low(o.addr), o.kind === KERNEL_OP_ADD]));
   const has = (a: string): boolean | undefined => last.get(a) ?? now?.has(a);
   const paired = [...new Set([...added, ...removed])].filter((a) => { const r = byAddress(a); return r !== undefined && isPaired(r); });
+  const told = new Set(paired);
   for (const a of paired) {
     const row = byAddress(a)!;
-    const other = partnerOf(c.rows, row);
-    if (!other) { if (has(a)) refuse('control_pair_incomplete', `the release list names no partner for ${word(a)}: one adapter for payments and one for changes of control, with one anchor and one partition`); continue; }
-    const b = low(other.address);
-    const [mine, theirs] = [has(a), has(b)];
-    if (mine === true && theirs !== true) {
-      refuse('control_pair_incomplete', `${word(a)} is added without ${word(b)}${theirs === undefined ? ', and it is not known whether the account has that one (currentVerifiers)' : ''}: ${row.role === 'payments'
+    const others = partnersOf(c.rows, row).map((r) => low(r.address));
+    if (!others.length) {
+      if (has(a)) refuse('control_pair_incomplete', row.role === undefined ? noRole(a) : `the release list names no partner for ${word(a)}: one adapter for payments and one for changes of control, with one anchor and one partition`);
+      continue;
+    }
+    if (has(a) === true && !others.some((b) => has(b) === true)) {
+      refuse('control_pair_incomplete', `${word(a)} is added without ${others.map(word).join(' or ')}${others.some((b) => has(b) === undefined) ? ', and it is not known whether the account has that (currentVerifiers)' : ''}: ${row.role === 'payments'
         ? 'when Accumulate changes its rules, the one for payments stops, and nothing is left to change the verifiers with' : 'the one for changes of control never lets a payment through'}. Add both in one change`);
     }
-    if (mine !== true && theirs !== false && now?.has(a) !== false && !(theirs === true && added.includes(b))) {
-      refuse('control_pair_incomplete', `${word(a)} is removed and ${word(b)} stays${theirs === undefined ? ', unless the account does not have it (currentVerifiers)' : ''}: ${row.role === 'payments' ? 'no payment gets through that one'
+    // Those that stay and have nobody of this role beside them. One that the change adds is told above.
+    const alone = others.filter((b) => has(b) !== false && !added.includes(b) && !partnersOf(c.rows, byAddress(b)!).some((r) => has(low(r.address)) === true));
+    if (has(a) !== true && alone.length && now?.has(a) !== false) {
+      for (const b of alone) told.add(b);
+      refuse('control_pair_incomplete', `${word(a)} is removed and ${alone.map(word).join(' and ')} stays${alone.some((b) => has(b) === undefined) ? ', unless the account does not have it (currentVerifiers)' : ''}: ${row.role === 'payments' ? 'no payment gets through that one'
         : 'when Accumulate changes its rules, nothing is left to change the verifiers with'}. Remove both in one change`);
     }
   }
-  // What the change does not touch counts too: a half that is left without its partner. Beside a whole pair for the account's partition it does no harm.
+  // What the change does not touch counts too: a half that is left without its partner. Beside a whole pair for the account's partition it does no harm; which
+  // partition that is, only the caller can say, as the account may have a pair for another one. A change that removes nothing takes nothing away, and is told only.
   if (now) {
     const after = c.rows.filter((r) => isPaired(r) && has(low(r.address)));
-    const whole = (r: KernelReleaseVerifier): boolean => { const other = partnerOf(c.rows, r); return other !== undefined && has(low(other.address)) === true; };
-    if (!after.some((r) => whole(r) && (!home || samePartition(r.partition!, home.is)))) {
-      for (const r of after.filter((x) => !whole(x) && !paired.includes(low(x.address)))) {
-        refuse('control_pair_incomplete', `after this change the account has ${word(low(r.address))} without its partner, and no whole pair: ${r.role === 'payments'
-          ? 'when Accumulate changes its rules, nothing is left to change the verifiers with' : 'that one never lets a payment through'}. Add the partner first, or remove this one too`);
+    const whole = (r: KernelReleaseVerifier): boolean => partnersOf(c.rows, r).some((x) => has(low(x.address)) === true);
+    if (!after.some((r) => whole(r) && c.partition !== undefined && samePartition(r.partition!, c.partition))) {
+      for (const r of after.filter((x) => !whole(x) && !told.has(low(x.address)))) {
+        const message = r.role === undefined ? noRole(low(r.address)) : `after this change the account has ${word(low(r.address))} without its partner, and ${c.partition === undefined && after.some(whole)
+          ? 'it is not known whether the pair that it has is for the partition the account is on (readAccountPartition)' : 'no whole pair for its partition'}: ${r.role === 'payments'
+          ? 'when Accumulate changes its rules, nothing may be left to change the verifiers with' : 'that one never lets a payment through'}. Add the partner first, or remove this one too`;
+        out.push({ rule: 'control_pair_incomplete', level: removed.some((a) => now.has(a)) ? 'refuse' : 'warn', message });
       }
     }
   }
@@ -170,6 +179,9 @@ export interface NextAdapterParams {
   partition: string;
   /** The anchor of the pair to move to. Needed when the list has more than one pair for this partition. */
   anchor?: string;
+  /** The address of its adapter for payments, and of the one for changes of control. Needed when the anchor has more than one of that role. */
+  paymentsAdapter?: string;
+  controlAdapter?: string;
 }
 export interface NextAdapterStep {
   /** `add`: the first change, `remove`: the second, `done`: nothing is left to do. */
@@ -186,10 +198,11 @@ export interface NextAdapterStep {
 export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
   const stop = (m: string): never => kernelFail(KERNEL_NEXT_PAIR, m);
   const rows = p.release?.chains?.[BigInt(p.chainId).toString()]?.verifiers ?? [];
-  const pairs = rows.filter((r) => r.role === 'payments' && r.partition && samePartition(r.partition, p.partition)).flatMap((a) => { const c = partnerOf(rows, a); return c ? [{ a, c }] : []; });
-  const wanted = pairs.filter((x) => !p.anchor || low(x.a.anchor!) === low(p.anchor));
-  if (wanted.length === 0) return stop(`the release list has no pair of adapters for partition ${p.partition} on chain ${p.chainId}${p.anchor ? ` with the anchor ${p.anchor}` : ''}`);
-  if (wanted.length > 1) return stop(`the release list has ${wanted.length} pairs for partition ${p.partition}; name the anchor of the one to move to: ${wanted.map((x) => `${x.a.anchor} (${x.a.name}, ${x.c.name})`).join(', ')}`);
+  const pairs = rows.filter((r) => r.role === 'payments' && r.partition && samePartition(r.partition, p.partition)).flatMap((a) => partnersOf(rows, a).map((c) => ({ a, c })));
+  const picked = (given: string | undefined, is: string): boolean => !given || low(is) === low(given);
+  const wanted = pairs.filter((x) => picked(p.anchor, x.a.anchor!) && picked(p.paymentsAdapter, x.a.address) && picked(p.controlAdapter, x.c.address));
+  if (wanted.length === 0) return stop(`the release list has no pair of adapters for partition ${p.partition} on chain ${p.chainId}${[p.anchor && ` with the anchor ${p.anchor}`, p.paymentsAdapter && ` with ${p.paymentsAdapter} for payments`, p.controlAdapter && ` with ${p.controlAdapter} for changes of control`].filter(Boolean).join(',')}`);
+  if (wanted.length > 1) return stop(`the release list has ${wanted.length} pairs for partition ${p.partition}; name the anchor of the one to move to, or its adapters where they share the anchor (paymentsAdapter, controlAdapter): ${wanted.map((x) => `${x.a.anchor} (${x.a.name} ${x.a.address}, ${x.c.name} ${x.c.address})`).join(', ')}`);
   const { a, c } = wanted[0]!;
   const held = p.current.map(low).filter((x) => x !== NOBODY);
   const pair = { payments: a.name, control: c.name };

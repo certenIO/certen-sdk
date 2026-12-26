@@ -253,16 +253,19 @@ export function registerKernelCommands(program: Command): void {
     .requiredOption('--rpc <url>', 'A node of that chain that you trust: the verifiers the account has now are read from it')
     .requiredOption('--release <file>', 'The release list you trust')
     .option('--anchor <address>', 'The anchor of the pair to move to; needed when the list has more than one pair for the partition')
+    .option('--payments-adapter <address>', 'Its adapter for payments; needed when the anchor has more than one')
+    .option('--control-adapter <address>', 'Its adapter for changes of control; needed when the anchor has more than one')
     .option('--accumulate-rpc <url>', 'The Accumulate node that says which partition the account is on. Default: the public Kermit node')
     .option('--spec-out <file>', 'Write the change for `kernel build --spec`')
     .option('--context-out <file>', 'Write what was read for `--context` of `kernel build`, `kernel send`, `pending sign` and `keys sign`')
-    .action(async (address: string, opts: { control: string; chainId: string; rpc: string; release: string; anchor?: string; accumulateRpc?: string; specOut?: string; contextOut?: string }) => {
+    .action(async (address: string, opts: { control: string; chainId: string; rpc: string; release: string; anchor?: string; paymentsAdapter?: string; controlAdapter?: string; accumulateRpc?: string; specOut?: string; contextOut?: string }) => {
       if (!/^\d+$/.test(opts.chainId)) throw new UsageError('--chain-id takes a number, e.g. 84532', 'INVALID_ARGUMENT');
       const chainId = String(BigInt(opts.chainId));
       const release = readJson(opts.release, 'release list') as KernelReleaseList;
       const partition = await readAccountPartition(opts.control, { rpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC });
       const current = await readKernelVerifiers(kernelEvmReaderFromRpc({ [chainId]: opts.rpc }), chainId, address);
-      const step = nextAdapterStep({ chainId, kernel: address, current, release, partition, ...(opts.anchor ? { anchor: opts.anchor } : {}) });
+      const step = nextAdapterStep({ chainId, kernel: address, current, release, partition, ...(opts.anchor ? { anchor: opts.anchor } : {}),
+        ...(opts.paymentsAdapter ? { paymentsAdapter: opts.paymentsAdapter } : {}), ...(opts.controlAdapter ? { controlAdapter: opts.controlAdapter } : {}) });
       const context = { currentVerifiers: { [`${chainId}:${address.toLowerCase()}`]: current }, partition };
       const spec = step.ops.length ? { principalOrControlUrl: opts.control, legs: [{ chainId, kernel: address, ops: step.ops }] } : null;
       if (spec && opts.specOut) writeFileSync(opts.specOut, JSON.stringify(spec, null, 2) + '\n');
@@ -290,7 +293,7 @@ export function registerKernelCommands(program: Command): void {
       const { authorities } = await readKernelAccountAuthorities(intent.account, { rpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC });
       review.accountAuthorities = authorities;
       // What the node says goes before what a file says.
-      if (intent.legs.some((l) => l.ops?.some((o) => o.kind === 1))) review.partition = await readAccountPartition(intent.account, { rpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC });
+      if (intent.legs.some((l) => l.ops?.some((o) => o.kind === 1 || o.kind === 2))) review.partition = await readAccountPartition(intent.account, { rpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC });
       const before = reviewKernelIntent(intent, review);
       if (kernelReviewRefuses(before)) { renderFindings(before); refuse(before); }
 

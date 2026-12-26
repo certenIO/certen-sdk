@@ -85,7 +85,7 @@ The encoder writes the bytes of the validators' Go code and refuses what that co
 | `verifier_not_released` | a verifier being added is not on the release list for that chain (address and code hash) | refuse |
 | `verifier_partition` | a light-client verifier being added reads another partition of Accumulate than the account is on | refuse |
 | `verifier_partition_unknown` | the release list does not say which partition it reads, or nobody said where the account is (`partition`, `readAccountPartition`) | refuse |
-| `control_pair_incomplete` | the account would have adapter A without adapter C, or C without A; a half that the change does not touch counts too, unless a whole pair is there | refuse |
+| `control_pair_incomplete` | the account would have adapter A without adapter C, or C without A; a half that the change does not touch counts too, unless a whole pair for the account's partition is there; it is only told when nothing is removed | refuse / warn |
 | `control_pair_order` | a new pair is added and verifiers are removed in one change, or every verifier is removed / the old pair is removed and it is not known whether the new one is there | refuse / warn |
 | `verifier_set_full` | the account would have more than four verifiers | refuse |
 | `release_list_missing` | no release list supplied | refuse for CONTROL, warn for EXECUTE |
@@ -124,7 +124,7 @@ certen kernel send intent.json --context context.json --release release.json --k
 ```
 
 `kernel next` reads the verifiers the account has now and the partition it is on, says which of the two changes comes next, and writes it; it signs nothing. Run it again after
-each change until it says `done`. In code: `readKernelVerifiers`, `readAccountPartition`, `nextAdapterStep`. A further signer gives the same context
+each change until it says `done`. Two adapters of one role on one anchor are allowed: name the one to use with `--payments-adapter` or `--control-adapter`. In code: `readKernelVerifiers`, `readAccountPartition`, `nextAdapterStep`. A further signer gives the same context
 (`certen pending sign --context context.json`); without it a change to one half of a pair is refused.
 
 ## Verifier A, the ZK light client

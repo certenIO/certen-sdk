@@ -127,19 +127,59 @@ describe('the pair of adapters', () => {
     ['the old pair, and only an A stays', remove(A, C), has(A, C, A2), ['control_pair_incomplete:refuse']],
     ['the old pair, and only a C stays', remove(A, C), has(A, C, C2), ['control_pair_incomplete:refuse']],
     ['the verifier beside a half', remove(V1), has(V1, A2), ['control_pair_incomplete:refuse']],
-    ['one more beside a half', add(V1), has(A2), ['control_pair_incomplete:refuse']],
+    ['one more beside a half: nothing is lost by it', add(V1), has(A2), ['control_pair_incomplete:warn']],
+    ['no operation, with a half there', [], has(A2, V1), ['control_pair_incomplete:warn']],
     ['the old pair, and two halves stay', remove(A, C), has(A, C, A2, C9), ['control_pair_incomplete:refuse', 'control_pair_incomplete:refuse']],
     ['a half beside the pair for another partition', remove(V1), has(V1, A, A9, C9), ['control_pair_incomplete:refuse']],
     ['a verifier beside a pair and a half', remove(V1), has(V1, A, A2, C2), []],
     ['the next pair beside an old half', add(A2, C2), has(OLD, A), []],
   ])('%s', async (_what, ops, context, want) => { expect(await review(ops, context)).toEqual(want); });
 
-  it('a list that names no partner, or two, names no pair', async () => {
+  it('a list that names no partner, or one for another partition, names no pair', async () => {
     expect(await review(add(A), { release: list(A) })).toEqual(['control_pair_incomplete:refuse']);
     expect(await review(add(A, C), { release: list(A, { ...C, partition: 'BVN2' }) })).toEqual(['verifier_partition:refuse', 'control_pair_incomplete:refuse', 'control_pair_incomplete:refuse']);
-    expect(await review(add(A, C), { release: list(A, C, { ...C, address: at('c3') }) })).toEqual(['control_pair_incomplete:refuse']);
     const { role: _r, ...bare } = A;
     expect(await review(add(bare, C), { release: list(bare, C) })).toEqual(['control_pair_incomplete:refuse', 'control_pair_incomplete:refuse']);
+  });
+
+  it('one anchor can have two adapters of one role: any of the other role that the account has is the partner', async () => {
+    const Ab = { ...A, name: 'Ab', address: at('ab') }, Cb = { ...C, name: 'Cb', address: at('cb') };
+    for (const rows of [[A, Ab, C], [A, C, Cb], [A, Ab, C, Cb]]) expect(await review(add(A, C), { release: list(...rows) }), rows.map((r) => r.name).join()).toEqual([]);
+    const two = { release: list(A, Ab, C, Cb, A2, C2, V1) };
+    expect(await review(add(Ab, C), two)).toEqual([]);
+    expect(await review(add(Ab), { ...two, ...has(A, C) })).toEqual([]);
+    expect(await review(remove(A), { ...two, ...has(A, Ab, C) })).toEqual([]);
+    expect(await review(remove(C), { ...two, ...has(A, C, Cb) })).toEqual([]);
+    expect(await review(remove(A, Ab, C), { ...two, ...has(A, Ab, C, V1) })).toEqual([]);
+    // Two of one role are no pair.
+    expect(await review(add(A, Ab), two)).toEqual(['control_pair_incomplete:refuse', 'control_pair_incomplete:refuse']);
+    expect(await review(remove(C), { ...two, ...has(A, Ab, C, V1) })).toEqual(['control_pair_incomplete:refuse']);
+    expect(await review(remove(A, Ab), { ...two, ...has(A, Ab, C, V1) })).toEqual(['control_pair_incomplete:refuse', 'control_pair_incomplete:refuse']);
+    expect(await review(remove(V1), { ...two, ...has(A, Ab, V1) })).toEqual(['control_pair_incomplete:refuse', 'control_pair_incomplete:refuse']);
+    // Whether the second A stays is not known.
+    expect(await review(remove(A, C), two)).toEqual(['control_pair_incomplete:refuse', 'control_pair_incomplete:refuse', 'control_pair_order:warn']);
+  });
+
+  it('a half beside a whole pair is let stay only when it is known where the account is', async () => {
+    for (const now of [[A9, C9, A, V1], [A, C, A9, V1]]) for (const order of [now, [...now].reverse()]) {
+      const name = order.map((r) => r.name).join();
+      expect(await review(remove(V1), { ...has(...order), partition: undefined }), name).toEqual(['control_pair_incomplete:refuse']);
+      expect(await review(remove(V1), { ...has(...order), partition: 'BVN1' }), name).toEqual(now[0] === A ? [] : ['control_pair_incomplete:refuse']);
+      expect(await review(remove(V1), { ...has(...order), partition: 'BVN2' }), name).toEqual(now[0] === A ? ['control_pair_incomplete:refuse'] : []);
+    }
+    expect(await review(remove(OLD), { ...has(A9, C9, A, OLD), partition: undefined })).toEqual(['control_pair_incomplete:refuse']);
+    // Whole pairs need no partition to be whole.
+    expect(await review(remove(V1), { ...has(A, C, V1), partition: undefined })).toEqual([]);
+  });
+
+  it('an adapter with an anchor and no role is told as what the list leaves out, not as an adapter for changes of control', async () => {
+    const { role: _r, ...bare } = A;
+    const said = async (ops: Parameters<typeof change>[0], ...now: Row[]) => reviewKernelIntent(await change(ops), { release: list(bare, C, V1), partition: 'BVN1', ...has(...now) }).filter((f) => f.rule === 'control_pair_incomplete' && f.message.includes(`A (${A.address})`));
+    for (const f of [await said(add(bare)), await said(remove(V1), bare, V1)]) {
+      expect(f.map((x) => x.level)).toEqual(['refuse']);
+      expect(f[0]!.message).toMatch(/names? an anchor .*no role/);
+      expect(f[0]!.message).not.toMatch(/never lets a payment/);
+    }
   });
 
   it('is a row of its own in what the reader is told', async () => {
@@ -189,6 +229,29 @@ describe('nextAdapterStep', () => {
   ])('refuses %s', (_what, now, more, text) => {
     expect(() => step(now, more)).toThrow(expect.objectContaining({ code: 'KERNEL_NEXT_PAIR', message: expect.stringMatching(text) }));
   });
+  it('two adapters of one role on one anchor are chosen by address', async () => {
+    const Ab = { ...A2, name: 'A2b', address: at('ab') }, Cb = { ...C2, name: 'C2b', address: at('cb') }, release = list(A, C, A2, Ab, C2, V1);
+    expect(() => step([A, C], { release })).toThrow(expect.objectContaining({ code: 'KERNEL_NEXT_PAIR', message: expect.stringMatching(new RegExp(`2 pairs.*${A2.address}.*${Ab.address}`)) }));
+    const chosen = step([A, C], { release, paymentsAdapter: Ab.address.toUpperCase().replace('0X', '0x') });
+    expect([chosen.state, chosen.ops, chosen.pair]).toEqual(['add', add(Ab, C2), { payments: 'A2b', control: 'C2' }]);
+    expect(await review(chosen.ops as any, { release, ...has(A, C) })).toEqual([]);
+    const last = step([A, C, Ab, C2], { release, paymentsAdapter: Ab.address });
+    expect([last.state, last.ops]).toEqual(['remove', remove(A, C)]);
+    expect(step([Ab, C2], { release, paymentsAdapter: Ab.address }).state).toBe('done');
+    // From one adapter for payments to the other of the same anchor: C stays.
+    const swap = step([A2, C2], { release, paymentsAdapter: Ab.address });
+    expect(swap.ops).toEqual(add(Ab));
+    expect(await review(swap.ops as any, { release, ...has(A2, C2) })).toEqual([]);
+    const out = step([A2, C2, Ab], { release, paymentsAdapter: Ab.address });
+    expect([out.state, out.ops]).toEqual(['remove', remove(A2)]);
+    expect(await review(out.ops as any, { release, ...has(A2, C2, Ab) })).toEqual([]);
+    const four = list(A2, Ab, C2, Cb);
+    expect(() => step([], { release: four, paymentsAdapter: Ab.address })).toThrow(/2 pairs/);
+    expect(step([], { release: four, paymentsAdapter: Ab.address, controlAdapter: Cb.address }).ops).toEqual(add(Ab, Cb));
+    // The address says the anchor.
+    expect(step([], { release: ALL, anchor: undefined, controlAdapter: C.address }).ops).toEqual(add(A, C));
+    expect(() => step([], { release: four, paymentsAdapter: C2.address })).toThrow(/no pair/);
+  });
   it('one pair on the list needs no choice', () => { expect(step([OLD], { release: list(OLD, A, C), anchor: undefined }).ops).toEqual(add(A, C)); });
 });
 
@@ -209,7 +272,7 @@ describe('a further signer', () => {
     const tx = pending(intent.account, intent.items);
     return checkCosigning(cosignData(tx, v), { transactionHash: tx.txid, signerPublicKey: SECOND.publicKey, signerKeyPage: SECOND.page, vote: v, release: ALL, ...more }).then((s) => s.text.join('\n'), (e) => String(e.details?.rule ?? e.code));
   };
-  it('says no yes to another partition or to a half, and reads the partition only for a yes to an added verifier', async () => {
+  it('says no yes to another partition or to a half, and reads the partition only for a yes to an added or a removed verifier', async () => {
     const asked: string[] = [];
     const partitionOf = async (a: string) => { asked.push(a); return 'BVN1'; };
     expect(await vote(add(A, C), { partitionOf })).toMatch(/You are about to sign/);
@@ -221,6 +284,10 @@ describe('a further signer', () => {
     expect(await vote(add(A, C), { partition: 'BVN2' })).toBe('kernel_verifier_partition');
     asked.length = 0;
     expect(await vote(remove(A, C), { partitionOf })).toMatch(/next pair is there already/);
+    expect(await vote(remove(V1), { partitionOf, ...has(A9, C9, A, V1) })).toBe('kernel_control_pair_incomplete');
+    expect(await vote(remove(V1), { partitionOf: async () => 'BVN2', ...has(A9, C9, A, V1) })).toMatch(/You are about to sign/);
+    expect(asked).toEqual([CONTROL, CONTROL]);
+    asked.length = 0;
     expect(await vote(add(A9, C9), { partitionOf }, 'reject')).toMatch(/a no to/);
     expect(asked).toEqual([]);
   });

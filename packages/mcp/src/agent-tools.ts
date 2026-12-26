@@ -153,8 +153,8 @@ export async function runKernelControlOpen(client: CertenClient, args: Record<st
 
   const rpc = env[ACCUMULATE_RPC_ENV_VAR]?.trim() || DEFAULT_ACCUMULATE_RPC;
   const { authorities } = await readKernelAccountAuthorities(intent.account, { rpc });
-  // Read here, whatever the context says: an added verifier must read the partition that the account is on.
-  const partition = intent.legs.some((l) => l.ops?.some((o) => o.kind === 1)) ? { partition: await readAccountPartition(intent.account, { rpc }) } : {};
+  // Read here, whatever the context says: an added verifier must read the partition that the account is on, and so must what stays after a removal.
+  const partition = intent.legs.some((l) => l.ops?.some((o) => o.kind === 1 || o.kind === 2)) ? { partition: await readAccountPartition(intent.account, { rpc }) } : {};
   // The clock is this server's: a window that is over stays over, whatever the context says.
   const { now: _now, ...context } = (plain(args.context) ?? {}) as KernelReviewContext;
   const review: KernelReviewContext = { ...context, release: release as unknown as KernelReleaseList, accountAuthorities: authorities, ...partition };

@@ -9,7 +9,7 @@
  * | `helper_not_released` | a helper being set is not on that list (`helpers`): it can say yes to any signature question in the account's name | refuse |
  * | `verifier_partition` | a light-client verifier being added reads another partition of Accumulate than the account is on (partition.ts) | refuse |
  * | `verifier_partition_unknown` | the list does not say which partition it reads, or the account's is not known | refuse |
- * | `control_pair_incomplete` | adapter A without adapter C or C without A is what the account would have; a half that the change does not touch counts when no whole pair is there | refuse |
+ * | `control_pair_incomplete` | adapter A without adapter C or C without A is what the account would have; a half that the change does not touch counts when no whole pair for the account's partition is there, or that partition is not given | refuse / warn when nothing is removed |
  * | `control_pair_order` | a new pair is added and verifiers are removed in one change; or the old pair is removed, and whether the new one is there is not known | refuse / warn |
  * | `verifier_set_full` | more than four verifiers | refuse |
  * | `release_list_missing` | no release list supplied | refuse for CONTROL, warn for EXECUTE |

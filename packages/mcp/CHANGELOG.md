@@ -5,7 +5,7 @@
 Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
 
 ### Security
-- `certen_kernel_control_open` and `certen_sign_create` read from Accumulate which partition a kernel account is on, and refuse a light-client verifier for another one, half a pair of adapters, and a new pair
+- `certen_kernel_control_open` and `certen_sign_create` read from Accumulate which partition a kernel account is on, for an added and for a removed verifier, and refuse a light-client verifier for another one, half a pair of adapters, and a new pair
   that is added while the old one is removed. The release list names the `partition` of such a verifier. `certen_sign_create` takes `context`: the verifiers the account has now.
 - `certen_receipt` never says `verified` of a kernel payment that nothing ties to the caller's order: it takes `transactionHash` (the hash that was signed) and `transfer.from`, names the gap
   `PAYMENT_NOT_TIED` without them, and is `failed` for another payment. `proof.tied_by` says what holds.

@@ -294,6 +294,19 @@ describe('certen kernel create and separate-control', () => {
       expect(envelope(await run([...send, '--release', 'silent.json'])).error!.details.findings.map((f: { rule: string }) => f.rule)).toEqual(['control_change', 'verifier_partition_unknown']);
       expect(g.log).toEqual([]);
     }, 90_000);
+    it('reads the partition for a removal too: a half beside a pair for another partition does not stay', async () => {
+      const { world: g, run, home } = await start();
+      g.oneBook();
+      const row = (n: string, role: string, partition: string) => ({ address: '0x' + n.repeat(20), codeHash: '0x' + n.repeat(32), name: n, role, anchor: '0x' + (partition === 'BVN1' ? 'e1' : 'e9').repeat(20), partition });
+      const verifiers = [row('a9', 'payments', 'BVN2'), row('c9', 'control', 'BVN2'), row('a1', 'payments', 'BVN1'), { address: VERIFIER, codeHash: VERIFIER_CODE, name: 'V1' }];
+      await file(home, { legs: [{ chainId: 84532, kernel: K1, ops: [{ kind: 'remove', addr: VERIFIER }], salt: '0x' + '01'.repeat(32) }] });
+      writeFileSync(join(home, 'release.json'), JSON.stringify({ kernelCreationHash: '0x' + 'aa'.repeat(32), chains: { 84532: { verifiers } } }));
+      // The file says the other partition; what the node says goes before it.
+      writeFileSync(join(home, 'context.json'), JSON.stringify({ partition: 'BVN2', currentVerifiers: { [`84532:${K1.toLowerCase()}`]: verifiers.map((v) => v.address) } }));
+      g.partition = 'BVN1';
+      const e = envelope(await run([...send, ...list, '--context', 'context.json'])).error!;
+      expect([e.code, e.details?.findings?.map((f: { rule: string }) => f.rule), g.signatures]).toEqual(['KERNEL_REVIEW_REFUSED', ['control_change', 'control_pair_incomplete'], 0]);
+    }, 60_000);
     it('where CERTEN does not say what is lost, a person is asked, and --yes alone signs nothing', async () => {
       const { world: g, run, home } = await start();
       g.oneBook();

@@ -17,7 +17,7 @@ import { MIDNIGHT_CONTRACT_RECIPIENT_REASON } from './midnight-address.js';
 import { KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_OP_ADD, KERNEL_OP_SET_HELPER, kernelKeccak } from './kernel/wire.js';
 import { hexToBytes as hexBytes } from './bytes.js';
 import { checkKernelSigningData, matchKernelPayment, readKernelEntry, type KernelPaymentChain } from './kernel/signing.js';
-import { addsOnePartition } from './kernel/partition.js';
+import { needsPartition } from './kernel/partition.js';
 import { describeKernelOrder, kernelOrderOf, type KernelLegOrder } from './kernel/order.js';
 import { describeKernelCall, describeKernelMidnightOps, describeKernelOps, describeControlVoids, reviewKernelIntent, type KernelReleaseList, type KernelReviewFinding } from './kernel/review.js';
 import { KERNEL_DEFAULT_MIN_GAS, type KernelIntent, type KernelIntentLeg } from './kernel/build.js';
@@ -505,9 +505,9 @@ async function checkKernelEntry(signingData: unknown, check: (v: Verifier) => Si
   }
   // A change of control hands the account over: as for the first signer, a yes needs the published list, or the caller's word that they know who is put in.
   const unlisted: string[] = [];
-  // Only an added verifier that reads one partition needs it, and only a yes: a no needs no node.
+  // Only an added verifier that reads one partition needs it, or a removal, for what stays, and only a yes: a no needs no node.
   let partition = list.partition;
-  if (!partition && yes && list.partitionOf && intent.legs.some((l) => addsOnePartition(list.release, l.chainId, l.ops ?? []))) {
+  if (!partition && yes && list.partitionOf && intent.legs.some((l) => needsPartition(list.release, l.chainId, l.ops ?? []))) {
     try { partition = await list.partitionOf(intent.account); } catch (e) { return asSigningError(e); }
   }
   let findings: KernelReviewFinding[];

@@ -148,4 +148,12 @@ describe('the partition of the account', () => {
     const { out: [r], asked } = await run([{ intent, release, context: { partition: 'BVN1' } }], { partition: 'BVN2' });
     expect([r.error?.code ?? r.code, JSON.stringify(r).includes('verifier_partition'), asked]).toEqual(['KERNEL_REVIEW_REFUSED', true, []]);
   });
+  it('is read for a removal too: a half beside a pair for another partition does not stay', async () => {
+    const row = (n: string, role: string, partition: string) => ({ address: `0x${n.repeat(20)}`, codeHash: `0x${n.repeat(32)}`, name: n, role, anchor: `0x${(partition === 'BVN1' ? 'e1' : 'e9').repeat(20)}`, partition });
+    const verifiers = [row('a9', 'payments', 'BVN2'), row('c9', 'control', 'BVN2'), row('a1', 'payments', 'BVN1'), { address: VERIFIER, codeHash: CODE, name: 'V1' }];
+    const intent = await build({ legs: [{ chainId: 84532, kernel: KERNEL, ops: [{ kind: 'remove', addr: VERIFIER }], salt: `0x${'01'.repeat(32)}` }] });
+    const context = { partition: 'BVN2', currentVerifiers: { [`84532:${KERNEL.toLowerCase()}`]: verifiers.map((v) => v.address) } };
+    const { out: [r], asked } = await run([{ intent, release: { ...release, chains: { 84532: { verifiers } } }, context }], { partition: 'BVN1' });
+    expect([r.error?.code ?? r.code, JSON.stringify(r).includes('control_pair_incomplete'), asked]).toEqual(['KERNEL_REVIEW_REFUSED', true, []]);
+  });
 });
