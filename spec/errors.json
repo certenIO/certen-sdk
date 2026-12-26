@@ -720,7 +720,7 @@
       "status": 409,
       "retryable": false,
       "audience": "caller",
-      "meaning": "The verifiers that the kernel account trusts can prove no payment under the rules that Accumulate runs now, so the payment could never run. The text says whether they are for the rules before or after Accumulate's update. Nothing was prepared.",
+      "meaning": "The verifiers that the kernel account trusts can prove no payment under the rules that Accumulate runs now, so the payment could never run. The text says whether they are for the rules before or after Accumulate's update. Nothing was prepared or sent.",
       "action": "Do what the text says: change the verifiers of the account, wait for the update, or pay from another account."
     },
     {
