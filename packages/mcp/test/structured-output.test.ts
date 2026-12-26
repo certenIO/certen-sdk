@@ -129,7 +129,7 @@ describe('every tool returns structuredContent that conforms to its outputSchema
 
   for (const tool of ALL_TOOLS) {
     it(`${tool.name}`, async () => {
-      const h = handlersFor();
+      const h = handlersFor(tool.name);
       const listed = (await rpc(h, 'tools/list', { _meta: modernMeta })).tools.find((t: any) => t.name === tool.name);
       const validate = ajv.compile(listed.outputSchema);
 
