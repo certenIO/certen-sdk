@@ -210,7 +210,7 @@ export async function startWorld(w: World = {}): Promise<AgentWorld> {
   const call: AgentWorld['call'] = async (name, args, env = {}) => {
     // maxRetries 0: the SDK's backoff on a 5xx or a refused connection is its own tested behaviour, and it would make every "the gateway is down" case seconds long.
     const handlers = createHandlers({
-      env: { CERTEN_API_KEY: 'test-key', CERTEN_API_URL: gateway.url, ...env } as NodeJS.ProcessEnv,
+      env: { CERTEN_API_KEY: 'test-key', CERTEN_API_URL: gateway.url, CERTEN_ACCUMULATE_RPC: `${accumulate.url}/v3`, ...env } as NodeJS.ProcessEnv,
       client: new CertenClient({ apiKey: 'test-key', baseUrl: gateway.url, maxRetries: 0 }),
     });
     const res = (await dispatch({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args, _meta: { [PV]: '2026-07-28', [CAPS]: {} } } }, handlers))?.result as any;

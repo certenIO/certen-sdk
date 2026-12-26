@@ -46,13 +46,13 @@ the others. They are exact-pinned **devDependencies**, never installed with the 
 ## What a tool tells a client
 
 Every tool carries MCP **annotations** derived from the metadata the server already enforces with: `readOnlyHint` is false exactly
-for the 14 tools that change something; revoke, retire, rotate, update and the signature submissions are `destructiveHint: true`;
+for the 16 tools that change something; revoke, retire, rotate, update and the signature submissions are `destructiveHint: true`;
 every tool is `openWorldHint: true`. Annotations are hints, not enforcement: the `confirm:true` stop and `CERTEN_MCP_ALLOW_WRITES`
 are what enforce.
 
 Every tool also declares an **`outputSchema`** and returns **`structuredContent`** that conforms to it, alongside the JSON text. Most
-schemas are generated from the gateway's own response schemas (`npm run agentgen`; CI fails if they are stale); the ten tools that
-build their own result have schemas written beside the server code, and a test runs all 57 tools and validates what each returns. A
+schemas are generated from the gateway's own response schemas (`npm run agentgen`; CI fails if they are stale); the 14 tools that
+build their own result have schemas written beside the server code, and a test runs all 59 tools and validates what each returns. A
 `confirmation_required` stop and any failure are returned with `isError: true` and no `structuredContent`.
 
 ## It also serves the documentation
@@ -78,8 +78,8 @@ registered cannot be called by a confused model, a prompt injection, or a bug. A
 with "please don't call this" in its description can be called by all three.
 
 ```bash
-certen-mcp                              # 39 read tools
-CERTEN_MCP_ALLOW_WRITES=1 certen-mcp    # 57 tools
+certen-mcp                              # 40 read tools
+CERTEN_MCP_ALLOW_WRITES=1 certen-mcp    # 59 tools
 ```
 
 Every tool that changes something additionally requires `confirm: true`. Called without it, the tool
@@ -95,7 +95,7 @@ destructive one.
 | `CERTEN_MCP_ALLOW_WRITES` | Exactly `1` enables write tools. `true`, `yes` and `0` do not. |
 | `CERTEN_ENABLED_CHAINS` | Comma-separated chains this server accepts in tool calls. Unset means the three live testnets (`ethereum-sepolia`, `base-sepolia`, `arbitrum-sepolia`). Telcoin Adiri (`telcoin-adiri`, chain 2017) is **off by default**: add it here, and it is used only while the gateway also lists it as served. |
 | `CERTEN_ALLOW_ANY_CHAIN` | Exactly `1` skips chain-name checking, for a chain the gateway serves that this catalogue does not list. |
-| `CERTEN_ACCUMULATE_RPC` | An Accumulate JSON-RPC endpoint (e.g. `https://kermit.accumulatenetwork.io/v3`) for the independent key page read in `certen_readiness` and the reads of `certen_kernel_setup_plan`. Unset, the endpoint the gateway's own chain registry advertises is used. It is **server configuration, never a tool argument**: no tool takes a node to call. |
+| `CERTEN_ACCUMULATE_RPC` | An Accumulate JSON-RPC endpoint (e.g. `https://kermit.accumulatenetwork.io/v3`) for the independent key page read in `certen_readiness` and the reads of `certen_kernel_setup_plan`. Unset, both use the public Kermit node, never one that the gateway names. It is **server configuration, never a tool argument**: no tool takes a node to call. |
 | `CERTEN_RPC_URL_<CHAIN>` | A node **you** trust on one chain, e.g. `CERTEN_RPC_URL_BASE_SEPOLIA=https://…` (the slug upper-cased, anything else an underscore). With one, `certen_receipt` for that chain reads the recipient's balance before and after the execution block and compares the proof's block header itself, so a transfer can be **confirmed** and the receipt **verified**. Its chain id is checked first; only its host is ever shown, never the URL (hosted nodes put a key in it). `certen_chains_enabled` reports `receiptNode` per chain. Unset, a transfer's effect stays `unchecked`. |
 | `CERTEN_SHARE_ORIGINS` | Comma-separated origins (e.g. `https://gateway.other.example`) whose proof **share links** `certen_proof_verify` may open, besides this server's own gateway. A link on any other origin is refused before a request (`SHARE_ORIGIN_NOT_ALLOWED`); a bare `cps_` token is the configured gateway's. Needed only to verify a proof shared from a *different* deployment. |
 
@@ -121,6 +121,7 @@ answer for an opt-in chain is told apart: not listed at all is `unknown_chain`, 
 | `certen_execute_wait` | Poll to a terminal state — **takes minutes**. |
 | `certen_readiness` | **Can this identity, on this chain, act right now?** One call: ordered checks, a `fix` in words for each, never `ready` over an `unknown`. |
 | `certen_kernel_setup_plan` | **What a kernel account's set-up will have signed**, by which key page, and whether its two key books keep the rules. Public keys only. |
+| `certen_payment_evidence_verify` | **Whether the evidence of a payment from a kernel account holds**, checked here, leg by leg, and whether each leg ran. With `file`, one downloaded evidence file, offline. |
 | `certen_receipt` | **What happened to this intent?** One call: the ids to keep, the proof verified here layer by layer, and what of the effect is established. |
 | `certen_chain_balance` | **The native balance of ANY EVM address** on a chain, through the gateway's own node. `"0"` is a real read; an unreadable balance is an error, never a zero. |
 | `certen_identity_readiness` | **Facts about an identity in one read**: key on its key page, credits, optionally one chain's account and balance, the organization's spendable balance. Facts only, never "ready". |
@@ -192,12 +193,27 @@ says whether its own hash came from the `proof` or only from the `validators`. `
 **Write tier** (`CERTEN_MCP_ALLOW_WRITES=1`)
 
 Identity `create` / `update` / `retire`; `credits_topup` and `gas_drip` (they spend the platform's funds); `transaction_open` and `transaction_submit_signature`;
-`sign_create` and `sign_submit_signature`; `governance_submit_signature`; and the admin tools
+`sign_create` and `sign_submit_signature`; `kernel_control_open`; `governance_submit_signature`; and the admin tools
 (`list_api_keys`, `audit_log`, `usage`, `rotate_api_key`, `revoke_api_key`).
 
 The admin read tools sit in the write tier because they enumerate credentials and belong behind the
 same door as rotating them — but they do not ask for confirmation, because there is nothing to
 confirm about a list, and demanding it for reads trains a model to pass `confirm:true` reflexively.
+
+### Storage slots, and the end of a kernel payment
+
+`certen_payment_evidence_verify` takes `expectedState: [{ account, slot, value, chainId? }]`: what storage slots had to hold after the block in which the payment ran, by your own record. `legs[].expected_state` answers
+`met`, `not_met` with `found`, or `not_shown` with `why`; the verdict stays what it was. `certen_execute_wait` also ends when the gateway has closed a kernel payment at `executed`: `outcome.partial` says that only a
+part of it ran, and `evidence_note` whether its evidence is there yet. `effects_open` names the legs that ran without what was declared of them; with `reason`, a storage slot will never be read.
+
+### Change who controls a kernel account
+
+**`certen_kernel_control_open { intent, release, keyPage, signerPublicKey, context?, acceptedText?, confirm }`** (write tier) takes a CONTROL intent of `certen kernel build` and
+the release list that the person trusts (there is no default). The first call sends and signs nothing: `state` is `to_confirm` and `text` says in plain words who is put in
+charge. A person reads it. Only the second call, with `acceptedText` set to `text_hash`, has the entry prepared; `signing` is then what a signature authorises, or
+`signing_check` says why its hash must not be signed. `certen_governance_submit_signature` takes the signature, made where the key lives.
+`voids` says which payments the change takes away. Where CERTEN keeps the key the state is first `voids_to_confirm`, with nothing signed: after the person's yes, call again with `controlVoidsSeen`, exactly
+`voided_payments`, or `[]` when that is null, which means that they are not known (the CLI's `--accept-unlisted-voids`). `certen_sign_create` does the same for an approve.
 
 ### Cancel an agent's pending transaction by reject vote
 

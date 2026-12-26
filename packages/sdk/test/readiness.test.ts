@@ -80,7 +80,7 @@ const keyPageReply = (res: http.ServerResponse, account: Record<string, unknown>
   res.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { account: { type: 'keyPage', url: PAGE, keys: [{ publicKeyHash: KEY }], creditBalance: 1240, version: 2, acceptThreshold: 1, ...account } } }));
 };
 
-async function world(w: World = {}): Promise<{ client: CertenClient; gateway: Stub; accumulate: Stub; close: () => Promise<void> }> {
+async function world(w: World = {}): Promise<{ client: CertenClient; gateway: Stub; accumulate: Stub; accumulateRpc: string; close: () => Promise<void> }> {
   const accumulate = await serve((_req, res) => (w.accumulate ?? ((r) => keyPageReply(r)))(res));
   const accumulateUrl = `${accumulate.url}/v3`;
   const gateway = await serve((req, res) => {
@@ -100,7 +100,7 @@ async function world(w: World = {}): Promise<{ client: CertenClient; gateway: St
     return send(res, 404, { message: `no route ${url}` });
   });
   const client = new CertenClient({ apiKey: 'test-key', baseUrl: gateway.url, maxRetries: 0 });
-  return { client, gateway, accumulate, close: async () => { await gateway.close(); await accumulate.close(); } };
+  return { client, gateway, accumulate, accumulateRpc: accumulateUrl, close: async () => { await gateway.close(); await accumulate.close(); } };
 }
 
 const base: ReadinessParams = { identityId: ID, chain: 'base-sepolia', keyHash: KEY };
@@ -109,7 +109,7 @@ const byName = (r: Readiness, name: string) => r.checks.find((c) => c.name === n
 async function readiness(w: World, params: Partial<ReadinessParams> = {}): Promise<{ r: Readiness; gateway: Stub; accumulate: Stub }> {
   const x = await world(w);
   try {
-    return { r: await x.client.readiness({ ...base, ...params }), gateway: x.gateway, accumulate: x.accumulate };
+    return { r: await x.client.readiness({ ...base, accumulateRpc: x.accumulateRpc, ...params }), gateway: x.gateway, accumulate: x.accumulate };
   } finally {
     await x.close();
   }
@@ -142,7 +142,7 @@ describe('client.readiness(): the healthy case', () => {
       return send(res, 200, goodIdentity());
     });
     try {
-      await new CertenClient({ apiKey: 'secret-key', baseUrl: gateway.url, maxRetries: 0 }).readiness(base);
+      await new CertenClient({ apiKey: 'secret-key', baseUrl: gateway.url, maxRetries: 0 }).readiness({ ...base, accumulateRpc: `${accumulate.url}/v3` });
       expect(seen).toHaveLength(1);
       expect(seen[0]['x-api-key']).toBeUndefined();
       expect(seen[0].authorization).toBeUndefined();
@@ -289,10 +289,13 @@ describe('client.readiness(): the key page, read twice', () => {
     } finally { await other.close(); }
   });
 
-  it('is unknown, not skipped, when a key was given and there is no endpoint anywhere', async () => {
-    const { r } = await readiness({ registry: () => ({ version: 'v', last_updated: 'x', count: 1, accumulate: {}, chains: [chainEntry('base-sepolia', 84532)] }) });
+  it('asks the fixed node when none is given, never the one the gateway names: a gateway could name its own', async () => {
+    const asked: string[] = [];
+    const fetchStub = (async (url: string | URL) => { asked.push(String(url)); throw new Error('no network in tests'); }) as typeof fetch;
+    const { r, accumulate } = await readiness({}, { accumulateRpc: undefined, fetch: fetchStub });
+    expect(new Set(asked)).toEqual(new Set(['https://kermit.accumulatenetwork.io/v3']));
+    expect(accumulate.hits).toEqual([]);
     expect(byName(r, 'key page')).toMatchObject({ status: 'unknown' });
-    expect(byName(r, 'key page').detail).toMatch(/advertises no Accumulate endpoint/);
   });
 
   it('mentions a multi-signature page, because the key alone will not execute', async () => {
@@ -479,10 +482,10 @@ describe('client.readiness(): a registry the caller already holds', () => {
     try {
       const registry = (await x.client.doctor({ includeRegistry: true })).registry!;
       const before = x.gateway.hits.filter((h) => h === 'GET /v1/chains').length;
-      const ctx = await x.client.readiness({ ...base, scope: 'context', registry });
+      const ctx = await x.client.readiness({ accumulateRpc: x.accumulateRpc, ...base, scope: 'context', registry });
       expect(ctx.ready).toBe(true);
       expect(x.gateway.hits.filter((h) => h === 'GET /v1/chains').length).toBe(before);
-      await x.client.readiness({ ...base, scope: 'full', registry });
+      await x.client.readiness({ accumulateRpc: x.accumulateRpc, ...base, scope: 'full', registry });
       expect(x.gateway.hits.filter((h) => h === 'GET /v1/chains').length).toBe(before + 1);
     } finally { await x.close(); }
   });

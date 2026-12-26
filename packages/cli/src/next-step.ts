@@ -1,4 +1,4 @@
-import { CertenError, KERNEL_ERROR_CODES, VENDORED_ERROR_CODES } from '@certen.io/sdk';
+import { CertenError, KERNEL_ERROR_CODES, VENDORED_ERROR_CODES, type SentWrite } from '@certen.io/sdk';
 
 /**
  * The one command to run after a failure.
@@ -110,7 +110,7 @@ const USAGE_CODES = [
   'INVALID_KEY_NAME', 'INVALID_HASH', 'PASSPHRASE_MISMATCH', 'NO_TTY',
   'INVALID_URL', 'INVALID_VALUE', 'MISSING_CHAIN', 'MISSING_SIGNATURE', 'MISSING_SIGNER_DETAILS', 'MISSING_SIGNING_DATA', 'MISSING_TOKEN',
   'MISSING_VALUE', 'SIGN_WITH_NEEDS_TRANSACTION', 'SIGNER_KEY_MISMATCH', 'TREE_SIZE_WITHOUT_PROOF', 'TUPLE_NOT_SUPPORTED',
-  'UNREADABLE_BUNDLE', 'INCLUSION_NOT_ESTABLISHED', 'RECEIPT_VERIFICATION_FAILED', 'RECEIPT_VERIFICATION_INCOMPLETE', 'PAYMENT_NOT_OPENED',
+  'UNREADABLE_BUNDLE', 'EVIDENCE_FILE_UNKNOWN', 'INCLUSION_NOT_ESTABLISHED', 'RECEIPT_VERIFICATION_FAILED', 'RECEIPT_VERIFICATION_INCOMPLETE', 'PAYMENT_NOT_OPENED',
   // The SDK's own refusals of a malformed header field or path, raised before any request.
   'INVALID_ADDITIONAL_AUTHORITIES', 'INVALID_EXPIRES_AT', 'INVALID_DURATION', 'INVALID_PATH_PARAMETER',
   // The node the person pointed `--rpc` at: refused, unreadable, or on another chain. The command's help says what the flag takes.
@@ -133,6 +133,16 @@ const USAGE_CODES = [
   'KERNEL_FILE_UNREADABLE', ...Object.values(KERNEL_ERROR_CODES),
   // `kernel create | separate-control`: signers that are not control keys or too few of them, a control book that holds other keys, a sponsor key.
   'KERNEL_CONTROL_SIGNERS_MISSING', 'KERNEL_CONTROL_BOOK_DIFFERS', 'KERNEL_SPONSOR_KEY', 'KERNEL_SPONSOR_KEYS_UNKNOWN', 'KERNEL_SETUP_WAITING',
+  // `kernel own-authority`: a key book that holds the account cannot sign with the given keys.
+  'KERNEL_AUTHORITY_SIGNERS_MISSING',
+  // The accounts, books or waiting transactions changed between what was shown and the first signature: the same command shows them again.
+  'KERNEL_PLAN_CHANGED',
+  // The same change waits on Accumulate with conditions in its header that nobody asked for: whoever made it has to answer for it.
+  'KERNEL_WAITING_DIFFERS',
+  // Which payments a change of control takes away is not known: the message names the flag.
+  'KERNEL_VOIDS_UNKNOWN',
+  // The gateway's list of evidence files is not one, or a file is larger than any evidence file.
+  'EVIDENCE_LIST_UNREADABLE', 'EVIDENCE_FILE_TOO_LARGE',
 ] as const;
 
 const STEPS: Record<string, Step> = {
@@ -237,6 +247,7 @@ const STEPS: Record<string, Step> = {
   TX_FAILED: (c) => `certen receipt ${intentOf(c.details)}`,
   INTENT_FAILED: (c) => `certen receipt ${intentOf(c.details)}`,
   SIGNING_DECLINED: (c) => (uuidArg(c.details.intent_id, '') ? `certen tx status ${intentOf(c.details)}` : 'certen status'),
+  EVIDENCE_SHARE_SCOPE_MISSING: 'certen whoami',
   NO_SIGNING_DATA: 'certen tx status <intent-id>',
   NO_PROOF_AVAILABLE: 'certen tx status <intent-id>',
   UNSUPPORTED_ASSET: 'certen call --help',
@@ -324,12 +335,29 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
+/** The command that says how far a write is that has a name of its own. */
+const ASK: Partial<Record<NonNullable<SentWrite['kind']>, (id: string) => string>> = {
+  intent: (id) => `certen watch ${uuidArg(id, '<intent-id>')}`,
+  governance: (id) => `certen governance inspect ${uuidArg(id, '<governance-op-id>')}`,
+  sign: () => 'certen pending list',
+  identity: (id) => `certen identity get ${uuidArg(id, '<identity-id>')}`,
+};
+/** Without a name: where the things that this command makes are listed. */
+const LISTS: Record<string, string> = {
+  governance: 'certen pending list', pending: 'certen pending list', agent: 'certen pending list', identity: 'certen identity list', setup: 'certen identity list',
+  kernel: 'certen kernel accounts', webhooks: 'certen webhooks list', 'oauth-clients': 'certen oauth-clients list', orgs: 'certen orgs list', admin: 'certen admin api-keys list',
+  proof: 'certen proof shares list', fund: 'certen balance', payers: 'certen payers list', credits: 'certen identity readiness', gas: 'certen gas', signup: 'certen whoami', auth: 'certen whoami',
+};
+function askFor(w: SentWrite | undefined, command: readonly string[]): string {
+  return (w?.id && ASK[w.kind ?? 'record']?.(w.id)) || LISTS[command[0] ?? ''] || 'certen tx list';
+}
+
 /**
  * The single command to run after this failure. Always returns one: see the ladder in the header.
  *
  * @param command the command that was running; defaults to the one recorded by `setActiveCommand`.
  */
-export function nextStepFor(err: unknown, command: readonly string[] = active): string {
+export function nextStepFor(err: unknown, command: readonly string[] = active, sent?: readonly SentWrite[]): string {
   const e = (err ?? {}) as ErrorLike;
   const code = typeof e.code === 'string' && e.code.length > 0 ? e.code : 'UNKNOWN_ERROR';
   const status = typeof e.status === 'number' ? e.status : undefined;
@@ -340,6 +368,12 @@ export function nextStepFor(err: unknown, command: readonly string[] = active): 
   if (typeof e.next === 'string') {
     const explicit = safeLine(e.next);
     if (explicit) return explicit;
+  }
+
+  // A write that may have been done, or whose same request has to be signed again: find it, never make a new one.
+  if (sent || code === 'WRITE_NOT_SEEN' || (e instanceof CertenError && e.outcomeUnknown)) {
+    const writes = sent ?? (e instanceof CertenError ? e.sent : undefined) ?? [];
+    return askFor([...writes].reverse().find((w) => w.id && ASK[w.kind ?? 'record']), command);
   }
 
   // 2. The table.

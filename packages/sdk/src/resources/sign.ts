@@ -23,6 +23,7 @@ export class SignResource {
       vote: p.vote,
       signature: p.signature,
       public_key: p.publicKey,
+      control_voids_seen: p.controlVoidsSeen,
     }));
     return data;
   }

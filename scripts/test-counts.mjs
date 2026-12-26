@@ -154,6 +154,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     else { console.error(`  STALE   ${doc} — measured: ${line}`); stale++; }
   }
   if (stale > 0) {
+    // On GitHub the measured line also stands beside the failed job, where it can be read without its log.
+    if (process.env.GITHUB_ACTIONS) console.log(`::error title=Measured test counts::${line}`);
     console.error('\ntest-counts: quoted counts are out of date. Run `npm run test:counts:write` and commit the result.');
     process.exit(1);
   }

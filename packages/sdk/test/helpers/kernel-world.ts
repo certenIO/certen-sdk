@@ -1,7 +1,7 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { reconstructSigning } from '@certen.io/proof-verify';
-import { CertenClient, ed25519Signer } from '../../src/index.js';
+import { CertenClient, DEFAULT_ACCUMULATE_RPC, ed25519Signer } from '../../src/index.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
@@ -27,7 +27,8 @@ export interface Options { provider?: boolean; adi?: string; /** The key on the 
 export class World {
   accounts: Record<string, any> = {};
   entries: Record<string, number> = {};
-  pending = new Map<string, { transaction: any; votes: Map<string, Set<string>> }>();
+  /** versions: that of the page when it was last signed for. delegates: books that have voted for a page, by page. votes: those that count now. past: those that did their work or that a change of the page voided. agreed: the books that have voted, by page. */
+  pending = new Map<string, { transaction: any; votes: Map<string, Set<string>>; past?: Map<string, Set<string>>; agreed?: Map<string, string>; versions?: Map<string, number>; delegates?: Map<string, string[]> }>();
   /** Every transaction that ran: its principal and body. */
   ran: { principal: string; body: any }[] = [];
   /** What was asked for and done, in short. */
@@ -36,8 +37,12 @@ export class World {
   paid: any[] = [];
   /** Signatures given so far. */
   signatures = 0;
+  /** What the gateway says a change of control voids. */
+  voids: object | null = null;
   /** The power goes at this signature: before it reaches Accumulate, or just after. */
   cut: { at: number; after: boolean } | null = null;
+  /** The answer to this signature, though it was taken: the gateway cannot say what became of it. */
+  unsure: { at: number; status: number; code?: string } | null = null;
   dead = false;
   stopAt?: string;
   fail = false;
@@ -46,6 +51,10 @@ export class World {
   otherPrincipal?: string;
   /** A gateway that changes what it was asked for. */
   tamper?: (principal: string, body: any) => { principal: string; body: any };
+  /** A gateway that puts more into the header of what it makes. */
+  header?: object;
+  /** A node that does not show what else is in a header. */
+  hidesHeader = false;
   sponsors: string[] | undefined = [hashOf(sponsor.publicKey)];
   /** The gateway refuses the kernel order with this, at the check before the set-up and at the order alike, as the real one judges both the same way. */
   refuseOrder?: { status: number; code: string; not_checked?: { rule: string; message: string }[] };
@@ -55,8 +64,12 @@ export class World {
   checks = 0;
   /** Books whose holders sign elsewhere and agree to every transaction: their vote is taken as given. */
   others = new Set<string>();
+  private publicKeys = new Map<string, string>();
   private prepared = new Map<string, any>();
   private server?: Server;
+  private restore?: () => void;
+  /** Questions to the node that the gateway names: it is the gateway's own, and nothing may rest on it. */
+  gatewayNodeAsked = 0;
   url = '';
 
   readonly adi: string;
@@ -76,18 +89,26 @@ export class World {
   }
 
   // ── Accumulate ──
-  private voted(tx: { votes: Map<string, Set<string>> }, book: string): boolean {
-    if (this.others.has(book)) return true;
+  private voted(tx: { votes: Map<string, Set<string>>; delegates?: Map<string, string[]> }, book: string): string | undefined {
+    if (this.others.has(book)) return `${book}/1`;
     const n = this.accounts[book]?.pageCount ?? 0;
-    return Array.from({ length: n }, (_, i) => this.accounts[`${book}/${i + 1}`]).some((p) => {
+    return Array.from({ length: n }, (_, i) => this.accounts[`${book}/${i + 1}`]).find((p) => {
       const on = new Set(p.keys.map((k: any) => k.publicKeyHash));
-      return [...(tx.votes.get(p.url) ?? [])].filter((k) => on.has(k)).length >= (p.acceptThreshold ?? 1);
-    });
+      return [...(tx.votes.get(p.url) ?? [])].filter((k) => on.has(k)).length + (tx.delegates?.get(p.url) ?? []).filter((d) => p.keys.some((k: any) => k.delegate === d)).length >= (p.acceptThreshold ?? 1);
+    })?.url;
+  }
+  /** The authorities that hold an account: its own, else those of the nearest parent that has any (executor v2 utils.go getAccountAuthoritySet). */
+  holds(url: string): any[] {
+    for (let at = lower(url); at.length > 'acc://'.length; at = at.slice(0, at.lastIndexOf('/'))) {
+      const own = this.accounts[at]?.authorities ?? [];
+      if (own.length > 0) return own;
+    }
+    throw new Error(`root account of ${url} has an empty authority set`);
   }
   private needs(t: any): string[] {
     const p = this.accounts[lower(t.header.principal)];
     if (!p) throw new Error(`no principal ${t.header.principal}`);
-    const own = p.type === 'keyPage' ? [p.keyBook] : (p.authorities ?? this.accounts[this.adi].authorities).filter((a: any) => !a.disabled || t.body.type === 'updateAccountAuth').map((a: any) => a.url);
+    const own = p.type === 'keyPage' ? [p.keyBook] : this.holds(p.url).filter((a: any) => !a.disabled || t.body.type === 'updateAccountAuth').map((a: any) => a.url);
     const named = t.body.type === 'updateAccountAuth' ? t.body.operations.filter((x: any) => x.type === 'addAuthority').map((x: any) => x.authority) : t.body.authorities ?? [];
     return [...new Set([...own, ...named].map(lower))];
   }
@@ -97,9 +118,25 @@ export class World {
     if (!good(toSign, signature, publicKey)) throw new Error('bad signature');
     if (!p?.keys.some((k: any) => k.publicKeyHash === hashOf(publicKey))) throw new Error(`key not on ${page}`);
     if (!(p.creditBalance > 0)) throw new Error(`insufficient credits: ${page}`);
+    const [past, agreed, versions] = [tx.past ??= new Map(), tx.agreed ??= new Map(), tx.versions ??= new Map()];
+    const book = bookOf(page);
+    if (agreed.has(book)) throw new Error(`${book} has already voted`);
+    const over = (url: string) => { past.set(url, new Set([...(past.get(url) ?? []), ...(tx.votes.get(url) ?? [])])); tx.votes.delete(url); tx.delegates?.delete(url); };
+    // sig_common.go addSignature: a vote from a newer version of the page puts an end to those of the older one.
+    if (versions.has(page) && versions.get(page) !== p.version) over(page);
+    versions.set(page, p.version);
     if (!tx.votes.has(page)) tx.votes.set(page, new Set());
     tx.votes.get(page)!.add(hashOf(publicKey));
-    if (this.needs(tx.transaction).every((b) => this.voted(tx, b))) { this.pending.delete(hash); this.run(tx.transaction); }
+    this.publicKeys.set(hashOf(publicKey), publicKey);
+    // sig_common.go maybeSendAuthoritySignature: a book that reaches its threshold sends its own vote to the principal, and the votes of its keys are cleared.
+    const needed = this.needs(tx.transaction);
+    for (const b of needed) {
+      const by = agreed.has(b) ? undefined : this.voted(tx, b);
+      if (!by) continue;
+      agreed.set(b, by);
+      for (const url of [...tx.votes.keys()]) if (bookOf(url) === b) over(url);
+    }
+    if (needed.every((b) => agreed.has(b))) { this.pending.delete(hash); this.run(tx.transaction); }
   }
   private run({ header, body }: any): void {
     const at = lower(header.principal);
@@ -127,6 +164,23 @@ export class World {
     this.log.push(`${body.type} ${(body.type.startsWith('create') ? lower(body.url) : at).slice(this.adi.length + 1)}`);
   }
 
+  /**
+   * The signatures of a waiting transaction as API v3 lists them (internal/api/v3/load.go loadTransactionSignaturesV2): a set for each page, and always one for
+   * the principal, where the votes of whole books are. `historical` stands on each that is not active any more, never on the vote of a
+   * book. Seen so on Kermit: fixtures/kermit-waiting-two-books.json.
+   */
+  private signaturesOf(hash: string, t: { transaction: any; votes: Map<string, Set<string>>; past?: Map<string, Set<string>>; agreed?: Map<string, string>; versions?: Map<string, number>; delegates?: Map<string, string[]> }): any[] {
+    const set = (type: string, url: string, records: any[]) => ({ recordType: 'signatureSet', account: { type, url }, signatures: { recordType: 'range', records, start: 0, total: records.length } });
+    const key = (page: string, k: string, old: boolean) => ({ recordType: 'message', ...(old ? { historical: true } : {}), message: { type: 'signature', signature: { type: 'ed25519', publicKey: this.publicKeys.get(k), signer: page, signerVersion: t.versions?.get(page) ?? 1 } } });
+    const word = (page: string, authority: string) => ({ recordType: 'message', message: { type: 'signature', signature: { type: 'authority', origin: `${authority}/1`, authority, delegator: [page] } } });
+    const at = lower(t.transaction.header.principal);
+    const pages = [...new Set([...t.votes.keys(), ...(t.past?.keys() ?? []), ...(t.delegates?.keys() ?? [])])];
+    return [
+      ...pages.map((p) => set('keyPage', p, [...[...(t.past?.get(p) ?? [])].map((k) => key(p, k, true)), ...[...(t.votes.get(p) ?? [])].map((k) => key(p, k, false)), ...(t.delegates?.get(p) ?? []).map((b) => word(p, b))])),
+      set(this.accounts[at]?.type, at, [...(t.agreed ?? [])].map(([authority, origin]) => ({ recordType: 'message', message: { type: 'signature', signature: { type: 'authority', origin, authority, txID: `acc://${hash}@${at.slice(6)}` } } }))),
+    ];
+  }
+
   // ── the gateway ──
   private build(q: any): { principal: string; body: any } {
     const [op] = q.operations;
@@ -134,9 +188,17 @@ export class World {
     if (op.type === 'create_data_account') return { principal: this.adi, body: { type: 'createDataAccount', url: op.account_url, authorities: [op.authority_url ?? `${this.adi}/book`] } };
     if (op.type === 'write_data') return { principal: op.account_url, body: { type: 'writeData', entry: { type: 'doubleHash', data: op.entries } } };
     if (/authority/.test(op.type)) {
-      const has = this.accounts[op.account_url].authorities ?? [];
-      const adds = op.type === 'add_authority';
-      return { principal: op.account_url, body: { type: 'updateAccountAuth', operations: [...(adds && has.length === 0 ? [{ type: 'addAuthority', authority: `${this.adi}/book` }] : []), { type: adds ? 'addAuthority' : 'removeAuthority', authority: op.authority_url }] } };
+      // api-gateway governance.orchestrator.ts: the first authority of an account that has none comes with those of the identity, the identity's own book first.
+      const book = `${this.adi}/book`;
+      const asked = q.operations.map((x: any) => ({ type: x.type === 'add_authority' ? 'addAuthority' : 'removeAuthority', authority: x.authority_url }));
+      const adds = asked.filter((x: any) => x.type === 'addAuthority').map((x: any) => x.authority);
+      let kept: string[] = [];
+      if (adds.length > 0 && (this.accounts[op.account_url].authorities ?? []).length === 0) {
+        const root = (this.accounts[this.adi].authorities ?? []).map((a: any) => lower(a.url));
+        const others = root.filter((u: string) => u !== book && !adds.includes(u));
+        kept = root.length === 0 ? [book] : root.includes(book) ? [book, ...others] : others;
+      }
+      return { principal: op.account_url, body: { type: 'updateAccountAuth', operations: [...kept.map((authority) => ({ type: 'addAuthority', authority })), ...asked.filter((x: any) => !(x.type === 'addAuthority' && kept.includes(x.authority)))] } };
     }
     return { principal: q.key_page_url ?? `${this.adi}/book/1`, body: { type: 'updateKeyPage', operation: q.operations.map((x: any) => (x.type === 'set_threshold' ? { type: 'setThreshold', threshold: x.threshold } : { type: x.type === 'add_key' ? 'add' : 'remove', entry: { keyHash: x.public_key_hash } })) } };
   }
@@ -154,11 +216,20 @@ export class World {
     if (this.stopAt && (`${method} ${path}` === this.stopAt || path === this.stopAt)) return no(503, 'DOWN');
     if (path === '/acc') {
       const { scope, query } = q.params;
+      if (query?.queryType === 'pending') {
+        const all = [...this.pending].filter(([, t]) => lower(t.transaction.header.principal) === lower(scope));
+        const records = all.slice(query.range.start, query.range.start + query.range.count).map(([hash, t]) => ({
+          recordType: 'message', id: `acc://${hash}@${lower(scope).slice(6)}`, message: { type: 'transaction', transaction: this.hidesHeader ? { ...t.transaction, header: { principal: t.transaction.header.principal, initiator: t.transaction.header.initiator } } : t.transaction }, status: 'pending',
+          signatures: { recordType: 'range', records: this.signaturesOf(hash, t) },
+        }));
+        return { status: 200, body: { result: { recordType: 'range', records, start: query.range.start, total: all.length } } };
+      }
       if (query) return { status: 200, body: { result: { recordType: 'range', start: 0, total: this.entries[lower(scope)] ?? 0 } } };
       const a = this.accounts[lower(scope)];
       return { status: 200, body: a ? { result: { recordType: 'account', account: a } } : { error: { code: -33404, message: `account ${scope} not found` } } };
     }
-    if (path === '/v1/chains') return { status: 200, body: { accumulate: { api: `${this.url}/acc`, ...(this.sponsors ? { sponsor_key_hashes: this.sponsors } : {}) }, chains: [] } };
+    if (path === '/node-of-the-gateway') { this.gatewayNodeAsked++; return no(500, 'NOT_THE_CALLERS_NODE'); }
+    if (path === '/v1/chains') return { status: 200, body: { accumulate: { api: `${this.url}/node-of-the-gateway`, ...(this.sponsors ? { sponsor_key_hashes: this.sponsors } : {}) }, chains: [] } };
     if (method === 'GET' && path.startsWith('/v1/identity/')) {
       const out = this.kernels.map((k) => ({ ...k }));
       if (!this.never) for (const k of this.kernels) { // it moves on between two looks
@@ -179,14 +250,14 @@ export class World {
       if (this.tamper) t = this.tamper(t.principal, t.body);
       const page = q.signer_key_page ?? `${this.adi}/book/1`;
       const byGateway = this.o.provider && bookOf(page) === `${this.adi}/book`;
-      const d = this.data({ header: { principal: t.principal }, body: t.body }, page, byGateway ? payer.publicKey : q.signer_public_key, false);
+      const d = this.data({ header: { principal: t.principal, ...this.header }, body: t.body }, page, byGateway ? payer.publicKey : q.signer_public_key, false);
       const id = `gov-${this.prepared.size}`;
       this.prepared.set(id, { ...d, page, op });
       if (byGateway) {
         this.take(id, payer.publicKey, payer.sign(d.toSign) as string);
         return { status: 201, body: { governance_op_id: id, status: 'pending_signatures', signing_mode: 'provider', tx_hash: `acc://${d.hash}@${this.adi.slice(6)}` } };
       }
-      return { status: 201, body: { governance_op_id: id, status: 'signing_required', signing_data: { transaction_hash: d.hash, hash_to_sign: d.toSign, transaction: d.tx, signature_metadata: d.metadata } } };
+      return { status: 201, body: { governance_op_id: id, status: 'signing_required', signing_data: { transaction_hash: d.hash, hash_to_sign: d.toSign, transaction: d.tx, signature_metadata: d.metadata, ...(this.voids ? { control_voids: this.voids } : {}) } } };
     }
     if (path === '/v1/sign') {
       const t = this.pending.get(q.target_id);
@@ -201,6 +272,7 @@ export class World {
       if (this.cut && this.signatures + 1 === this.cut.at && !this.cut.after) { this.dead = true; return no(503, 'DOWN'); }
       this.take(m[1]!, q.public_key, q.signature);
       if (this.cut && this.signatures === this.cut.at) { this.dead = true; return no(503, 'DOWN'); }
+      if (this.unsure && this.signatures === this.unsure.at) return { status: this.unsure.status, body: { error: 'x', ...(this.unsure.code ? { code: this.unsure.code } : {}) } };
       return { status: 200, body: { status: 'submitted', tx_hash: `acc://${this.prepared.get(m[1]!).hash}@${this.adi.slice(6)}` } };
     }
     if (path === '/v1/identity/i1/kernels/check') {
@@ -250,7 +322,12 @@ export class World {
     });
     await new Promise<void>((r) => { this.server!.listen(0, '127.0.0.1', r); });
     this.url = `http://127.0.0.1:${(this.server.address() as { port: number }).port}`;
+    // The SDK's default node is a real one: here it is this Accumulate, and nothing leaves the machine.
+    const real = globalThis.fetch;
+    const here = ((input: any, init?: any) => real(String(input?.url ?? input) === new URL(DEFAULT_ACCUMULATE_RPC).href ? `${this.url}/acc` : input, init)) as typeof fetch;
+    globalThis.fetch = here;
+    this.restore = () => { if (globalThis.fetch === here) globalThis.fetch = real; };
     return new CertenClient({ apiKey: 'k', baseUrl: this.url, maxRetries: 0 } as never);
   }
-  stop(): void { this.server?.closeAllConnections(); this.server?.close(); }
+  stop(): void { this.restore?.(); this.server?.closeAllConnections(); this.server?.close(); }
 }

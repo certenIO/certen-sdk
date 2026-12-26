@@ -14,11 +14,12 @@ import { CertenError } from './errors.js';
 import { chainInfo, type ChainCatalogueEntry } from './chains.js';
 import { recipientAddress } from './address.js';
 import { MIDNIGHT_CONTRACT_RECIPIENT_REASON } from './midnight-address.js';
-import { KERNEL_KIND_EXECUTE, kernelKeccak } from './kernel/wire.js';
+import { KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_OP_ADD, KERNEL_OP_SET_HELPER, kernelKeccak } from './kernel/wire.js';
 import { hexToBytes as hexBytes } from './bytes.js';
-import { checkKernelSigningData, matchKernelPayment, type KernelPaymentChain } from './kernel/signing.js';
+import { checkKernelSigningData, matchKernelPayment, readKernelEntry, type KernelPaymentChain } from './kernel/signing.js';
 import { describeKernelOrder, kernelOrderOf, type KernelLegOrder } from './kernel/order.js';
-import type { KernelIntentLeg } from './kernel/build.js';
+import { describeKernelCall, describeKernelMidnightOps, describeKernelOps, describeControlVoids, reviewKernelIntent, type KernelReleaseList, type KernelReviewFinding } from './kernel/review.js';
+import { KERNEL_DEFAULT_MIN_GAS, type KernelIntent, type KernelIntentLeg } from './kernel/build.js';
 import { KERNEL_MIDNIGHT_ATTESTATION, type KernelMidnightPayment } from './kernel/midnight.js';
 import type { Expectation, ExpectedLeg, ExpectedOperation, SigningSummary } from '@certen.io/proof-verify';
 
@@ -381,6 +382,12 @@ async function checkKernelPayment(signingData: unknown, c: IntentSigningContext)
   const order = kernelOrderFromIntent(c.intent);
   try {
     const account = c.intent.account as string | undefined;
+    for (const [i, x] of chains.entries()) {
+      // The rule of the builder and of the review: the kernel lets such a call through, nobody holds that address, and what is sent there is lost.
+      if (x.calls.some((call) => /^0x0{40}$/i.test(call.target))) {
+        throw new CertenSigningDataError(`certen: refusing to sign: the payment on chain ${x.chainId} goes to the zero address. Nobody holds it, and what is sent there is lost.`, SIGNING_DATA_MISMATCH, { rule: 'zero_target', leg: i });
+      }
+    }
     const intent = matchKernelPayment(signingData, { adiUrl: c.adiUrl, chains, ...(account ? { account } : {}), ...(end ? { expiresAt: end } : {}), ...(order ? { order } : {}) });
     const s = await checkGovernanceSigning(signingData, {
       adiUrl: c.adiUrl,
@@ -389,17 +396,29 @@ async function checkKernelPayment(signingData: unknown, c: IntentSigningContext)
       ...(c.signerKeyPage ? { signerKeyPage: c.signerKeyPage } : {}),
     });
     checkKernelSigningData(signingData, intent, s.hashes.transaction);
-    return describeKernelPayment(s, intent, c);
-  } catch (e) {
-    if (e instanceof CertenSigningDataError || !(e instanceof CertenError)) throw e;
-    throw new CertenSigningDataError(`certen: ${e.message}`, SIGNING_DATA_MISMATCH, { ...(e.details as Record<string, unknown> | undefined), rule: e.code });
-  }
+    return describeKernelEntry(s, intent, { ...c, what: 'a kernel payment' });
+  } catch (e) { return asSigningError(e); }
+}
+
+/** A refusal of the kernel checks, as every other refusal to sign. */
+function asSigningError(e: unknown): never {
+  if (e instanceof CertenSigningDataError || !(e instanceof CertenError)) throw e;
+  throw new CertenSigningDataError(`certen: ${e.message}`, SIGNING_DATA_MISMATCH, { ...(e.details as Record<string, unknown> | undefined), rule: e.code });
+}
+
+/** A time of an index in words. It may be any number of 64 bits: one beyond every calendar must not keep anybody from turning the entry down. */
+const isDate = (t: bigint): boolean => t <= 8_640_000_000_000n;
+const moment = (t: bigint): string => (isDate(t) ? new Date(Number(t) * 1000).toISOString() : `second ${t} since 1970, which is no date: it practically never ends`);
+/** A window that has not begun yet: the first signer's check does not ask for one, a further signer must see it. */
+function sayStart(leg: KernelIntentLeg, text: string[]): void {
+  if (leg.notBefore > BigInt(Math.floor(Date.now() / 1000))) text.push(`                    and not before ${moment(leg.notBefore)}`);
 }
 
 function describeMidnightPayment(leg: KernelIntentLeg, account: string, p: KernelMidnightPayment, chain: string, text: string[]): SigningSummary['legs'][number] {
   const shielded = p.kind === 'shielded';
   const to = shielded ? p.coinKey : p.recipient;
-  text.push(`  on ${chain} (chain ${leg.chainId}), from kernel account ${account}, not after ${new Date(Number(leg.notAfter) * 1000).toISOString()}:`);
+  text.push(`  on ${chain} (chain ${leg.chainId}), from kernel account ${account}, not after ${moment(leg.notAfter)}:`);
+  sayStart(leg, text);
   if (!/^0x0+$/.test(leg.afterTx)) text.push(`                    only after payment ${leg.afterTx}`);
   text.push(`    ${p.kind} payment of ${p.amount} base units of ${/^0x0+$/.test(p.token) ? 'NIGHT' : `token ${p.token}`} to ${to}${shielded ? ` (encrypted to ${p.encKey})` : ''}`);
   text.push(`    its outcome is attested by ${KERNEL_MIDNIGHT_ATTESTATION}`);
@@ -410,31 +429,114 @@ function describeMidnightPayment(leg: KernelIntentLeg, account: string, p: Kerne
   };
 }
 
-function describeKernelPayment(s: SigningSummary, intent: ReturnType<typeof matchKernelPayment>, c: IntentSigningContext): SigningSummary {
-  const when = (t: bigint): string => new Date(Number(t) * 1000).toISOString();
-  const end = when(intent.legs.reduce((m, l) => (l.notAfter > m ? l.notAfter : m), 0n));
-  const text = [`You are about to sign: a kernel payment${c.intentId ? ` (intent ${c.intentId})` : ''}`, ...s.text.filter((l) => /^  (written to|signed as) /.test(l))];
+
+function describeKernelEntry(s: SigningSummary, intent: KernelIntent, c: { what: string; intentId?: string; intent?: Record<string, unknown>; notes?: string[]; warning?: string; voids?: string[] }): SigningSummary {
+  const last = intent.legs.reduce((m, l) => (l.notAfter > m ? l.notAfter : m), 0n);
+  const text = [`You are about to sign: ${c.what}${c.intentId ? ` (intent ${c.intentId})` : ''}`, ...(c.warning ? [c.warning] : []), ...s.text.filter((l) => /^  (written to|signed as) /.test(l))];
   const legs = intent.legs.flatMap((leg) => {
     const chain = chainInfo(Number(leg.chainId))?.slug ?? String(leg.chainId);
+    if (leg.kind === KERNEL_KIND_CONTROL) {
+      const changes = leg.midnight?.kind === KERNEL_KIND_CONTROL ? describeKernelMidnightOps(leg.midnight) : describeKernelOps(leg.ops ?? []);
+      text.push(`  on ${chain} (chain ${leg.chainId}), who can move what kernel account ${leg.midnight?.address ?? leg.kernel} holds is changed, not after ${moment(leg.notAfter)}:`);
+      sayStart(leg, text);
+      if (!/^0x0+$/.test(leg.afterTx)) text.push(`                    only after payment ${leg.afterTx}`);
+      text.push(...changes.map((x) => `    ${x}`));
+      return [];
+    }
     if (leg.midnight?.kind === KERNEL_KIND_EXECUTE) return [describeMidnightPayment(leg, leg.midnight.address, leg.midnight.payment, chain, text)];
-    text.push(`  on ${chain} (chain ${leg.chainId}), all together or not at all, from kernel account ${leg.kernel}, not after ${when(leg.notAfter)}:`);
+    text.push(`  on ${chain} (chain ${leg.chainId}), all together or not at all, from kernel account ${leg.kernel}, not after ${moment(leg.notAfter)}:`);
+    sayStart(leg, text);
     if (!/^0x0+$/.test(leg.afterTx)) text.push(`                    only after payment ${leg.afterTx}`);
     return (leg.calls ?? []).map((call, k) => {
       const bytes = (call.data.length - 2) / 2;
       text.push(`    ${bytes === 0 ? 'plain transfer' : `call with ${bytes} bytes of calldata (${call.data.slice(0, 10)}${bytes > 4 ? '...' : ''})`} to ${call.target}, value ${call.value} wei`);
+      if (bytes > 0) text.push(`      ${describeKernelCall(call, leg.kernel)}`);
+      if (call.minGas !== KERNEL_DEFAULT_MIN_GAS && call.minGas !== 0n) text.push(`      only with at least ${call.minGas} gas for this call`);
       return {
         legId: `${chain}-${k + 1}`, role: 'payment', chain, chainId: Number(leg.chainId), from: leg.kernel, target: call.target, valueWei: call.value.toString(),
         callData: call.data, callDataBytes: bytes, dataHash: kernelKeccak(hexBytes(call.data)), expectedEvents: [], expectedStateSlots: 0,
       };
     });
   });
-  const order = kernelOrderOf(intent.header.metadata as string | undefined);
+  let order: KernelLegOrder | null = null;
+  // One that is not understood is in the notes, and no yes passes with it.
+  try { order = kernelOrderOf(intent.header.metadata as string | undefined); } catch (e) { if (!c.notes?.length) throw e; }
   if (order) text.push(`  ${describeKernelOrder(order, intent.legs.map((l) => chainInfo(Number(l.chainId))?.slug ?? String(l.chainId)))}`);
   else if (intent.legs.length > 1) text.push('  each chain runs its part on its own: one may run and another not');
-  const asked = (c.intent.legs as Array<{ contractCall?: { expectedEvents?: unknown[] } }>).some((l) => l?.contractCall?.expectedEvents?.length);
+  const asked = ((c.intent?.legs ?? []) as Array<{ contractCall?: { expectedEvents?: unknown[] } }>).some((l) => l?.contractCall?.expectedEvents?.length);
   if (asked) text.push('  the events you expect are not part of what is signed; they are looked at after it has run');
-  text.push(`  signing hash      ${s.hashes.toSign}`);
-  return { ...s, kind: 'kernel payment', ...(c.intentId ? { intentId: c.intentId } : {}), expiresAt: end, legs, operations: [], text };
+  text.push(...(c.voids ?? []).map((l) => `  ${l}`), ...(c.notes ?? []).map((n) => `  note              ${n}`), `  signing hash      ${s.hashes.toSign}`);
+  const control = intent.legs.filter((l) => l.kind === KERNEL_KIND_CONTROL);
+  return {
+    ...s, kind: control.length ? 'kernel control change' : 'kernel payment', ...(c.intentId ? { intentId: c.intentId } : {}), expiresAt: isDate(last) ? moment(last) : undefined, legs,
+    operations: control.map((l) => ({
+      type: 'kernelControl', chainId: Number(l.chainId), kernel: l.midnight?.address ?? l.kernel,
+      changes: l.midnight?.kind === KERNEL_KIND_CONTROL ? describeKernelMidnightOps(l.midnight) : describeKernelOps(l.ops ?? []),
+    })), text,
+  };
+}
+
+/**
+ * A kernel entry with no request to compare it with: a second signature, or signing data that is only read. `check` has rebuilt every hash and matched
+ * the transaction, the vote and the signer; here the entry is read from the same bytes and said in words. A yes is refused where the entry cannot be
+ * read whole, or could never run (its header, its window, its order). A no and an abstention always pass, and say what was wrong with it.
+ */
+async function checkKernelEntry(signingData: unknown, check: (v: Verifier) => SigningSummary, list: ControlVoteOptions): Promise<SigningSummary | null> {
+  const entry = readKernelEntry(signingData);
+  if (!entry) return null;
+  const s = await run(check);
+  const vote = s.signer.vote ?? 'accept';
+  const yes = vote !== 'reject' && vote !== 'abstain';
+  const said = (what: string) => (yes ? what : vote === 'reject' ? `a no to ${what}` : `an abstention on ${what}`);
+  const other = (what: string, lines: string[]): SigningSummary => ({
+    ...s, text: [`You are about to sign: ${said(what)}`, ...s.text.filter((l) => /^  (written to|signed as|expires|also requires) /.test(l)), ...lines, `  signing hash      ${s.hashes.toSign}`],
+  });
+  if (entry.warmUp) return other('the first entry of a kernel account', ['  it pays nothing and changes nothing']);
+  const { intent, unreadable } = entry;
+  if (!intent) {
+    if (yes) return asSigningError(new CertenError(`refusing to sign: this writes a kernel entry that cannot be read whole: ${unreadable!.message}. Nothing was signed.`, 0, (unreadable as { code?: string }).code ?? 'KERNEL_INDEX_INVALID'));
+    return other('a kernel entry that cannot be read whole', [`  could not be read ${unreadable!.message}`]);
+  }
+  const notes: string[] = [];
+  try { checkKernelSigningData(signingData, intent, s.hashes.transaction); } catch (e) {
+    if (yes) return asSigningError(e);
+    notes.push(e instanceof Error ? e.message : String(e));
+  }
+  // A change of control hands the account over: as for the first signer, a yes needs the published list, or the caller's word that they know who is put in.
+  const unlisted: string[] = [];
+  let findings: KernelReviewFinding[];
+  try { findings = reviewKernelIntent(intent, { release: list.release ?? null }); } catch (e) {
+    // A list of the wrong shape names nobody. It must not keep anybody from a no.
+    if (yes) return asSigningError(new CertenError(`refusing to sign: the release list cannot be read: ${e instanceof Error ? e.message : String(e)}. Nothing was signed.`, 0, 'kernel_release_list_missing'));
+    findings = reviewKernelIntent(intent);
+  }
+  for (const f of findings) {
+    if ((f.rule === 'release_list_missing' && f.level === 'refuse') || f.rule === 'verifier_not_released' || f.rule === 'helper_not_released') {
+      if (yes && !list.acceptUnlistedVerifiers) {
+        return asSigningError(new CertenError(`refusing to sign: ${f.message}. This changes who controls the account; give the release list, or say that you know every verifier it puts in (acceptUnlistedVerifiers). Nothing was signed.`, 0, `kernel_${f.rule}`));
+      }
+      unlisted.push(f.message);
+      continue;
+    }
+    // The changes and the order have their own words above.
+    if (f.rule === 'release_list_missing' || f.rule === 'control_change' || (f.rule === 'leg_order' && f.level === 'warn')) continue;
+    if (yes && f.level === 'refuse') return asSigningError(new CertenError(`refusing to sign: ${f.message}. Nothing was signed.`, 0, `kernel_${f.rule}`));
+    notes.push(f.message);
+  }
+  const what = intent.kind === 'control' ? 'a change of who controls a kernel account' : 'a kernel payment';
+  const added = intent.legs.flatMap((l) => (l.midnight?.kind === KERNEL_KIND_CONTROL ? l.midnight.ops.filter((o) => o.op === 'add').map((o) => o.id) : (l.ops ?? []).filter((o) => (o.kind === KERNEL_OP_ADD || o.kind === KERNEL_OP_SET_HELPER) && o.addr !== `0x${'00'.repeat(20)}`).map((o) => o.addr)));
+  const warning = !unlisted.length ? undefined : added.length
+    ? `  WARNING: ${added.join(' and ')} will be able to move everything this account holds, and was NOT checked against a published list. If you do not know it, vote no.`
+    : '  WARNING: this changes who controls the account, and was NOT checked against a published list. If you did not expect it, vote no.';
+  try {
+    // Which payments a change of control voids is the gateway's word, and is said as that. It decides nothing here.
+    const { lines: voids } = describeControlVoids(intent, (signingData as { control_voids?: unknown }).control_voids);
+    return describeKernelEntry(s, intent, { what: said(what), notes, voids, ...(warning ? { warning } : {}) });
+  } catch (e) {
+    // Whatever cannot be put in words must not keep anybody from turning it down.
+    if (yes) throw e;
+    return other(what, [`  could not be described ${e instanceof Error ? e.message : String(e)}`]);
+  }
 }
 
 /** Before signing a new intent (`POST /v1/transaction`). */
@@ -453,7 +555,7 @@ export async function checkIntentSigning(signingData: unknown, c: IntentSigningC
   }));
 }
 
-export interface CosignContext {
+export interface CosignContext extends ControlVoteOptions {
   /** The existing transaction the signature is for. */
   transactionHash: string;
   signerPublicKey: string;
@@ -461,14 +563,28 @@ export interface CosignContext {
   vote: 'approve' | 'reject' | 'abstain';
 }
 
-/** Before co-signing a transaction that already exists (`POST /v1/sign`): its own hash, the vote, and the signer. */
+/** For a yes to a change of who controls a kernel account. Without either it is refused; a no and an abstention need neither. */
+export interface ControlVoteOptions {
+  /** The published release list: every verifier the change adds must be on it. */
+  release?: KernelReleaseList | null;
+  /** You have looked at every verifier the change puts in and know it: sign although no list names it. The text still says that it was not checked. */
+  acceptUnlistedVerifiers?: boolean;
+}
+
+/**
+ * Before co-signing a transaction that already exists (`POST /v1/sign`): its own hash, the vote, and the signer. A payment or a control change of a
+ * kernel account is read from the transaction's own bytes and said in words. A yes to one that cannot be read whole, or that could never run, is refused;
+ * a no or an abstention is not, so that whoever wants to can still turn it down.
+ */
 export async function checkCosigning(signingData: unknown, c: CosignContext): Promise<SigningSummary> {
-  return run((v) => v.verifySigningData(signingData, {
+  const expect: Expectation = {
     transactionHash: c.transactionHash.replace(/^acc:\/\//, '').match(/[0-9a-f]{64}/i)?.[0] ?? c.transactionHash,
     signerPublicKey: c.signerPublicKey,
     signerKeyPage: c.signerKeyPage,
     vote: c.vote,
-  }, { existing: true }));
+  };
+  return await checkKernelEntry(signingData, (v) => v.verifySigningData(signingData, expect, { existing: true, dataEntry: true }), c)
+    ?? run((v) => v.verifySigningData(signingData, expect, { existing: true }));
 }
 
 export interface GovernanceSigningContext {
@@ -508,6 +624,8 @@ export async function checkGovernanceSigning(
  * the signature would authorise. It cannot say whether that is what you meant, so it is for inspecting and for a person to read, and signing
  * after it is the person's decision. `existing` is for a co-signature on a transaction that already exists.
  */
-export async function inspectSigningData(signingData: unknown, opts: { existing?: boolean; signerPublicKey?: string } = {}): Promise<SigningSummary> {
-  return run((v) => v.verifySigningData(signingData, opts.signerPublicKey ? { signerPublicKey: opts.signerPublicKey } : {}, { existing: opts.existing === true }));
+export async function inspectSigningData(signingData: unknown, opts: { existing?: boolean; signerPublicKey?: string } & ControlVoteOptions = {}): Promise<SigningSummary> {
+  const expect: Expectation = opts.signerPublicKey ? { signerPublicKey: opts.signerPublicKey } : {};
+  const existing = opts.existing === true;
+  return await checkKernelEntry(signingData, (v) => v.verifySigningData(signingData, expect, { existing, dataEntry: true }), opts) ?? run((v) => v.verifySigningData(signingData, expect, { existing }));
 }

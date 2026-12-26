@@ -1,22 +1,42 @@
 # Changelog — @certen.io/proof-verify
 
-## Unreleased — evidence files of kernel accounts (`zkev/1`), and the program `certen-verify`
+## 0.7.0 — evidence files of kernel accounts (`zkev/1`), and the program `certen-verify` (unreleased; tag verify-v0.7.0 publishes it)
+
+0.6.0 does not know these files. It never calls one verified, but its answer (`verifyProofDocument`: `failed`; `verifyPortable`: an unknown format) reads like a bad proof and only means an old package.
+
+### Security
+- `npm audit` names axios 0.27.2 below `accumulate-sdk-opendlt` in an install of this package. Nothing here uses it: only the API clients of accumulate-sdk-opendlt do, and this package takes only its encoding and
+  its hashes. A program of yours that uses those clients itself is exposed; an `overrides` entry for axios in your own package.json changes that.
+- `verifySigningData` refuses an answer whose `hash_to_sign` and `data_for_signature` differ. It checked the first, and a caller that signed the second signed something unchecked.
 
 ### Added
+- `withoutSlots`: a summary without the lines that say what a storage slot holds.
+- `zkevEntry(bytes)` reads the transaction hash, the data account and the items of the entry in an evidence file. It checks nothing: ask it only about a file that `verifyZkevFile` verified.
 - `verifyZkevFile(bytes, options)` judges an evidence file of format `zkev/1` (`spec/ZKEV1.md`): both zero-knowledge proofs (SP1 and RISC Zero), the
   kernel's address and release, the run on the target chain or the proof that the leg can never run, and the finality of the blocks. No network.
 - `certen-verify FILE` does the same on a command line, for these files and for proof v2 documents and bundles. Exit 0 verified, 1 refused,
-  2 not established, 3 no answer, 4 outcome verified but nobody showed that the intent was signed.
+  2 not established, 3 no answer, 4 outcome verified but nobody showed that the intent was signed, 5 outcome verified but not the storage slots that you expect.
   A proof v2 document whose walk throws a named state (a signature, a role, a fold that does not hold) is refused with that state, as in Go; a document
   without its bundle's execution, or with page chains not captured, is not established (exit 2). Only a bundle with its document and execution verifies.
+- `readLegEntry`, `correctionChain`, `standingOf` and `withStanding` read the entries of a leg on the results account, `certen-exec-result/1` and `certen-exec-correction/1`
+  (`spec/ENTRIES.md`), follow its corrections to the end, and refuse a file whose outcome was corrected later (`outcome_corrected`). An account that was given and does not answer is `unverifiable` (`standing_not_known`, `no_entry`). `certen-verify` reads no account, and says that it does not know.
+- **Who approved.** A file can have an `authority` addition (`spec/ZKEV1.md` 9.6 and annex B). Then `approvers` names the keys, the page of each authority with its version and threshold, and the
+  delegates, all checked here from the bytes of Accumulate; `summary` has a line for each authority in a verified file only (`withoutApproval` takes them out for a caller who does not count one), `trust` says what this rests on. `require: ['authority']` asks for it. An addition
+  that shows too little leaves `approvers: 'not_shown'` and the verdict as it is; a wrong one refuses the file.
+- **Storage slots.** A file can have a `slots` addition (`spec/ZKEV1.md` 9.8): the proof of storage slots after the block in which the leg ran. Give what you expect as `expectedState: [{ account, slot, value }]`, or
+  `--expect-slot ACCOUNT:SLOT:VALUE` on the command line; the answer says `met`, `not_met` with the value `found`, or `not_shown` with the reason, and never takes a missing proof for zero. The verdict does not depend
+  on it. `slotsMet` tells whether all are met, and `certen-verify` ends with 5 when the outcome is verified and one is not.
+- A key page made by `createKeyPage` does not have the delegate that the transaction names beside a key, as Accumulate's executor makes it. The history of such a page was refused before.
+- So was the history of a page with a transaction whose header or body has exactly 64 bytes, to which Accumulate adds a zero byte: a page with a URL of 62 characters that got credits.
 - `isZkev` tells the two kinds of file apart.
 - `verifyMidnightEntry(entry, releaseFile, options)` judges the write-back entry of a Midnight payment (`certen-exec-result/1`, module `mn`) offline, with
   the verdicts and refusal names of the Go reference (midnight-attestor `pkg/zkevmn`): the authorization from both proofs and header bundles, the
   execution as attested by a threshold of the release's attestors. `MIDNIGHT_ENTRY_REFUSALS` lists the names of the
   Go module's own list, in its order, the thirteen light-client `header:` rules included. An option the function does not have is refused as `options:unknown`.
+- `verifySigningData` with `dataEntry` checks the hashes, the vote and the signer of a data entry that is no CERTEN intent and that the caller reads itself.
 - `verifySigningData` matches a `create_key_book` operation: the ADI as principal, exactly the book and the first key asked for, and no authority besides.
 
-Known limits: the file does not show who approved (`approvers` is `not_shown`). An effect declaration cannot be read yet and gives `effects_format`.
+Known limits: who approved is shown only when the file has an `authority` addition for it. An effect declaration cannot be read yet and gives `effects_format`.
 
 ### Changed
 - The built-in finality pins extend the Sepolia sync-committee ledger from the root pin (period 1378) to period 1445, one entry per period, each
@@ -24,6 +44,9 @@ Known limits: the file does not show who approved (`approvers` is `not_shown`). 
   Sepolia, is judged again for blocks after 2026-12-18T09:31Z (until the end of period 1509, 2027-03-04T15:04Z, without a further extension). `PINS_SHA256`
   is now `ffa70d97...e976` (was `9f4fc10f...d1cf`, which this file extends: the root and every other value are unchanged). Upkeep is one command,
   `npm run pins:extend-sepolia` (`tools/finality-pins/README.md`).
+- The finality pins know the two dispute-game implementations that Base Sepolia registered on 2026-11-04 (`0x4234216f...50af`) and 2026-12-05
+  (`0xbd53275a...ea19`), so Base Sepolia finality (level 3) is judged again. Their code is that of the pinned build of base/contracts v8.4.0 but for
+  the three program hashes. `PINS_SHA256` is now `c490f470...c10f`. The next rotation: `node tools/finality-pins/extend-base-game.mjs`.
 
 ## 0.6.0 — shielded Midnight transfers: component 5 verified, and a shielded leg checked before signing (unreleased; tag verify-v0.6.0 publishes it)
 

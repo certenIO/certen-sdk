@@ -40,6 +40,20 @@ this repository: certen-validator `pkg/finality/pins/finality-pins.json`, `pkg/f
 Flags: `--lc URL` (link source; default Lodestar at lodestar-sepolia.chainsafe.io), `--cross URL,...` (cross-check clients; default Lighthouse
 at publicnode, the ethpandaops load balancer, Lodestar), `--publication-rule spec|lodestar+one`, `--min-clients N`, `--to-period P`, `--dry-run`, `--check`.
 
+## Base Sepolia: a rotated dispute game
+
+Base registers a new implementation of game type 621 with each prover release: the three program hashes stand in the code, so the code hash is another one.
+Until it is pinned, no proof of level 3 for Base verifies. The outcome worker calls a person when the live contract is not pinned (`finality_not_pinned`).
+
+```
+node tools/finality-pins/extend-base-game.mjs --published <raw URL of config/sepolia/addresses.json of the rotation in base/contract-deployments> --source <its PR>
+```
+
+It adds a row only when two nodes agree, the code is that of a pinned build in every byte but the three hashes, and Base's published constructor arguments
+are these. It writes `finality-pins.json`, `pins-embedded.ts`, `PINS_SHA256` and `base-games.json`. When it says `another build`, the source must be built
+and read first (R11-base-030.md of the proof-v2 programme). Then sync the copies as above, and also `pkg/outcome/finality/finality-pins.json` and `pinsHash`
+of certen-proofs-service; `scripts/finality-pins-sync.mjs --validator --sdk --proofs` of certen-contracts compares all four.
+
 ## Cross-checks, as recorded in `derived_by`
 
 | entry | meaning |

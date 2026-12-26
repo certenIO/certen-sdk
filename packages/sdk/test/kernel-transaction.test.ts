@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { encodeCall } from '@certen.io/proof-verify';
+import { encodeCall, reconstructSigning } from '@certen.io/proof-verify';
 import { CertenClient, checkIntentSigning, kernelChainsFromIntent } from '../src/index.js';
 import { KEY_PAGE } from './helpers/honest-gateway.js';
-import { ADI, honestKernel, KERNEL, type Params } from './helpers/honest-kernel.js';
+import { ADI, honestKernel, honestToZero, KERNEL, type Params } from './helpers/honest-kernel.js';
 
 /** Kernel payments through POST /v1/transaction: the entry is read from its bytes, and nothing but the payment asked for is signed. */
 const ACCOUNT = `${ADI}/kernel`;
@@ -14,14 +14,14 @@ const EVIL = `0x${'dd'.repeat(20)}`;
 const TOKEN = `0x${'33'.repeat(20)}`;
 const answer = (body: any, change?: (p: Params) => void, more: Record<string, unknown> = {}) => honestKernel(body, { change, more, publicKey: PUBKEY });
 
-async function gateway(change?: (p: Params) => void, more: Record<string, unknown> = {}, tamper: (b: any) => void = () => {}) {
+async function gateway(change?: (p: Params) => void, more: Record<string, unknown> = {}, tamper: (b: any) => void = () => {}, toZero = false) {
   const seen: { path: string; body: any }[] = [];
   const server = http.createServer(async (req, res) => {
     let raw = '';
     for await (const c of req) raw += c;
     const e = { path: req.url ?? '', body: raw ? JSON.parse(raw) : undefined };
     seen.push(e);
-    const out: any = e.path === '/v1/transaction' ? await answer(e.body, change, more).catch((err) => ({ status: 500, body: { error: { code: 'TEST_GATEWAY', message: String(err) } } })) : { body: { intent_id: 'intent-1', status: 'queued', writes_before: 2 } };
+    const out: any = e.path === '/v1/transaction' ? await (toZero ? honestToZero(e.body, PUBKEY) : answer(e.body, change, more)).catch((err) => ({ status: 500, body: { error: { code: 'TEST_GATEWAY', message: String(err) } } })) : { body: { intent_id: 'intent-1', status: 'queued', writes_before: 2 } };
     if (e.path === '/v1/transaction' && out.status === 201) tamper(out.body);
     res.writeHead(out.status ?? 200, { 'content-type': 'application/json' }).end(JSON.stringify(out.body));
   });
@@ -49,6 +49,21 @@ async function refused(run: (c: CertenClient, sign: () => string) => Promise<unk
 }
 
 describe('a kernel payment', () => {
+  it('to the zero address is refused at signing, whoever built it', async () => {
+    const zero = `0x${'00'.repeat(20)}`;
+    // An entry that this SDK's builder would not write: the target is changed in the bytes, and everything around them is made again.
+    for (const run of [
+      (c: CertenClient, sign: () => string) => c.execute.send({ ...SEND, toAddress: zero, sign }),
+      (c: CertenClient, sign: () => string) => c.execute.contractCall({ ...CALL, contractCall: { ...CALL.contractCall, target: zero }, sign }),
+    ]) {
+      let signed = 0;
+      const g = await gateway(undefined, {}, undefined, true);
+      const err: any = await run(g.client, () => { signed++; return 'ff'.repeat(64); }).then(() => null, (e) => e);
+      g.close();
+      expect([err?.code, err?.details?.rule, signed]).toEqual(['SIGNING_DATA_MISMATCH', 'zero_target', 0]);
+      expect(err.message).toMatch(/zero address/);
+    }
+  });
   it('is sent as a leg in whole units, checked, signed, and says what it authorises', async () => {
     const g = await gateway();
     try {
@@ -99,6 +114,20 @@ describe('a kernel payment', () => {
   it('is not signed when the items shown are not the ones in the transaction', async () => {
     const honest = (await answer({ intent: { legs: [{ chain: 'base-sepolia', toAddress: TO, amount: '0.001' }] } })).body.signing_data.kernel.items;
     await refused((c, sign) => c.execute.send({ ...SEND, sign }), /entry|data/, (p) => { p.legs[0]!.calls![0]!.target = EVIL; }, (b) => { b.signing_data.kernel.items = honest; });
+  });
+
+  it('is not signed with a header of 64 bytes, which no light client can prove; with the memo that the gateway adds there it is', async () => {
+    const account = `${ADI}/kernels`;
+    expect(account).toHaveLength(29);
+    await refused((c, sign) => c.execute.send({ ...SEND, sign }), /exactly 64 bytes, and no light client can prove.*Nothing was signed.*gateway needs an update/, (p) => { p.principalOrControlUrl = account; });
+    const intent = { adiUrl: ADI, account, legs: [{ chain: 'base-sepolia', toAddress: TO, amount: '0.001' }] };
+    const sd = (await honestKernel({ intent }, { publicKey: PUBKEY, change: (p) => { p.principalOrControlUrl = account; } })).body.signing_data;
+    const header = { ...sd.transaction.header, memo: 'CERTEN_KERNEL_V1' };
+    const r = reconstructSigning({ ...sd.transaction, header }, sd.signature_metadata);
+    const fixed = { ...sd, transaction: { ...sd.transaction, header }, transaction_hash: r.transactionHash, hash_to_sign: r.hashToSign };
+    const context = { adiUrl: ADI, intent, execution: 'kernel' as const, signerPublicKey: PUBKEY, signerKeyPage: KEY_PAGE };
+    expect((await checkIntentSigning(fixed, context)).kind).toBe('kernel payment');
+    await expect(checkIntentSigning(sd, context)).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH' });
   });
 
   it('is not signed twice: the same key again finds it submitted, and it is still checked', async () => {

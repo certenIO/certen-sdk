@@ -20,6 +20,7 @@ import { suggestedName, type Prompter } from './prompt.js';
 import { gasGapIsFundable, waitForGas, waitForIdentity, sleepUnlessAborted, type WaitBudget } from './wait.js';
 import type { Interrupt } from './interrupt.js';
 import { controlParams, type ControlFlags } from './control-keys.js';
+import { askBeforeKernelSign } from './kernel-plan.js';
 
 /**
  * `certen setup`: from nothing to an identity that can act on a chain, in one resumable command.
@@ -248,7 +249,7 @@ export async function runSetup(opts: SetupOptions, io: SetupIo): Promise<SetupOu
       const passphrase = key.passphrase !== undefined ? key.passphrase : await resolvePassphrase(isEncrypted(key.name), key.name);
       const signer = { ...getKeyInfo(key.name), ...unlockKey(key.name, passphrase) };
       const [k] = await openKernelAccounts(client, {
-        identityId: identity.id, chains: [chain], signer, ...(opts.control ? await controlParams(opts.control) : {}), accumulateRpc: opts.accumulateRpc ?? registry.accumulate?.api, timeoutMs: Math.max(opts.provisioning.timeoutMs, 30 * 60_000), pollMs: opts.provisioning.intervalMs,
+        identityId: identity.id, chains: [chain], signer, ...(opts.control ? await controlParams(opts.control) : {}), ...(opts.accumulateRpc ? { accumulateRpc: opts.accumulateRpc } : {}), beforeSign: askBeforeKernelSign(opts.yes, io.prompter), timeoutMs: Math.max(opts.provisioning.timeoutMs, 30 * 60_000), pollMs: opts.provisioning.intervalMs,
         onStep: (t) => io.say(`                  ${t}`),
       });
       if (k?.state !== 'deployed') {
@@ -501,8 +502,8 @@ async function accountStep(
   const info = getKeyInfo(key.name);
   const redeemed = await selfSignup({
     publicKey: info.publicKey,
-    // The nonce arrives as hex and must be signed as BYTES; `signHash` decodes it, which is why this lines up with no conversion here.
-    sign: (nonceHex) => signHash(key.name, passphrase, nonceHex),
+    // The text that opens an account (`signupMessage`), as the hex of its bytes; `signHash` signs bytes given as hex.
+    sign: (messageHex) => signHash(key.name, passphrase, messageHex),
     orgName: opts.orgName,
   }, { baseUrl: apiUrl }).catch((err: unknown) => {
     if (err instanceof CertenError && err.status === 403) {

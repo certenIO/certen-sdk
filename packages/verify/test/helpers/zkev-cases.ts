@@ -50,6 +50,8 @@ function files(load: Load, prove: Prove, kept: Map<string, any>): Case[] {
   const lists = new Map<string, any>();
   return vectors.map((v) => {
     const { headline: _, ...answer } = v.answer;
+    // these answers were judged before 9.6; none of the files has an authority addition, and since then each answer says so
+    if (answer.notShown !== undefined) answer.notShown = [...answer.notShown, 'authority_not_given'].sort();
     return {
       name: v.name, want: { ...v.expect, answer },
       got: () => {

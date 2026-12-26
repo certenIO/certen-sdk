@@ -1,10 +1,44 @@
 # Changelog — @certen.io/mcp
 
-## Unreleased: `certen_kernel_setup_plan`
+## 0.14.0 — `certen_kernel_setup_plan` (unreleased; tag mcp-v0.14.0 publishes it)
+
+Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
+
+### Security
+- `certen_receipt` never says `verified` of a kernel payment that nothing ties to the caller's order: it takes `transactionHash` (the hash that was signed) and `transfer.from`, names the gap
+  `PAYMENT_NOT_TIED` without them, and is `failed` for another payment. `proof.tied_by` says what holds.
+
+### Changed
+- Where CERTEN keeps the key, a change of control is signed only with `controlVoidsSeen`: `certen_kernel_control_open` answers first with `voids_to_confirm`, and `certen_sign_create` with
+  `CONTROL_VOIDS_UNSEEN`; both have `voids` and `voided_payments` to show to the person. The server never fills the list in.
+- `certen_execute_wait` has `effects_open`: the legs that ran without what was declared of them, with `reason` where a storage slot will never be read.
+- `certen_kernel_control_open` names what to sign, `signing.hashes.toSign`, and has `voids` where CERTEN signed too.
+- The receipt of a payment from a kernel account is built from its evidence, checked here leg by leg: `proof.legs` of `certen_receipt` has the verdict, the outcome, the target transaction and the
+  finality level of each. Evidence that is not there yet is `pending`; before, every such receipt said that there was no evidence.
+  The operator's nodes of all its chains are used. `destination_note` names CERTEN's outcome service where the validators recorded nothing.
+- `certen_sign_create` takes `releaseList`: without it `signing_check` refuses an approve of a change of who controls a kernel account.
+- Once a write of a tool call may have left, its error is never `retryable`, whichever request failed: it has `sent` (the ids), `guidance` (ask for the status first) and a note not to call the tool again. `retryable` follows the gateway's word for each code.
+- `certen_sign_create` and `certen_agent_cancel_by_reject_vote` say in `signing` what a waiting payment or control change of a kernel account would do, read from the transaction's
+  own bytes; before, `signing_check` refused each of them.
 
 ### Added
+- `certen_kernel_control_open` answers with `voids`: the payments and approved digests that the change takes away.
+- `certen_payment_evidence_verify` takes `expectedState`: storage slots with the values that you expect, answered in `legs[].expected_state`.
+- `certen_execute_wait` ends when the gateway has closed a payment from a kernel account at `executed`; `outcome.partial` says that only a part ran, `evidence_note` whether its evidence is there yet.
+- **`certen_kernel_control_open`** (write tier) opens a change of who controls a kernel account, in two calls: the first sends nothing and answers with the change in plain
+  words for a person; the second needs the hash of that text. The release list is an argument without a default. The server signs nothing.
+- `certen_readiness` takes `execution: "kernel"`, to judge for the kernel account of an identity that has both kinds.
 - **`certen_kernel_setup_plan`** (read tier) shows what setting up a kernel account will have signed, in order and by which key page, and refuses by name
-  what no kernel account may have: control keys nobody named, too few of them, or a key or key book that can also pay. Public keys only.
+  what no kernel account may have: control keys nobody named, too few of them, or a key or key book that can also pay. Public keys only. `accounts` says who holds each account
+  afterwards and `node` which Accumulate node said so: the public one, or `CERTEN_ACCUMULATE_RPC`; never one that the gateway names.
+  A step has `pending` when it waits on Accumulate already, and `waits_for` when another key book has to sign it. `sponsor_keys_from` says who named the sponsor's keys.
+- **`certen_payment_evidence_verify`** (read tier) checks the evidence of a payment from a kernel account here, leg by leg, by intent id, transaction hash or share link.
+  `verified` needs every leg of the payment's own transaction (`leg_count`); `notes` names those that are missing.
+  `legs[].finality_level` is how final the evidence proves the blocks of an EVM leg, found by this server.
+  `legs[].approvers` names who approved a verified leg: the page of each authority, its keys and delegates; null when the evidence does not show it.
+  `resultsAccount` names CERTEN's results account on Accumulate: `legs[].standing` says whether the outcome was corrected later, and evidence of a corrected one is `failed` (`outcome_corrected`);
+  an account that does not answer leaves the leg `not_established`. `legs[].gateway_correction` is what the gateway says of a correction.
+  `certen_proof_verify` names it when it is given a link to such evidence. With `file` it checks one downloaded evidence file offline, for the transaction in `target`.
 
 ## 0.13.0 — requires `@certen.io/sdk` `^0.18.0` and `@certen.io/proof-verify` `^0.6.0` (unreleased; tag mcp-v0.13.0 publishes it)
 

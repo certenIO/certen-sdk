@@ -5,7 +5,7 @@ import { verifyBothStacks } from '../groth16/index.js';
 import { parse } from '../json.js';
 import { need, Refusal } from '../refusal.js';
 import type { Row } from '../release.js';
-import type { Session } from '../session.js';
+import { Session } from '../session.js';
 
 const STEP_3 = sha256(ascii('ZKLC/P_step/v3'));
 const AGG_1 = sha256(ascii('ZKLC/P_agg/v1'));
@@ -47,6 +47,8 @@ class NoSegment extends Error {}
 class Walker {
   /** every header on the update path */
   readonly up = new Map<bigint, Head>();
+  /** and on the backfill paths */
+  readonly back = new Map<bigint, Head>();
   readonly read = new Set<Hex>();
   readonly hopped = new Set<string>();
   constructor(readonly row: Row, readonly files: HeaderFiles, readonly prove: Prove, readonly S: Session, readonly size: number) {}
@@ -90,7 +92,7 @@ class Walker {
       need(a === at[0], 'step_chain_gap', `a step from ${a}, after header ${at[0]}`);
       need(b > a, 'step_statement', 'height');
       at = [b, s.kind === 'direct' ? this.direct(s, at[1], backfill) : this.wrapped(s, at[1])];
-      if (!backfill) this.up.set(...at);
+      (backfill ? this.back : this.up).set(...at);
     }
     need(at !== null && BigInt(path.to) === at[0], 'step_not_needed', 'the path does not end at its `to`');
     return { from, end: at };
@@ -147,10 +149,10 @@ class Walker {
 }
 
 /**
- * From the checkpoint to every named height. named: [height, hash], a null hash for one that the statement does not show. -> the headers, or null when a
- * segment file is missing: then the session says so.
+ * From the checkpoint to every named height. named: [height, hash], a null hash for one that the statement does not show. -> the headers, and in `reached` each
+ * other one on the way, or null when a segment file is missing: then the session says so.
  */
-export function followSteps(steps: Steps, row: Row, named: readonly (readonly [bigint, Hex | null])[], files: HeaderFiles, S: Session, prove: Prove = verifyBothStacks, size = SEGMENT_STEPS): Map<bigint, Head> | null {
+export function followSteps(steps: Steps, row: Row, named: readonly (readonly [bigint, Hex | null])[], files: HeaderFiles, S: Session, prove: Prove = verifyBothStacks, size = SEGMENT_STEPS, reached: Map<bigint, Head> = new Map()): Map<bigint, Head> | null {
   const c = row.checkpoint;
   const start: [bigint, Head] = [BigInt(c.height), { hash: c.headerHash, next: c.nextValsHash, seconds: BigInt(c.timeSeconds), nanos: BigInt(c.timeNanos) }];
   const w = new Walker(row, files, prove, S, size);
@@ -181,6 +183,7 @@ export function followSteps(steps: Steps, row: Row, named: readonly (readonly [b
     need(hash === null || head.hash === hash, 'header_hash', `height ${height}`);
     known.set(height, head);
   }
+  for (const x of [...w.up, ...w.back]) reached.set(...x);
   need(needed.has(end), 'step_not_needed', 'updates after the last one needed'); // without an update that is the checkpoint, where every path begins
   need([...files.given].every((x) => w.read.has(x)), 'step_not_needed', 'a segment that no path names');
   need(files.hops.every((h) => w.hopped.has(`${h.from} ${h.to}`)), 'step_not_needed', 'a hop that no wrapped step asks for');
@@ -189,4 +192,20 @@ export function followSteps(steps: Steps, row: Row, named: readonly (readonly [b
     need(r.used, 'node_unused', 'records');
   }
   return known;
+}
+
+/** 9.6: one update path of direct steps from any header that is reached to this height. */
+export function followDirect(steps: readonly Step[], reached: ReadonlyMap<bigint, Head>, height: bigint, row: Row, prove: Prove): Head {
+  const w = new Walker(row, { segments: new Map(), given: new Set(), records: [], hops: [] }, prove, new Session(), SEGMENT_STEPS);
+  let at = BigInt(steps[0]!.from);
+  let head = reached.get(at);
+  need(head !== undefined, 'step_chain_gap', `the core does not reach header ${at}`);
+  for (const s of steps) {
+    need(s.kind === 'direct', 'step_statement', 'a wrapped step to the header of the accounts');
+    need(BigInt(s.from) === at, 'step_chain_gap', `a step from ${s.from}, after header ${at}`);
+    head = w.direct(s, head, false);
+    at = BigInt(s.to);
+  }
+  need(at === height, 'step_chain_gap', `the steps end at ${at}, and not at ${height}`);
+  return head;
 }

@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import {
-  CertenError, DEFAULT_BASE_URL, chainInfo, evmAddressProblem, kernelSetupSteps, nativeSymbolFor, wholeUnitAmountProblem,
+  CertenError, CertenSigningDataError, DEFAULT_ACCUMULATE_RPC, DEFAULT_BASE_URL, chainInfo, describeControlVoids, describeKernelControl, evmAddressProblem, kernelIntentFromJson, kernelReviewRefuses, kernelSetupSteps, nativeSymbolFor,
+  openKernelIntent, readKernelAccountAuthorities, reviewKernelIntent, wholeUnitAmountProblem,
 } from '@certen.io/sdk';
-import type { CertenClient, Readiness, Receipt, ReceiptRequest } from '@certen.io/sdk';
+import type { CertenClient, KernelReleaseList, KernelReviewContext, Readiness, Receipt, ReceiptRequest } from '@certen.io/sdk';
 import { ALLOW_ANY_CHAIN_ENV_VAR, assertChainUsable, configuredChains, receiptNodeFor } from './chains.js';
 import { receiptDestination } from './destination.js';
 
@@ -13,7 +15,7 @@ import { receiptDestination } from './destination.js';
  *
  *   - **It never calls a node the caller names.** A server an agent drives, handed a URL, is a way to make that server probe the network it sits in. So
  *     neither tool takes an `rpc`. The execution layer is closed with a block header the caller fetched itself; the Accumulate endpoint for the
- *     independent key page read is the one the gateway's registry advertises, or the OPERATOR's `CERTEN_ACCUMULATE_RPC` (server configuration, beside
+ *     independent key page read is the SDK's fixed default, the public Kermit node, or the OPERATOR's `CERTEN_ACCUMULATE_RPC` (server configuration, beside
  *     `CERTEN_ENABLED_CHAINS`), never an argument. A parameter this file does not read cannot be used, whatever a caller sends.
  *   - **Everything about the invocation is checked before a request is made**: the identity is a UUID, the chain is one this server enables, the amount
  *     is whole units, the recipient's checksum holds. A mistake is told as a mistake (status 0, nothing sent), not as a gateway answer to nonsense.
@@ -91,7 +93,7 @@ const PRIVATE_LOOKING = /^(0x)?[0-9a-f]{128}$/i;
  */
 export async function runKernelSetupPlan(client: CertenClient, args: Record<string, unknown>, env: Env): Promise<Record<string, unknown>> {
   const tool = 'certen_kernel_setup_plan';
-  onlyKnown(tool, 'arguments', args, ['identity', 'keyPage', 'controlKeys', 'controlThreshold', 'controlBook', 'account', 'control'], 'It reads the node that the gateway or the operator names.');
+  onlyKnown(tool, 'arguments', args, ['identity', 'keyPage', 'controlKeys', 'controlThreshold', 'controlBook', 'account', 'control'], 'It reads the public Accumulate node, or the one that the operator names.');
   const text = (key: string): string | undefined => {
     const v = args[key];
     if (!given(v)) return undefined;
@@ -112,11 +114,102 @@ export async function runKernelSetupPlan(client: CertenClient, args: Record<stri
   });
   return {
     identity: plan.identity, account: plan.account, control: plan.control, state: plan.steps.length === 0 ? 'done' : 'to_do',
-    steps: plan.steps.map((s) => ({ operations: s.operations, signed_by: s.signedBy })),
+    steps: plan.steps.map((s) => ({ operations: s.operations, signed_by: s.signedBy, ...(s.pending ? { pending: s.pending } : {}), ...(s.waitsFor ? { waits_for: s.waitsFor } : {}) })),
+    sponsor_keys_from: plan.sponsorKeysFrom,
+    node: plan.node,
+    accounts: plan.accounts.map((a) => ({ url: a.url, holders: a.holders.map((h) => ({ book: h.book, direct: h.direct, pages: h.pages.map((p) => ({ url: p.url, need: p.need, key_hashes: p.keyHashes, delegates: p.delegates })) })) })),
     how: plan.steps.length === 0
       ? 'Both data accounts are there, each under its own key book, with their first entries. `certen kernel create` orders the contract; no control key is needed.'
-      : 'The holder of the keys runs `certen kernel create <identity id> --chain <chain> --sign-with <key> --control-sign-with <key> --control-key <key>`, or openKernelAccounts() in the SDK. Both check every transaction before they sign it.',
+      : 'The holder of the keys runs `certen kernel create <identity id> --chain <chain> --sign-with <key> --control-sign-with <key> --control-key <key>`, or openKernelAccounts() in the SDK. Both show what they will sign, ask, and check every transaction before they sign it.',
   };
+}
+
+/**
+ * Open a change of who controls a kernel account, in two calls. The first sends nothing: it answers with the changes in plain words, for a person to say yes to.
+ * The second needs the hash of exactly that text. It is asked for before the gateway hears of the change, because a gateway that holds the key signs at once.
+ */
+/** `controlVoidsSeen`: the payments that the person was shown, held to its form. */
+export function voidsSeenOf(args: Record<string, unknown>): string[] | undefined {
+  if (!given(args.controlVoidsSeen)) return undefined;
+  const list = Array.isArray(args.controlVoidsSeen) ? args.controlVoidsSeen.map((h) => String(h).toLowerCase().replace(/^0x/, '')) : [''];
+  if (!list.every((h) => /^[0-9a-f]{64}$/.test(h))) throw refuse('controlVoidsSeen must be the list of transaction hashes (64 hex digits each) that the person was shown as void, [] when none was listed.', 'INVALID_ARGUMENT');
+  return list;
+}
+
+export async function runKernelControlOpen(client: CertenClient, args: Record<string, unknown>, env: Env): Promise<Record<string, unknown>> {
+  onlyKnown('certen_kernel_control_open', 'arguments', args, ['intent', 'release', 'keyPage', 'signerPublicKey', 'context', 'acceptedText', 'controlVoidsSeen', 'confirm'],
+    `The Accumulate node that is read is the public one, or the operator's ${ACCUMULATE_RPC_ENV_VAR}.`);
+  const release = plain(args.release);
+  if (!release || !plain(release.chains)) throw refuse('release must be the release list, { kernelCreationHash, chains: { <chain id>: { verifiers: [{ address, codeHash, name }] } } }, as the person trusts it. There is no default: ask for it.', 'KERNEL_RELEASE_LIST_MISSING');
+  const keyPage = typeof args.keyPage === 'string' ? args.keyPage.toLowerCase() : '';
+  if (!/^acc:\/\/[^/]+\/.+\/\d+$/.test(keyPage)) throw refuse('keyPage must be the key page that signs, of a key book that holds the control account, e.g. acc://harbor.acme/control-book/1.', 'INVALID_ARGUMENT');
+  const key = typeof args.signerPublicKey === 'string' ? args.signerPublicKey.toLowerCase() : '';
+  if (!/^[0-9a-f]{64}$/.test(key)) throw refuse('signerPublicKey must be the PUBLIC key that will sign: 64 hex digits.', 'INVALID_ARGUMENT');
+  if (given(args.context) && !plain(args.context)) throw refuse('context must be an object.', 'INVALID_ARGUMENT');
+  const voidsSeen = voidsSeenOf(args);
+  const whole = plain(args.intent);
+  const intent = kernelIntentFromJson(plain(whole?.intent) ?? whole);
+  if (intent.kind !== 'control') throw refuse('This intent is a payment. certen_transaction_open with execution "kernel" opens those.', 'INVALID_ARGUMENT');
+
+  const { authorities } = await readKernelAccountAuthorities(intent.account, { rpc: env[ACCUMULATE_RPC_ENV_VAR]?.trim() || DEFAULT_ACCUMULATE_RPC });
+  // The clock is this server's: a window that is over stays over, whatever the context says.
+  const { now: _now, ...context } = (plain(args.context) ?? {}) as KernelReviewContext;
+  const review: KernelReviewContext = { ...context, release: release as unknown as KernelReleaseList, accountAuthorities: authorities };
+  const findings = reviewKernelIntent(intent, review);
+  if (kernelReviewRefuses(findings)) {
+    throw new CertenError(`the review refuses this change, and nothing was sent: ${findings.filter((f) => f.level === 'refuse').map((f) => `${f.rule}: ${f.message}`).join(' | ')}`, 0, 'KERNEL_REVIEW_REFUSED', { details: { findings } });
+  }
+
+  const changes = describeKernelControl(intent, review.release);
+  const text = [
+    `You are asked to change who controls a kernel account, by an entry on ${intent.account}`, ...changes.map((l) => `  ${l}`),
+    `The account is held by ${authorities.filter((x) => !x.disabled).map((x) => x.url).join(', ')}, and the change runs only when each has signed.`,
+    `Signed with the key ${key} on ${keyPage}`, `Entry ${intent.entryHash}`,
+  ];
+  const text_hash = createHash('sha256').update(text.join('\n')).digest('hex');
+  const seen = { account: intent.account, text, text_hash, changes, findings };
+  if (!given(args.acceptedText)) {
+    return { state: 'to_confirm', ...seen, how: 'Nothing was sent or signed. Show `text` to the person, word for word. Only after THEIR yes, call again with acceptedText: text_hash. Do not answer for them.' };
+  }
+  if (args.acceptedText !== text_hash) throw refuse('acceptedText is not the hash of the text for this change: what the person said yes to is something else. Nothing was sent. Call without it, and show the text again.', 'KERNEL_TEXT_NOT_ACCEPTED');
+
+  // Never filled in here: a list that the caller has not sent goes back to be shown.
+  let opening: Awaited<ReturnType<typeof openKernelIntent>>;
+  try {
+    opening = await openKernelIntent(client, { intent, identity: /^acc:\/\/[^/]+/i.exec(intent.account)![0], page: keyPage, signerPublicKey: key, ...(voidsSeen ? { controlVoidsSeen: voidsSeen } : {}) });
+  } catch (err) {
+    if (!(err instanceof CertenError) || err.code !== 'CONTROL_VOIDS_UNSEEN') throw err;
+    const { lines, payments } = describeControlVoids(intent, (err.body as { control_voids?: unknown } | null)?.control_voids);
+    if (voidsSeen && (payments ?? []).every((h) => voidsSeen.includes(h))) throw err;
+    return {
+      state: 'voids_to_confirm', ...seen, voids: lines, voided_payments: payments,
+      how: `CERTEN holds the key and signs in one call, so NOTHING is signed yet. Show \`voids\` to the person, word for word${payments === null ? ': which payments are lost is NOT known' : ''}. Only after THEIR yes, call again with the same arguments and `
+        + `controlVoidsSeen: ${payments === null ? '[]' : 'exactly `voided_payments`'}. If one more payment came in between, the new list comes back.`,
+    };
+  }
+  const { created, check } = opening;
+  const opened = {
+    state: 'opened', ...seen, governance_op_id: created.governance_op_id, ...(created.status ? { status: created.status } : {}), ...(created.tx_hash ? { tx_hash: created.tx_hash } : {}),
+    ...(created.signing_data ? { signing_data: created.signing_data } : {}),
+  };
+  if (!created.signing_data) {
+    const voids = created.control_voids === undefined && voidsSeen
+      ? voidsSeen.length > 0 ? ['It voids the payments that were shown before:', ...voidsSeen.map((h) => `  ${h}`)] : ['No payment was named as void before it was signed.']
+      : describeControlVoids(intent, created.control_voids).lines;
+    return { ...opened, voids, how: 'The gateway holds the key and has signed it. Show `voids` to the person: what the change takes away. If the account needs more signatures, they are given with certen_sign_create.' };
+  }
+  try {
+    const { summary } = await check();
+    const voids = describeControlVoids(intent, created.signing_data.control_voids);
+    return {
+      ...opened, voids: voids.lines, signing: { ...summary, kind: 'kernel control change', text: [...text, ...voids.lines, `signing hash ${summary.hashes.toSign}`] },
+      how: 'Show `voids` to the person before the signature: what this change takes away. THIS SERVER DOES NOT SIGN. Sign the raw bytes of signing.hashes.toSign where the key lives, then certen_governance_submit_signature.',
+    };
+  } catch (e) {
+    // It is open at the gateway now, so both are said: that it is, and that its hash must not be signed.
+    if (!(e instanceof CertenSigningDataError || e instanceof CertenError)) throw e;
+    return { ...opened, signing_check: { ok: false, code: e.code, message: e.message }, how: 'DO NOT SIGN: what the gateway returned is not this change, or could not be checked.' };
+  }
 }
 
 // ── share links ───────────────────────────────────────────────────────────────────────────────────────
@@ -177,8 +270,8 @@ export function shareSource(target: string, env: Env): { baseUrl: string } {
 /** Is this identity, on this chain, able to act right now? One call, ordered checks, never ready over an unknown. */
 export async function runReadinessTool(client: CertenClient, args: Record<string, unknown>, env: Env): Promise<Readiness> {
   // Every check on the arguments comes before the first request.
-  onlyKnown('certen_readiness', 'arguments', args, ['identityId', 'chain', 'keyHash', 'amount', 'tokenSymbol'],
-    `The Accumulate node for the key page read is the one the gateway advertises, or the operator's ${ACCUMULATE_RPC_ENV_VAR}.`);
+  onlyKnown('certen_readiness', 'arguments', args, ['identityId', 'chain', 'keyHash', 'amount', 'tokenSymbol', 'execution'],
+    `The Accumulate node for the key page read is the public Kermit node, never one the gateway names, or the operator's ${ACCUMULATE_RPC_ENV_VAR}.`);
   const identityId = uuid(args, 'identityId', 'INVALID_IDENTITY_ID', 'the identity\'s id (an acc:// URL is not accepted: certen_portfolio_get lists the ids)');
   const rawChain = chainName(args.chain, 'certen_readiness');
   let keyHash: string | undefined;
@@ -192,9 +285,11 @@ export async function runReadinessTool(client: CertenClient, args: Record<string
   const tokenSymbol = typeof args.tokenSymbol === 'string' && args.tokenSymbol !== '' ? args.tokenSymbol : undefined;
   if (given(args.tokenSymbol) && tokenSymbol === undefined) throw refuse('tokenSymbol must be a token symbol such as "USDC".', 'INVALID_TOKEN');
 
+  if (given(args.execution) && args.execution !== 'kernel') throw refuse('execution takes "kernel", or is left out.', 'INVALID_ARGUMENT');
+
   const chain = await assertChainUsable(client, rawChain, env);
   return client.readiness({
-    execution: 'auto',
+    execution: args.execution === 'kernel' ? 'kernel' : 'auto',
     identityId,
     chain,
     keyHash,
@@ -221,9 +316,9 @@ const FETCH_THE_HEADER = 'To close the proof\'s execution layer, fetch the block
 async function describeIntent(client: CertenClient, args: Record<string, unknown>, env: Env): Promise<Described> {
   const transfer = given(args.transfer) ? plain(args.transfer) : undefined;
   const call = given(args.call) ? plain(args.call) : undefined;
-  if (given(args.transfer) && !transfer) throw refuse('transfer must be an object { chain, to, amount }.', 'INVALID_TRANSFER');
+  if (given(args.transfer) && !transfer) throw refuse('transfer must be an object { chain, to, amount, from? }.', 'INVALID_TRANSFER');
   if (given(args.call) && !call) throw refuse('call must be an object { chain, expect? }.', 'INVALID_CALL');
-  if (transfer) onlyKnown('certen_receipt', 'transfer', transfer, ['chain', 'to', 'amount'], FETCH_THE_HEADER);
+  if (transfer) onlyKnown('certen_receipt', 'transfer', transfer, ['chain', 'to', 'amount', 'from'], FETCH_THE_HEADER);
   if (call) {
     onlyKnown('certen_receipt', 'call', call, ['chain', 'expect'], FETCH_THE_HEADER);
     const expectObject = plain(call.expect);
@@ -239,16 +334,19 @@ async function describeIntent(client: CertenClient, args: Record<string, unknown
     }
     const problem = evmAddressProblem(transfer.to);
     if (problem) throw refuse(problem, 'INVALID_ADDRESS');
+    const payer = given(transfer.from) ? evmAddressProblem(transfer.from as string) : undefined;
+    if (payer) throw refuse(`transfer.from: ${payer}`, 'INVALID_ADDRESS');
     const amount = amountOf(transfer.amount, 'transfer.amount');
     if (!/[1-9]/.test(amount)) throw refuse('transfer.amount must be greater than zero.', 'INVALID_AMOUNT');
     const raw = chainName(transfer.chain, 'transfer');
     const chain = await assertChainUsable(client, raw, env);
     const to = transfer.to;
+    const from = given(transfer.from) ? String(transfer.from) : null;
     return {
       expect: undefined,
       request: (identityId) => ({
         kind: 'transfer', chain, chain_id: chainInfo(chain)?.chainId ?? null, identity_id: identityId, adi_url: null,
-        from: null, to, amount, asset: nativeSymbolFor(chain) ?? null, contract_call: null,
+        from, to, amount, asset: nativeSymbolFor(chain) ?? null, contract_call: null,
       }),
     };
   }
@@ -284,12 +382,14 @@ export type ReceiptResult = Receipt & ReturnType<typeof receiptDestination>;
  * `ids.destination_tx_source` already says where ITS hash came from; `destination` also carries what the validators say became of the transaction (`settlement`).
  */
 export async function runReceiptTool(client: CertenClient, args: Record<string, unknown>, env: Env): Promise<ReceiptResult> {
-  onlyKnown('certen_receipt', 'arguments', args, ['intentId', 'header', 'transfer', 'call'], FETCH_THE_HEADER);
+  onlyKnown('certen_receipt', 'arguments', args, ['intentId', 'transactionHash', 'header', 'transfer', 'call'], FETCH_THE_HEADER);
   const intentId = uuid(args, 'intentId', 'INVALID_INTENT_ID', 'the intent\'s id');
   // The verifier is loaded on first use: it brings the Accumulate encoder, which the other tools never need.
-  const { buildReceipt, assertComparableHeader } = await import('@certen.io/sdk/verify');
+  const { buildReceipt, assertComparableHeader, transactionHashOf } = await import('@certen.io/sdk/verify');
   // Checked first, before anything is read, so a header that compares nothing is refused and not turned into a verdict.
   const header = given(args.header) ? assertComparableHeader(args.header) : undefined;
+  const signedTransaction = given(args.transactionHash) ? transactionHashOf(String(args.transactionHash)) : undefined;
+  if (signedTransaction === null) throw refuse('transactionHash must be the hash of the Accumulate transaction that was signed: 64 hex digits.', 'INVALID_ARGUMENT');
   const described = await describeIntent(client, args, env);
 
   const transaction = await client.transaction.get(intentId);
@@ -302,13 +402,19 @@ export async function runReceiptTool(client: CertenClient, args: Record<string, 
   // A caller's block header decides the proof layer when it gives one (and the node then reads only the recipient); without one the node does both jobs.
   const nodes = node === undefined ? {} : header ? { effectRpc: node } : { rpc: node };
 
+  // A payment from a kernel account may have a leg on each of several chains: the operator's node of each.
+  const more = transaction.execution_mode !== 'kernel' ? []
+    : (transaction.legs ?? []).map((l) => receiptNodeFor(chainInfo(l.chain_id as number)?.slug, env)).filter((n): n is string => n !== undefined);
+
   const receipt = await buildReceipt(client, intentId, {
     transaction,
     header,
+    ...(signedTransaction ? { signedTransaction } : {}),
     expect: described.expect,
     request,
     gateway: env.CERTEN_API_URL || DEFAULT_BASE_URL,
     ...nodes,
+    ...(more.length > 0 ? { evidence: { rpc: [...new Set(more)] } } : {}),
   });
   return { ...receipt, ...receiptDestination(transaction) };
 }

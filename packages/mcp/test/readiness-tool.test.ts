@@ -131,13 +131,12 @@ describe('certen_readiness: never ready over something it could not answer', () 
     expect(r.body.first_blocker).toMatchObject({ name: 'key page', status: 'unknown', code: 'KEY_PAGE_UNCONFIRMED' });
   });
 
-  it('a registry that advertises no Accumulate endpoint, with none configured, is unknown and says why - and nothing is called', async () => {
+  it('a registry that advertises no Accumulate endpoint changes nothing: the node is the operator\'s, or the fixed default', async () => {
     const w = await world({ noAccumulateEndpoint: true });
     const r = await w.call('certen_readiness', ARGS);
-    expect(r.body.state).toBe('unconfirmed');
-    expect(byName(r.body, 'key page')).toMatchObject({ status: 'unknown' });
-    expect(byName(r.body, 'key page').detail).toMatch(/no Accumulate endpoint/);
-    expect(w.accumulate.hits).toEqual([]);
+    expect(byName(r.body, 'key page')).toMatchObject({ status: 'ok' });
+    expect(r.body.context.accumulate_rpc).toBe(`${w.accumulate.url}/v3`);
+    expect(w.accumulate.hits).toEqual(['POST /v3']);
   });
 
   it('a gateway that is down is an error the agent can read, not a thrown failure or a pass', async () => {
@@ -187,7 +186,7 @@ describe('certen_readiness: it calls no node the caller names', () => {
     expect(w.gateway.hits, 'nothing was sent').toEqual([]);
     expect(w.accumulate.hits).toEqual([]);
     const tool = ALL_TOOLS.find((t) => t.name === 'certen_readiness')!;
-    expect(Object.keys(tool.inputSchema.properties).sort()).toEqual(['amount', 'chain', 'identityId', 'keyHash', 'tokenSymbol']);
+    expect(Object.keys(tool.inputSchema.properties).sort()).toEqual(['amount', 'chain', 'execution', 'identityId', 'keyHash', 'tokenSymbol']);
     expect(tool.inputSchema.additionalProperties).toBe(false);
   });
 });

@@ -1,7 +1,8 @@
 import {
   summarizeReadiness, type Readiness, type ReadinessCheck, type ReadinessFix,
 } from '@certen.io/sdk';
-import { human } from './output.js';
+import { CliError, EXIT } from './errors.js';
+import { hint, human } from './output.js';
 import { getKeyInfo, isEncrypted, keyExists } from './keystore.js';
 import { keyArg } from './next-step.js';
 
@@ -227,4 +228,31 @@ export function finishReadiness(
   if (opts.localChecks && opts.localChecks.length > 0) r = withLocalChecks(r, opts.localChecks);
   r = { ...r, checks: localizeReadiness(r.checks, opts.env) };
   return { ...r, ...summarizeReadiness(r.checks) };
+}
+
+const GAS_CODES = new Set(['ABSTRACT_ACCOUNT_UNFUNDED', 'ABSTRACT_ACCOUNT_UNDERFUNDED', 'KERNEL_ACCOUNT_UNDERFUNDED']);
+
+/**
+ * The step before `send`, and before a `call` from a kernel account. A failing check refuses; an unknown one is only shown. `force` excuses the gas checks
+ * and nothing else.
+ */
+export function refuseUnlessReady(readiness: Readiness, chain: string, o: { force?: boolean; doing: 'sending' | 'calling' }): void {
+  const failing = readiness.checks.filter((c) => c.status === 'fail');
+  const blockers = failing.filter((c) => !(o.force && GAS_CODES.has(c.code ?? '')));
+  if (blockers.length > 0) {
+    renderReadiness(readiness, chain);
+    const first = blockers[0]!;
+    const down = first.code === 'GATEWAY_UNREACHABLE';
+    throw new CliError(
+      `Not ${o.doing}: ${first.name} is failing on ${chain}. ${first.detail} Nothing was signed or charged.`,
+      down ? 'NETWORK_ERROR' : 'NOT_READY',
+      down ? EXIT.UNREACHABLE : EXIT.FAILED,
+      down,
+      { readiness: { ...readiness, first_blocker: first } },
+      // The failing check's own fix, so the line a person is told to run is the line `status` would have shown beside it.
+      down ? undefined : first.fix?.command,
+    );
+  }
+  for (const c of failing) hint(`  --force: ${o.doing} although ${c.name} is failing. ${c.detail}`);
+  for (const c of readiness.checks.filter((x) => x.status === 'unknown')) hint(`  not confirmed: ${c.name}: ${c.detail}`);
 }

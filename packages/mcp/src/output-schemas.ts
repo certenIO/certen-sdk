@@ -18,6 +18,35 @@ const str: Schema = { type: 'string' };
 const bool: Schema = { type: 'boolean' };
 const strOrNull: Schema = { type: ['string', 'null'] };
 
+/** A page that decided, as part of an answer on who approved. A delegate's own page is one level down, and may go on. */
+const page = (more: Schema, required: string[], signer: Schema): Schema => ({
+  type: 'object',
+  properties: { ...more, page: str, version: { type: 'integer' }, threshold: { type: 'integer' }, signers: { type: 'array', items: signer } },
+  required: [...required, 'page', 'version', 'threshold', 'signers'],
+  additionalProperties: false,
+});
+const keySigner: Schema = { type: 'object', properties: { key: str, type: str }, required: ['key', 'type'], additionalProperties: false };
+const approvingPage = (more: Schema, required: string[]): Schema =>
+  page(more, required, { anyOf: [keySigner, page({ delegate: str }, ['delegate'], { type: 'object' })] });
+/** An outcome as the results account says it (StandingOutcome in packages/verify/src/entries.ts). */
+const standingOutcome: Schema = {
+  type: ['object', 'null'],
+  properties: {
+    status: { type: 'string', enum: ['executed', 'not_executed'] }, reason: strOrNull, transaction: strOrNull,
+    block: { type: 'object', properties: { number: str, hash: str }, required: ['number', 'hash'], additionalProperties: false }, evidence_sha256: str, entry_tx: str,
+  },
+  required: ['status', 'reason', 'transaction', 'block', 'evidence_sha256', 'entry_tx'],
+  additionalProperties: false,
+};
+
+/** An outcome as the gateway says it (StatedOutcome in packages/sdk/src/payment-evidence.ts). */
+const statedOutcome: Schema = {
+  type: 'object',
+  properties: { outcome: strOrNull, reason: strOrNull, execute_tx: strOrNull, block_number: { type: ['integer', 'null'] }, block_hash: strOrNull },
+  required: ['outcome', 'reason', 'execute_tx', 'block_number', 'block_hash'],
+  additionalProperties: false,
+};
+
 const checkSchema: Schema = {
   type: 'object',
   properties: {
@@ -159,6 +188,69 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
 
   // The per-layer verification (verifyBundle in @certen.io/sdk/verify): one verdict per layer, the statements covered, and the
   // evidence found. Closed, so a field added to the SDK result that the schema does not know fails the structured-output test.
+  certen_payment_evidence_verify: {
+    type: 'object',
+    properties: {
+      overall: { type: 'string', enum: ['verified', 'partial', 'failed', 'no_evidence'] },
+      tx_hash: { type: ['string', 'null'] },
+      leg_count: { type: ['integer', 'null'] },
+      legs: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            leg_index: { type: 'integer' },
+            chain_id: { type: 'integer' },
+            state: { type: 'string', enum: ['verified', 'failed', 'not_established'] },
+            outcome: { type: ['string', 'null'], enum: ['executed', 'not_executed', null] },
+            target_tx: { type: ['string', 'null'] },
+            account: { type: ['string', 'null'] },
+            intent_proven: { type: ['boolean', 'null'] },
+            approvers: {
+              type: ['object', 'null'],
+              properties: { authorities: { type: 'array', items: approvingPage({ authority: str }, ['authority']) } },
+              required: ['authorities'],
+              additionalProperties: false,
+            },
+            basis: { type: ['string', 'null'], enum: ['proof', 'attestors', null] },
+            finality_level: { type: ['integer', 'null'], enum: [1, 2, 3, null] },
+            reason: { type: ['string', 'null'] },
+            standing: {
+              type: ['object', 'null'],
+              properties: {
+                state: { type: 'string', enum: ['holds', 'corrected', 'differs', 'no_entry', 'not_known'] },
+                corrections: { type: ['integer', 'null'] }, ruled: bool, first: standingOutcome, now: standingOutcome, text: str,
+              },
+              required: ['state', 'corrections', 'ruled', 'first', 'now', 'text'],
+              additionalProperties: false,
+            },
+            gateway_correction: {
+              type: ['object', 'null'],
+              properties: { leg_index: { type: 'integer' }, chain_id: { type: 'integer' }, count: { type: 'integer' }, ruled: bool, first: statedOutcome, now: statedOutcome },
+              required: ['leg_index', 'chain_id', 'count', 'ruled', 'first', 'now'],
+              additionalProperties: false,
+            },
+            // Only there when expectedState was asked.
+            expected_state: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: { account: str, slot: str, value: str, result: { type: 'string', enum: ['met', 'not_met', 'not_shown'] }, found: str, why: { type: 'string', enum: ['not_verified', 'not_given', 'nodes_missing'] } },
+                required: ['account', 'slot', 'value', 'result'],
+                additionalProperties: false,
+              },
+            },
+            summary: { type: 'array', items: str },
+          },
+          required: ['leg_index', 'chain_id', 'state', 'outcome', 'target_tx', 'account', 'intent_proven', 'approvers', 'basis', 'finality_level', 'reason', 'standing', 'gateway_correction', 'summary'],
+          additionalProperties: false,
+        },
+      },
+      notes: { type: 'array', items: str },
+    },
+    required: ['overall', 'tx_hash', 'leg_count', 'legs', 'notes'],
+    additionalProperties: false,
+  },
   certen_proof_verify: {
     type: 'object',
     properties: {
@@ -212,6 +304,29 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
 
   // Readiness (packages/sdk/src/readiness.ts). Closed at the top and in each check, so a field added to the SDK result fails the structured-output
   // test until this says what it is; `data` is open on purpose (the SDK documents it as open: fields are only ever added).
+  // runKernelControlOpen() in agent-tools.ts: `to_confirm` has the words for a person and nothing else happened; `opened` has the signing data.
+  certen_kernel_control_open: {
+    type: 'object',
+    properties: {
+      state: { type: 'string', enum: ['to_confirm', 'voids_to_confirm', 'opened'] }, account: str, how: str, text_hash: str,
+      text: { type: 'array', items: str }, changes: { type: 'array', items: str },
+      findings: {
+        type: 'array',
+        items: {
+          type: 'object', properties: { rule: str, level: { type: 'string', enum: ['refuse', 'warn'] }, message: str, leg: { type: 'integer' }, call: { type: 'integer' } },
+          required: ['rule', 'level', 'message'], additionalProperties: false,
+        },
+      },
+      governance_op_id: str, status: str, tx_hash: str,
+      // What the change voids, in words; `voided_payments` are the ones to name in `controlVoidsSeen`, null when they are not known.
+      voids: { type: 'array', items: str }, voided_payments: { type: ['array', 'null'], items: str },
+      signing_data: { type: 'object', additionalProperties: true },
+      signing: { type: 'object', additionalProperties: true },
+      signing_check: { type: 'object', properties: { ok: { type: 'boolean', enum: [false] }, code: str, message: str }, required: ['ok', 'code', 'message'], additionalProperties: false },
+    },
+    required: ['state', 'account', 'how', 'text', 'text_hash', 'changes', 'findings'],
+    additionalProperties: false,
+  },
   // runKernelSetupPlan() in agent-tools.ts, over the SDK's kernelSetupSteps().
   certen_kernel_setup_plan: {
     type: 'object',
@@ -221,13 +336,38 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
         type: 'array',
         items: {
           type: 'object',
-          properties: { operations: { type: 'array', items: { type: 'object', properties: { type: str }, required: ['type'], additionalProperties: true } }, signed_by: { type: 'array', items: str } },
+          properties: { operations: { type: 'array', items: { type: 'object', properties: { type: str }, required: ['type'], additionalProperties: true } }, signed_by: { type: 'array', items: str }, pending: str, waits_for: { type: 'array', items: str } },
           required: ['operations', 'signed_by'],
           additionalProperties: false,
         },
       },
+      node: str,
+      sponsor_keys_from: { type: 'string', enum: ['gateway', 'caller'] },
+      accounts: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            url: str,
+            holders: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  book: str, direct: bool,
+                  pages: { type: 'array', items: { type: 'object', properties: { url: str, need: { type: 'integer' }, key_hashes: { type: 'array', items: str }, delegates: { type: 'array', items: str } }, required: ['url', 'need', 'key_hashes', 'delegates'], additionalProperties: false } },
+                },
+                required: ['book', 'direct', 'pages'],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: ['url', 'holders'],
+          additionalProperties: false,
+        },
+      },
     },
-    required: ['identity', 'account', 'control', 'state', 'how', 'steps'],
+    required: ['identity', 'account', 'control', 'state', 'how', 'steps', 'node', 'accounts'],
     additionalProperties: false,
   },
 
@@ -280,7 +420,7 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
       ids: {
         type: 'object',
         properties: {
-          intent_id: str, accumulate_tx: strOrNull, accumulate_tx_hash: strOrNull, destination_tx: strOrNull,
+          intent_id: str, accumulate_tx: strOrNull, accumulate_tx_hash: strOrNull, accumulate_tx_source: { type: ['string', 'null'], enum: ['signed', 'gateway', null] }, destination_tx: strOrNull,
           destination_tx_source: { type: ['string', 'null'], enum: ['proof', 'validators', null] },
           destination_chain: strOrNull, destination_block: { type: ['integer', 'null'] }, proof_id: strOrNull, write_back_tx: strOrNull,
         },
@@ -357,6 +497,25 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
             required: ['found'],
             additionalProperties: false,
           },
+          // Only for a payment from a kernel account: its evidence, leg by leg, and what ties it to the caller's order.
+          tied_by: { type: ['string', 'null'], enum: ['signed', 'request', null] },
+          legs: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                leg_index: { type: 'integer' }, chain_id: { type: 'integer' }, chain: str,
+                verdict: { type: 'string', enum: ['verified', 'failed', 'not_established', 'pending'] },
+                outcome: { type: ['string', 'null'], enum: ['executed', 'not_executed', null] },
+                target_tx: strOrNull,
+                finality_level: { type: ['integer', 'null'], enum: [1, 2, 3, null] },
+                basis: { type: ['string', 'null'], enum: ['proof', 'attestors', null] },
+                reason: strOrNull, stated_tx: strOrNull,
+              },
+              required: ['leg_index', 'chain_id', 'chain', 'verdict', 'outcome', 'target_tx', 'finality_level', 'basis', 'reason', 'stated_tx'],
+              additionalProperties: false,
+            },
+          },
         },
         required: ['verdict', 'detail', 'checked_here', 'node_checked', 'layers', 'layers_total', 'layers_verified', 'layers_not_carried', 'not_established', 'proof_id', 'evidence'],
         additionalProperties: false,
@@ -372,7 +531,7 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
               type: 'string',
               enum: [
                 'INTENT_NOT_TERMINAL', 'PROOF_PENDING', 'PROOF_NOT_FETCHED', 'PROOF_NO_EVIDENCE', 'PROOF_LAYER_NOT_ESTABLISHED', 'PROOF_LAYER_FAILED',
-                'NODE_NOT_CONSULTED', 'EFFECT_UNCHECKED', 'EFFECT_UNREADABLE', 'EFFECT_NOT_OBSERVED',
+                'NODE_NOT_CONSULTED', 'EFFECT_UNCHECKED', 'EFFECT_UNREADABLE', 'EFFECT_NOT_OBSERVED', 'LEG_NOT_EXECUTED', 'PAYMENT_NOT_TIED',
               ],
             },
             text: str,
@@ -390,7 +549,7 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
           chain_id: { type: 'integer' },
           tx_hash: str,
           settlement: { type: ['string', 'null'] },
-          source: { type: 'string', enum: ['validators'] },
+          source: { type: 'string', enum: ['validators', 'outcome_service'] },
         },
         additionalProperties: false,
       },

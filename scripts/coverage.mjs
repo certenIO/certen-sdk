@@ -70,7 +70,8 @@ const METHODS = 'get|post|put|patch|delete';
 // A path may be tagged with `apiPath` (the SDK's one path builder, which encodes each interpolated id as a single segment).
 const HTTP_CALL = new RegExp(`\\b\\.?(${METHODS})\\s*(?:<[^>]*>)?\\s*\\(\\s*(?:apiPath)?([\`'"])([^\`'"]*?)\\2`, 'g');
 // MCP tool declarations: `endpoint: 'GET /v1/x'` and the entries inside `alsoReaches: [...]`.
-const DECLARED = /['"`](GET|POST|PUT|PATCH|DELETE)\s+(\/v1\/[^'"`]*)['"`]/g;
+// The key of a table (`'POST /v1/x': …`, as the SDK's list of what may be repeated) says something about a route and calls nothing.
+const DECLARED = /['"`](GET|POST|PUT|PATCH|DELETE)\s+(\/v1\/[^'"`]*)['"`](?!\s*:)/g;
 
 /** `${encodeURIComponent(id)}` and `{id}` both become `{}`, so shapes compare. */
 function normalise(path) {

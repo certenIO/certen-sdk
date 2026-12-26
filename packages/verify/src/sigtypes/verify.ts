@@ -394,6 +394,8 @@ export interface VerifyEnv {
   networkName?: string;
   /** Where the signature was recorded, for the executor-version gate. Absent: a gated type is then a named state, never accepted. */
   where?: Where;
+  /** The signature chain of the signer shows that the executor took this signature: then its version had the rule for it, and the gate is not asked. */
+  taken?: boolean;
 }
 
 export interface Verified {
@@ -407,6 +409,8 @@ export interface Verified {
   keyHash: Uint8Array;
   form: FormName;
   ethRule: EthRuleName;
+  /** The signature covers the vote. One that verifies only over the initiator's Merkle hash does not: anyone can rewrite its vote. */
+  signsVote: boolean;
 }
 
 /**
@@ -438,16 +442,19 @@ export function verifyKeySignature(sig: WireNode | null, env: VerifyEnv): Verifi
 
   // The verdict: Accumulate's own Verify on the OUTERMOST signature.
   let rule: EthRuleName = EthRule.None;
+  let merkleOnly = false;
   let form = verifyInner(inner, sig, msg, false);
   if (form && inner.cls === 'ETHSignature') rule = EthRule.V2RSV;
   // protocol.VerifyUserSignatureV1 re-casts only a signature that is an eth signature itself, not one inside a delegation.
   if (!form && sig.cls === 'ETHSignature') {
     form = verifyInner(inner, sig, msg, true);
     if (form) {
+      merkleOnly = form === Form.Merkle;
       rule = EthRule.V1DER;
       form = Form.V1Rule;
     }
   }
+  const signsVote = form !== Form.Merkle && !merkleOnly;
   if (!form) throw new SignatureInvalid(innerType, formsTried(inner.cls));
 
   if (typed) {
@@ -459,13 +466,13 @@ export function verifyKeySignature(sig: WireNode | null, env: VerifyEnv): Verifi
     }
   }
 
-  checkExecutorGate(innerType, rule, env.where);
+  if (env.taken !== true) checkExecutorGate(innerType, rule, env.where);
 
   const keyHash = publicKeyHash(inner.cls, bytesOf(inner, 'publicKey'));
   if (!keyHash || keyHash.length === 0) {
     throw new EvidenceInconsistent(`the ${innerType} key ${Buffer.from(bytesOf(inner, 'publicKey')).toString('hex')} has no key hash (it does not parse as a ${innerType} key)`);
   }
-  return { inner, innerType, delegators: delegators.map(goText), keyHash, form, ethRule: rule };
+  return { inner, innerType, delegators: delegators.map(goText), keyHash, form, ethRule: rule, signsVote };
 }
 
 /** Decode `signatureBytes` then verify it: the one-call form for evidence that carries Accumulate's binary signature. */

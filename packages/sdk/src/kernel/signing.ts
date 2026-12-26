@@ -4,7 +4,7 @@
  * The gateway builds the entry, so the entry is read back here from its bytes and compared, call by call, with what the request asks for.
  * Nothing the gateway says about the entry is used. `checkKernelSigningData` then ties the entry to the transaction hash.
  */
-import { KERNEL_ERROR_CODES, KERNEL_KIND_EXECUTE, encodeKernelHeader, isZero32, kernelFail, kernelTxHash, type Hex } from './wire.js';
+import { KERNEL_ERROR_CODES, KERNEL_INDEX_MAGIC, KERNEL_KIND_EXECUTE, KERNEL_MEMO, KERNEL_WARM_UP_ITEM, encodeKernelHeader, isZero32, kernelFail, kernelTxHash, type Hex } from './wire.js';
 import { KERNEL_DEFAULT_CHECK_RETURN, KERNEL_DEFAULT_MIN_GAS, decodeKernelIntent, type KernelIntent } from './build.js';
 
 import type { KernelMidnightPayment } from './midnight.js';
@@ -17,7 +17,9 @@ const lc = (v: unknown): string => String(v ?? '').toLowerCase();
 
 /**
  * Check the gateway's signing data for a kernel intent beyond the generic data-write check: the header names only fields 1 to 4, the body
- * is a non-scratch WriteData, and the transaction hash recomputed from those bytes equals `expectedTxHash`.
+ * is a non-scratch WriteData, the transaction hash recomputed from those bytes equals `expectedTxHash`, and the header is not exactly 64 bytes.
+ * Accumulate would run a transaction with such a header, and no light client proves one (STATEMENTS I-2, B-3.9): the payment could be signed and
+ * would never run. Principal and initiator alone are that long for every account URL of 29 characters. The gateway then adds the memo of kernel intents.
  */
 export function checkKernelSigningData(signingData: unknown, intent: KernelIntent, expectedTxHash: string): { memo?: string; writeToState: boolean; txHash: Hex } {
   const sd = isRec(signingData) ? signingData : {};
@@ -42,7 +44,47 @@ export function checkKernelSigningData(signingData: unknown, intent: KernelInten
   if (txHash.slice(2) !== String(expectedTxHash).toLowerCase().replace(/^0x/, '')) {
     kernelFail(KERNEL_ERROR_CODES.signing, 'the transaction does not hash, from a kernel header and the entry built here, to the hash returned: it carries something a kernel intent does not');
   }
+  if (headerBytes.length === 64) {
+    kernelFail(KERNEL_ERROR_CODES.header, `refusing to sign: the header of the transaction has exactly 64 bytes, and no light client can prove a transaction with such a header, so it would never run. Nothing was signed. The gateway needs an update: a newer one adds the memo ${KERNEL_MEMO} here.`, { rule: 'I-2', field: 'transaction.header', bytes: 64 });
+  }
   return { ...(memo ? { memo } : {}), writeToState, txHash };
+}
+
+const INDEX_START = [...KERNEL_INDEX_MAGIC].map((c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+const WARM_UP = [...KERNEL_WARM_UP_ITEM].map((c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+
+/** What a transaction writes to a data account of a kernel, as far as it can be read from its own bytes. */
+export interface KernelEntryRead {
+  /** The entry that the set-up writes first, which pays nothing and changes nothing. */
+  warmUp?: true;
+  /** The entry, read whole. */
+  intent?: KernelIntent;
+  /** Why the entry could not be read whole. */
+  unreadable?: Error;
+}
+
+/**
+ * Read the kernel entry of a transaction from the transaction itself: the account it is written to, the items and the header. What the gateway says
+ * beside it (`signing_data.kernel`) is not looked at. Null: the transaction writes no kernel entry. An entry whose first item only begins as an index
+ * does is one, `unreadable`; so nobody takes it for something else.
+ */
+export function readKernelEntry(signingData: unknown): KernelEntryRead | null {
+  const tx = isRec(signingData) && isRec(signingData.transaction) ? signingData.transaction : {};
+  const body = isRec(tx.body) ? tx.body : {};
+  const items = isRec(body.entry) && Array.isArray(body.entry.data) ? body.entry.data.map((h) => lc(h).replace(/^0x/, '')) : [];
+  if (body.type !== 'writeData' || !items.length) return null;
+  if (items.length === 1 && items[0] === WARM_UP) return { warmUp: true };
+  if (!items[0]!.startsWith(INDEX_START)) return null;
+  const header = isRec(tx.header) ? tx.header : {};
+  const metadata = typeof header.metadata === 'string' && header.metadata ? `0x${lc(header.metadata).replace(/^0x/, '')}` : undefined;
+  try {
+    const { metadata: _, ...rest } = header;
+    return { intent: decodeKernelIntent({
+      account: String(header.principal ?? ''), items: items.map((i) => `0x${i}`), header: { ...rest, ...(metadata ? { metadata } : {}) }, writeToState: body.writeToState === true,
+    }) };
+  } catch (e) {
+    return { unreadable: e instanceof Error ? e : new Error(String(e)) };
+  }
 }
 
 /** One chain of a kernel payment as the request asks for it: its calls run together, in this order. */

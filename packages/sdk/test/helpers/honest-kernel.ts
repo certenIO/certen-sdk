@@ -1,4 +1,5 @@
 import { buildKernelIntent, kernelChainsFromIntent, kernelOrderFromIntent, type BuildKernelIntentParams, type KernelEvmReader, type KernelLegOrder } from '../../src/index.js';
+import { kernelKeccak } from '../../src/kernel/wire.js';
 import { honestGovernance } from './honest-gateway.js';
 
 export const ADI = 'acc://seller-bot.acme';
@@ -33,4 +34,16 @@ export async function honestKernel(
     intent_id: 'intent-1', status: 'signing_required', execution: 'kernel', signing_mode: 'external', submit_url: '/v1/transaction/intent-1/signature', warnings: [{ code: 'order_unset', message: 'another payment is open' }],
     signing_data: { ...g.body.signing_data, kernel: { account: k.account, items: k.items } }, ...o.more,
   } };
+}
+
+/** The same for a request that pays the zero address, which the SDK's own builder refuses: another builder's entry, made by changing the target in the bytes and every hash after it. */
+export async function honestToZero(body: any, publicKey: string): Promise<{ status: number; body: any }> {
+  const [zero, there] = ['00'.repeat(20), 'e7'.repeat(20)];
+  const r = await honestKernel(JSON.parse(JSON.stringify(body).replaceAll(zero, there)), { publicKey });
+  const { account, items } = r.body.signing_data.kernel as { account: string; items: string[] };
+  const payload = items[1]!.replaceAll(there, zero) as `0x${string}`;
+  const index = items[0]!.replace(kernelKeccak(Buffer.from(items[1]!.slice(2), 'hex')).slice(2), kernelKeccak(Buffer.from(payload.slice(2), 'hex')).slice(2));
+  const g: any = honestGovernance({ type: 'write_data', account_url: account, entries: [index, payload].map((i) => i.slice(2)) }, ADI, { publicKey });
+  r.body.signing_data = { ...g.body.signing_data, kernel: { account, items: [index, payload] } };
+  return r;
 }

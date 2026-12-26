@@ -1,6 +1,7 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { CertenClient, CertenError } from '@certen.io/sdk';
+import { askFirst, CertenClient, CertenError, describeUnseenVoids, onWriteLeft, type SentWrite } from '@certen.io/sdk';
 import {
   LATEST_LEGACY_PROTOCOL_VERSION,
   LEGACY_VERSIONS,
@@ -166,14 +167,15 @@ export function createHandlers(opts: ServerOptions = {}): Record<string, Handler
         );
       }
 
+      const sent: SentWrite[] = [];
       try {
-        const result = await tool.run(getClient(), args, env);
+        const result = await callWrites.run(sent, () => tool.run(getClient(), args, env));
         return toolResult(tool, result, era);
       } catch (err) {
         if (err instanceof RpcError) throw err;
         // Tool errors come back as isError content rather than a JSON-RPC error, so the model can
         // read the code and decide, instead of the client treating it as a transport failure.
-        return textResult(JSON.stringify(describeError(err), null, 2), true);
+        return textResult(JSON.stringify(describeError(err, sent), null, 2), true);
       }
     },
 
@@ -264,21 +266,35 @@ function redact(args: Record<string, unknown>): Record<string, unknown> {
 /** Codes whose `details` are the point of the error: what the last poll saw, or why there is no proof. */
 const DETAIL_CODES = new Set(['WAIT_TIMEOUT', 'PROOF_NOT_ASSIGNED', 'INTENT_FAILED']);
 
+/** What a change of control takes away that CERTEN would sign with the key it keeps: for the person, before the call is made again with `controlVoidsSeen`. */
+function unseenVoids(body: unknown): Record<string, unknown> {
+  const { lines, payments } = describeUnseenVoids((body as { control_voids?: unknown } | null | undefined)?.control_voids);
+  return { voids: lines, voided_payments: payments };
+}
+
 function extraErrorFields(err: unknown): Record<string, unknown> {
-  const e = err as { guidance?: unknown; reasonCode?: unknown; code?: unknown; details?: unknown; idempotencyKey?: unknown };
+  const e = err as { guidance?: unknown; reasonCode?: unknown; code?: unknown; details?: unknown; idempotencyKey?: unknown; sent?: unknown; body?: unknown };
   return {
     ...(typeof e.guidance === 'string' ? { guidance: e.guidance } : {}),
+    // What had left before this error, with the ids to ask for it by.
+    ...(Array.isArray(e.sent) && e.sent.length > 0 ? { sent: e.sent } : {}),
     // The key a spending call (certen_credits_topup, certen_gas_drip) carried, on its failure too: a call that timed out may have been made, and the retry
     // that is safe is the one with this key.
     ...(typeof e.idempotencyKey === 'string' ? { idempotency_key: e.idempotencyKey } : {}),
+    ...(e.code === 'CONTROL_VOIDS_UNSEEN' ? unseenVoids(e.body) : {}),
     ...(e.reasonCode !== undefined ? { reason_code: e.reasonCode } : {}),
     // Read by shape, like the fields above: this package may run against an SDK that predates these errors.
     ...(typeof e.code === 'string' && DETAIL_CODES.has(e.code) && e.details && typeof e.details === 'object' ? { details: e.details } : {}),
   };
 }
 
-function describeError(err: unknown): Record<string, unknown> {
+/** What each running tool call has sent, or may have: calls run beside each other, and one must not answer for another. The rule is the SDK's (send-state.ts). */
+const callWrites = new AsyncLocalStorage<SentWrite[]>();
+onWriteLeft((w) => { callWrites.getStore()?.push(w); });
+
+function describeError(err: unknown, sent: readonly SentWrite[]): Record<string, unknown> {
   if (err instanceof CertenError) {
+    err.followsSending(sent);
     return {
       error: {
         code: err.code,
@@ -292,9 +308,18 @@ function describeError(err: unknown): Record<string, unknown> {
       },
       // Say it outright: the SDK already retried the retryable ones with backoff.
       note: err.isRetryable
-        ? 'The SDK already retried this with backoff before giving up. Retrying immediately will not help.'
-        : 'Not retryable — this is a condition that will not change on its own.',
+        ? 'The SDK already retried this with backoff before giving up, where a repeat can do no harm. Retrying immediately will not help.'
+        : err.code === 'WRITE_NOT_SEEN'
+          ? 'Do NOT create a new request: that could be a second payment. Only the SAME request may be signed again, by its id. Follow `guidance`.'
+        : err.outcomeUnknown
+          ? 'Do NOT call this again: the write may have been done, and a second one could do it twice. Follow `guidance`.'
+          : err.code === 'DRIP_UNAVAILABLE'
+            ? 'Not retryable as it is, and nothing was sent. Follow `guidance`.'
+          : err.code === 'CONTROL_VOIDS_UNSEEN'
+            ? 'Nothing was signed. Show `voids` to the PERSON; only after their yes call again with controlVoidsSeen: exactly `voided_payments` ([] when that is null, which means NOT KNOWN and not none).'
+            : 'Not retryable — this is a condition that will not change on its own.',
     };
   }
-  return { error: { code: 'TOOL_ERROR', message: err instanceof Error ? err.message : String(err) } };
+  const error = { code: 'TOOL_ERROR', message: err instanceof Error ? err.message : String(err) };
+  return sent.length > 0 ? { error: { ...error, retryable: false, guidance: askFirst(sent), sent } } : { error };
 }

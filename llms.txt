@@ -1,6 +1,6 @@
 # CERTEN TypeScript SDK
 
-> Proof-gated cross-chain execution on Accumulate. Package: `@certen.io/sdk` (v0.18.0).
+> Proof-gated cross-chain execution on Accumulate. Package: `@certen.io/sdk` (v0.19.0).
 
 ## Install
 ```
@@ -82,9 +82,10 @@ if (isWebhookEvent(hook, 'transaction.completed')) await settle(hook.payload.int
 - **`contract_addresses` is an OBJECT, not a list**, and you almost never set it. It names the CERTEN
   deployment (`anchor`, `abstractAccount`, …), not your call target; the gateway supplies the right
   defaults. Passing an array is rejected with `/contract_addresses must be object`.
-- **Errors are typed:** catch `CertenError` and branch on `.code`. **Retry ONLY the codes whose `retryable`
-  is yes** — `RATE_LIMIT_EXCEEDED`, `INTERNAL_ERROR`, `BAD_GATEWAY`, `NETWORK_ERROR`. The SDK already retries
-  those with backoff, so a second retry loop around it is wrong. Every other code is a condition that will
+- **Errors are typed:** catch `CertenError` and branch on `.code`. **Retry ONLY when `.isRetryable`
+  is true** — the gateway's word for each code, not the HTTP status. Once a signature or a write may have left
+  (`outcomeUnknown`: any 5xx but those marked `nothing_done` in `GET /v1/errors`, a 408, a lost answer, or a later read of the same call that failed) nothing is retryable, whatever its code: a second one could pay twice. `.guidance`
+  says what to do and `.sent` names the id: ask for the status first; after `WRITE_NOT_SEEN` sign the SAME request again by its id, never create a new one; after `PREPARED_REQUEST_GONE` read the first transaction by its hash, and make a new request only when it was never signed, or is not on Accumulate and its window has passed. The SDK already repeats, with backoff, what can be repeated without harm, so a second retry loop around it is wrong. Every other code is a condition that will
   not change on its own. Full table: the **Error catalog** in `llms-full.txt`.
 - **A receipt's `verdict` is the weakest honest reading, and PARTIAL is not verified.** `verified` needs the proof to verify HERE (never a flag in a bundle) and the value to have arrived;
   the proof's execution layer stays `not_checked` until its receipts root is compared with a block header from a node you trust (`rpc`), and the recipient's balance is only ever read from that
@@ -150,8 +151,7 @@ certen init                     # signing key, identity, funding; idempotent (se
 - **Two commands spend the PLATFORM's money, not yours, and need a person's say-so:** `certen credits topup --credits <n>` (credits for a key page; a count of credits, 1 credit = $0.01, never ACME) and
   `certen gas --drip` (testnet gas for a short account). Both are off unless the operator enables them (`CREDIT_TOPUP_DISABLED`, `DRIP_DISABLED`). With nobody at a terminal they exit `2` unless `--yes` is
   passed (`--json` is not consent), so do not pass it unasked. They print the Idempotency-Key they used: **repeat with the same `--idempotency-key`, never a new one** (a new key is a second draw), and treat
-  `CREDIT_TOPUP_UNCONFIRMED` / `DRIP_UNCONFIRMED` (exit `1`) as "may have been applied": read first (`certen identity readiness`, `certen gas --wait`). For them exit `3` does not mean nothing was
-  submitted. `send`, `receipt`, `watch` and `tx status` also show `destination`, the destination transaction **as recorded by the validators; not verified**: not proof. `docs/CLI-CONTRACT.md` section 16.
+  `CREDIT_TOPUP_UNCONFIRMED` / `DRIP_UNCONFIRMED` (exit `1`) as "may have been applied": read first (`certen identity readiness`, `certen gas --wait`). `send`, `receipt`, `watch` and `tx status` also show `destination`, the destination transaction **as recorded by the validators; not verified**: not proof. `docs/CLI-CONTRACT.md` section 16.
 - `--timeout` takes units: `90s`, `6m`, `1h` (a bare number is minutes).
 - **`--json` emits exactly one envelope object on stdout**, nothing else. Human output goes to stderr.
   Success is `{"ok":true,"data":{...}}`; failure is `{"ok":false,"error":{"code","message","retryable","next"}}`.
@@ -182,6 +182,8 @@ a proof share link given to `certen_proof_verify` is opened only on the server's
 
 A kernel account is set up by the holder of its keys, not by this server. `certen_kernel_setup_plan { identity, keyPage, controlKeys, controlThreshold? }` shows beforehand what will be signed and by which key page,
 and refuses by name what no kernel account may have: control keys nobody named, too few of them, or a key or key book that can also pay. Public keys only.
+Pay and call from one with `certen_transaction_open { ..., execution: "kernel" }`. `certen_kernel_control_open` changes WHO CONTROLS it: the first call returns the change in plain words; show it to the person,
+and only after their yes call again with `acceptedText`. Never say yes for them, and never make up a `release` list.
 
 Three more read tools look before you act, and two write tools spend the **platform's** funds (CERTEN's sponsor account, never the organization's balance):
 - `certen_chain_balance { chain, address }` — the native balance of ANY EVM address on a chain the server enables. `balance` is a decimal string and `"0"` is a real read; a balance that could not be read is the
@@ -206,7 +208,7 @@ not proof**; `destination_note` says so beside it.
 
 ## Methods
 
-95 methods across 18 resources. Signatures and field-level detail: `llms-full.txt`.
+96 methods across 18 resources. Signatures and field-level detail: `llms-full.txt`.
 
 **certen.admin**
   - `certen.admin.scopes()` — Every permission a key can be granted, and what each one covers.
@@ -316,8 +318,9 @@ not proof**; `destination_note` says so beside it.
   - `certen.transaction.submitSignature()` — Submit signature for a transaction intent
   - `certen.transaction.get()` — Get a transaction intent status
   - `certen.transaction.getByKernelTx()` — A kernel payment by its Accumulate transaction: the same answer as `get()`, also for one written without this API.
-  - `certen.transaction.evidence()` — The evidence files of a Midnight kernel payment, by SHA-256: the entry, the attestors' release and the bundles its check needs.
+  - `certen.transaction.evidence()` — The evidence files of a kernel payment, by SHA-256.
   - `certen.transaction.evidenceFile()` — One evidence file, as its bytes.
+  - `certen.transaction.shareEvidence()` — A link to the evidence of a kernel payment, for someone without a CERTEN account.
   - `certen.transaction.list()` — List transaction intents
 
 **certen.transparency**
@@ -339,6 +342,6 @@ not proof**; `destination_note` says so beside it.
   - `certen.webhooks.delivery()` — One delivery, including the response body the endpoint returned.
   - `certen.webhooks.redeliver()` — Send a delivery again.
 
-The gateway exposes 140 operations; the SDK wraps 91 of them. Anything not listed
+The gateway exposes 142 operations; the SDK wraps 92 of them. Anything not listed
 above has **no SDK method** — see the closing section of `llms-full.txt` for what is reachable only
 by raw HTTP. Do not invent a method name.

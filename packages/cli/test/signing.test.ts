@@ -1,3 +1,4 @@
+import { createPublicKey, verify } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -9,6 +10,7 @@ import http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { reconstructSigning } from '@certen.io/proof-verify';
 import { honestIntent, honestGovernance, honestCosign } from '../../sdk/test/helpers/honest-gateway.js';
+import { broken, control, cosignData, payment, CODE, PAYEE, VERIFIER } from '../../sdk/test/helpers/kernel-pending.js';
 
 /**
  * Sign what you see, through the CLI.
@@ -87,6 +89,26 @@ describe('tx create --sign-with', () => {
       expect(r.stderr).toMatch(/You are about to sign: cross-chain intent \(intent intent-1\)/);
       expect(r.stderr).toMatch(/plain transfer to 0xbebebebebebebebebebebebebebebebebebebebe, value 1000000000000000 wei/i);
       expect(sigPosts(g)).toHaveLength(1);
+    } finally { await g.close(); }
+  }, 120000);
+
+  it('signs the hash it recomputed, not one the answer names somewhere else', async () => {
+    const { home, publicKey } = await homeWithKey();
+    let right = '';
+    const g = await stub(async (e) => {
+      if (e.path === `/v1/identity/${ID}`) return { body: identity };
+      if (!isOpen(e)) return { body: { ok: true, intent_id: 'intent-1', status: 'submitted' } };
+      const h = await honestIntent(e.body, { adiUrl: ADI });
+      const { hash_to_sign, ...sd } = (h.body as any).signing_data;
+      right = hash_to_sign;
+      return { ...h, body: { ...(h.body as object), signing_data: { ...sd, data_for_signature: right }, signingData: { hashToSign: 'cd'.repeat(32), dataToSign: 'cd'.repeat(32) } } };
+    });
+    try {
+      const r = await certen(CREATE, g.url, home);
+      expect(r.code, r.stdout + r.stderr).toBe(0);
+      const key = createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(publicKey, 'hex')]), format: 'der', type: 'spki' });
+      const { signature } = sigPosts(g)[0]!.body as { signature: string };
+      expect([right, 'cd'.repeat(32)].map((x) => verify(null, Buffer.from(x, 'hex'), key, Buffer.from(signature, 'hex')))).toEqual([true, false]);
     } finally { await g.close(); }
   }, 120000);
 
@@ -238,6 +260,55 @@ describe('pending sign --sign-with', () => {
     } finally { await g.close(); }
   }, 120000);
 
+  it('a yes to a change of control needs the list or the switch, and a second hash under the other name is never signed', async () => {
+    const { home, publicKey } = await homeWithKey();
+    const tx = await control(), pay = await payment();
+    const list = join(home, 'release.json');
+    writeFileSync(list, JSON.stringify({ kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: CODE, name: 'V1' }] } } }));
+    const vote = async (named: typeof tx, extra: string[], change: object = {}) => {
+      const g = await stub((e) => {
+        if (e.path !== '/v1/sign') return { body: { status: 'submitted' } };
+        const r = honestCosign(named, { publicKey, signer: 'acc://panel.acme/book/1', vote: 'accept' });
+        return { ...r, body: { ...r.body, signing_data: { ...r.body.signing_data, ...change } } };
+      });
+      try {
+        const r = await certen([...SIGN(publicKey).map((x) => (x === TXID ? named.txid : x)), '--vote', 'approve', ...extra], g.url, home);
+        return { code: r.code, signed: sigPosts(g).length, said: r.stderr, error: r.code === 0 ? undefined : errorOf(r) };
+      } finally { await g.close(); }
+    };
+    expect(await vote(tx, [])).toMatchObject({ code: 1, signed: 0, error: { code: 'SIGNING_DATA_MISMATCH' } });
+    expect((await vote(tx, ['--release', list])).signed).toBe(1);
+    const known = await vote(tx, ['--accept-unlisted-verifiers']);
+    expect(known).toMatchObject({ code: 0, signed: 1 });
+    expect(known.said).toContain(`WARNING: ${VERIFIER}`);
+    expect(known.said).toContain('that was signed before and has not run is void');
+    const page = 'acc://panel.acme/book/1';
+    const two = { hash_to_sign: cosignData(pay, 'approve', page, publicKey).data_for_signature, data_for_signature: cosignData(tx, 'approve', page, publicKey).data_for_signature };
+    expect(await vote(pay, [], two)).toMatchObject({ code: 1, signed: 0, error: { code: 'SIGNING_DATA_MISMATCH' } });
+  }, 120000);
+
+  it('a waiting payment of a kernel account is shown in words and signed, yes or no; one that cannot be read, or another one, is only turned down', async () => {
+    const { home, publicKey } = await homeWithKey();
+    const tx = await payment();
+    const unreadable = broken(tx);
+    const vote = async (named: string, returned: typeof tx, v: 'approve' | 'reject') => {
+      const g = await stub((e) => (e.path === '/v1/sign' ? honestCosign(returned, { publicKey, signer: 'acc://panel.acme/book/1', vote: v === 'approve' ? 'accept' : v }) : { body: { status: 'submitted' } }));
+      try {
+        const r = await certen([...SIGN(publicKey).map((a) => (a === TXID ? named : a)), '--vote', v], g.url, home);
+        return { code: r.code, signed: sigPosts(g).length, said: r.stderr, error: r.code === 0 ? undefined : errorOf(r) };
+      } finally { await g.close(); }
+    };
+    const yes = await vote(tx.txid, tx, 'approve');
+    expect(yes, yes.said).toMatchObject({ code: 0, signed: 1 });
+    expect(yes.said).toMatch(new RegExp(`a kernel payment[^]*on base-sepolia[^]*plain transfer to ${PAYEE}, value 1000 wei`));
+    const no = await vote(tx.txid, tx, 'reject');
+    expect(no, no.said).toMatchObject({ code: 0, signed: 1 });
+    expect(no.said).toContain('a no to a kernel payment');
+    expect(await vote(unreadable.txid, unreadable, 'approve')).toMatchObject({ code: 1, signed: 0, error: { code: 'SIGNING_DATA_MISMATCH' } });
+    expect(await vote(unreadable.txid, unreadable, 'reject')).toMatchObject({ code: 0, signed: 1 });
+    expect(await vote(tx.txid, await payment({ value: 1001n }), 'approve')).toMatchObject({ code: 1, signed: 0, error: { code: 'SIGNING_DATA_MISMATCH' } });
+  }, 120000);
+
   it('without --sign-with it creates the request and warns, in the output, that the data was NOT checked when the gateway returned nothing to check', async () => {
     const { home, publicKey } = await homeWithKey();
     const g = await stub((e) => (e.path === '/v1/sign'
@@ -262,6 +333,46 @@ describe('pending sign --sign-with', () => {
       expect(g.seen).toHaveLength(0);
     } finally { await g.close(); }
   }, 120000);
+});
+
+describe('pending sign where CERTEN keeps the key', () => {
+  const [A, B] = ['0a'.repeat(32), '0b'.repeat(32)];
+  const said = (...p: string[]) => ({ as_of: 'x', chain_id: 84532, kernel: `0x${'ab'.repeat(20)}`, payments: p.map((tx_hash) => ({ tx_hash })), message: 'm' });
+  const go = async (list: object, flags: string[], json = true) => {
+    const g = await stub((e) => {
+      if (e.path !== '/v1/sign') return { status: 404, body: { error: 'x', code: 'NOT_FOUND' } };
+      const seen = (e.body as any).control_voids_seen as string[] | undefined;
+      const all = ((list as any).payments ?? []) as { tx_hash: string }[];
+      if (!seen || all.some((p) => !seen.includes(p.tx_hash))) return { status: 409, body: { error: 'x', code: 'CONTROL_VOIDS_UNSEEN', control_voids: list } };
+      return { status: 201, body: { sign_request_id: 'r1', status: 'submitted', signing_mode: 'provider', tx_hash: 'cd'.repeat(32) } };
+    });
+    const { home } = await homeWithKey();
+    try {
+      const r = await certen([...(json ? ['--json'] : []), 'pending', 'sign', '7c1e3b0a-5d2f-4c6e-9a1b-0e8f2d4a6b13', ...flags], g.url, home);
+      return { r, sent: g.seen.filter((e) => e.path === '/v1/sign').map((e) => (e.body as any).control_voids_seen) };
+    } finally { await g.close(); }
+  };
+  it('shows what a change of control takes away and signs nothing without a yes; then it sends exactly the list', async () => {
+    const first = await go(said(A, B), []);
+    expect([first.r.code, first.sent]).toEqual([2, [undefined]]);
+    expect(first.r.stdout).toContain('CONFIRMATION_REQUIRED');
+    for (const h of [A, B, 'chain 84532']) expect(first.r.stderr + first.r.stdout).toContain(h);
+    // Nobody has said yes to anything here before, so an empty list is asked about too.
+    const none = await go(said(), []);
+    expect([none.r.code, none.sent]).toEqual([2, [undefined]]);
+    expect((await go(said(), ['--yes'])).sent).toEqual([undefined, []]);
+    const yes = await go(said(A, B), ['--yes']);
+    expect([yes.r.code, yes.sent], yes.r.stdout + yes.r.stderr).toEqual([0, [undefined, [A, B]]]);
+    expect(yes.r.stderr).toContain(A);
+  }, 60_000);
+  it('--yes does not answer for a list that CERTEN cannot give; --accept-unlisted-voids does', async () => {
+    const unread = { listed: false, message: 'm' };
+    const no = await go(unread, ['--yes']);
+    expect([no.r.code, no.sent]).toEqual([2, [undefined]]);
+    expect(no.r.stdout).toContain('KERNEL_VOIDS_UNKNOWN');
+    const own = await go(unread, ['--accept-unlisted-voids']);
+    expect([own.r.code, own.sent]).toEqual([0, [undefined, []]]);
+  }, 60_000);
 });
 
 describe('keys sign', () => {

@@ -2,8 +2,8 @@
 
 TypeScript client libraries for the [CERTEN Gateway](https://gateway.kompendium.co/reference) —
 proof-gated cross-chain execution on Accumulate. An npm workspaces monorepo publishing
-`@certen.io/sdk` (v0.18.0), `@certen.io/cli` (v0.19.0), `@certen.io/mcp` (v0.13.0) and
-`@certen.io/proof-verify` (v0.6.0). A release that bumps one of these edits this line;
+`@certen.io/sdk` (v0.19.0), `@certen.io/cli` (v0.20.0), `@certen.io/mcp` (v0.14.0) and
+`@certen.io/proof-verify` (v0.7.0). A release that bumps one of these edits this line;
 `packages/cli/test/agents-md.test.ts` fails until it does.
 
 > Building **on** CERTEN rather than **on this SDK**? You want `llms.txt` (quickstart + rules) and
@@ -31,7 +31,7 @@ has been built once. If you see the CLI failing to resolve SDK types, you skippe
 
 | Command | Covers | Needs network |
 |---|---|:--:|
-| `node scripts/test-all.mjs` | every package, one vitest process — <!-- test-counts:start -->42894 tests in 482 files (sdk 1496, cli 1494, mcp 367, verify 39537), 0 skipped<!-- test-counts:end --> | no |
+| `node scripts/test-all.mjs` | every package, one vitest process — <!-- test-counts:start -->49322 tests in 538 files (sdk 1903, cli 1579, mcp 416, verify 45424), 0 skipped<!-- test-counts:end --> | no |
 | `node scripts/typecheck-all.mjs` | `tsc --noEmit` in every package | no |
 | `node scripts/build-all.mjs` | compiles every package, sdk first | no |
 | `npm test` / `npm run typecheck` / `npm run build` | delegate to the three above | no |
@@ -142,7 +142,9 @@ catches both a wrong path in the SDK and a stale spec.
 packages/sdk/      @certen.io/sdk — the client. resources/ mirrors the API; execute.ts is the composite flow
 packages/cli/      @certen.io/cli — the `certen` command
 packages/mcp/      @certen.io/mcp — MCP server. protocol.ts is a direct JSON-RPC implementation (no deps)
-packages/verify/   @certen.io/proof-verify — the independent proof v2 verifier (offline; conformance-tested against the Go verifier)
+packages/verify/   @certen.io/proof-verify — the independent proof v2 verifier (offline; conformance-tested against the Go verifier),
+                   and `certen-verify`. `certen proof verify <file>` must give the same verdict, words and exit code for an evidence
+                   file of a kernel payment (`packages/cli/test/proof-file.test.ts` runs both)
 spec/openapi.json  vendored gateway spec; source of truth for everything generated
 tools/agentgen/    the generator + drift gate
 docs/guides/       task-shaped guides
@@ -164,14 +166,15 @@ docs/guides/       task-shaped guides
   the server probe whatever network it sits in. A check that needs a node's answer takes the answer
   (`certen_receipt` and `certen_proof_verify` take a block `header`, which must carry a `receiptsRoot`:
   one with nothing to compare is refused, not counted); the one node the server calls itself is
-  Accumulate's for `certen_readiness`, which the gateway advertises or the operator sets with
+  Accumulate's for `certen_readiness`, the public Kermit node unless the operator sets
   `CERTEN_ACCUMULATE_RPC`; a node for a chain's execution (the recipient's balance, the proof's block
   header) is the operator's too, `CERTEN_RPC_URL_<CHAIN>`. The tools that exist for this
   (`certen_readiness`, `certen_receipt`) refuse an argument they do not have, by name, rather than
   ignoring it. A proof *share link* is the only URL-shaped thing a caller hands over, and it does not
   choose a host either: `certen_proof_open_shared` takes only its token and asks the server's own gateway,
   and `certen_proof_verify` opens a link only on that gateway or an origin the operator listed in
-  `CERTEN_SHARE_ORIGINS`. The test that lists URL-like parameters makes any new one a visible decision.
+  `CERTEN_SHARE_ORIGINS`. `certen_payment_evidence_verify` takes `file`, a path on the server's own machine: a path to
+  another machine is refused unopened, and no answer or error repeats what a file that is no evidence holds. The test that lists URL-like parameters makes any new one a visible decision.
 
 A new tool must declare the gateway endpoint it reaches; a test checks that endpoint exists in the
 vendored spec and that no read-tier tool points at a write-only one. A tool that builds its own result

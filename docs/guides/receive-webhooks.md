@@ -225,10 +225,20 @@ accept a forgery. It fails loudly, on every delivery, so that you notice.
 ## Events
 
 `WEBHOOK_EVENTS` lists them and `WebhookEventPayloads` types each payload (`isWebhookEvent(hook, name)` narrows to it):
-`transaction.completed` · `transaction.failed` · `transaction.executed` · `transaction.proof_unavailable` ·
+`transaction.completed` · `transaction.failed` · `transaction.evidence_pending` · `transaction.executed` · `transaction.effect_not_shown` · `transaction.approvers_shown` · `transaction.proof_unavailable` ·
 `governance.completed` · `inbox.action_pending` · `inbox.action_signed` · `webhook.verify` · `billing.payment_received` ·
 `billing.charged` · `billing.balance_low` · `billing.deposit_unattributed` · `billing.credit_warning` ·
 `billing.account_suspended` · `billing.account_reinstated` · `billing.trial_expiring` · `kernel_account.at_risk` · `kernel_account.well`.
+
+`transaction.evidence_pending` says that a leg of a payment from a kernel account was seen to run (`leg_index`, `chain_id`, `execute_tx`), and that the evidence that its block is final is not there yet. **The
+outcome can still change**: do not release anything on it, and wait for `transaction.executed` or `transaction.failed`. `transaction.effect_not_shown` comes after `transaction.executed`: the payment ran, and an event that its
+contract call was to cause is not in the receipt (`effects: unmet`), or the run came inside a transaction of somebody else, who could have planted it (`unprovable`); `effects_why` says why.
+
+`transaction.approvers_shown` says that the evidence of a leg now shows who approved the payment, and that CERTEN's separate verifier confirmed the names (`approvers`, by authority, page and key). It can come long after
+the outcome, once per leg and evidence, and changes nothing of it. To check the names yourself: `certen proof verify`.
+
+**A payment from a kernel account can be told again.** When the outcome of a leg is corrected after the payment has ended, because its chain replaced a block or a person ruled, you get its event once more, with
+`corrected_from`: the status that was told before. It can be the same status, with another transaction. `legs[].corrections` says what held before. Act on the new outcome, and undo what you did on the old one.
 
 `kernel_account.at_risk` says that a kernel account broke a rule that keeps it from being frozen or lost: its `problems` name each rule and what to
 do. Nobody can rescue a frozen account, so act on it the same day. `kernel_account.well` follows when every rule is kept again.
@@ -244,6 +254,7 @@ Both carry `chain`, `chain_id`, `kernel`, `account` (the payment account), `cont
 | `not_a_data_account` | the payment or control account is not a data account |
 | `own_authority` | an account has no authority list of its own, or its authority is disabled |
 | `warm_up_write` | nothing was written to an account yet (`about` names it) |
+| `chains_not_provable` | A data account has an Accumulate chain besides the usual ones (main and signature), and nothing written to it can be proven. A chain cannot be taken away: use another data account |
 | `shared_key_book` | one key book can sign for both the payment and the control account |
 | `shared_key` | one key stands on a payment page and on a control page |
 | `too_many_keys` | more books or keys can sign than can be checked |

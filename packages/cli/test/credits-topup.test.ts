@@ -200,13 +200,13 @@ describe('an outcome nobody knows is not a success', () => {
     expect(envelope(r).error).toMatchObject({ code: 'CREDIT_TOPUP_UNCONFIRMED' });
   });
 
-  it('a connection that drops after the request left is exit 3, says the credits MAY have been added, and hands over the key to repeat with', async () => {
+  it('a connection that drops after the request left is exit 1, says the credits MAY have been added, and hands over the key to repeat with', async () => {
     const g = await serve({ destroy: true });
     const r = await certen(['--json', ...TOPUP], { home: homeFor(g.url), apiUrl: g.url });
-    expect(r.code).toBe(3);
+    expect(r.code).toBe(1);
     const key = String(posts(g)[0]!.headers['idempotency-key']);
     const e = envelope(r);
-    expect(e.error).toMatchObject({ code: 'NETWORK_ERROR', retryable: true });
+    expect(e.error).toMatchObject({ code: 'NETWORK_ERROR', retryable: false });
     expect(e.error!.details).toMatchObject({ idempotency_key: key });
     expect(e.error!.message).toContain('the credits may have been added');
     expect(e.error!.message).toContain('Repeating it with the same key can never draw twice');
@@ -220,7 +220,7 @@ describe('an outcome nobody knows is not a success', () => {
     const r = await certen(['--json', ...TOPUP], { home: homeFor(g.url), apiUrl: g.url });
     expect(r.code).toBe(1);
     const e = envelope(r);
-    expect(e.error).toMatchObject({ code: 'BAD_GATEWAY', retryable: true, status: 502 });
+    expect(e.error).toMatchObject({ code: 'BAD_GATEWAY', retryable: false, status: 502, next: 'certen identity readiness' });
     expect(e.error!.message).toContain('upstream went away');
     expect(e.error!.message).toContain('the credits may have been added');
     expect(e.error!.details).toMatchObject({ idempotency_key: String(posts(g)[0]!.headers['idempotency-key']) });

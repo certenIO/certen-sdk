@@ -7,7 +7,9 @@ import http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { AT, World } from '../../sdk/test/helpers/kernel-world.js';
+import { buildKernelIntent, kernelIntentToJson } from '@certen.io/sdk';
+import { AT, World, hashOf } from '../../sdk/test/helpers/kernel-world.js';
+import { askBeforeVoids } from '../src/kernel-plan.js';
 import { certen, envelope, newHome, readKeyFile } from './helpers/run-cli.js';
 
 const SEPOLIA = 11155111;
@@ -136,8 +138,10 @@ describe('certen kernel create and separate-control', () => {
     }
     const world = new World({ publicKey: key.me });
     await world.start();
-    close = () => world.stop();
-    return { home, key, world, run: (args: string[]) => certen(['--json', 'kernel', ...args], { home, apiUrl: world.url, env }) };
+    close = () => { expect(world.gatewayNodeAsked).toBe(0); world.stop(); };
+    /** With the person's own node named; `run` says yes in advance, `look` does not. */
+    const look = (args: string[]) => certen(['--json', 'kernel', ...args, '--accumulate-rpc', `${world.url}/acc`], { home, apiUrl: world.url, env });
+    return { home, key, world, look, run: (args: string[]) => look([...args, '--yes']) };
   }
   const create = ['create', 'i1', '--chain', 'base-sepolia', '--sign-with', 'me', '--no-register'];
   const control = ['--control-sign-with', 'c1', '--control-key', 'c2'];
@@ -154,6 +158,57 @@ describe('certen kernel create and separate-control', () => {
     expect((await run(create)).code).toBe(0);
     expect(g.signatures).toBe(signed);
   }, 120_000);
+  it.each([
+    ['create', () => [...create, ...control], ['Sign this', 'create the key book acc://harbor.acme/control-book', '1 of 2 must sign']],
+    ['separate-control', () => ['separate-control', 'i1', '--sign-with', 'me', ...control], ['remove acc://harbor.acme/book from the authorities of acc://harbor.acme/control']],
+    ['own-authority', () => ['own-authority', 'i1', '--account', 'plain', '--sign-with', 'me'], ['add acc://harbor.acme/book as an authority of acc://harbor.acme/plain']],
+  ])('%s shows what it will sign and who holds the accounts afterwards, and signs nothing without --yes', async (_name, args, words) => {
+    const { world: g, look, key } = await start('c1', 'c2');
+    if (_name === 'separate-control') g.oneBook();
+    g.accounts[`${ADI}/plain`] = { type: 'dataAccount', url: `${ADI}/plain` };
+    const r = await look(args());
+    const e = envelope(r).error!;
+    expect([r.code, e.code, g.signatures, g.pending.size, g.log]).toEqual([2, 'CONFIRMATION_REQUIRED', 0, 0, []]);
+    expect(e.details.plan).toMatchObject({ identity: ADI, node: new URL(g.url).host, keys: expect.arrayContaining([{ page: `${ADI}/book/1`, publicKeys: [key.me] }]) });
+    expect(e.details.plan.accounts.length).toBeGreaterThan(0);
+    for (const w of [...words.filter((x) => x !== 'Sign this'), 'This will be signed for acc://harbor.acme', 'Who holds each account afterwards:', key.me!]) expect(r.stderr).toContain(w);
+  }, 120_000);
+  it('the whole text of what is shown, word for word: who will hold each account, and what waits for another book', async () => {
+    const { world: g, look, key, run } = await start('c1', 'c2');
+    g.book('acc://bank.acme/policy', 1, '31'.repeat(32));
+    g.accounts[ADI].authorities.push({ url: 'acc://bank.acme/policy' });
+    const [me, h1, h2] = [key.me!, key.c1!, key.c2!].map(hashOf);
+    const shown = async () => (await look([...create, ...control])).stderr.split('\n').map((l) => l.slice(2)).filter((l) => l.trim() !== '');
+    const text = (first: string[], keys: string[]) => [
+      `This will be signed for ${ADI} (read from the Accumulate node ${new URL(g.url).host}):`,
+      `  1. create the key book ${ADI}/control-book, its first key ${h1}`, ...first, '     runs only after the holders of acc://bank.acme/policy have signed it too',
+      `  2. add the key ${h2}`, `     signed by ${ADI}/control-book/1`,
+      `  3. create the data account ${ADI}/kernel, held by ${ADI}/book`, `     signed by ${ADI}/book/1`, '     runs only after the holders of acc://bank.acme/policy have signed it too',
+      `  4. create the data account ${ADI}/control, held by ${ADI}/control-book`, `     signed by ${ADI}/book/1 and ${ADI}/control-book/1`, '     runs only after the holders of acc://bank.acme/policy have signed it too',
+      `  5. write the first entry of ${ADI}/kernel`, `     signed by ${ADI}/book/1`,
+      `  6. write the first entry of ${ADI}/control`, `     signed by ${ADI}/control-book/1`,
+      'With these keys:', ...keys,
+      'Who holds each account afterwards:',
+      `  ${ADI}/kernel`, `    ${ADI}/book`, `      page 1, 1 of 1 must sign: key hash ${me}`,
+      `  ${ADI}/control`, `    ${ADI}/control-book`, `      page 1, 1 of 2 must sign: key hash ${h1}, key hash ${h2}`,
+      "None of these keys is one of CERTEN's sponsor, by the list that the gateway gives.",
+    ];
+    const keys = [`  ${ADI}/book/1: ${key.me}`, `  ${ADI}/control-book/1: ${key.c1}`];
+    expect((await shown()).slice(0, 27)).toEqual(text([`     signed by ${ADI}/book/1`], keys));
+    expect(envelope(await run([...create, ...control, '--timeout', '0.02'])).error!.code).toBe('KERNEL_SETUP_WAITING');
+    const [hash] = [...g.pending.keys()];
+    expect((await shown()).slice(0, 28)).toEqual(text(['     nothing more to sign here', `     on Accumulate already, in transaction ${hash}: no second one is made`], keys));
+  }, 120_000);
+  it('register shows the text it will sign, and signs it only with --yes', async () => {
+    const { world: g, home } = await start();
+    g.kernels.push({ chain: 'base-sepolia', chain_id: 84532, state: 'deployed', address: AT });
+    const register = ['--json', 'kernel', 'register', '--chain', 'base-sepolia', '--kernel', AT, '--key-page', `${ADI}/book/1`, '--sign-with', 'me'];
+    const r = await certen(register, { home, apiUrl: g.url, env });
+    expect([r.code, envelope(r).error!.code, g.log]).toEqual([2, 'CONFIRMATION_REQUIRED', []]);
+    expect([r.stderr, envelope(r).error!.details.text]).toEqual([expect.stringContaining('CERTEN: pay for this kernel account'), expect.stringContaining(`kernel: ${AT}`)]);
+    expect((await certen([...register, '--yes'], { home, apiUrl: g.url, env })).code).toBe(0);
+    expect(g.log).toEqual(['register']);
+  }, 60_000);
   it('without control keys: stops by name, says why there are two books, and signs nothing', async () => {
     const { world: g, run } = await start();
     const r = await run(create);
@@ -184,6 +239,97 @@ describe('certen kernel create and separate-control', () => {
     expect(g.accounts[`${ADI}/control`].authorities).toEqual([{ url: `${ADI}/control-book` }]);
     expect(envelope(await run(separate)).data).toMatchObject({ state: 'already' });
   }, 120_000);
+  it('own-authority gives an account that inherits a list of its own, with the same books, and says so when it has one', async () => {
+    const { world: g, run, key } = await start('c1');
+    g.accounts[`${ADI}/kernel`] = { type: 'dataAccount', url: `${ADI}/kernel` };
+    g.accounts[ADI].authorities.push({ url: 'acc://bank.acme/policy' });
+    g.book('acc://bank.acme/policy', 1, key.c1!);
+    const own = ['own-authority', 'i1', '--account', 'kernel', '--sign-with', 'me'];
+    const refused = envelope(await run(own)).error!;
+    expect([refused.code, g.signatures]).toEqual(['KERNEL_AUTHORITY_SIGNERS_MISSING', 0]);
+    const r = await run([...own, '--also-sign-with', 'c1']);
+    expect(r.code, r.stdout + r.stderr).toBe(0);
+    expect(envelope(r).data).toMatchObject({ account: `${ADI}/kernel`, state: 'given', books: [`${ADI}/book`, 'acc://bank.acme/policy'], followed: ADI });
+    expect(envelope(await run(own)).data).toMatchObject({ state: 'already' });
+    expect(g.signatures).toBe(2);
+  }, 120_000);
+  describe('send: a change of who controls the account', () => {
+    const NONE_LOST = { as_of: 'x', chain_id: 84532, kernel: K1, payments: [], message: 'm' };
+    const file = async (home: string, over: object = {}) => {
+      const evm = { getCode: async () => '0x6080', call: async () => EPOCH };
+      const intent = await buildKernelIntent({ principalOrControlUrl: `${ADI}/control`, evm, legs: [{ chainId: 84532, kernel: K1, ops: [{ kind: 'add', addr: VERIFIER, codeHash: VERIFIER_CODE }], salt: '0x' + '01'.repeat(32) }], ...over } as any);
+      writeFileSync(join(home, 'intent.json'), JSON.stringify(kernelIntentToJson(intent)));
+      writeFileSync(join(home, 'release.json'), JSON.stringify({ kernelCreationHash: '0x' + 'aa'.repeat(32), chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: VERIFIER_CODE, name: 'A' }] } } }));
+      writeFileSync(join(home, 'other.json'), JSON.stringify({ kernelCreationHash: '0x' + 'aa'.repeat(32), chains: { 84532: { verifiers: [] } } }));
+    };
+    const send = ['send', 'intent.json', '--key-page', `${ADI}/book/1`, '--sign-with', 'me'];
+    const list = ['--release', 'release.json'];
+    it('shows the changes in plain words, signs nothing without --yes, and signs and sends with it', async () => {
+      const { world: g, look, run, home } = await start();
+      g.oneBook();
+      g.voids = NONE_LOST;
+      await file(home);
+      const r = await look([...send, ...list]);
+      const e = envelope(r).error!;
+      expect([r.code, e.code, g.signatures, g.log]).toEqual([2, 'CONFIRMATION_REQUIRED', 0, []]);
+      for (const w of [`on base-sepolia (chain 84532), who can move what kernel account ${K1} holds is changed, not after`, `add verifier ${VERIFIER} (A)`, `It is held by ${ADI}/book`]) {
+        expect(r.stderr).toContain(w);
+        expect(e.details.text).toContain(w);
+      }
+      const done = await run([...send, ...list]);
+      expect(done.code, done.stdout + done.stderr).toBe(0);
+      expect(envelope(done).data).toMatchObject({ account: `${ADI}/control`, signedBy: 'principal', changes: expect.arrayContaining([`  add verifier ${VERIFIER} (A) (code ${VERIFIER_CODE})`]) });
+      expect([g.signatures, g.log]).toEqual([1, ['writeData control']]);
+    }, 60_000);
+    it('where CERTEN does not say what is lost, a person is asked, and --yes alone signs nothing', async () => {
+      const { world: g, run, home } = await start();
+      g.oneBook();
+      await file(home);
+      for (const voids of [null, { as_of: 'x', chain_id: 84532, kernel: K1, unread: true, message: 'm' }, { ...NONE_LOST, kernel: '0x' + '44'.repeat(20) }]) {
+        g.voids = voids;
+        const r = await run([...send, ...list]);
+        const e = envelope(r).error!;
+        expect([r.code, e.code, g.signatures], r.stdout).toEqual([2, 'KERNEL_VOIDS_UNKNOWN', 0]);
+        expect(e.message).toMatch(/--accept-unlisted-voids/);
+        expect(JSON.stringify(e.details)).toContain('CERTEN did not say which payments');
+      }
+      const done = await run([...send, ...list, '--accept-unlisted-voids']);
+      expect([done.code, g.signatures], done.stdout + done.stderr).toEqual([0, 1]);
+      expect(envelope(done).data).toMatchObject({ voidedPayments: null });
+    }, 90_000);
+    it('shows what the change voids before it signs, and asks again only when a payment is lost', async () => {
+      const { world: g, run, home } = await start();
+      g.oneBook();
+      g.voids = { as_of: 'x', chain_id: 84532, kernel: K1, payments: [{ tx_hash: '0a'.repeat(32) }], approvals: { voided: 'all', listed: false }, message: 'm' };
+      await file(home);
+      const done = await run([...send, ...list]);
+      expect(done.code, done.stdout + done.stderr).toBe(0);
+      expect(done.stderr).toMatch(new RegExp(`is void, and so is every digest the account approved before[^]*CERTEN knows of 1 that has not run[^]*${'0a'.repeat(32)}`));
+      expect(envelope(done).data).toMatchObject({ voidedPayments: ['0a'.repeat(32)] });
+      for (const [payments, yes, says, want, asked] of [[['0a'], false, false, false, 1], [['0a'], false, true, true, 1], [['0a'], true, false, true, 0], [[], false, false, true, 0], [null, false, false, false, 1], [null, false, true, true, 1]] as const) {
+        let n = 0;
+        const prompter = { interactive: true, confirm: async () => { n += 1; return says; } } as unknown as Parameters<typeof askBeforeVoids>[1];
+        expect([await askBeforeVoids(yes, prompter)({ lines: ['x'], payments: payments && [...payments] }), n]).toEqual([want, asked]);
+      }
+    }, 60_000);
+    it('demands the release list, and refuses what is not on it, a payment, a window that is over and an account without books of its own', async () => {
+      const { world: g, run, home } = await start();
+      g.oneBook();
+      await file(home);
+      const refused = async (...args: string[]) => { const r = await run([...send, ...args]); return [r.code, envelope(r).error!.code, JSON.stringify(envelope(r).error!.details ?? {}).match(/verifier_not_released|own_authority|window/)?.[0]]; };
+      expect((await run(send)).code).toBe(2);
+      expect(await refused('--release', 'other.json')).toEqual([1, 'KERNEL_REVIEW_REFUSED', 'verifier_not_released']);
+      await file(home, { now: NOW - 7200, notBefore: NOW - 7200, notAfter: NOW - 60 });
+      writeFileSync(join(home, 'context.json'), JSON.stringify({ now: NOW - 3600 }));
+      expect(await refused(...list, '--context', 'context.json')).toEqual([1, 'KERNEL_REVIEW_REFUSED', 'window']);
+      await file(home, { principalOrControlUrl: `${ADI}/kernel`, legs: [{ chainId: 84532, kernel: K1, calls: [{ target: '0x' + '77'.repeat(20), value: '1' }] }] });
+      expect((await refused(...list)).slice(0, 2)).toEqual([2, 'INVALID_ARGUMENT']);
+      await file(home);
+      g.accounts[`${ADI}/control`].authorities = [];
+      expect(await refused(...list)).toEqual([1, 'KERNEL_REVIEW_REFUSED', 'own_authority']);
+      expect([g.signatures, g.log]).toEqual([0, []]);
+    }, 90_000);
+  });
   it('one that is not deployed is a failure, said once, with how far each is and no address', async () => {
     const { world: g, run } = await start('c1', 'c2');
     g.fail = true;

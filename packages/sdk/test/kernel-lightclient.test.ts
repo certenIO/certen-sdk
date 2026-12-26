@@ -266,7 +266,7 @@ describe('setupKernelAccounts: created with their own authority, never inherited
       expect(await setupKernelAccounts(clientFor(gw.url), { identity: ADI, page: PAGE, signer: ed25519Signer(), accumulateRpc: 'https://n.example/v3', fetch: node({ type: 'dataAccount', url: `${ADI}/kernel`, authorities: [{ url: `${ADI}/book` }] }) }))
         .toEqual([{ role: 'principal', url: `${ADI}/kernel`, state: 'exists', ownAuthority: 'own' }]);
       await expect(setupKernelAccounts(clientFor(gw.url), { identity: ADI, page: PAGE, signer: ed25519Signer(), accumulateRpc: 'https://n.example/v3', fetch: node({ type: 'dataAccount', url: `${ADI}/kernel` }) }))
-        .rejects.toThrow(/add_authority with authority_url acc:\/\/harbor\.acme\/book and account_url acc:\/\/harbor\.acme\/kernel/);
+        .rejects.toThrow(/certen kernel own-authority <identity id> --account acc:\/\/harbor\.acme\/kernel --sign-with <key>/);
     } finally { gw.close(); }
   });
 });

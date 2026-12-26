@@ -27,7 +27,7 @@ export const PINS_FORMAT = 'certen-finality-pins/1';
  * The SHA-256 of the embedded pins file. A verifier refuses to start (finality_pins_corrupt) if the embedded bytes hash otherwise; the
  * CI job finality-pins-sync compares this constant and the file across the three repositories.
  */
-export const PINS_SHA256 = 'ffa70d97d383fb5833a6d4e16d8534bb2635720c1fd6230e4c7595e4d130e976';
+export const PINS_SHA256 = 'c490f4703a65ada98b694ce42281ba374ac3bbed9207ea78e6539ea9cc8dc10f';
 
 /** The report's pins_source for the embedded file. */
 export const PINS_SOURCE_EMBEDDED = 'embedded';

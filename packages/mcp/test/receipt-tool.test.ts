@@ -143,7 +143,7 @@ describe('certen_receipt: a header you fetched from your own node', () => {
     expect(node.hits).toEqual([]);
     expect(w.gateway.hits, 'nothing was sent').toEqual([]);
     const tool = ALL_TOOLS.find((t) => t.name === 'certen_receipt')!;
-    expect(Object.keys(tool.inputSchema.properties).sort()).toEqual(['call', 'header', 'intentId', 'transfer']);
+    expect(Object.keys(tool.inputSchema.properties).sort()).toEqual(['call', 'header', 'intentId', 'transactionHash', 'transfer']);
     expect(tool.inputSchema.additionalProperties).toBe(false);
   });
 });

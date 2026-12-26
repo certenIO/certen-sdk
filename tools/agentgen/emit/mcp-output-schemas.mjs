@@ -23,9 +23,10 @@ export const CUSTOM_TOOLS = [
   'certen_chains_enabled',         // the configured chain set narrowed by the gateway's list
   'certen_doctor',                 // a DoctorReport assembled from several calls
   'certen_identity_create',        // 202 with no documented body, or the identity once it can sign
+  'certen_kernel_control_open',    // the change in plain words, then the prepared entry with what its signature authorises
   'certen_kernel_setup_plan',      // kernelSetupSteps(): what a kernel account's set-up will have signed, judged here
   'certen_proof_get',              // execute.proof(): a proof or a receipt, tagged with `kind`
-  'certen_proof_verify',           // a summary built from the receipt
+  'certen_payment_evidence_verify', 'certen_proof_verify',           // a summary built from the receipt
   'certen_readiness',              // client.readiness(): ordered checks from five reads and an Accumulate node
   'certen_receipt',                // buildReceipt(): the intent, its proof verified here, and the effect, as one record
   'certen_whoami',                 // a reduced view of the balance
@@ -41,6 +42,7 @@ export const INTENT_OUTCOME_SCHEMA = {
     class: { type: 'string', enum: ['in_flight', 'executed', 'terminal_success', 'terminal_gas_only', 'terminal_failure', 'unknown'] },
     terminal: { type: 'boolean' },
     outcome: { type: 'string', enum: ['completed', 'completed_unproven', 'executed', 'failed', 'pending', 'unknown'] },
+    partial: { type: 'boolean', enum: [true], description: 'Only for a payment from a kernel account of which one leg ran and another did not: no success as a whole.' },
     reason: { type: ['string', 'null'], description: 'For completed_unproven always execution_proof_unavailable; for a failure the gateway reason_code.' },
   },
   required: ['status', 'class', 'terminal', 'outcome', 'reason'],
@@ -71,7 +73,7 @@ const SPEND_ADDITIONS = {
 };
 export const EXTENDED_TOOLS = {
   certen_credits_topup: { add: SPEND_ADDITIONS, required: ['idempotency_key', 'next_step'] },
-  certen_execute_wait: { add: { outcome: INTENT_OUTCOME_SCHEMA, ...DESTINATION_ADDITIONS }, required: ['outcome'] },
+  certen_execute_wait: { add: { outcome: INTENT_OUTCOME_SCHEMA, evidence_note: { type: 'string', description: 'How a payment from a kernel account ended, and whether its evidence is there yet. What the gateway says, not checked.' }, effects_open: { type: 'array', items: { type: 'object', properties: { leg_index: { type: 'integer' }, state: { type: 'string', enum: ['not_there', 'not_shown'] }, reason: { type: 'string', description: 'Why a storage slot will never be read.' } }, required: ['leg_index', 'state'], additionalProperties: false }, description: 'Legs of a kernel account that ran without what was declared of them. What the gateway says, not checked.' }, ...DESTINATION_ADDITIONS }, required: ['outcome'] },
   certen_gas_drip: { add: SPEND_ADDITIONS, required: ['idempotency_key', 'next_step'] },
   certen_transaction_get: { add: DESTINATION_ADDITIONS, required: [] },
   certen_transaction_open: { add: { ...SIGNING_ADDITIONS, ...DESTINATION_ADDITIONS }, required: [] },

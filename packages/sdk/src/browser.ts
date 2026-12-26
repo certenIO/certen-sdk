@@ -28,7 +28,7 @@ export { snapshotRecipient, checkNativeTransferEffect, noEffectToCheck } from '.
 export type { EffectState, BalanceMove, ReceiptEffect, RecipientSnapshot, NativeEffectParams } from './effect.js';
 export { assembleReceipt, estimateFee, RECEIPT_VERSION, EXECUTION_SKU } from './receipt.js';
 export type {
-  Receipt, ReceiptVerdict, ReceiptRequest, ReceiptSigner, ReceiptStage, ReceiptProof, ReceiptProofLayer, ReceiptProofInput, ReceiptGap,
+  Receipt, ReceiptVerdict, ReceiptRequest, ReceiptSigner, ReceiptStage, ReceiptProof, ReceiptProofLayer, ReceiptProofInput, ReceiptKernelLeg, ReceiptGap, OrderMatch,
   ProofVerdict, StageState, VerificationLike, AssembleReceiptInput, FeeEstimate,
 } from './receipt.js';
 export {
@@ -59,8 +59,10 @@ export type {
   WebhookBody, WebhookHeaders, WebhookRequestLike, VerifyWebhookOptions, WebhookVerification, VerifiedWebhookSignature, ParsedWebhookSignature,
   SignWebhookOptions, SignedWebhook, ConstructWebhookEventOptions, ReceivedWebhook, DeliverySignatureRecord, WebhookDeliveryCheck,
 } from './webhook-signature.js';
+export { statedCorrectionsOf, describeStatedCorrection } from './stated-correction.js';
+export type { StatedCorrection, StatedOutcome } from './stated-correction.js';
 export { WEBHOOK_EVENTS, isKnownWebhookEvent, WEBHOOK_DELIVERY_STATUSES, isWebhookDeliveryStatus, webhookEndpointVerified, KERNEL_ACCOUNT_RULES, isKernelAccountRule } from './webhook-events.js';
-export type { WebhookEventName, WebhookEventPayloads, WebhookIntentHeader, WebhookKernelAccount, KernelAccountRule, WebhookDeliveryStatus } from './webhook-events.js';
+export type { WebhookEventName, WebhookEventPayloads, WebhookIntentHeader, WebhookKernelAccount, WebhookKernelPayment, KernelAccountRule, WebhookDeliveryStatus } from './webhook-events.js';
 // Transaction-header fields (additional authorities, deadline): the validators the SDK runs before
 // sending, exported so the CLI and MCP apply the identical rules. See header-fields.ts.
 export {
@@ -69,12 +71,14 @@ export {
 } from './header-fields.js';
 // Where an intent can be and what each status means: the one table wait(), the CLI and the MCP server share. See intent-states.ts.
 export {
-  INTENT_STATUS_CLASS, classifyIntentStatus, isTerminalIntentStatus, intentOutcome, EXECUTION_PROOF_UNAVAILABLE,
+  INTENT_STATUS_CLASS, classifyIntentStatus, isTerminalIntentStatus, intentOutcome, describeKernelEnd, kernelEffectsOpen, EXECUTION_PROOF_UNAVAILABLE,
 } from './intent-states.js';
 export type { IntentStatusClass, KnownIntentStatus, IntentOutcome, IntentOutcomeName } from './intent-states.js';
 export { describeReasonCode, isTransactionReasonCode, REASON_CODE_DESCRIPTIONS } from './reason-codes.js';
 export type { PaymentResolution } from './errors.js';
 export { runDoctor, CREDENTIALLED_CHECKS } from './doctor.js';
+// Whether a signature or a write may have left before an error, and what it can be asked for by. See send-state.ts.
+export { askFirst, onWriteLeft, sentInWords, type SendState, type SentWrite } from './send-state.js';
 // Every error code this release knew the gateway to raise (the CLI uses it to tell a code `certen errors <CODE>` explains from one it cannot). See error-codes.ts.
 export { VENDORED_ERROR_CODES } from './error-codes.js';
 // Readiness for one identity on one chain, and the Accumulate key page read behind it. See readiness.ts and key-page.ts.
@@ -105,7 +109,7 @@ export { parseMnemonicTarget } from './resources/identity.js';
 export { redeemRegistrationToken } from './registration.js';
 // Keypair-proof self-service signup — no browser, no email, nobody at CERTEN. Standalone for the
 // same reason: the caller holds nothing yet. See self-signup.ts.
-export { selfSignup, requestSignupChallenge, completeSignup } from './self-signup.js';
+export { selfSignup, requestSignupChallenge, completeSignup, signupMessage } from './self-signup.js';
 export {
   CertenUnfundedAccountError, CertenUnderfundedAccountError, CertenFundingUnverifiableError, movesValue, normalizeChainId, assessGas, nativeAmountOf,
   nativeTransferUri, gasFundingPlan,

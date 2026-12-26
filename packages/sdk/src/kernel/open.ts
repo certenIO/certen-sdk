@@ -4,11 +4,14 @@
  */
 import type { CertenClient } from '../client.js';
 import { CertenError } from '../errors.js';
+import { asOneWrite, type Left } from '../send-state.js';
 import type { IdentityKernel, KernelOrderCheck } from '../types.js';
 import type { KernelSigner } from './control.js';
-import { checkKernelWarmUpSigners, kernelAccountUrls, setupKernelAccounts, warmUpKernelAccounts, type KernelSetupParams } from './setup.js';
+import { checkKernelWarmUpSigners, kernelAccountUrls, kernelSetupPlan, setupKernelAccounts, warmUpKernelAccounts, type KernelSetupParams } from './setup.js';
+import { approveKernelPlan } from './signing-plan.js';
+import { GOES_ON } from './setup-steps.js';
 
-export interface OpenKernelAccountsParams extends Pick<KernelSetupParams, 'controlKeys' | 'controlThreshold' | 'controlBook' | 'controlSigners' | 'moreSigners' | 'sponsorKeyHashes' | 'fetch'> {
+export interface OpenKernelAccountsParams extends Pick<KernelSetupParams, 'controlKeys' | 'controlThreshold' | 'controlBook' | 'controlSigners' | 'moreSigners' | 'sponsorKeyHashes' | 'fetch' | 'accumulateRpc' | 'beforeSign'> {
   identityId: string;
   /** Chain names, e.g. `['base-sepolia']`. */
   chains: string[];
@@ -17,8 +20,6 @@ export interface OpenKernelAccountsParams extends Pick<KernelSetupParams, 'contr
   /** Data account names under the identity. Default `kernel` and `control`. */
   account?: string;
   control?: string;
-  /** The Accumulate node that says what is there. Default: the one GET /v1/chains names. */
-  accumulateRpc?: string;
   /** Ask that this organization pays for the accounts. Default true; needs `billing:read` and `billing:write`. */
   register?: boolean;
   /** Default 30 minutes. After it the result says how far each chain has come; the same call goes on from there. */
@@ -41,7 +42,10 @@ export interface OpenedKernelAccount extends IdentityKernel {
 const UNDECIDED = ['KERNEL_CHAIN_UNREADABLE', 'ACCOUNT_UNREADABLE'];
 const NOT_YET = ['ACCOUNT_UNREADABLE', 'KERNEL_ACCOUNTS_NOT_READY'];
 
-export async function openKernelAccounts(client: CertenClient, p: OpenKernelAccountsParams): Promise<OpenedKernelAccount[]> {
+export function openKernelAccounts(client: CertenClient, p: OpenKernelAccountsParams): Promise<OpenedKernelAccount[]> {
+  return asOneWrite((left) => openKernelAccountsSteps(client, p, left), GOES_ON);
+}
+async function openKernelAccountsSteps(client: CertenClient, p: OpenKernelAccountsParams, left: Left): Promise<OpenedKernelAccount[]> {
   const until = Date.now() + (p.timeoutMs ?? 30 * 60_000);
   const step = p.onStep ?? (() => undefined);
   const sleep = () => new Promise((r) => { setTimeout(r, p.pollMs ?? 10_000); });
@@ -51,7 +55,7 @@ export async function openKernelAccounts(client: CertenClient, p: OpenKernelAcco
   const identity = await look();
   const page = identity.key_page_url;
   if (identity.status !== 'active' || !page) throw new CertenError(`certen: the identity is ${identity.status}; kernel accounts come after it is active`, 0, 'IDENTITY_NOT_ACTIVE');
-  const { identityId: _id, chains: _chains, account: _account, register: _register, ...rest } = p;
+  const { identityId: _id, chains: _chains, account: _account, register: _register, beforeSign, ...rest } = p;
   const setup = { ...rest, identity: identity.adi_url.toLowerCase(), page: page.toLowerCase(), principal: p.account ?? 'kernel', control: p.control ?? 'control' };
 
   // Before anything is signed: would the gateway take the order of each chain? It answers the order's own refusals that do not rest on the two
@@ -72,11 +76,23 @@ export async function openKernelAccounts(client: CertenClient, p: OpenKernelAcco
     }
   }
   await checkKernelWarmUpSigners(client, setup);
+  const payer = async () => (p.register === false ? [] : (await client.kernelAccounts.list()).data);
+  if (beforeSign) {
+    // Asked once, for all of it: the set-up, the first entries, and that this organisation pays.
+    const theirs = await payer();
+    const done = (chain: string) => identity.kernels?.some((k) => k.chain === chain && k.account === urls.account && k.control === urls.control && kernelAccountPaid(theirs, k));
+    const registers = p.register === false ? [] : p.chains.filter((chain) => !done(chain));
+    await approveKernelPlan(beforeSign, () => kernelSetupPlan(client, setup, 'all', registers));
+  }
   const accounts = await setupKernelAccounts(client, setup);
-  for (const a of accounts) if (a.state === 'exists') step(`${a.url}: there already`);
+  for (const a of accounts) {
+    if (a.state === 'exists') step(`${a.url}: there already`);
+    else left({ request: 'POST /v1/governance', kind: 'record', id: a.url });
+  }
   const [account, control] = accounts.map((a) => a.url) as [string, string];
   // Before the order: the gateway makes no contract for accounts without an entry, because the first entry of an account cannot be proven.
   const wrote = await warmUpKernelAccounts(client, { ...setup, timeoutMs: Math.max(0, until - Date.now()) });
+  for (const url of wrote) left({ request: 'POST /v1/governance', kind: 'record', id: url });
   const fresh = wrote.length > 0 || accounts.some((a) => a.state === 'created');
 
   const ordered: IdentityKernel[] = [];
@@ -96,6 +112,7 @@ export async function openKernelAccounts(client: CertenClient, p: OpenKernelAcco
         }
         step(`${chain}: ${k.state}`);
         ordered.push(k);
+        left({ request: 'POST /v1/identity/{id}/kernels', kind: 'identity', id: p.identityId });
         break;
       } catch (e) {
         if (!(fresh && e instanceof CertenError && NOT_YET.includes(String(e.code)) && Date.now() < until)) throw e;
@@ -104,7 +121,6 @@ export async function openKernelAccounts(client: CertenClient, p: OpenKernelAcco
     }
   }
 
-  const payer = async () => (p.register === false ? [] : (await client.kernelAccounts.list()).data);
   const paid = await payer();
   const registered = (k: IdentityKernel, list: typeof paid) => kernelAccountPaid(list, k);
 
@@ -122,6 +138,7 @@ export async function openKernelAccounts(client: CertenClient, p: OpenKernelAcco
       await client.kernelAccounts.register({
         chainId: k.chain_id, kernel: k.address, keyPage: page, principal: account, control, publicKey: p.signer.publicKey, sign: (h) => p.signer.sign(h),
       });
+      left({ request: 'POST /v1/kernel-accounts', kind: 'record', id: k.address });
       done = true;
     }
     step(`${k.chain}: ${k.state}${k.address ? ` at ${k.address}` : ''}${done ? ', registered' : ''}${k.reason ? `, ${k.reason}` : ''}`);

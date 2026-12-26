@@ -1,10 +1,73 @@
 # Changelog — @certen.io/sdk
 
-## Unreleased: the control account of a kernel account gets a key book of its own
+## 0.19.0 — the control account of a kernel account gets a key book of its own (unreleased; tag sdk-v0.19.0 publishes it)
+
+Requires `@certen.io/proof-verify` `^0.7.0`.
 
 Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_hashes`; with an older one the set-up stops by name.
 
+### Security
+- `execute.cosign` signed the field `data_for_signature` of the gateway's answer, while `checkCosigning` checked `hash_to_sign` when both were there: a gateway that lied could get a signature on
+  another transaction than the one shown. It now signs only the hash that was recomputed here, and two different hashes are refused. Every earlier version is affected.
+- `selfSignup` signed the 32 bytes that the gateway sent as a nonce, which could have been the hash of a transaction. It now signs `signupMessage(publicKey, nonce)`, a text made here, and refuses a gateway
+  that does not send the same text (`SIGNUP_GATEWAY_TOO_OLD`, `SIGNUP_MESSAGE_MISMATCH`). `completeSignup` takes a signature on that text. A key that has signed for an older version is not affected, unless a gateway lied.
+- The receipt of a payment from a kernel account is held to your order. The gateway names the transaction, so evidence that holds could be of somebody else's payment. `buildReceipt` takes
+  `signedTransaction`, the hash that you signed: another one is `failed`. Without it the evidence is compared with `request` (payer, chain, recipient, asset, amount), and a difference is `failed`. With
+  neither, the new gap `PAYMENT_NOT_TIED` is named and the verdict is at most `partial`. `proof.tied_by` and `ids.accumulate_tx_source` say what holds. `agent.receipt(id)` uses what the agent signed.
+- `CertenAgent` pays only from the data account that it checked the owner's limits for: an entry on another one is refused before signing. `execute.send`, `transfer` and `contractCall` take `account`.
+- A payment to the zero address is refused before signing too, also when the gateway built the entry (`SIGNING_DATA_MISMATCH`, rule `zero_target`).
+- A helper that the release list does not name (`helpers`) is refused like an unknown verifier (`helper_not_released`), for the first signer too.
+- `axios` is `^1.22.0`: 1.20.0 has GHSA-6746-99mh-37fc and GHSA-26pv-57r2-4g6r. The axios 0.27.2 that `@certen.io/proof-verify` brings along is loaded and never sends anything.
+
 ### Changed
+- Types for what the gateway adds: `kernel.new_accounts` and the contracts' `status` in the chain registry, `control_voids` in the signing data and in the answer to a signature, and the
+  kernel account rule `chains_not_provable`.
+- Where CERTEN keeps the key, a change of control is refused with `CONTROL_VOIDS_UNSEEN` and the payments that it voids. `writeKernelIntent` shows them to `beforeVoids` and, after a yes, sends exactly
+  that list (`controlVoidsSeen`); a list that has grown is shown again. Without `beforeVoids` the refusal is thrown. `sendWithVoidsSeen` does the same for `governance.create` and `sign.create`.
+- `describeKernelEnd` names effects that were not met or cannot be shown; `kernelEffectsOpen(tx)` lists them. `StatedSlot` has `reason` where a storage slot will never be read (`not_shown`); one that is still
+  asked for is "not proven yet".
+- `writeKernelIntent({ beforeVoids })` asks with what a change of control voids, before the key signs; `describeControlVoids(intent, control_voids)` has the words. `checkCosigning` says the same
+  to everybody who adds a signature.
+- `execute.wait()` ends when the gateway has closed a payment from a kernel account at `executed` (no record on Accumulate will come); before, it ran to its limit. `intentOutcome(tx)` is then
+  `terminal`, and has `partial: true` when only a part of the payment ran. `describeKernelEnd(tx)` says how it ended and whether its evidence is there yet. All reason codes of the gateway are described.
+- `verifyPaymentEvidence(src, { expectedState })` answers for storage slots in `legs[].expected_state`, as `verifyEvidenceFile` does for one file.
+- A kernel payment or call to the zero address is refused: by the builder (`KERNEL_BUILD_INVALID`), and as the finding `zero_target` in an entry from elsewhere, which can still be read and voted down.
+- `writeKernelIntent` takes `beforeSign`: asked before the gateway hears of the intent, with a CONTROL's changes in plain words (`describeKernelControl`). After the yes
+  the review runs again. Its signer may be asynchronous, and the result has the gateway's `status`. `openKernelIntent` prepares and checks one without signing.
+- The receipt of a payment from a kernel account is built from its evidence, checked here leg by leg: `Receipt.proof.legs` has the verdict, the outcome, the target transaction and the
+  finality level of each. Evidence that is not there yet is `pending`; before, every such receipt said that there was no evidence. `buildReceipt` takes
+  `evidence` (nodes of further chains, blocks you vouch for, the Midnight release). New gap code `LEG_NOT_EXECUTED`.
+- A yes to a change of who controls a kernel account is refused by `checkCosigning`, `inspectSigningData` and `execute.cosign` without `release` (the published list) or `acceptUnlistedVerifiers`.
+- `isRetryable` is the gateway's own word for each of its codes, no longer the HTTP status: `WRITE_NOT_SEEN` (504) and 22 other codes with a 5xx or 429 are not retryable, `ACCOUNT_BUSY` and
+  three other 409s are. From the moment a signature or a write may have left (any 5xx to it but the 21 codes the gateway marks `nothing_done`, a 408, no answer, or a later read of the same call that failed) an error has
+  `outcomeUnknown: true` and is never retryable, whatever its code; `sent` names what left, by id and transaction, and `guidance` says how to find out, `idempotencyKey` is the key to repeat it with. The client repeats a write by itself only where the gateway says that a second one does no harm,
+  and not after a timeout or an answer without a code. `PREPARED_REQUEST_GONE` counts as such a failure: its `guidance` says to read the first transaction,
+  not to prepare it again. The kernel set-ups do not give a signature again of which nobody knows what became.
+- `DRIP_UNAVAILABLE` is not retryable and not repeated: nothing was sent, and the same key is refused.
+- A kernel payment whose transaction header has exactly 64 bytes is not signed (`KERNEL_HEADER_FORBIDDEN`): no light client can prove it. The gateway adds the memo `CERTEN_KERNEL_V1` there.
+- `checkCosigning` and `inspectSigningData` read the payments and control changes of kernel accounts, on EVM and on Midnight, from the transaction's own bytes, so an account
+  that needs more than one signature or a second key book can finish or refuse them. Before, every such vote ended in `SIGNING_DATA_MISMATCH` at the memo. The summary names the account,
+  the chain, each payment or change and the end of the window. A yes is refused when the entry cannot be read whole, when its header has 64 bytes and when its window is over; a no and
+  an abstention always pass and say what was wrong.
+- `VENDORED_ERROR_CODES` has all 147 codes of the gateway; it lacked 76.
+- What a kernel tool signs next is read from `accumulateRpc`, by default `DEFAULT_ACCUMULATE_RPC` (the public Kermit node), and never from the node that the gateway names.
+- `giveKernelOwnAuthority` signs only after `beforeSign(plan)` returned true. Without it the answer is `{ state: 'planned', plan }` and nothing is signed. A change that waits on
+  Accumulate already is signed, and no second one is made. `setupKernelAccounts`, `warmUpKernelAccounts`, `separateKernelControl` and `openKernelAccounts` take `beforeSign` too;
+  `kernelSetupPlan` and `kernelSeparationPlan` return the plan alone. Every step of these set-ups that waits on Accumulate already is signed, not made again: the plan names its
+  transaction (`steps[].pending`) and the key books whose holders sign elsewhere (`waitsFor`). Of a transaction that waits, the vote of a key counts only for the version of the page it was given to,
+  and the word of a delegate not beside votes for an older one. One whose header has anything but its principal and initiator is never signed: `KERNEL_WAITING_DIFFERS`. `sponsorKeysFrom` says who named the sponsor's keys.
+  New refusals: `SIGNING_DECLINED`, `KERNEL_PLAN_CHANGED`.
+- Storage slots: `contractCall.expectedState` names slots with the value that a kernel payment must leave in them, `legs[].expected_state` says what became of each (`StatedSlot`), and the webhook
+  `transaction.effect_not_shown` lists those with another value. `verifyEvidenceFile(file, { expectedState })` checks them from the evidence file alone: `met`, `not_met` with `found`, or `not_shown` with the reason.
+- What the gateway says of the approvers is typed: `StatedApprovers` (`checked`, `stated`, `not_shown`) at `evm_legs[].approvers` of `TransactionEvidence`, and the webhook `transaction.approvers_shown`.
+  `verifyPaymentEvidence` has a note when the evidence does not show the names that the gateway calls checked.
+- `verifyPaymentEvidence` and `paymentVerdictOfFile` give `legs[].approvers`: who approved a verified leg (keys, pages, delegates), or null when the evidence does not show it. A leg read through a
+  share link has a note that the link says nothing of later corrections. A leg on Midnight says itself that the results account was not asked about it.
+- A payment is `verified` only with evidence for every leg, by the number of legs its own transaction has. `PaymentEvidenceSource` has `statedTxHash` and `statedLegCount` for what the
+  gateway says (`legCount` is gone), and `txHash` is what the caller asks about: `loadPaymentEvidence(client, id, asked)`. An entry of the attestors counts for the leg it proves, once.
+- `verifyEvidenceFile` also answers `about` (transaction, leg, chain, number of legs), and no longer refuses the right payment as `other_payment` when a part of the file is missing.
+- `shareEvidenceOrProof(client, id)` makes either kind of link. A key without the scopes for evidence gets `EVIDENCE_SHARE_SCOPE_MISSING`. A list of evidence files that is none is
+  `EVIDENCE_LIST_UNREADABLE`, and a file above 64 MiB `EVIDENCE_FILE_TOO_LARGE`.
 - What can sign for the payment account and the control account together is limited as the gateway limits it: 32 key books, 100 key pages and
   1000 keys and delegates (`KERNEL_ACCOUNT_LIMITS`, `kernelLimitProblem`). Past them the set-up stops before anything is signed with
   `KERNEL_TOO_MANY_KEYS`, where the kernel order was refused after signing. One account alone past 32 books or 100 pages now also stops with
@@ -25,6 +88,25 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
 - An account that exists and inherits is refused as before; one whose control account obeys the paying book is refused with `KERNEL_CONTROL_BOOK_SHARED`.
 
 ### Added
+- `CertenAgent` works with a kernel account: `provision({ kernel })` and `linkChain(chain, { kernel })` make or find it with `openKernelAccounts`, `state.kernels` keeps it, and `transfer`, `token`
+  and `call` pay from it when there is one, after the checks of `certen send`; the answer has `execution: 'kernel'` and `fromAddress`. A payment that a signer of the identity would not be asked for is refused
+  (`KERNEL_ACCOUNT_LACKS_SIGNER`), and `governance.requireSigner` / `releaseSigner` reach the kernel account too. `share()` links to the evidence of such a payment. `beforeSign` on every action.
+  Agents without a kernel account do as before, and their saved state loads.
+- The evidence of a payment from a kernel account is checked here: `loadPaymentEvidence` (your own payment) or `fetchSharedEvidence` (a share link, no key), then
+  `verifyPaymentEvidence`, from `@certen.io/sdk/verify`. `client.transaction.shareEvidence()` makes the link. `TransactionEvidence` has `evm_legs`.
+  Needs a gateway that serves the evidence of EVM legs.
+- `verifyEvidenceFile` judges one downloaded evidence file of such a payment offline, and refuses it for another payment than the one named. `readEvidenceFileKind` says what
+  a file is, and refuses one that is neither such evidence nor a CERTEN proof.
+- `verifyPaymentEvidence` says for each EVM leg `finality_level`, 1, 2 or 3: how final the evidence proves its blocks, found here. When the gateway states a higher one, a note says so.
+- `resultsAccount` (and `accumulateRpc`) of `verifyPaymentEvidence` and `verifyEvidenceFile`: CERTEN's results account on Accumulate, which says whether an outcome was corrected later. `standing` has
+  the outcome that holds, what was written first and whether a person ruled. Evidence of a corrected outcome is refused (`outcome_corrected`). An account that is not named
+  gives `not_known`. One that is named and cannot be read to its end, or has no entry of the leg, leaves the leg `not_established`: the check was asked for. `readResultsAccount` reads it, and nothing but the node you name is asked.
+- What the gateway says of a corrected outcome: `legs[].corrections` (`KernelLegCorrection`), `corrected_from` on the webhooks of a payment (`WebhookKernelPayment`), and `gateway_correction` on a leg of
+  `verifyPaymentEvidence`, with a note. Evidence of another outcome than the one that the gateway says holds now is not `verified`.
+- Webhook events `transaction.evidence_pending` (a leg ran, its evidence is not there yet, and the outcome can still change) and `transaction.effect_not_shown`, with their payloads.
+- `intentOf` reads the intent once for `loadPaymentEvidence` and `loadProofEvidence`, which take it as their last argument.
+- `giveKernelOwnAuthority` gives a data account that inherits its authority a list of its own, with exactly the key books that hold it today, in one
+  transaction that each of them signs. It refuses what would change who holds the account. The set-up's refusal of such an account now names it.
 - `separateKernelControl` gives the control account of an account set up earlier its own key book, and `warmUpKernelAccounts` writes the first entries
   that are missing. `kernelSetupSteps` says beforehand what will be signed, and by which key page.
 - `moreSigners` for a payment page that needs several signatures.

@@ -13,6 +13,10 @@ import { fileURLToPath } from 'node:url';
  */
 export const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'dist', 'index.js');
 
+/** The commands that read the key page from an Accumulate node, each with one named: the default is a public node, and no test may reach that. */
+export const withNode = (args: string[], node = 'http://127.0.0.1:1/v3'): string[] => (
+  ['status', 'send', 'setup', 'doctor'].includes(args.find((a) => !a.startsWith('-')) ?? '') && !args.some((a) => ['--accumulate-rpc', '--help', '-h'].includes(a)) ? [...args, '--accumulate-rpc', node] : args);
+
 export interface RunResult { stdout: string; stderr: string; code: number; home: string }
 
 export function newHome(): string {
@@ -31,7 +35,7 @@ export function certen(
     ...opts.env,
   });
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CLI, ...args], { env, cwd: opts.home, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [CLI, ...withNode(args, opts.apiUrl && `${opts.apiUrl}/acc/v3`)], { env, cwd: opts.home, stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d) => { stdout += d; });

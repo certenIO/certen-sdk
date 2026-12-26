@@ -4,6 +4,8 @@ import { need } from './refusal.js';
 
 export const MAX_FILE = 64 * 1024 * 1024;
 export const MAX_NODES = 8192;
+/** The limits of an authority addition (9.6). */
+const AUTHORITY = { accounts: 256, hops: 255, nodes: 65_536 };
 
 const text = (s: string): string => JSON.stringify(s).replace(/[\x7f-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 
@@ -91,4 +93,11 @@ export function sized(v: unknown): void {
       sized(x);
     }
   }
+}
+
+/** The same for an authority addition, whose nodes are counted together. */
+export function sizedAuthority(a: { accounts: readonly { chains: readonly { nodes: readonly unknown[] }[]; path: readonly unknown[] }[] }): void {
+  need(a.accounts.length <= AUTHORITY.accounts, 'too_large', 'accounts');
+  need(a.accounts.every((x) => x.path.length <= AUTHORITY.hops), 'too_large', 'path');
+  need(a.accounts.flatMap((x) => x.chains).reduce((n, c) => n + c.nodes.length, 0) <= AUTHORITY.nodes, 'too_large', 'nodes');
 }

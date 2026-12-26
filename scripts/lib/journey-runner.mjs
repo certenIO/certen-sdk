@@ -114,6 +114,9 @@ export async function runJourney({ name, cli, fault }) {
         if (values[n] === undefined) missing.push(n);
         return values[n] ?? `{${n}}`;
       }));
+      // These read the key page from the public node unless told otherwise, and a measurement stays on this machine. The person of the journey types no such
+      // flag, so it is not in the command that is reported.
+      if (['status', 'send', 'setup', 'doctor'].includes(step.args[0])) args.push('--accumulate-rpc', `${fake.url}/acc/v3`);
       const command = `certen ${step.args.join(' ')}`;
       const base = {
         label: step.label, kind: 'certen', command,

@@ -6,6 +6,7 @@
  * |---|---|---|
  * | `control_change` | any CONTROL leg: what changes, and table 3.4 for the resulting set | warn |
  * | `verifier_not_released` | a verifier being added is not on the release list for that chain (address and code hash) | refuse |
+ * | `helper_not_released` | a helper being set is not on that list (`helpers`): it can say yes to any signature question in the account's name | refuse |
  * | `release_list_missing` | no release list supplied | refuse for CONTROL, warn for EXECUTE |
  * | `call_defaults` | a call with minGas 0 or checkReturn false that the building tool did not set explicitly | warn |
  * | `control_pending` | another CONTROL intent for the same kernel is pending | warn |
@@ -14,6 +15,7 @@
  *   authority change before they read it | warn |
  * | `moment_sensitive` | a call whose effect depends on the moment and carries no bound of its own (selector list below) | warn |
  * | `control_authorities_equal` | the control account's authorities equal the principal's | warn |
+ * | `zero_target` | a call to the zero address, which the builder never writes: nobody holds it | refuse |
  * | `kernel_no_code` | a leg's kernel has no code on its chain (the builder refuses such a leg; review shows it) | warn |
  * | `window` | less than 1 h of a leg's window left: warn; after notAfter: refuse | warn / refuse |
  * | `header_forbidden` | header fields D-2 forbids | refuse |
@@ -40,9 +42,9 @@ import { bytesToHex, utf8 } from '../bytes.js';
 import { CertenError } from '../errors.js';
 
 export type KernelReviewRule =
-  | 'control_change' | 'verifier_not_released' | 'release_list_missing' | 'call_defaults' | 'control_pending' | 'moment_sensitive'
+  | 'control_change' | 'verifier_not_released' | 'helper_not_released' | 'release_list_missing' | 'call_defaults' | 'control_pending' | 'moment_sensitive'
   | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules' | 'account_busy' | 'own_authority' | 'shielded_amount'
-  | 'leg_order';
+  | 'leg_order' | 'zero_target';
 
 export interface KernelReviewFinding {
   rule: KernelReviewRule;
@@ -67,7 +69,7 @@ export interface KernelReleaseList {
   release?: string;
   kernelCreationHash: string;
   /** Keyed by decimal chain id. */
-  chains: Record<string, { verifiers: KernelReleaseVerifier[] }>;
+  chains: Record<string, { verifiers: KernelReleaseVerifier[]; /** The approval helpers offered. */ helpers?: KernelReleaseVerifier[] }>;
 }
 
 export interface KernelReviewContext {
@@ -135,7 +137,7 @@ const ALLOWED_HEADER = new Set(['principal', 'memo', 'metadata', 'initiator']);
 
 function released(release: KernelReleaseList, chainId: bigint, op: KernelOp): KernelReleaseVerifier | undefined {
   const entry = release.chains?.[chainId.toString()];
-  return entry?.verifiers?.find((v) => {
+  return (op.kind === KERNEL_OP_SET_HELPER ? entry?.helpers : entry?.verifiers)?.find((v) => {
     try { return address20(v.address, 'release address') === op.addr && hash32(v.codeHash, 'release codeHash') === op.codeHash; } catch { return false; }
   });
 }
@@ -153,16 +155,111 @@ function setRow(names: string[]): string {
   return row ? `this is row "${row.set}" of table 3.4: controls the account besides the ADI: ${row.controls}; freezes it: ${row.freezes}` : 'table 3.4 has no row for this set';
 }
 
-function describeOps(ops: KernelOp[]): string {
-  return ops.map((o) => o.kind === KERNEL_OP_ADD ? `add verifier ${o.addr} (code ${o.codeHash})` : o.kind === KERNEL_OP_REMOVE ? `remove verifier ${o.addr}`
-    : o.kind === KERNEL_OP_SET_HELPER ? (o.addr === '0x' + '00'.repeat(20) ? 'clear the helper' : `set helper ${o.addr} (code ${o.codeHash})`) : `unknown op ${o.kind}`).join('; ') || 'no operations (the epoch changes)';
+const CALL_WORDS: Record<string, { words: number; addresses: number[]; say: (w: (i: number) => string, n: (i: number) => bigint, target: string) => string }> = {
+  [sel('transfer(address,uint256)')]: { words: 2, addresses: [0], say: (w, n, t) => `transfers ${n(1)} base units of token ${t} to ${w(0)}` },
+  [sel('transferFrom(address,address,uint256)')]: { words: 3, addresses: [0, 1], say: (w, n, t) => `transfers ${n(2)} base units (or, of an NFT, number ${n(2)}) of token ${t} from ${w(0)} to ${w(1)}` },
+  [sel('approve(address,uint256)')]: { words: 2, addresses: [0], say: (w, n, t) => `lets ${w(0)} spend ${n(1) === (1n << 256n) - 1n ? 'any amount' : `up to ${n(1)} base units (or, of an NFT, number ${n(1)})`} of token ${t}, at any later time` },
+};
+const KERNEL_CALL_WORDS: typeof CALL_WORDS = {
+  [sel('approveHash(bytes32,address,uint64)')]: { words: 3, addresses: [1], say: (w, n) => `approves the hash 0x${n(0).toString(16).padStart(64, '0')} for ${w(1)} until second ${n(2)}: whoever holds what it stands for can use it in the account's name` },
+  [sel('revokeHash(bytes32,address)')]: { words: 2, addresses: [1], say: (w, n) => `takes back the approval of the hash 0x${n(0).toString(16).padStart(64, '0')} for ${w(1)}` },
+};
+
+/** What a call does, for someone who did not ask for it: the common token calls in words, any other with all of its bytes. */
+export function describeKernelCall(call: Pick<KernelCall, 'target' | 'data'>, kernel: string): string {
+  const data = call.data.toLowerCase();
+  const known = (call.target.toLowerCase() === kernel.toLowerCase() ? KERNEL_CALL_WORDS : CALL_WORDS)[data.slice(0, 10)];
+  const word = (i: number): string => data.slice(10 + 64 * i, 74 + 64 * i);
+  // An address has 12 zero bytes before it; anything else is not the call it looks like.
+  if (known && data.length === 10 + 64 * known.words && known.addresses.every((i) => /^0{24}/.test(word(i)))) {
+    return known.say((i) => `0x${word(i).slice(24)}`, (i) => BigInt(`0x${word(i)}`), call.target);
+  }
+  return `what this call does is not known here; all of its bytes: ${data}`;
+}
+
+/** Each change of a control entry, in words. */
+export function describeKernelOps(ops: KernelOp[]): string[] {
+  const said = ops.map((o) => o.kind === KERNEL_OP_ADD ? `add verifier ${o.addr} (code ${o.codeHash})` : o.kind === KERNEL_OP_REMOVE ? `remove verifier ${o.addr}`
+    : o.kind === KERNEL_OP_SET_HELPER ? (o.addr === '0x' + '00'.repeat(20) ? 'clear the helper' : `set helper ${o.addr} (code ${o.codeHash})`) : `unknown op ${o.kind}`);
+  return said.length ? said : ['no operations (the epoch changes)'];
+}
+
+/** The same for a change of attestors of a Midnight kernel. `name` says what a record is called, where a release list names it. */
+export function describeKernelMidnightOps(p: Extract<KernelMidnightPayload, { kind: 2 }>, name: (id: string) => string = (id) => id): string[] {
+  const said = p.ops.map((o) => `${o.op} attestor record ${name(o.id)}`
+    + (o.op === 'add' ? ` (${p.added!.powers.filter((x) => x > 0).length} attestors, ${p.added!.threshold} of ${p.added!.powers.reduce((a, b) => a + b, 0)} must sign)` : ''));
+  return said.length ? said : ['no operations (the epoch changes)'];
+}
+
+/**
+ * What a CONTROL intent changes, in the words a person reads before signing: for each kernel whose verifiers it changes, and until when it can run. A verifier on
+ * the release list has its name there beside its address.
+ */
+export function describeKernelControl(intent: KernelIntent, release?: KernelReleaseList | null): string[] {
+  const name = (chainId: bigint) => (id: string): string => { const n = nameOf(release, chainId, id.toLowerCase()); return n === id.toLowerCase() ? id : `${id} (${n})`; };
+  return intent.legs.filter((l) => l.kind === KERNEL_KIND_CONTROL).flatMap((leg) => {
+    const said = leg.midnight?.kind === KERNEL_KIND_CONTROL ? describeKernelMidnightOps(leg.midnight, name(leg.chainId))
+      : describeKernelOps(leg.ops ?? []).map((line, i) => { const a = leg.ops?.[i]?.addr; return a ? line.replace(a, name(leg.chainId)(a)) : line; });
+    return [
+      `on ${chainInfo(Number(leg.chainId))?.slug ?? 'a chain'} (chain ${leg.chainId}), who can move what kernel account ${leg.midnight?.address ?? leg.kernel} holds is changed, not after ${new Date(Number(leg.notAfter) * 1000).toISOString()}:`,
+      ...(/^0x0+$/.test(leg.afterTx) ? [] : [`  only after transaction ${leg.afterTx}`]),
+      ...said.map((x) => `  ${x}`),
+      '  whoever these changes put in charge can move what the account holds',
+    ];
+  });
+}
+
+/**
+ * What a CONTROL intent voids, in the words a person reads before signing. That it voids every payment not yet run, and on an EVM chain every approved digest, follows from the
+ * kernel itself. Which payments those are is the gateway's word (`signing_data.control_voids`): it is not part of what is signed, and an answer about another account, or in
+ * another form, counts as none.
+ */
+export function describeControlVoids(intent: KernelIntent, said: unknown): ControlVoidsShown {
+  const v = voidsSaid(said);
+  const leg = intent.legs.find((l) => l.kind === KERNEL_KIND_CONTROL);
+  if (!leg) return { lines: [], payments: null };
+  const kernel = leg.midnight?.address ?? leg.kernel;
+  const bare = (x: unknown): string => String(x).toLowerCase().replace(/^0x/, '');
+  const listed = hashesOf(v.payments);
+  const payments = listed && String(v.chain_id) === String(leg.chainId) && bare(v.kernel) === bare(kernel) ? listed : null;
+  return voidsInWords(kernel, leg.midnight !== undefined, payments);
+}
+
+/** What a change of control voids, as a person is shown it. `payments`: the ones that are listed; null when none are listed in a form that can be read, which is not "none". */
+export interface ControlVoidsShown { lines: string[]; payments: string[] | null }
+
+const voidsSaid = (said: unknown): { chain_id?: unknown; kernel?: unknown; payments?: unknown } => (said !== null && typeof said === 'object' ? said : {});
+function hashesOf(payments: unknown): string[] | null {
+  if (!Array.isArray(payments)) return null;
+  const all = payments.map((p) => String((p as { tx_hash?: unknown } | null)?.tx_hash).toLowerCase().replace(/^0x/, ''));
+  return all.every((h) => /^[0-9a-f]{64}$/.test(h)) ? all : null;
+}
+
+/** The same for a transaction that is not at hand, where CERTEN keeps the key and signs it: which account it is about is then the gateway's word too. */
+export function describeUnseenVoids(said: unknown): ControlVoidsShown {
+  const v = voidsSaid(said);
+  const named = /^0x([0-9a-f]{40}|[0-9a-f]{64})$/i.test(String(v.kernel)) && /^\d+$/.test(String(v.chain_id));
+  const payments = named ? hashesOf(v.payments) : null;
+  return voidsInWords(named ? `kernel account ${String(v.kernel).toLowerCase()} on chain ${String(v.chain_id)}` : 'the kernel account that it changes', named && String(v.kernel).length === 66, payments);
+}
+
+function voidsInWords(kernel: string, midnight: boolean, payments: string[] | null): ControlVoidsShown {
+  return {
+    payments,
+    lines: [
+      `When it runs, every payment of ${kernel} that was signed before and has not run is void${midnight ? '' : ', and so is every digest the account approved before (EIP-1271, for example an order or a permit)'}.`,
+      ...(payments === null ? ['CERTEN did not say which payments of this account have not run.']
+        : payments.length === 0 ? ['CERTEN knows of no payment of this account that has not run. One that another organisation prepared is not counted.']
+          : [`CERTEN knows of ${payments.length} that ${payments.length === 1 ? 'has' : 'have'} not run, and there can be more:`, ...payments.map((h) => `  ${h}`)]),
+      ...(payments?.length === 0 ? [] : ['Let the payments run first, or make them again afterwards.']),
+    ],
+  };
 }
 
 /** What a change of attestors of a Midnight kernel does, and whether each added record is released. */
 function reviewMidnightChange(p: Extract<KernelMidnightPayload, { kind: 2 }>, at: { i: number; key: string; chainId: bigint }, context: KernelReviewContext, out: KernelReviewFinding[]): void {
   const name = (id: string): string => nameOf(context.release, at.chainId, id);
-  const said = p.ops.map((o) => `${o.op} attestor record ${name(o.id)}`
-    + (o.op === 'add' ? ` (${p.added!.powers.filter((x) => x > 0).length} attestors, ${p.added!.threshold} of ${p.added!.powers.reduce((a, b) => a + b, 0)} must sign)` : '')).join('; ') || 'no operations (the epoch changes)';
+  const said = describeKernelMidnightOps(p, name).join('; ');
   const current = context.currentVerifiers?.[at.key]?.map((a) => a.toLowerCase());
   const set = current && [...new Set([...current, ...p.ops.filter((o) => o.op === 'add').map((o) => o.id)])].filter((id) => !p.ops.some((o) => o.op === 'remove' && o.id === id));
   const resulting = set ? ` Resulting set: {${set.map(name).join(', ')}}.` : ' The current set was not supplied, so the resulting set is not named.';
@@ -267,8 +364,11 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
       }
       if (leg.midnight?.kind === KERNEL_KIND_CONTROL) reviewMidnightChange(leg.midnight, { i, key, chainId: leg.chainId }, context, out);
       const table = KERNEL_SET_TABLE.map((r) => `${r.set}: controls ${r.controls}${r.freezes ? `; freezes: ${r.freezes}` : ''}`).join(' | ');
-      if (!leg.midnight) out.push({ rule: 'control_change', level: 'warn', leg: i, message: `verifier change on kernel ${leg.kernel}, chain ${leg.chainId}: ${describeOps(ops)}.${resulting} Table 3.4: ${table}` });
+      if (!leg.midnight) out.push({ rule: 'control_change', level: 'warn', leg: i, message: `verifier change on kernel ${leg.kernel}, chain ${leg.chainId}: ${describeKernelOps(ops).join('; ')}.${resulting} Table 3.4: ${table}` });
       for (const o of ops) {
+        if (o.kind === KERNEL_OP_SET_HELPER && o.addr !== '0x' + '00'.repeat(20) && release && !released(release, leg.chainId, o)) {
+          out.push({ rule: 'helper_not_released', level: 'refuse', leg: i, message: `helper ${o.addr} with code ${o.codeHash} is not on the release list for chain ${leg.chainId}; a helper can say yes to any signature question in the account's name` });
+        }
         if (o.kind !== KERNEL_OP_ADD || !release) continue;
         if (!released(release, leg.chainId, o)) {
           out.push({ rule: 'verifier_not_released', level: 'refuse', leg: i, message: `verifier ${o.addr} with code ${o.codeHash} is not on the release list for chain ${leg.chainId}` });
@@ -290,6 +390,9 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
     if (leg.kind === KERNEL_KIND_EXECUTE) {
       for (const [k, call] of (leg.calls ?? []).entries()) {
         const c = call as KernelIntentCall;
+        if (c.target === '0x' + '00'.repeat(20)) {
+          out.push({ rule: 'zero_target', level: 'refuse', leg: i, call: k, message: `call ${k} goes to the zero address with ${c.value} wei: the kernel lets it through, nobody holds that address, and what is sent there is lost` });
+        }
         if (c.target !== leg.kernel) {
           const loose: string[] = [];
           if (c.minGas === 0n && !c.explicit?.minGas) loose.push('minGas 0');

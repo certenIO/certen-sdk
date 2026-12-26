@@ -57,7 +57,7 @@ function scripted(answers: Answer[]): Prompter & { asked: string[] } {
 }
 
 const options = (over: Partial<SetupOptions> = {}): SetupOptions => ({
-  yes: false, noPassphrase: true, keyring: false, browser: false, provisioning: { timeoutMs: 20_000, intervalMs: 20 }, pollIntervalGiven: true,
+  yes: false, noPassphrase: true, keyring: false, browser: false, provisioning: { timeoutMs: 20_000, intervalMs: 20 }, pollIntervalGiven: true, ...(gw ? { accumulateRpc: `${gw.url}/acc/v3` } : {}),
   funds: { timeoutMs: 20_000, intervalMs: 20 }, ...over,
 });
 const io = (prompter: Prompter, over: Partial<SetupIo> = {}): SetupIo => ({ interactive: true, prompter, say: () => undefined, note: () => undefined, ...over });

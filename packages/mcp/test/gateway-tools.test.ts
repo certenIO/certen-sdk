@@ -391,13 +391,23 @@ describe('certen_credits_topup', () => {
   });
 
   it('when the call may have been made (a dropped connection, a 5xx), the failure carries the key and says to repeat THAT request, never to start a new one', async () => {
-    const server = await gateway(() => ({ status: 200 }));
-    await server.close(); // nothing is listening: the SDK reports NETWORK_ERROR, and whether the request was seen is not knowable
-    const dead = new CertenClient({ apiKey: SECRET, baseUrl: server.url, maxRetries: 0 });
-    const handlers = createHandlers({ env: { CERTEN_API_KEY: SECRET, CERTEN_MCP_ALLOW_WRITES: '1' } as NodeJS.ProcessEnv, client: dead });
-    const response = await dispatch({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'certen_credits_topup', arguments: REQUEST_TOPUP, _meta: { [PV]: '2026-07-28', [CAPS]: {} } } }, handlers) as any;
-    const body = JSON.parse(response.result.content[0].text);
-    expect(response.result.isError).toBe(true);
+    const topUpAt = async (baseUrl: string) => {
+      const dead = new CertenClient({ apiKey: SECRET, baseUrl, maxRetries: 0 });
+      const handlers = createHandlers({ env: { CERTEN_API_KEY: SECRET, CERTEN_MCP_ALLOW_WRITES: '1' } as NodeJS.ProcessEnv, client: dead });
+      const response = await dispatch({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'certen_credits_topup', arguments: REQUEST_TOPUP, _meta: { [PV]: '2026-07-28', [CAPS]: {} } } }, handlers) as any;
+      expect(response.result.isError).toBe(true);
+      return JSON.parse(response.result.content[0].text);
+    };
+    const drops = http.createServer((q) => { q.resume(); q.on('end', () => q.socket.destroy()); });
+    await new Promise<void>((r) => drops.listen(0, '127.0.0.1', () => r()));
+    const at = `http://127.0.0.1:${(drops.address() as { port: number }).port}`;
+    const body = await topUpAt(at);
+    drops.close();
+    expect(body.error.retryable).toBe(false);
+    // Nothing listens there any more: no connection, so nothing left, and nothing is claimed to be open.
+    const refused = await topUpAt(at);
+    expect(refused.error).toMatchObject({ code: 'NETWORK_ERROR', retryable: true });
+    expect(refused.error).not.toHaveProperty('guidance');
     expect(body.error.code).toBe('NETWORK_ERROR');
     expect(body.error.idempotency_key).toMatch(/^[0-9a-f-]{36}$/);
     expect(body.error.guidance).toMatch(/outcome is not known/);
@@ -476,6 +486,23 @@ describe('certen_gas_drip', () => {
     expect(r.body.error.guidance).toMatch(/operator/);
     expect(r.body.error.guidance).toMatch(/faucet/);
     expect(r.body.error.idempotency_key).toBeDefined();
+  });
+
+  it('a drip that cannot be sent now is asked for once, and a later try takes a new key; after a lost send nobody says that nothing was sent', async () => {
+    const h = await harness(() => failure('DRIP_UNAVAILABLE', 503), { maxRetries: 3 });
+    const r = await h.call('certen_gas_drip', REQUEST_DRIP);
+    expect(h.seen).toHaveLength(1);
+    expect(r.body.error).toMatchObject({ code: 'DRIP_UNAVAILABLE', retryable: false });
+    expect(r.body.error).not.toHaveProperty('sent');
+    expect(r.body.error.guidance).toMatch(/^Nothing was sent.*Try later with a new idempotency_key.*faucet/);
+    expect(r.body.note).toMatch(/nothing was sent/);
+    let n = 0;
+    const lost = await harness(() => (n++ === 0 ? failure('BAD_GATEWAY', 502) : failure('DRIP_UNAVAILABLE', 503)), { maxRetries: 3 });
+    const first = await lost.call('certen_gas_drip', REQUEST_DRIP);
+    expect(first.body.error).toMatchObject({ code: 'DRIP_UNAVAILABLE', retryable: false });
+    expect(first.body.error.guidance).toMatch(/outcome is not known/);
+    expect(first.body.error.sent).toHaveLength(1);
+    expect(first.body.note).toMatch(/^Do NOT call this again/);
   });
 
   it('keeps the other refusals as refusals: testnets only, a cooldown, an account that cannot receive', async () => {

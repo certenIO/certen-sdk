@@ -120,6 +120,19 @@ bundle is never read as a verdict (it comes back as `bundleStatements`), and nei
 proof v2 document for a proof, `proof.portable()` throws `PROOF_V2_EVIDENCE_NOT_SERVED` and `loadProofEvidence` reports it as `notServed`: the result is
 `no_evidence`, never a pass.
 
+### An evidence file of a kernel payment
+
+```ts
+import { verifyEvidenceFile } from '@certen.io/sdk/verify';
+const v = await verifyEvidenceFile(bytes, { payment: txHash, trustedBlocks });   // the file from the web app, a share link or the gateway, as it is
+v.verdict;       // 'verified' | 'refused' | 'unverifiable'
+v.intentProven;  // `verified` is about what happened on the chain: this says whether the intent is proven as well
+v.summary;       // sentences: what is proven, what is not shown, what is still trusted
+```
+
+It is the answer of `verifyZkevFile`, offline. `payment` refuses a file about another transaction. A file of another kind throws `EVIDENCE_FILE_UNKNOWN`, and a proof
+of before the kernels `NOT_A_KERNEL_PAYMENT`: that one goes to `verifyEvidence`.
+
 ### The receipt
 
 `buildReceipt` is the whole answer to "what happened": it reads the intent, verifies its proof **here**, optionally reads the recipient's balance from **a node of yours**, and assembles one record
@@ -196,6 +209,20 @@ await agent.governance.requireSigner('acc://owner-policy.acme/book', { account: 
 
 Resume an existing agent by passing its saved `state` (identity id, ADI, accounts) as the third
 constructor argument. An escrow or any other contract ABI belongs on top of `call()`, not inside.
+
+With `kernel` an agent gets a kernel account instead (the only kind where a gateway answers `LEGACY_INTAKE_CLOSED`): made as `certen kernel create`
+makes it, or found when it is there. It needs a second key book with keys that are not the agent's.
+
+```ts
+const kernel = { controlKeys: [ownerPublicKey, spareOwnerPublicKey], controlSigners: [ownerSigner] };
+await agent.linkChain('base-sepolia', { kernel });                // or provision({ name, chains, kernel })
+const paid = await agent.transfer({ chain: 'base-sepolia', to, amount: '0.001' });
+paid.execution;                                                   // 'kernel', from paid.fromAddress
+```
+
+An agent with both kinds on a chain pays from the kernel account. Before it opens such a payment it makes the checks of `certen send`, and it refuses one
+(`KERNEL_ACCOUNT_LACKS_SIGNER`) that a key book on the identity must sign and the kernel account does not ask for: a kernel account has authorities of
+its own. `governance.requireSigner(book)` sets both. An older saved state still loads; `refresh()` finds a kernel account that was made elsewhere.
 
 ## A principal's interventions, and the seat's record
 
@@ -345,7 +372,8 @@ each endpoint's verification as `verified_at`, not `verified` (only `register` a
 per leg, memo `CERTEN_KERNEL_V1`), reading each kernel's `epoch()` through an EVM reader you supply and refusing an undeployed kernel,
 a forbidden header field or a window that is over. `reviewKernelIntent` applies the signing-tool rules (refuse or warn) and
 `writeKernelIntent` signs through the governance write_data route after the review. No release list is published yet: the SDK ships
-no verifier addresses and takes the list as an argument.
+no verifier addresses and takes the list as an argument. A change of control voids the payments that have not run: `beforeVoids` is asked with them, and with `payments: null` when the gateway does not say
+which there are (in the CLI that is `--accept-unlisted-voids`). Where CERTEN keeps the key nothing is signed without that answer (`CONTROL_VOIDS_UNSEEN`).
 
 `openKernelAccounts` sets a kernel account up. It needs `controlKeys`, public keys that you name for a second key book: whoever can pay must not be
 able to take the account. `separateKernelControl` gives an account set up earlier such a book. See [Kernel intents](https://github.com/certenIO/certen-sdk/blob/main/docs/guides/kernel-intents.md).

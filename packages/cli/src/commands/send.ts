@@ -13,11 +13,11 @@ import { parseExpiresIn, EXPIRES_IN_HELP } from '../header-flags.js';
 import { resolveContext, requireIdentity, requireChain, echoFromContext, sourceLabel } from '../context.js';
 import { resolveCommandIdentity, assertContextKeyExists } from '../command-context.js';
 import { parseGasReserve, parseRpc, parseNodeRpc } from '../flag-parsers.js';
-import { finishReadiness, renderReadiness, signingKeyCheck } from '../readiness-render.js';
+import { finishReadiness, refuseUnlessReady, signingKeyCheck } from '../readiness-render.js';
 import { commandPrompter } from '../prompt.js';
 import { assertCanConfirm, confirmSigning, contextValues, feeLine, signingDeclined } from '../card.js';
 import { renderReceipt } from '../receipt-render.js';
-import { followIntent } from '../receipt-flow.js';
+import { followIntent, keepSigned } from '../receipt-flow.js';
 import {
   assertTransferInputs, estimateClient, estimateJson, estimateLines, fetchEstimate, nativeAssetFor, transferIntent,
 } from '../estimate.js';
@@ -43,8 +43,6 @@ import {
  * cannot be had (no route on an older gateway, a timeout, a refusal) prints "unavailable" and the send goes on exactly as it would have.
  */
 
-const GAS_CODES = new Set(['ABSTRACT_ACCOUNT_UNFUNDED', 'ABSTRACT_ACCOUNT_UNDERFUNDED', 'KERNEL_ACCOUNT_UNDERFUNDED']);
-
 export function registerSendCommands(program: Command): void {
   program
     .command('send <amount> <asset>')
@@ -62,7 +60,7 @@ export function registerSendCommands(program: Command): void {
     .option('--rpc <url>', 'A node you trust on the chain (or CERTEN_RPC_URL): the proof is compared with its block header and the recipient\'s balance is read from it')
     .option('--force', 'Send even if the abstract account is short of gas (the gas checks only)')
     .option('--gas-reserve <amount>', 'Gas to hold back, in whole native units, or "none". The default is an estimate, not a quote')
-    .option('--accumulate-rpc <url>', 'Accumulate API to read the key page from (default: the one the gateway advertises)')
+    .option('--accumulate-rpc <url>', 'Accumulate API to read the key page from (default: the public Kermit node, never the one the gateway names)')
     .addOption(new Option('--proof-class <class>', 'When the proof runs: on_demand starts now (the cycle takes minutes); on_cadence batches it (cheaper)').choices(['on_demand', 'on_cadence']))
     .addOption(new Option('--execution <how>', 'kernel: pay from the identity\'s kernel account (default: where it is the only one that can pay)').choices(['kernel']))
     .option('--idempotency-key <key>', 'Idempotency key (one is generated if omitted)')
@@ -130,24 +128,7 @@ export function registerSendCommands(program: Command): void {
       // A failing check refuses. An unknown one is SHOWN and does not: a balance the gateway has not reported yet is not evidence of
       // zero, and a guard that blocked on a lagging view would refuse legitimate work (the funding guard has always worked this way).
       // --force has only ever meant "send although the account is short of gas", so it excuses the gas checks and nothing else.
-      const failing = readiness.checks.filter((c) => c.status === 'fail');
-      const blockers = failing.filter((c) => !(opts.force && GAS_CODES.has(c.code ?? '')));
-      if (blockers.length > 0) {
-        renderReadiness(readiness, chain);
-        const first = blockers[0]!;
-        const down = first.code === 'GATEWAY_UNREACHABLE';
-        throw new CliError(
-          `Not sending: ${first.name} is failing on ${chain}. ${first.detail} Nothing was signed or charged.`,
-          down ? 'NETWORK_ERROR' : 'NOT_READY',
-          down ? EXIT.UNREACHABLE : EXIT.FAILED,
-          down,
-          { readiness: { ...readiness, first_blocker: first } },
-          // The failing check's own fix, so the line a person is told to run is the line `status` would have shown beside it.
-          down ? undefined : first.fix?.command,
-        );
-      }
-      for (const c of failing) hint(`  --force: sending although ${c.name} is failing. ${c.detail}`);
-      for (const c of readiness.checks.filter((x) => x.status === 'unknown')) hint(`  not confirmed: ${c.name}: ${c.detail}`);
+      refuseUnlessReady(readiness, chain, { force: opts.force, doing: 'sending' });
 
       const adiUrl = readiness.context.adi_url;
       const execution = readiness.context.kernel_account !== undefined ? 'kernel' as const : undefined;
@@ -213,6 +194,11 @@ export function registerSendCommands(program: Command): void {
       ]);
 
       let intentSeen: string | undefined;
+      let signedHash: string | undefined;
+      const signedWith = { key: keyFrom!.value, public_key_hash: signer.publicKeyHash };
+      const keep = (status: 'signing_required' | 'submitted'): void => {
+        if (execution && intentSeen && signedHash) keepSigned({ intentId: intentSeen, gateway: getApiUrl(), request, signedWith, signedTransaction: signedHash, snapshot: snapshot ?? null }, status);
+      };
       let sent;
       try {
         sent = await client.execute.send({
@@ -225,7 +211,7 @@ export function registerSendCommands(program: Command): void {
           adiUrl,
           fromAddress,
           publicKey: signer.publicKey,
-          sign: (hashHex) => signer.sign(hashHex),
+          sign: (hashHex) => { const signature = signer.sign(hashHex); keep('signing_required'); return signature; },
           proofClass: opts.proofClass,
           idempotencyKey: opts.idempotencyKey,
           // After the passphrase and the checks, so none of that time comes out of the deadline.
@@ -234,6 +220,7 @@ export function registerSendCommands(program: Command): void {
           skipFundingCheck: true,
           beforeSign: (summary) => {
             intentSeen = summary.intentId;
+            signedHash = summary.hashes.transaction;
             return confirmSigning({
               headline: `Send ${amount} ${symbol} on ${chain}`,
               rows: [
@@ -249,6 +236,7 @@ export function registerSendCommands(program: Command): void {
         if (err instanceof CertenError && err.code === 'SIGNING_DECLINED') throw signingDeclined(intentSeen);
         throw err;
       }
+      keep('submitted');
 
       hint('');
       hint(`  Signed. Intent ${sent.intentId}.${wait ? '' : ' The proof cycle runs now (it takes minutes, not seconds).'}`);
@@ -256,7 +244,7 @@ export function registerSendCommands(program: Command): void {
       // ── the outcome ────────────────────────────────────────────────────────────────────────────────────
       const followed = await followIntent({
         client, intentId: sent.intentId, gateway: getApiUrl(), wait, budget, request,
-        signedWith: { key: keyFrom!.value, public_key_hash: signer.publicKeyHash },
+        signedWith, signedTransaction: sent.accumTxHash,
         snapshot: snapshot ?? null, rpc, sender: { address: fromAddress, before: senderBefore },
         resumeCommand: `certen watch ${sent.intentId}`,
       });

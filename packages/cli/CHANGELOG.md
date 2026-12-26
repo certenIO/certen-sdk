@@ -1,12 +1,57 @@
 # Changelog — @certen.io/cli
 
-## Unreleased: `kernel create` and `setup` make a second key book; `kernel separate-control`
+## 0.20.0 — `kernel create` and `setup` make a second key book; `kernel separate-control` (unreleased; tag cli-v0.20.0 publishes it)
+
+Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
+
+### Security
+- `certen pending sign --sign-with` signed the field `data_for_signature` of the gateway's answer, while the check read `hash_to_sign` when both were there. It now signs only the hash that was
+  recomputed here. Every earlier version is affected.
+- `certen tx create --sign-with` took the hash to sign from `signingData.hashToSign` when `signing_data.hash_to_sign` was missing, unchecked. It now signs only the recomputed hash.
+- `certen signup --with-key` and `certen setup` sign a text that says it opens an account, no longer the bare number the gateway chose, which could have been the hash of a transaction.
+  They need a gateway that sends `message` with the challenge (`SIGNUP_GATEWAY_TOO_OLD` otherwise).
+
+- The receipt of a payment from a kernel account is `verified` only when it is tied to your order: by the hash that `send` or `call` signed on this machine, by `--transaction <hash>` (`receipt` and
+  `watch`), or by the saved order. Otherwise it names the gap `PAYMENT_NOT_TIED` and exits `4`; a payment that differs is `failed`, exit `1`. Before, it showed `VERIFIED` for whichever transaction the gateway named.
+  `send`, `call` and `tx create --sign-with` save the hash as the key signs, however the command ends. `call` and `tx create` with `--wait` exit `1` when the gateway tells of another transaction than the one that was signed here.
 
 ### Changed
+- `certen kernel send` shows what a change of control voids before it signs, and asks again when CERTEN lists payments that have not run, or does not say which there are. With `--yes` the second case
+  needs `--accept-unlisted-voids` (`KERNEL_VOIDS_UNKNOWN`, exit 2). `certen pending sign` does the same where CERTEN keeps the key, and both send exactly the list that was shown.
+- `--wait` exits `4` when a payment ran and an effect that it had to have was not met or cannot be shown, and names it: also a storage slot that will never be read.
+- `--wait` and `certen watch` end when the gateway has closed a payment from a kernel account at `executed`, and say whether its evidence is there yet (`evidence_note`); before, they ran to their
+  limit. `tx create`, `tx status` and `call` with `--wait` exit `4` when only a part of such a payment ran.
+- The receipt of a payment from a kernel account is built from its evidence, checked here leg by leg: `receipt.proof.legs` has the verdict, the outcome, the target transaction and the
+  finality level of each. Evidence that is not there yet is `pending`; before, every such receipt said that there was no evidence. `certen receipt --share` makes a link to it.
+- `certen pending sign` and `certen keys sign` need `--release <file>` or `--accept-unlisted-verifiers` for a yes to a change of who controls a kernel account.
+- From the moment a signature or a write may have left, every failure of the run (a 5xx, a lost answer, a later read: `send --no-wait` whose next read fails) exits `1` with `retryable: false`,
+  `error.guidance`, `error.sent` (the ids) and a `next` that asks for the status; before, it could exit `3`, which promises that nothing was submitted. `credits topup` and `gas --drip` too.
+- `certen kernel create`, `separate-control`, `own-authority` and `register`, and `certen setup` where it opens a kernel account, show what they will sign and who holds the accounts
+  afterwards, and ask. Without a terminal, and with `--json`, they need `--yes`; before, `create` and `register` signed at once (`CONFIRMATION_REQUIRED`, exit 2). What is shown is read
+  from `--accumulate-rpc <url>`, by default the public Kermit node, never from the node that the gateway names. `certen doctor` takes that flag too.
+- `certen pending sign` reads payments and control changes of kernel accounts that wait for a further signature, shows them in words, and signs a yes, a no or an abstention; before,
+  every such vote ended in `SIGNING_DATA_MISMATCH`. A yes is refused when the entry cannot be read whole, can never be proven, or is past its window.
+- `certen proof verify` of a payment is `verified` (exit 0) only with evidence for every leg of its transaction; otherwise `partial` (exit 4), naming the legs that are missing.
 - `certen kernel create` and, where it opens a kernel account, `certen setup` need keys for the control account's own key book: `--control-sign-with <key>`
   (signs now) and `--control-key <key>` (a further one), with `--control-threshold` and `--control-book`. Without them they stop with
   `KERNEL_CONTROL_KEYS_MISSING` before anything is signed. `certen setup` does not take a key named there for the one that pays.
 ### Added
+- `certen kernel send <control.json> --release <file> --key-page <url> --sign-with <key>` signs and sends a change of who controls a kernel account: reviewed against the
+  release list, shown in plain words, signed after a yes (`--yes` in a script and with `--json`).
+- `certen call` takes a kernel account: with `--execution kernel`, and by itself where that is the only account that can call. It makes the checks of `certen send` first
+  (`NOT_READY`). A call from an abstract account is what it was.
+- `certen proof verify`, `share` and `open` take a payment from a kernel account: by intent id, transaction hash or share link. `--rpc` may be repeated, one for
+  each chain; `--trusted-block` and `--midnight-release` name what you trust. `verify` shows the finality level that it proved itself for each EVM leg. `open --out` writes its files into a new folder.
+- `certen proof verify <file> --expect-slot <account:slot:value>` checks a storage slot after the block in which the payment ran, from the file alone; exit 5 when it holds another value or the file does not show it.
+- `certen proof verify <file>` and `@<file>` take the evidence file of a payment from a kernel account, as the web app, a share link or the gateway gives it: offline, without
+  a key, with the verdict, the words and the exit codes of `certen-verify`. `--payment` refuses a file about another transaction; `--require`, `--segment` and `--release-list` are
+  those of `certen-verify`. A bundle file can be named without `@` too, and is judged as before. A file that is neither is now refused (`EVIDENCE_FILE_UNKNOWN`, exit 1);
+  before, it came back as `no_evidence` (exit 5).
+- `certen proof verify --results-account <url>` (with `--accumulate-rpc`) says whether the outcome of a payment from a kernel account was corrected later, which outcome holds and what was
+  written first. Evidence of a corrected outcome is refused as `outcome_corrected` (exit 1). Without the flag the answer says that it is not known;
+  with it, an account that does not answer leaves the outcome not established (exit 4, or 2 for a file). `tx status` and `proof verify` also say when the gateway names a correction.
+- `certen proof verify` names who approved a payment from a kernel account, when its evidence shows it: each authority with its page and keys. `--require authority` asks for it (evidence file).
+- `certen kernel own-authority <identity> --account <name>` gives a data account that inherits its authority a list of its own, held by the same key books.
 - `certen kernel separate-control <identity>` gives the control account of an account set up earlier a key book of its own.
 - `--also-sign-with <key>` for a key page that needs several signatures.
 

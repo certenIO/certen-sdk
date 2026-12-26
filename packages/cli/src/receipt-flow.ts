@@ -7,7 +7,7 @@ import { CliError, type ExitCode } from './errors.js';
 import { human, hint, isJsonMode } from './output.js';
 import { trapSigint, type Interrupt } from './interrupt.js';
 import { sleepUnlessAborted, waitForTransaction, type WaitBudget } from './wait.js';
-import { saveReceipt } from './receipt-store.js';
+import { loadReceipt, saveReceipt } from './receipt-store.js';
 import { exitCodeFor, renderReceipt } from './receipt-render.js';
 import { destinationOf } from './destination.js';
 
@@ -42,6 +42,8 @@ export interface FollowArgs {
   previous?: Receipt | null;
   request?: ReceiptRequest | null;
   signedWith?: ReceiptSigner | null;
+  /** The Accumulate transaction that was signed for it: a kernel payment that the gateway names in its place is not taken for it. */
+  signedTransaction?: string;
   snapshot?: RecipientSnapshot | null;
   /** A node of the caller's, for the proof's execution layer and the recipient's balance. */
   rpc?: string;
@@ -118,7 +120,7 @@ async function buildAndSave(a: FollowArgs, transaction: TransactionResponse, aft
   const nap = a.sleep ?? sleepUnlessAborted;
   const sender = a.sender && a.request?.kind === 'transfer' ? { address: a.sender.address, before: a.sender.before, after: a.sender.after ?? after } : undefined;
   const build = (previous: Receipt | null | undefined): Promise<Receipt> => buildReceipt(a.client, a.intentId, {
-    gateway: a.gateway, request: a.request, signedWith: a.signedWith, previous, transaction, rpc: a.rpc, expect: a.expect, snapshot: a.snapshot, sender,
+    gateway: a.gateway, request: a.request, signedWith: a.signedWith, signedTransaction: a.signedTransaction, previous, transaction, rpc: a.rpc, expect: a.expect, snapshot: a.snapshot, sender,
   });
   let receipt = await build(a.previous);
   for (let attempt = 1; attempt <= PROOF_GRACE.attempts && receipt.proof.verdict === 'unavailable' && a.wait; attempt += 1) {
@@ -132,9 +134,32 @@ async function buildAndSave(a: FollowArgs, transaction: TransactionResponse, aft
 /** What the gateway last said, as a receipt, with no request. Used when the wait ended before the intent did. */
 function interim(a: FollowArgs, last: TransactionResponse): { receipt: Receipt; path: string | null; kept?: string } {
   const receipt = assembleReceipt({
-    intentId: a.intentId, transaction: last, request: a.request, signedWith: a.signedWith, gateway: a.gateway, registry: null, previous: a.previous, snapshot: a.snapshot,
+    intentId: a.intentId, transaction: last, request: a.request, signedWith: a.signedWith, signedTransaction: a.signedTransaction, gateway: a.gateway, registry: null, previous: a.previous, snapshot: a.snapshot,
   });
   return { receipt, ...keep(a, receipt) };
+}
+
+/**
+ * Save what was signed for a payment from a kernel account, at the moment of the signature: the evidence of a call can be tied to it by nothing else, and the command may end in many ways
+ * before it builds a receipt (`--no-wait`, a wait that ran out, `--json`, a lost answer, a closed terminal). Called once as the key signs and once when the gateway has the signature.
+ * A file that cannot be written does not stop the payment: the hash is then told instead.
+ */
+export function keepSigned(a: Pick<FollowArgs, 'intentId' | 'gateway' | 'request' | 'signedWith' | 'snapshot'> & { signedTransaction: string }, status: 'signing_required' | 'submitted'): void {
+  try {
+    const loaded = loadReceipt(a.intentId);
+    if (loaded.state === 'unusable') throw new Error(loaded.reason);
+    const transaction = { intent_id: a.intentId, execution_mode: 'kernel', status, proof_id: null, accum_tx_hash: a.signedTransaction, legs: [] } as unknown as TransactionResponse;
+    saveReceipt(assembleReceipt({ ...a, transaction, registry: null, previous: loaded.state === 'ok' ? loaded.receipt : null }));
+  } catch (err) {
+    if (status === 'submitted') return;
+    hint(`WARNING: the receipt could not be saved (${err instanceof Error ? err.message : String(err)}). Note the transaction that was signed for intent ${a.intentId}: ${a.signedTransaction}. Later: certen receipt ${a.intentId} --transaction ${a.signedTransaction}`);
+  }
+}
+
+/** A receipt that an older certen saved has no word on what was signed. Said once, beside the gap that follows from it. */
+export function sayIfOlder(previous: Receipt | null, receipt: Receipt): void {
+  if (!previous || previous.ids.accumulate_tx_source !== undefined || !receipt.gaps.some((g) => g.code === 'PAYMENT_NOT_TIED')) return;
+  hint('  The saved receipt is from an older certen, which did not record the transaction that was signed. That says nothing against the payment. Give the hash once, with --transaction <hash>.');
 }
 
 export async function followIntent(a: FollowArgs): Promise<Followed> {

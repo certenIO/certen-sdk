@@ -246,13 +246,20 @@ function mustEqual(field: string, expected: unknown, actual: unknown): void {
 /**
  * Rebuild, recompute, compare, decode, and match against what was asked for. Returns the summary of what the signature will
  * authorise; throws SigningDataAbsent or SigningDataMismatch (nothing may be signed) otherwise.
+ *
+ * `dataEntry`: a writeData is no CERTEN intent, and the caller reads the entry itself. The hashes, the vote, the signer and the header are checked as
+ * always; of the entry the summary says only how many elements and bytes it has.
  */
-export function verifySigningData(signingData: unknown, expect: Expectation = {}, opts: { existing?: boolean } = {}): SigningSummary {
+export function verifySigningData(signingData: unknown, expect: Expectation = {}, opts: { existing?: boolean; dataEntry?: boolean } = {}): SigningSummary {
   const sd = rec(signingData, 'signing_data') as SigningData & Rec;
   if (sd.transaction === undefined || sd.transaction === null) throw new SigningDataAbsent('signing_data.transaction');
   if (sd.signature_metadata === undefined || sd.signature_metadata === null) throw new SigningDataAbsent('signing_data.signature_metadata');
   const claimed = sd.hash_to_sign ?? sd.data_for_signature;
   if (!claimed) throw new SigningDataAbsent('signing_data.hash_to_sign');
+  // The two names of one value. A caller may sign either, so a second value under the other name would be signed unchecked.
+  if (sd.hash_to_sign && sd.data_for_signature && norm(sd.hash_to_sign) !== norm(sd.data_for_signature)) {
+    throw new SigningDataMismatch('data_for_signature', norm(sd.hash_to_sign), norm(sd.data_for_signature), 'the answer names two different hashes to sign');
+  }
 
   const md = signatureMetadata(sd.signature_metadata);
   let rebuilt: ReturnType<typeof reconstructSigning>;
@@ -314,6 +321,9 @@ export function verifySigningData(signingData: unknown, expect: Expectation = {}
   } else if (dataOp !== undefined) {
     if (expect.governance!.length !== 1) throw new SigningDataMismatch('governance', 'one data operation', `${expect.governance!.length} operations`);
     summary = { kind: dataOp.type === 'create_data_account' ? 'data account creation' : 'data entry', ...base, intentId: undefined, legs: [], ...checkDataOperation(principal, header, body, dataOp as DataOperation), pinnedAuthorities: [] };
+  } else if (opts.dataEntry === true && body.type === 'writeData') {
+    const data = optList(rec(body.entry, 'transaction.body.entry').data, 'transaction.body.entry.data').map((h) => norm(h).length / 2);
+    summary = { kind: 'data entry', ...base, intentId: undefined, legs: [], operations: [{ type: 'writeData', account: lc(principal), elements: data.length, bytes: data.reduce((a, b) => a + b, 0) }], pinnedAuthorities: [] };
   } else if (body.type === 'writeData') {
     summary = { kind: 'cross-chain intent', ...base, ...checkIntent(base.principal, base.memo, body, expect), operations: [], pinnedAuthorities: [] };
   } else {

@@ -143,7 +143,8 @@ const f = (number: number, name: string, kind: Kind, extra: Partial<FieldDesc> =
  * Classes Accumulate has and accumulate-sdk-opendlt 2.5.2 does not (the SDK predates them, or they live in Accumulate's merkle
  * package). Their layout is Accumulate's: protocol/types_gen.go for SetLiteAccountDelegate (type 1, delegate URL 2, KeyBookProof
  * 3) and KeyBookProof (key book 1, receipt 2), pkg/database/merkle/types_gen.go for Receipt (start 1, startIndex 2, end 3, endIndex
- * 4, anchor 5, entries 6) and ReceiptEntry (right 1, hash 2).
+ * 4, anchor 5, entries 6) and ReceiptEntry (right 1, hash 2). SignatureRequest and CreditPayment are messages, not signatures
+ * (pkg/types/messaging/types_gen.go): the authority check of src/zk reads them from signature chains.
  */
 const EXTRA_CLASSES: Readonly<Record<string, ExtraClass>> = {
   SetLiteAccountDelegate: {
@@ -156,6 +157,10 @@ const EXTRA_CLASSES: Readonly<Record<string, ExtraClass>> = {
     refs: { entries: 'merkle.ReceiptEntry' },
   },
   'merkle.ReceiptEntry': { fields: [f(1, 'right', 'bool'), f(2, 'hash', 'bytes')] },
+  SignatureRequest: { fields: [f(1, 'type', 'uint', { keepEmpty: true }), f(2, 'authority', 'url'), f(3, 'txID', 'txid'), f(4, 'cause', 'txid')] },
+  CreditPayment: {
+    fields: [f(1, 'type', 'uint', { keepEmpty: true }), f(2, 'paid', 'uint'), f(3, 'payer', 'url'), f(4, 'initiator', 'bool'), f(5, 'txID', 'txid'), f(6, 'cause', 'txid')],
+  },
 };
 
 /**

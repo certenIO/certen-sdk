@@ -1,7 +1,7 @@
 import type { CertenClient } from './client.js';
 import { chainInfo, chainSlug, gasReserveFor, nativeSymbolFor } from './chains.js';
 import { describeReasonCode } from './reason-codes.js';
-import { intentOutcome, type IntentOutcomeName, type IntentStatusClass } from './intent-states.js';
+import { kernelClosed, intentOutcome, type IntentOutcomeName, type IntentStatusClass } from './intent-states.js';
 import { noEffectToCheck, type ReceiptEffect, type RecipientSnapshot } from './effect.js';
 import type { ChainsListResponse, TransactionResponse } from './types.js';
 
@@ -71,6 +71,26 @@ export interface ReceiptProofLayer {
   evidence?: Record<string, unknown>;
 }
 
+/** One leg of a payment from a kernel account, by the evidence checked here. */
+export interface ReceiptKernelLeg {
+  leg_index: number;
+  chain_id: number;
+  chain: string;
+  /** `pending`: its evidence is not there yet. `not_established`: there is some, and it does not settle the leg (`reason`). */
+  verdict: 'verified' | 'failed' | 'not_established' | 'pending';
+  /** What the evidence proves. `verified` with `not_executed`: the leg did NOT run. */
+  outcome: 'executed' | 'not_executed' | null;
+  /** The transaction on the target chain, from the evidence. */
+  target_tx: string | null;
+  /** How final the evidence proves its blocks: 1 on your word or your node's, 2 in finalized Ethereum state, 3 by the chain's own rules. */
+  finality_level: 1 | 2 | 3 | null;
+  /** On Midnight the outcome is the signed word of CERTEN's attestors, not a proof. */
+  basis: 'proof' | 'attestors' | null;
+  reason: string | null;
+  /** The transaction that the gateway names, which nothing here checked. */
+  stated_tx: string | null;
+}
+
 export interface ReceiptProof {
   verdict: ProofVerdict;
   detail: string;
@@ -87,12 +107,24 @@ export interface ReceiptProof {
   not_established: Array<{ id: string; title: string; reason: string }>;
   proof_id: string | null;
   evidence: { found: boolean; code?: string; reason?: string; bundle_error?: string };
+  /** Only for a payment from a kernel account, which has evidence for each leg and no proof id. `layers` has the same legs. */
+  legs?: ReceiptKernelLeg[];
+  /**
+   * Only for a payment from a kernel account: what ties the evidence to YOUR order. The gateway names the transaction, so evidence that holds may be of somebody else's payment.
+   * `signed`: it is about the transaction that was signed here, or whose hash you gave. `request`: by what was asked for: the paying account, chain, recipient, asset and amount are
+   * the same, which an earlier payment like it would be too. null: nothing does, or no evidence is verified yet; the verdict is then never `verified`.
+   */
+  tied_by?: 'signed' | 'request' | null;
 }
 
 export interface ReceiptGap {
   code:
     | 'INTENT_NOT_TERMINAL' | 'PROOF_PENDING' | 'PROOF_NOT_FETCHED' | 'PROOF_NO_EVIDENCE' | 'PROOF_LAYER_NOT_ESTABLISHED' | 'PROOF_LAYER_FAILED'
-    | 'NODE_NOT_CONSULTED' | 'EFFECT_UNCHECKED' | 'EFFECT_UNREADABLE' | 'EFFECT_NOT_OBSERVED';
+    | 'NODE_NOT_CONSULTED' | 'EFFECT_UNCHECKED' | 'EFFECT_UNREADABLE' | 'EFFECT_NOT_OBSERVED'
+    /** Kernel payment: a leg is proven not to have run. */
+    | 'LEG_NOT_EXECUTED'
+    /** Kernel payment: the gateway named the transaction, and nothing ties it to your order. */
+    | 'PAYMENT_NOT_TIED';
   text: string;
 }
 
@@ -119,6 +151,8 @@ export interface Receipt {
     intent_id: string;
     accumulate_tx: string | null;
     accumulate_tx_hash: string | null;
+    /** Only for a payment from a kernel account: `signed`, the hash that was signed here or that you gave; `gateway`, only the gateway's word. */
+    accumulate_tx_source?: 'signed' | 'gateway' | null;
     destination_tx: string | null;
     /** Where the destination hash came from: the verified execution proof, or the validators' own record. Never a guess. */
     destination_tx_source: 'proof' | 'validators' | null;
@@ -153,7 +187,19 @@ export interface VerificationLike {
   headerCheck?: { ok: boolean } | null;
 }
 
+/** What `verifyPaymentEvidence` returns, in the part this module reads. */
+export interface KernelEvidenceLike {
+  overall: 'verified' | 'partial' | 'failed' | 'no_evidence';
+  legs: Array<Pick<ReceiptKernelLeg, 'leg_index' | 'chain_id' | 'outcome' | 'target_tx' | 'finality_level' | 'basis' | 'reason'> & { state: 'verified' | 'failed' | 'not_established' }>;
+  notes: string[];
+}
+
+/** A verified entry against what was asked for. `differs`: it is another payment, and how. `missing`: what is not known here, so that it cannot be told. Neither: it is the same. */
+export interface OrderMatch { differs?: string; missing?: string }
+
 export interface ReceiptProofInput {
+  /** A payment from a kernel account: its evidence as checked, and the legs whose file the gateway cannot give now. `verification` is null then. */
+  kernel?: { evidence: KernelEvidenceLike; waiting: number[]; order?: OrderMatch | null } | null;
   /** The verdict, or null when no verification was attempted or it could not be. */
   verification: VerificationLike | null;
   /** The gateway served no portable document: why. */
@@ -177,6 +223,8 @@ export interface AssembleReceiptInput {
   proof?: ReceiptProofInput | null;
   effect?: ReceiptEffect | null;
   snapshot?: RecipientSnapshot | null;
+  /** For a payment from a kernel account: the hash of the Accumulate transaction that was signed. What the gateway names is held to it. */
+  signedTransaction?: string | null;
   /** An earlier receipt for the same intent: its creation time and request are kept, so a refresh never forgets what was asked. */
   previous?: Receipt | null;
   now?: () => Date;
@@ -257,6 +305,126 @@ function proofOf(
   };
 }
 
+const isKernel = (tx: TransactionResponse): boolean => tx.execution_mode === 'kernel';
+const hashIn = (text: unknown): string | null => HEX64.exec(String(text ?? ''))?.[1]?.toLowerCase() ?? null;
+
+/** The transaction that a receipt of a kernel payment is about, by the best word for it. */
+export interface BoundTransaction {
+  hash: string | null;
+  source: 'signed' | 'gateway' | null;
+  /** The gateway names another one now: which. */
+  other: string | null;
+}
+/**
+ * The hash that was signed here, else the one in the receipt that was saved, else the one that the gateway names. One that was saved before anything was signed was only prepared, and
+ * the gateway may prepare it again.
+ */
+export function boundTransaction(tx: TransactionResponse, previous: Receipt | null | undefined, signedTransaction?: string | null): BoundTransaction {
+  const named = hashIn(tx.accum_tx_hash);
+  const signed = hashIn(signedTransaction) ?? (previous?.ids.accumulate_tx_source === 'signed' ? previous.ids.accumulate_tx_hash : null);
+  const saved = previous && !['created', 'signing_required'].includes(previous.status.gateway_status) ? previous.ids.accumulate_tx_hash : null;
+  const hash = signed ?? saved ?? named;
+  return { hash, source: signed ? 'signed' : hash ? 'gateway' : null, other: named !== null && named !== hash ? named : null };
+}
+const otherNamed = (b: BoundTransaction): string => `The gateway names transaction ${b.other} for this intent, and the one ${b.source === 'signed' ? 'that was signed' : 'in the saved receipt'} is ${b.hash}. What became of yours is not shown`;
+const UNTIED = 'The evidence holds, and nothing here ties it to your order.';
+
+/** The proof of a payment from a kernel account that ran: its evidence, leg by leg. A leg without evidence is pending until the gateway has closed the payment. */
+function kernelProofOf(tx: TransactionResponse, input: ReceiptProofInput | null | undefined, bound: BoundTransaction): ReceiptProof {
+  const none = { tied_by: null, layers: [], layers_total: 0, layers_verified: 0, layers_not_carried: 0, not_established: [], proof_id: null, node_checked: false };
+  const k = input?.kernel;
+  if (!k && bound.other) return { ...none, verdict: 'failed', detail: `${otherNamed(bound)}.`, checked_here: false, evidence: { found: false }, legs: [] };
+  if (!k && input?.unavailable) {
+    return { ...none, verdict: 'unavailable', detail: `The evidence could not be checked: ${input.unavailable}.`, checked_here: false, evidence: { found: false, reason: input.unavailable }, legs: [] };
+  }
+  const found = k?.evidence.legs ?? [];
+  const over = kernelClosed(tx);
+  const stated = (tx.legs ?? []).map((l) => ({ leg_index: Number(l.leg_index), chain_id: Number(l.chain_id), tx: typeof l.execute_tx === 'string' && l.execute_tx ? l.execute_tx : null }));
+  const says = (i: number, chain: number) => stated.find((s) => s.leg_index === i && s.chain_id === chain)?.tx ?? null;
+  const NOT_YET = 'its evidence is not there yet';
+  const order = k?.order;
+  const legs: ReceiptKernelLeg[] = [
+    ...found.map((l): ReceiptKernelLeg => {
+      const waits = l.state === 'not_established' && k!.waiting.includes(l.leg_index);
+      return {
+        leg_index: l.leg_index, chain_id: l.chain_id, chain: chainSlug(l.chain_id), verdict: waits ? 'pending' : l.state, outcome: l.outcome, target_tx: l.target_tx,
+        finality_level: l.finality_level, basis: l.basis, reason: waits ? NOT_YET : l.reason, stated_tx: says(l.leg_index, l.chain_id),
+        ...(order?.differs && l.state === 'verified' ? { verdict: 'failed' as const, outcome: null, target_tx: null, finality_level: null, reason: `it is another payment than the one you asked for: ${order.differs}` } : {}),
+      };
+    }),
+    ...stated.filter((s) => !found.some((l) => l.leg_index === s.leg_index)).map((s): ReceiptKernelLeg => ({
+      leg_index: s.leg_index, chain_id: s.chain_id, chain: chainSlug(s.chain_id), verdict: over ? 'not_established' : 'pending', outcome: null, target_tx: null, finality_level: null, basis: null,
+      reason: over ? 'the gateway has closed the payment, and no evidence of this leg will come' : NOT_YET, stated_tx: s.tx,
+    })),
+  ].sort((a, b) => a.leg_index - b.leg_index);
+
+  const layers = legs.map((l): ReceiptProofLayer => ({
+    id: `leg-${l.leg_index}`, title: `Payment leg ${l.leg_index} on ${l.chain}`, verdict: l.verdict === 'verified' || l.verdict === 'failed' ? l.verdict : 'not_checked', ...(l.reason ? { reason: l.reason } : {}),
+    ...(l.verdict === 'verified' ? { evidence: { outcome: l.outcome, transaction: l.target_tx, finality_level: l.finality_level, basis: l.basis } } : {}),
+  }));
+  const of = (v: ReceiptKernelLeg['verdict']) => legs.filter((l) => l.verdict === v);
+  const verified = of('verified').length;
+  const tied = verified === 0 ? null : bound.source === 'signed' ? 'signed' as const : order && !order.missing ? 'request' as const : null;
+  const common = {
+    ...none, tied_by: tied, layers, layers_total: legs.length, layers_verified: verified, checked_here: found.length > (k?.waiting.length ?? 0), node_checked: Boolean(input?.nodeConsulted),
+    not_established: layers.filter((l) => l.verdict === 'not_checked').map((l) => ({ id: l.id, title: l.title, reason: l.reason ?? 'not established' })), evidence: { found: found.length > 0 }, legs,
+  };
+  if (bound.other && verified === 0) return { ...common, verdict: 'failed', detail: `${otherNamed(bound)}.` };
+  const failed = of('failed')[0];
+  if (failed) return { ...common, verdict: 'failed', detail: `The evidence of leg ${failed.leg_index} on ${failed.chain} was checked and does not hold: ${failed.reason ?? 'failed'}.` };
+  if (of('pending').length > 0 || (legs.length === 0 && !over)) {
+    return { ...common, verdict: 'pending', detail: legs.length === 0 ? 'The payment ran; its evidence is not there yet.' : `${verified} of ${legs.length} legs verified here; the evidence of ${of('pending').length === 1 ? 'one' : of('pending').length} is not there yet.` };
+  }
+  if (found.length === 0) return { ...common, verdict: 'no_evidence', detail: 'The payment ran, and the gateway has closed it without evidence.' };
+  if (k!.evidence.overall === 'verified' && !tied) return { ...common, verdict: 'partial', detail: UNTIED };
+  if (k!.evidence.overall === 'verified') return { ...common, verdict: 'verified', detail: `${verified} of ${legs.length} legs verified here from the evidence itself.` };
+  return { ...common, verdict: 'partial', detail: verified < legs.length ? `${verified} of ${legs.length} legs verified here.` : k!.evidence.notes.find((n) => /no evidence here|further legs|has \d+ leg/.test(n)) ?? 'The evidence does not show every leg.' };
+}
+
+/** What the evidence of a kernel payment that ran amounts to: the gaps, the verdict and the headline, by the same rule of the weakest honest reading. */
+function readKernel(tx: TransactionResponse, proof: ReceiptProof, effect: ReceiptEffect, input: ReceiptProofInput | null | undefined, bound: BoundTransaction): Pick<Receipt, 'gaps' | 'verdict' | 'headline'> {
+  const legs = proof.legs ?? [];
+  const gaps: ReceiptGap[] = [];
+  const open = tx.status === 'executed' && !kernelClosed(tx);
+  if (open) gaps.push({ code: 'INTENT_NOT_TERMINAL', text: 'The payment ran; its record on Accumulate is still being written.' });
+  if (proof.verdict === 'unavailable') gaps.push({ code: 'PROOF_NOT_FETCHED', text: proof.detail });
+  if (proof.verdict === 'no_evidence') gaps.push({ code: 'PROOF_NO_EVIDENCE', text: proof.detail });
+  if (proof.verdict === 'failed') gaps.push({ code: 'PROOF_LAYER_FAILED', text: proof.detail });
+  if (proof.verdict === 'pending' && legs.length === 0) gaps.push({ code: 'PROOF_PENDING', text: proof.detail });
+  const untied = !proof.tied_by && legs.some((l) => l.verdict === 'verified');
+  if (untied) {
+    gaps.push({ code: 'PAYMENT_NOT_TIED', text: `The gateway named this transaction (${bound.hash}); nothing here ties it to your order, because ${input?.kernel?.order?.missing ?? 'what you asked for is not on record here'}. The hash of the transaction that you signed settles it.` });
+  }
+  for (const l of proof.verdict === 'no_evidence' ? [] : legs) {
+    const at = `Payment leg ${l.leg_index} on ${l.chain}`;
+    if (l.verdict === 'pending') gaps.push({ code: 'PROOF_PENDING', text: `${at}: ${l.reason}.` });
+    if (l.verdict === 'not_established') {
+      const node = /^block_authentication\b/.test(l.reason ?? '');
+      gaps.push(node
+        ? { code: 'NODE_NOT_CONSULTED', text: `${at}: ${input?.nodeError ? `the node you gave could not be used (${input.nodeError})` : `${l.reason}. A node of yours on ${l.chain} settles it`}.` }
+        : { code: 'PROOF_LAYER_NOT_ESTABLISHED', text: `${at}: ${l.reason ?? 'not established'}` });
+    }
+  }
+  if (proof.verdict === 'partial' && proof.detail !== UNTIED && legs.every((l) => l.verdict === 'verified')) gaps.push({ code: 'PROOF_LAYER_NOT_ESTABLISHED', text: proof.detail });
+  const idle = legs.filter((l) => l.verdict === 'verified' && l.outcome === 'not_executed');
+  for (const l of idle) gaps.push({ code: 'LEG_NOT_EXECUTED', text: `Payment leg ${l.leg_index} on ${l.chain} is proven NOT to have run: no value moved there.` });
+  if (!open) {
+    if (effect.state === 'unchecked') gaps.push({ code: 'EFFECT_UNCHECKED', text: effect.detail });
+    if (effect.state === 'unreadable') gaps.push({ code: 'EFFECT_UNREADABLE', text: effect.detail });
+    if (effect.state === 'not_observed') gaps.push({ code: 'EFFECT_NOT_OBSERVED', text: effect.detail });
+  }
+
+  if (proof.verdict === 'failed') return { gaps, verdict: 'failed', headline: `FAILED: ${proof.detail} Do not rely on this evidence.` };
+  if (untied && idle.length === legs.length) return { gaps, verdict: 'partial', headline: 'PARTIAL: the transaction that the gateway names did NOT run, and nothing here ties it to your order.' };
+  if (legs.length > 0 && idle.length === legs.length) return { gaps, verdict: 'failed', headline: 'FAILED: the evidence proves that the payment did NOT run.' };
+  if (proof.verdict === 'pending') return { gaps, verdict: 'pending', headline: `PENDING: ${proof.detail}` };
+  if (open) return { gaps, verdict: 'pending', headline: `PENDING: executed; ${proof.verdict === 'verified' ? 'its evidence is verified here, and ' : ''}its record on Accumulate is still being written` };
+  if (proof.verdict !== 'verified') return { gaps, verdict: 'partial', headline: `${proof.verdict === 'no_evidence' ? 'NO EVIDENCE' : 'PARTIAL'}: ${proof.detail}` };
+  if (idle.length > 0) return { gaps, verdict: 'partial', headline: `PARTIAL: the evidence is verified, and ${idle.length} of ${legs.length} legs did NOT run` };
+  if (gaps.length > 0) return { gaps, verdict: 'partial', headline: `PARTIAL: the evidence is verified, but ${effect.state === 'not_observed' ? 'the recipient\'s balance did not rise as expected' : effect.state === 'unreadable' ? 'the recipient\'s balance could not be read' : 'the effect was not checked'}` };
+  return { gaps, verdict: 'verified', headline: `VERIFIED: ${proof.detail}` };
+}
+
 function stagesOf(
   outcome: ReturnType<typeof intentOutcome>, tx: TransactionResponse, proof: ReceiptProof, ids: Receipt['ids'], chain: string | null,
 ): ReceiptStage[] {
@@ -299,24 +467,33 @@ export function assembleReceipt(input: AssembleReceiptInput): Receipt {
   const previous = input.previous ?? null;
   const request = input.request ?? previous?.request ?? null;
   const proofId = proofIdOf(tx) ?? previous?.ids.proof_id ?? null;
-  const proof = proofOf(outcome, input.proof, proofId);
+  const kernel = isKernel(tx) && (outcome.outcome === 'completed' || outcome.outcome === 'executed');
+  const bound = isKernel(tx) ? boundTransaction(tx, previous, input.signedTransaction) : null;
+  const proof = kernel ? kernelProofOf(tx, input.proof, bound!) : proofOf(outcome, input.proof, proofId);
 
   const verification = input.proof?.verification ?? null;
   const execution = verification?.execution && verification.execution.ok ? verification.execution : null;
   const members = tx.validator?.members ?? [];
   const settlement = members.find((m) => typeof m.settlement_tx === 'string' && m.settlement_tx)?.settlement_tx ?? null;
-  const destinationTx = execution?.txHash ?? settlement ?? previous?.ids.destination_tx ?? null;
-  const source: Receipt['ids']['destination_tx_source'] = execution?.txHash ? 'proof' : settlement ? 'validators' : previous?.ids.destination_tx ? previous.ids.destination_tx_source : null;
+  // One transaction is named only where there is one: by the leg on the chain that was asked for, or the payment's only leg.
+  const proven = (proof.legs ?? []).length === 1 || request ? (proof.legs ?? []).filter((l) => l.verdict === 'verified' && l.target_tx && (!request || l.chain === chainSlug(request.chain))) : [];
+  const kernelLeg = proven.length === 1 ? proven[0]! : null;
+  const kernelTx = kernelLeg?.target_tx ?? null;
+  const destinationTx = kernelTx ?? execution?.txHash ?? settlement ?? previous?.ids.destination_tx ?? null;
+  const source: Receipt['ids']['destination_tx_source'] = kernelTx || execution?.txHash ? 'proof' : settlement ? 'validators' : previous?.ids.destination_tx ? previous.ids.destination_tx_source : null;
   const executionChain = execution ? chainInfo(execution.chainId)?.slug ?? null : null;
   const memberChain = members[0]?.chain_id !== undefined ? chainInfo(members[0].chain_id)?.slug ?? null : null;
-  const destinationChain = request ? chainSlug(request.chain) : executionChain ?? memberChain ?? previous?.ids.destination_chain ?? null;
-  const accumTx = typeof tx.accum_tx_hash === 'string' && tx.accum_tx_hash ? tx.accum_tx_hash : previous?.ids.accumulate_tx ?? null;
-  const writeBack = tx.proofs?.find((p) => p.write_back_tx)?.write_back_tx ?? members.find((m) => m.write_back_tx)?.write_back_tx ?? previous?.ids.write_back_tx ?? null;
+  const destinationChain = request ? chainSlug(request.chain) : kernelLeg?.chain ?? executionChain ?? memberChain ?? previous?.ids.destination_chain ?? null;
+  // The gateway's text for it, unless that names another transaction than the one this receipt is about.
+  const named = typeof tx.accum_tx_hash === 'string' && tx.accum_tx_hash ? tx.accum_tx_hash : previous?.ids.accumulate_tx ?? null;
+  const accumTx = !bound || bound.hash === null || hashIn(named) === bound.hash ? named : hashIn(previous?.ids.accumulate_tx) === bound.hash ? previous!.ids.accumulate_tx : bound.hash;
+  const writeBack = tx.proofs?.find((p) => p.write_back_tx)?.write_back_tx ?? members.find((m) => m.write_back_tx)?.write_back_tx ?? tx.legs?.map((l) => l.write_back_tx).find((t): t is string => typeof t === 'string' && t !== '') ?? previous?.ids.write_back_tx ?? null;
 
   const ids: Receipt['ids'] = {
     intent_id: input.intentId,
     accumulate_tx: accumTx,
     accumulate_tx_hash: accumTx ? accumTx.match(HEX64)?.[1]?.toLowerCase() ?? null : null,
+    ...(bound ? { accumulate_tx_source: bound.source } : {}),
     destination_tx: destinationTx,
     destination_tx_source: source,
     destination_chain: destinationChain,
@@ -373,6 +550,8 @@ export function assembleReceipt(input: AssembleReceiptInput): Receipt {
     if (effect.state === 'unreadable') gaps.push({ code: 'EFFECT_UNREADABLE', text: effect.detail });
     if (effect.state === 'not_observed') gaps.push({ code: 'EFFECT_NOT_OBSERVED', text: effect.detail });
   }
+
+  if (bound?.other) gaps.push({ code: 'PAYMENT_NOT_TIED', text: `${otherNamed(bound)}.` });
 
   // ── the verdict: the weakest honest reading ─────────────────────────────────────────────────────────
   let verdict: ReceiptVerdict;
@@ -437,6 +616,7 @@ export function assembleReceipt(input: AssembleReceiptInput): Receipt {
     verdict,
     headline,
     gaps,
+    ...(kernel ? readKernel(tx, proof, effect, input.proof, bound!) : {}),
     recipient_snapshot: input.snapshot ?? previous?.recipient_snapshot ?? null,
   };
 }

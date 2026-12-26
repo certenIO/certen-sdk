@@ -12,6 +12,7 @@ import {
   parseKernelIntentStatement, parseKernelLegReasons, reviewKernelIntent, summarizeKernelLegs, writeKernelIntent, kernelKeccak,
   kernelEvmReaderFromRpc, type KernelEvmReader, type KernelIntent, type KernelReleaseList, type KernelReviewFinding,
 } from '../src/index.js';
+import { toNobody } from './helpers/kernel-pending.js';
 
 const NOW = 1_800_000_000;
 const PRINCIPAL = 'acc://harbor.acme/intents';
@@ -123,6 +124,13 @@ describe('buildKernelIntent', () => {
     await expect(pay({ legs: [{ chainId: SEPOLIA, kernel: K1, ops: Array.from({ length: 5 }, () => ({ kind: 2, addr: VERIFIER_V })) }] })).rejects.toMatchObject({ code: 'KERNEL_BUILD_INVALID' });
     await expect(pay({ legs: [{ chainId: SEPOLIA, kernel: K1, calls: [{ target: K1, data: '0x12345678' }] }] })).rejects.toMatchObject({ code: 'KERNEL_BUILD_INVALID', details: { rule: 'self_call' } });
   });
+  it('refuses a call to the zero address: the kernel lets it through, and the coin is gone', async () => {
+    const zero = '0x' + '00'.repeat(20);
+    for (const call of [{ target: zero, value: 1n }, { target: zero, data: '0x12345678' }]) {
+      await expect(pay({ legs: [{ chainId: SEPOLIA, kernel: K1, calls: [{ target: RECIPIENT, value: 1n }, call] }] })).rejects
+        .toMatchObject({ code: 'KERNEL_BUILD_INVALID', message: expect.stringContaining('legs[0].calls[1].target must not be the zero address'), details: { rule: 'zero_target' } });
+    }
+  });
   it('a self-call approveHash gets minGas 0 and checkReturn false', async () => {
     const data = '0x' + Buffer.from(kernelKeccak(new TextEncoder().encode('approveHash(bytes32,address,uint64)')).slice(2, 10), 'hex').toString('hex') + '00'.repeat(96);
     const intent = await pay({ legs: [{ chainId: SEPOLIA, kernel: K1, calls: [{ target: K1, data }] }] });
@@ -138,6 +146,12 @@ describe('buildKernelIntent', () => {
 });
 
 describe('reviewKernelIntent: every rule fires, and does not fire', () => {
+  it('a payment to the zero address from elsewhere is read whole, and refused by name', async () => {
+    const read = decodeKernelIntent({ account: PRINCIPAL, items: toNobody((await pay()).items, RECIPIENT) });
+    expect(read.legs[0]!.calls).toMatchObject([{ target: '0x' + '00'.repeat(20), value: 10n ** 15n }]);
+    expect(reviewKernelIntent(read, { now: NOW, release }).filter((f) => f.level === 'refuse')).toEqual([{ rule: 'zero_target', level: 'refuse', leg: 0, call: 0, message: expect.stringMatching(/zero address.*1000000000000000 wei.*nobody/) }]);
+  });
+
   it('a plain payment with a release list and room in the window: no finding', async () => {
     expect(reviewKernelIntent(await pay(), { now: NOW, release })).toEqual([]);
   });
@@ -319,6 +333,118 @@ describe('writeKernelIntent', () => {
       await expect(writeKernelIntent(clientFor(gw.url), { intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: ed25519Signer(), review: { now: NOW, release } }))
         .rejects.toMatchObject({ code: 'KERNEL_HEADER_FORBIDDEN' });
       expect(gw.seen.filter((e) => e.path.endsWith('/signature'))).toHaveLength(0);
+    } finally { gw.close(); }
+  });
+  it.each(['a payment', 'a change of verifiers'])('%s from an account of 29 characters: signed with the memo, refused without it', async (what) => {
+    const url = 'acc://harbor.acme/kernel-main';
+    expect(url).toHaveLength(29);
+    const intent = what === 'a payment' ? await pay({ principalOrControlUrl: url })
+      : await buildKernelIntent({ principalOrControlUrl: url, evm: fakeEvm().evm, now: NOW, legs: [{ chainId: SEPOLIA, kernel: K1, ops: [{ kind: 'add', addr: VERIFIER_A, codeHash: VERIFIER_A_CODE }], salt: '0x' + '01'.repeat(32) }] });
+    for (const memo of [KERNEL_MEMO, undefined]) {
+      const gw = await gateway((e) => (e.path === '/v1/governance' ? writeAnswer(e, memo ? { memo } : {}) : { body: { status: 'completed' } }));
+      try {
+        const done = writeKernelIntent(clientFor(gw.url), { intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: ed25519Signer(), review: { now: NOW, release } });
+        if (memo) expect(await done).toMatchObject({ memo, signedBy: 'principal' });
+        else await expect(done).rejects.toMatchObject({ code: 'KERNEL_HEADER_FORBIDDEN', message: expect.stringMatching(/exactly 64 bytes.*Nothing was signed/) });
+        expect(gw.seen.filter((e) => e.path.endsWith('/signature'))).toHaveLength(memo ? 1 : 0);
+      } finally { gw.close(); }
+    }
+  });
+  it('asks before anything reaches the gateway, with the changes of a CONTROL in plain words, and signs only after a yes', async () => {
+    const intent = await buildKernelIntent({ principalOrControlUrl: CONTROL, evm: fakeEvm().evm, now: NOW, legs: [{ chainId: SEPOLIA, kernel: K1, ops: [{ kind: 'add', addr: VERIFIER_A, codeHash: VERIFIER_A_CODE }, { kind: 'remove', addr: VERIFIER_V }], salt: '0x' + '01'.repeat(32) }] });
+    for (const yes of [false, true]) {
+      const gw = await gateway((e) => (e.path === '/v1/governance' ? writeAnswer(e, { memo: KERNEL_MEMO }) : { body: { status: 'submitted' } }));
+      try {
+        const seen: string[] = [];
+        const key = ed25519Signer();
+        const done = writeKernelIntent(clientFor(gw.url), {
+          intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: { publicKey: key.publicKey, sign: async (h) => key.sign(h) }, review: { now: NOW, release },
+          beforeSign: async (x) => { expect(gw.seen).toEqual([]); seen.push(...x.text); expect(x.findings.map((f) => f.rule)).toContain('control_change'); return yes; },
+        });
+        if (yes) expect(await done).toMatchObject({ signedBy: 'principal', status: 'submitted' });
+        else await expect(done).rejects.toMatchObject({ code: 'SIGNING_DECLINED' });
+        expect(gw.seen.map((e) => e.path)).toEqual(yes ? ['/v1/governance', '/v1/governance/gov-k/signature'] : []);
+        if (yes) expect(gw.seen[1]!.body.signature).toMatch(/^[0-9a-f]{128}$/);
+        expect(seen.join('\n')).toMatch(new RegExp(`who can move what kernel account ${K1} holds is changed[^]*add verifier ${VERIFIER_A} \\(A\\)[^]*remove verifier ${VERIFIER_V} \\(V1\\)`));
+      } finally { gw.close(); }
+    }
+  });
+  it('says what a CONTROL voids before the key signs, and signs only after a yes to that', async () => {
+    const intent = await buildKernelIntent({ principalOrControlUrl: CONTROL, evm: fakeEvm().evm, now: NOW, legs: [{ chainId: SEPOLIA, kernel: K1, ops: [{ kind: 'add', addr: VERIFIER_A, codeHash: VERIFIER_A_CODE }], salt: '0x' + '01'.repeat(32) }] });
+    const open = '0a'.repeat(32);
+    const voids = (more: object = {}) => ({ as_of: 'x', chain_id: Number(SEPOLIA), kernel: K1.toLowerCase(), payments: [{ tx_hash: open }], approvals: { voided: 'all', listed: false }, message: 'm', ...more });
+    for (const [said, yes, payments, words] of [
+      [voids(), true, [open], /CERTEN knows of 1 that has not run, and there can be more:\n {2}(0a){32}\nLet the payments run first/],
+      [voids(), false, [open], /every digest the account approved before/],
+      [voids({ payments: [] }), true, [], /knows of no payment/],
+      [voids({ kernel: VERIFIER_A }), true, null, /did not say which/],
+      [voids({ chain_id: 1 }), true, null, /did not say which/],
+      [voids({ payments: [{ tx_hash: 'run: rm' }] }), true, null, /did not say which/],
+      [undefined, true, null, /is void, and so is every digest/],
+    ] as const) {
+      const gw = await gateway((e) => {
+        if (e.path !== '/v1/governance') return { body: { status: 'submitted' } };
+        const a = writeAnswer(e, { memo: KERNEL_MEMO });
+        return { ...a, body: { ...a.body, signing_data: { ...a.body.signing_data, ...(said ? { control_voids: said } : {}) } } };
+      });
+      try {
+        let lines = '';
+        const done = writeKernelIntent(clientFor(gw.url), {
+          intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: ed25519Signer(), review: { now: NOW, release },
+          beforeVoids: (v) => { expect(gw.seen.map((e) => e.path)).toEqual(['/v1/governance']); expect(v.payments).toEqual(payments); lines = v.lines.join('\n'); return yes; },
+        });
+        if (yes) expect((await done).voidedPayments).toEqual(payments);
+        else await expect(done).rejects.toMatchObject({ code: 'SIGNING_DECLINED', message: expect.stringContaining('nothing was signed') });
+        expect(lines).toMatch(words);
+        expect(gw.seen.filter((e) => e.path.endsWith('/signature'))).toHaveLength(yes ? 1 : 0);
+      } finally { gw.close(); }
+    }
+  });
+  it('where CERTEN keeps the key: shows the list first, sends exactly what was shown, and shows a list that has grown again', async () => {
+    const intent = await buildKernelIntent({ principalOrControlUrl: CONTROL, evm: fakeEvm().evm, now: NOW, legs: [{ chainId: SEPOLIA, kernel: K1, ops: [{ kind: 'add', addr: VERIFIER_A, codeHash: VERIFIER_A_CODE }], salt: '0x' + '01'.repeat(32) }] } as any);
+    const [a, b] = ['0a'.repeat(32), '0b'.repeat(32)];
+    const said = (...payments: string[]) => ({ as_of: 'x', chain_id: Number(SEPOLIA), kernel: K1.toLowerCase(), payments: payments.map((tx_hash) => ({ tx_hash })), message: 'm' });
+    const unread = { listed: false, message: 'no kernel account that your organisation ordered' };
+    // Each step: what the gateway says when the request names too little; it signs when the request names everything.
+    const go = async (steps: object[], ask: ((payments: string[] | null) => boolean) | null) => {
+      const shown: (string[] | null)[] = [];
+      let n = 0;
+      const gw = await gateway((e) => {
+        const now = steps[Math.min(n, steps.length - 1)] as { payments?: { tx_hash: string }[] };
+        n += 1;
+        const seen = (e.body as any).control_voids_seen as string[] | undefined;
+        if (!seen || (now.payments ?? []).some((p) => !seen.includes(p.tx_hash))) return { status: 409, body: { error: 'x', code: 'CONTROL_VOIDS_UNSEEN', control_voids: now } };
+        return { status: 201, body: { governance_op_id: 'g1', status: 'submitted', signing_mode: 'provider', tx_hash: 'cd'.repeat(32) } };
+      });
+      try {
+        const done = await writeKernelIntent(clientFor(gw.url), {
+          intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: ed25519Signer(), review: { now: NOW, release },
+          ...(ask ? { beforeVoids: (v: { payments: string[] | null }) => { shown.push(v.payments); return ask(v.payments); } } : {}),
+        }).catch((e) => e);
+        return { done, shown, sent: gw.seen.map((e) => (e.body as any).control_voids_seen) };
+      } finally { gw.close(); }
+    };
+    const yes = () => true;
+    expect(await go([said(a)], yes)).toMatchObject({ done: { signedBy: 'provider', voidedPayments: [a] }, shown: [[a]], sent: [undefined, [a]] });
+    expect(await go([said(a), said(a, b)], yes)).toMatchObject({ done: { voidedPayments: [a, b] }, shown: [[a], [a, b]], sent: [undefined, [a], [a, b]] });
+    expect(await go([said()], yes)).toMatchObject({ done: { voidedPayments: [] }, shown: [[]], sent: [undefined, []] });
+    expect(await go([unread], yes)).toMatchObject({ done: { voidedPayments: null }, shown: [null], sent: [undefined, []] });
+    // A no, at the first list or at the longer one, sends nothing more.
+    expect(await go([said(a)], () => false)).toMatchObject({ done: { code: 'SIGNING_DECLINED' }, sent: [undefined] });
+    expect(await go([said(a), said(a, b)], (p) => p!.length === 1)).toMatchObject({ done: { code: 'SIGNING_DECLINED' }, sent: [undefined, [a]] });
+    // Nobody to ask: the refusal comes as it is, with the list, and nothing is filled in.
+    expect(await go([said(a)], null)).toMatchObject({ done: { code: 'CONTROL_VOIDS_UNSEEN', body: { control_voids: said(a) } }, sent: [undefined] });
+    // A list about another account is not shown as this one's, and what is refused again with nothing new to show ends.
+    expect(await go([{ ...said(a), kernel: VERIFIER_A }], yes)).toMatchObject({ done: { code: 'CONTROL_VOIDS_UNSEEN' }, shown: [null], sent: [undefined, []] });
+  });
+  it('a window that ends while the person reads is noticed after the yes', async () => {
+    const end = Math.floor(Date.now() / 1000) + 1;
+    const intent = await pay({ now: end - 100, notBefore: end - 160, notAfter: end });
+    const gw = await gateway(() => ({ status: 500 }));
+    try {
+      await expect(writeKernelIntent(clientFor(gw.url), { intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: ed25519Signer(), review: { release }, beforeSign: async () => { await new Promise((r) => { setTimeout(r, 2100); }); return true; } }))
+        .rejects.toMatchObject({ code: 'KERNEL_REVIEW_REFUSED' });
+      expect(gw.seen).toEqual([]);
     } finally { gw.close(); }
   });
   it('a refusing review sends nothing', async () => {

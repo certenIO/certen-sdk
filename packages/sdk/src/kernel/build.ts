@@ -198,6 +198,8 @@ export function checkKernelHeaderFields(header: Record<string, unknown> | undefi
 function buildCall(c: KernelCallInput, kernel: Hex, where: string): KernelIntentCall {
   if (!c || typeof c !== 'object') fail(KERNEL_ERROR_CODES.build, `${where} must be an object`);
   const target = address20(c.target, `${where}.target`);
+  // The kernel would let it through, and what is sent there is gone.
+  if (target === ZERO20) fail(KERNEL_ERROR_CODES.build, `${where}.target must not be the zero address: nobody holds it, and what is sent there is lost`, { rule: 'zero_target' });
   const data = hex0x(c.data === undefined ? new Uint8Array(0) : toBytes(c.data, `${where}.data`));
   const value = c.value === undefined ? 0n : uint(c.value, `${where}.value`);
   const explicit = { minGas: c.minGas !== undefined, checkReturn: c.checkReturn !== undefined };

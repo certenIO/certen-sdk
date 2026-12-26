@@ -169,7 +169,7 @@ describe('identity.topUpCredits', () => {
   });
 
   it('uses a different generated key for a different call, and the SAME key on every internal retry of one call', async () => {
-    const { client, seen } = await gateway([err('DRIP_UNAVAILABLE', 503), err('DRIP_UNAVAILABLE', 503), { status: 202, body: accepted }], { maxRetries: 2 });
+    const { client, seen } = await gateway([err('BALANCE_UNREADABLE', 503), err('BALANCE_UNREADABLE', 503), { status: 202, body: accepted }], { maxRetries: 2 });
     await client.identity.topUpCredits('id-1', { credits: 300 });
     expect(seen).toHaveLength(3);
     const keys = seen.map((s) => s.headers['idempotency-key']);
@@ -240,7 +240,7 @@ describe('identity.drip', () => {
   });
 
   it('reuses the same key across its own retries', async () => {
-    const { client, seen } = await gateway([err('DRIP_UNAVAILABLE', 503), { status: 200, body: sent }], { maxRetries: 1 });
+    const { client, seen } = await gateway([err('BALANCE_UNREADABLE', 503), { status: 200, body: sent }], { maxRetries: 1 });
     await client.identity.drip('id-1', 'base-sepolia');
     expect(seen).toHaveLength(2);
     expect(seen[0]!.headers['idempotency-key']).toBe(seen[1]!.headers['idempotency-key']);
@@ -306,7 +306,7 @@ describe('the codes this adds to the SDK\'s knowledge', () => {
   it('retry exactly as the catalogue says: the limits and an unreadable balance may be, a switched-off feature may not', () => {
     const e = (code: string, status: number) => new CertenError('x', status, code);
     expect(e('BALANCE_UNREADABLE', 503).isRetryable).toBe(true);
-    expect(e('DRIP_UNAVAILABLE', 503).isRetryable).toBe(true);
+    expect(e('DRIP_UNAVAILABLE', 503).isRetryable).toBe(false);
     expect(e('CREDIT_TOPUP_LIMIT', 429).isRetryable).toBe(true);
     expect(e('DRIP_LIMIT', 429).isRetryable).toBe(true);
     expect(e('CREDIT_TOPUP_DISABLED', 503).isRetryable).toBe(false);

@@ -202,7 +202,8 @@ certen watch <intent-id>  # pick a wait back up after Ctrl-C or a timeout
    exactly what it would have been; `certen quote <amount> <asset> --to <address>` shows the same before you commit), every value you did not
    type and where it came from, then what the signature will authorise, **rebuilt from the gateway's bytes and matched to your request**. At a terminal it asks `Sign with "dev"? [Y/n]`; on
    anything that is not a known testnet the chain name is in capitals and the default is **no**. `--yes` says yes in advance (it is required when nobody is at a terminal, or `send` refuses before
-   reading a passphrase). `--yes` and `--json` skip the question; **nothing skips the check of what is signed**.
+   reading a passphrase). `--yes` and `--json` skip the question; **nothing skips the check of what is signed**. (`certen kernel` and `certen setup`
+   for a kernel account need `--yes` with `--json` too: see `docs/CLI-CONTRACT.md`, section 10.)
 4. **It signs, waits for the proof cycle (minutes, never shortened), verifies the proof here, checks the value arrived, and writes the receipt.** Ctrl-C stops the wait, not the
    intent: it prints `certen watch <intent-id>`, exits `130`, and the receipt so far is already saved.
 
@@ -257,6 +258,8 @@ call is still a valid proof, so a mis-encoded argument is worse than an error.
 The ADI URL, the abstract account (`msg.sender` on chain) and the numeric chain id are all derived
 from the identity. You do not supply them, and you should not need to know that omitting them
 produces a bodyless 502.
+
+A call leaves from the identity's kernel account with `--execution kernel`, and by itself where that is the only account that can call. The checks of `certen send` come first.
 
 `--dry-run` prints the intent that would be sent without sending it — also the starting point if
 you need a multi-leg intent, which you then pass to `tx create --intent @file.json`.
@@ -340,6 +343,7 @@ certen proof get <intent-id>        # also accepts a proof id or a transaction h
 certen proof bundle <proof-id>      # the artifact to hand over
 certen proof share <proof-id>       # a link a counterparty opens without a key of yours
 certen proof verify <intent-id>     # verified layer by layer, locally; exit 0 only if every layer checks
+certen proof verify <file>          # the evidence file of a payment from a kernel account, offline and without a key
 certen receipt <intent-id>          # the same verdict, with the ids to keep and whether the value arrived
 ```
 
@@ -353,6 +357,12 @@ means the gateway serves no proof v2 document for this proof. Pass `--rpc` with 
 execution receipt is compared with a block header you fetched; a node that has no such block is an error
 (`EVM_RPC_NO_BLOCK`), never a pass. A valid proof of the WRONG call is still a
 valid proof: compare the operation with your own record of what was agreed.
+
+The evidence file of a payment from a kernel account, as the web app, a share link or the gateway gives it, is checked offline and gets the verdict, the words and the
+exit code of `certen-verify`: `0` verified, `1` refused, `2` not established, `3` no answer, `4` outcome verified but not that the intent was signed,
+`5` outcome verified but a slot of `--expect-slot <account:slot:value>` holds another value, or the file does not show it. Name the payment you
+ask about with `--payment <Accumulate transaction hash>`, and the blocks you vouch for with `--trusted-block <chain:hash>` or a node of yours with `--rpc`. `@<file>` works
+too, and is how a proof bundle was always given; its verdicts and codes have not changed.
 
 ## What the CLI verifies here, and what it reports from the validators
 
@@ -373,6 +383,10 @@ certen pending list
 certen pending sign <id> --identity <adi> --vote approve
 certen pending sign <id> --identity <adi> --vote approve --sign-with dev   # rebuilds and shows the transaction first, then asks (at a terminal)
 ```
+
+A yes to a change of who controls a kernel account needs the release list that you trust (`--release <file>`). The change voids every payment of the account that has not run: `certen pending sign`
+and `certen kernel send` show the ones that CERTEN knows of and ask once more. When CERTEN does not say which there are, `--yes` does not answer for that (`KERNEL_VOIDS_UNKNOWN`, exit `2`): look
+yourself which payments are open, then give `--accept-unlisted-voids`.
 
 `--vote` takes `approve`, `reject`, or `abstain` — lowercase strings. Not `accept`, and not a
 number.
@@ -438,7 +452,7 @@ certen --json portfolio
 - **Exactly one JSON object on stdout**, nothing else. Every human-facing line goes to stderr.
 - **Exit codes:** `0` ok · `1` operation failed · `2` usage error · `3` gateway unreachable. Branch on
   these instead of parsing text. `3` guarantees nothing was submitted, so a retry cannot
-  double-execute (except `credits topup` and `gas --drip`, whose request may have left: repeat those with the same `--idempotency-key`). `4` and `5` are the verdicts of `proof verify`, `send`, `receipt` and `watch` (partial or
+  double-execute; once a signature or a write may have left it is `1`, with `error.guidance` and `error.sent` (the ids to ask by). `4` and `5` are the verdicts of `proof verify`, `send`, `receipt` and `watch` (partial or
   pending; no evidence), and `130` is Ctrl-C while `setup`, `gas`, `send` or `watch` was waiting.
 - **`error.retryable`** comes from the SDK's own `CertenError.isRetryable`, so the CLI and the SDK
   give an identical retry decision.

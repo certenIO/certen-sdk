@@ -1,8 +1,12 @@
 import {
+  CertenError,
   CertenPaymentRequiredError,
   CertenHeaderAuthorityNotExecutableError,
   HEADER_AUTHORITY_NOT_EXECUTABLE,
   HEADER_FIELD_ERROR_CODES,
+  askFirst,
+  onWriteLeft,
+  type SentWrite,
 } from '@certen.io/sdk';
 import { getOutputFormat } from './config.js';
 import { CliError, EXIT, type ExitCode } from './errors.js';
@@ -24,6 +28,16 @@ let jsonMode = false;
 /** Payloads collected in JSON mode, flushed as one envelope when the command finishes. */
 let collected: unknown[] = [];
 let flushed = false;
+
+/** What has left in this run, or may have, from every client that the command made. */
+let sentWrites: SentWrite[] = [];
+let stopNoting: (() => void) | undefined;
+/** Called once at the start of a run. */
+export function noteWrites(): void {
+  stopNoting?.();
+  sentWrites = [];
+  stopNoting = onWriteLeft((w) => { sentWrites.push(w); });
+}
 
 export function setJsonMode(on: boolean): void {
   jsonMode = on;
@@ -151,13 +165,20 @@ interface ErrorLike {
  * failures are worth another attempt.
  */
 export function emitFailure(err: unknown): ExitCode {
+  // One run is one thing: once a signature or a write of it may have left, what fails after it is not "nothing was submitted" and not worth a repeat,
+  // whichever request it was. The rule is the SDK's (send-state.ts), for its own errors and for those that are made here.
+  if (err instanceof CertenError) err.followsSending(sentWrites);
+  const sent = err instanceof CertenError ? err.sent ?? [] : sentWrites;
   const e = (err ?? {}) as ErrorLike;
   const message = e.message ?? String(err);
   const code = e.code ?? 'UNKNOWN_ERROR';
-  const retryable = e instanceof CliError ? e.retryable : Boolean(e.isRetryable);
-  const exitCode = resolveExitCode(e);
+  const inviting = (e instanceof CliError ? e.retryable : Boolean(e.isRetryable)) || resolveExitCode(e) === EXIT.UNREACHABLE;
+  const open = sent.length > 0 && (inviting || code === 'UNKNOWN_ERROR' || (err instanceof CertenError && err.outcomeUnknown));
+  const retryable = open ? false : e instanceof CliError ? e.retryable : Boolean(e.isRetryable);
+  const resolved = resolveExitCode(e);
+  const exitCode = open && resolved === EXIT.UNREACHABLE ? EXIT.FAILED : resolved;
   // Exactly one command to run next, for every failure (next-step.ts says where it comes from). Never taken from gateway text.
-  const next = nextStepFor(err);
+  const next = nextStepFor(err, undefined, open ? sent : undefined);
 
   // A refusal for lack of funds is the one failure that carries its own fix, so it
   // is rendered rather than reduced to a code and a message. The developer is
@@ -171,7 +192,8 @@ export function emitFailure(err: unknown): ExitCode {
     ? err.guidance
     : code === HEADER_AUTHORITY_NOT_EXECUTABLE
       ? new CertenHeaderAuthorityNotExecutableError(message, e.status ?? 422, code).guidance
-      : undefined;
+      // A write that may have been done: how to find out, instead of sending it again.
+      : err instanceof CertenError ? err.guidance : open ? askFirst(sent) : undefined;
 
   if (jsonMode) {
     flushed = true;
@@ -190,6 +212,8 @@ export function emitFailure(err: unknown): ExitCode {
           // away in order to signal the failure. See CliError.details.
           ...(e.details ? { details: e.details } : {}),
           ...(guidance ? { guidance } : {}),
+          // What had left before this error, with the ids to ask for it by.
+          ...(sent.length > 0 ? { sent } : {}),
           // Additive: a consumer that ignores unknown keys is unaffected, and one
           // that wants to settle automatically no longer has to parse prose.
           ...(payment
@@ -208,7 +232,7 @@ export function emitFailure(err: unknown): ExitCode {
     if (guidance) {
       console.error('');
       console.error(`  ${guidance}`);
-      console.error('  Nothing was opened, signed or charged.');
+      if (code === HEADER_AUTHORITY_NOT_EXECUTABLE) console.error('  Nothing was opened, signed or charged.');
     }
     // The LAST line, whatever else was said above it: the thing to type.
     console.error(`  next: ${next}`);
@@ -262,6 +286,8 @@ function resolveExitCode(e: ErrorLike): ExitCode {
   // `INTENT_FAILED` and `PROOF_NOT_ASSIGNED` are raised about an intent the gateway already holds; reporting them as unreachable
   // would tell a script it is safe to open the intent again. They are a failed operation: exit 1. (A status-0 error with no code
   // at all is still treated as unreachable.)
+  // A write whose connection was lost, or that got no answer in time, may be there already: that is a failure to look into, not exit 3.
+  if (e instanceof CertenError && e.outcomeUnknown) return EXIT.FAILED;
   if (e.code === 'NETWORK_ERROR' || (e.status === 0 && e.code === undefined)) return EXIT.UNREACHABLE;
 
   // Falling through to FAILED is correct for a genuine operation failure and WRONG for a plain

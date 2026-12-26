@@ -254,6 +254,11 @@ export interface ContractCall {
   args?: unknown[];
   /** Events the call MUST emit for validators to attest success — proof of effect, not just non-revert. */
   expectedEvents?: Array<{ contract: string; topic0: string; dataHash?: string }>;
+  /**
+   * Storage slots that must hold a value after the block in which the call ran (20, 32 and 32 bytes as hex). In a kernel payment: beside at least one event, at most 16 on
+   * one chain, each once. The leg says in `expected_state` what became of each; the payment is `executed` either way.
+   */
+  expectedState?: Array<{ account: string; slot: string; value: string }>;
 }
 
 export interface TransactionLeg {
@@ -356,7 +361,18 @@ export type TransactionReasonCode =
   | 'post_submission_timeout'
   | 'pre_submission_error'
   | 'expired'
-  | 'expectation_unmet';
+  | 'expectation_unmet'
+  | 'validator_refused'
+  | 'validator_unprocessed'
+  | 'validator_expired'
+  | 'proof_not_made'
+  | 'proof_history_unavailable'
+  | 'generation_retired'
+  | 'relayer_exhausted'
+  | 'expectation_unverifiable'
+  | 'chain_settlement_failed'
+  | 'validator_failed_unclassified'
+  | 'execution_proof_unavailable';
 
 /**
  * What a `completed` intent's success rests on.
@@ -481,7 +497,25 @@ export interface IntentSigningData {
   transaction_hash?: string;
   /** Sign the RAW BYTES of this hex. Do not hash it again; do not sign its ASCII. */
   hash_to_sign: string;
+  /** Only for a change of who controls a kernel account: what it voids, as the gateway knows it. It is not part of what is signed. `describeControlVoids` says it in words. */
+  control_voids?: ControlVoids | ControlVoidsUnread;
 }
+
+/**
+ * What a change of who controls a kernel account takes away: every payment that was signed before and has not run, and every digest that the account approved before. The gateway
+ * lists the payments that it knows of; what another organisation prepared and did not send is not among them.
+ */
+export interface ControlVoids {
+  as_of: string;
+  chain_id: number;
+  kernel: string;
+  payments: Array<{ tx_hash: string }>;
+  /** Digests approved for EIP-1271 (an order, a permit). All are void, and nobody keeps a list. Absent for Midnight, which has none. */
+  approvals?: { voided: 'all'; listed: false };
+  message: string;
+}
+/** The gateway could not read what the transaction writes, or the kernel account is none of your organisation's. This is not an empty list. */
+export interface ControlVoidsUnread { listed: false; message: string }
 
 /** Signing data from `POST /v1/sign` — co-signing something that already exists. */
 export interface SignRequestSigningData {
@@ -491,6 +525,8 @@ export interface SignRequestSigningData {
   signer_url?: string;
   signer_version?: number;
   timestamp?: number;
+  /** Only for a change of who controls a kernel account: what it voids, as the gateway knows it. `checkCosigning` says it in the text of its summary. */
+  control_voids?: ControlVoids | ControlVoidsUnread;
 }
 
 /** Response to `POST /v1/transaction` — the intent was opened, not executed. */
@@ -530,6 +566,17 @@ export interface CreateTransactionResponse {
  * these types say so. A caller writing `tx.proof_id != null` gets the right answer on both, which
  * was not true of `""`.
  */
+/** One correction of a leg, as the gateway lists it: another outcome holds since then. `was` is what held before, and `told` what this API had said, or null. */
+export interface KernelLegCorrection {
+  number: number;
+  was: Record<string, unknown>;
+  told?: Record<string, unknown> | null;
+  /** A person ruled: no block was replaced. */
+  ruled?: true;
+  replaced_block: { number: number; hash: string; found_hash: string };
+  at: string;
+}
+
 export interface TransactionResponse {
   intent_id: string;
   identity_id: string;
@@ -563,6 +610,16 @@ export interface TransactionResponse {
    * null for an intent on several chains (it names one transaction, so it does not guess). Not verified by the gateway.
    */
   destination?: TransactionDestination | null;
+  /** `kernel` for a payment from a kernel account; the four members below come with it. */
+  execution_mode?: 'kernel' | (string & {});
+  /** Kernel payment: one leg of it ran and another did not. */
+  partial?: boolean;
+  /** Kernel payment: why a leg did not run. */
+  kernel_reason?: string | null;
+  /** Kernel payment: each leg with its outcome, as CERTEN recorded it. The outcome is the one that holds now; `corrections` is there when another one was told before. */
+  legs?: Array<Record<string, unknown> & { corrections?: KernelLegCorrection[]; /** Who approved the payment, as the gateway says it. Absent: nothing is stated. */ approvers?: StatedApprovers; /** The storage slots of `expectedState`, as the gateway says it. An empty list: no slot was declared. Absent: the slots were not looked at yet, or the gateway is older. */ expected_state?: StatedSlot[] | null }>;
+  /** Kernel payment: the address of its evidence files, or null while there are none. `loadPaymentEvidence` reads them. Absent from an older gateway. */
+  evidence_url?: string | null;
   /** What the validators recorded for this intent. Null until first observed. */
   validator?: ValidatorView | null;
   created_at: string;
@@ -625,6 +682,11 @@ export interface GovernanceParams {
   keyPageUrl?: string;
   signerKeyPage?: string;
   signerPublicKey?: string;
+  /**
+   * Only where CERTEN keeps the key and a change of who controls a kernel account is signed at once: the transaction hash of every payment that the person was shown as void with it
+   * (`[]` when none was listed). Without it the gateway signs nothing and answers `CONTROL_VOIDS_UNSEEN` with the list. Never fill it in from the answer unseen: `sendWithVoidsSeen` asks.
+   */
+  controlVoidsSeen?: readonly string[];
 }
 
 /** Response to `POST /v1/governance` — the operation was opened, not executed. */
@@ -634,6 +696,8 @@ export interface CreateGovernanceResponse {
   tx_hash?: string;
   signing_mode?: 'external' | 'provider';
   signing_data?: IntentSigningData;
+  /** In provider mode, where there is no signing data: what the signed change of control voids, when the gateway says it. */
+  control_voids?: ControlVoids | ControlVoidsUnread;
   submit_url?: string;
 }
 
@@ -655,6 +719,8 @@ export interface SubmitGovernanceSignatureResponse {
   governance_op_id: string;
   status: string;
   tx_hash?: string;
+  /** What a change of control voids, as of the moment it was sent. */
+  control_voids?: ControlVoids | ControlVoidsUnread;
 }
 
 export interface SubmitGovernanceSignatureParams {
@@ -749,6 +815,8 @@ export type SignRequestParams =
       identity?: string;
       signerUrl?: string;
       vote?: string;
+      /** As `GovernanceParams.controlVoidsSeen`: for a yes to a change of control that CERTEN signs with the key it keeps. */
+      controlVoidsSeen?: readonly string[];
       signature?: string;
       publicKey?: string;
     }
@@ -759,6 +827,8 @@ export type SignRequestParams =
       signerUrl: string;
       publicKey: string;
       vote?: string;
+      /** As `GovernanceParams.controlVoidsSeen`: for a yes to a change of control that CERTEN signs with the key it keeps. */
+      controlVoidsSeen?: readonly string[];
       signature?: string;
     }
   | {
@@ -774,6 +844,8 @@ export interface SignResponse {
   signature_count?: number;
   signing_mode?: 'external' | 'provider';
   signing_data?: SignRequestSigningData;
+  /** In provider mode, where there is no signing data: what the signed change of control voids. */
+  control_voids?: ControlVoids | ControlVoidsUnread;
   submit_url?: string;
   expires_at?: string;
 }
@@ -998,8 +1070,10 @@ export interface OAuthClientCredentials {
 
 /** A nonce to sign, from `requestSignupChallenge`. Single-use and short-lived. */
 export interface SignupChallenge {
-  /** 32 bytes of hex. Sign the BYTES, not the hex text. */
+  /** 32 bytes of hex. Never sign it bare: 32 bytes chosen by somebody else can be the hash of a transaction. Sign `signupMessage(publicKey, nonce)`. */
   nonce: string;
+  /** The text to sign, for a challenge that names a public key. Absent from a gateway that is older than it. */
+  message?: string;
   expires_in: number;
   algorithm: string;
   instructions: string;
@@ -1053,6 +1127,8 @@ export interface ErrorCodeInfo {
   retryable: boolean;
   /** `platform` means there is nothing the caller can change. */
   audience: 'caller' | 'platform';
+  /** Only on a 5xx, and only true: it is raised before the request changed or sent anything. */
+  nothing_done?: boolean;
   /** What to do next, when there is something to do. */
   action?: string;
 }
@@ -1259,12 +1335,16 @@ export interface Receipt extends ReceiptSummary {
  * serve a superseded artifact.
  */
 export interface SharedProof {
-  proof_id: string;
+  /** null for a payment from a kernel account. */
+  proof_id: string | null;
   shared: boolean;
   expires_at: string;
   /** How many times the link has been redeemed, including this one. Some links are view-capped. */
   view_count: number;
-  bundle: unknown;
+  /** The proof bundle. Not there for a payment from a kernel account. */
+  bundle?: unknown;
+  /** The evidence of a payment from a kernel account: `sharedEvidenceOf` and `verifyPaymentEvidence` in `@certen.io/sdk/verify`. */
+  evidence?: TransactionEvidence;
 }
 
 /**
@@ -1597,8 +1677,29 @@ export interface DepositIntentStatus {
 export interface ContractEntry {
   address: string;
   verified?: boolean;
+  /** `retired`: no new payment uses this contract. The contracts of this list belong to payments that validators settle; those of kernel accounts are in `kernel.new_accounts`. */
+  status?: 'active' | 'retired' | (string & {});
   /** Only present for EVM families; other explorers differ enough that a guessed path would 404. */
   explorer_url?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * What a new kernel account is made of and trusts, for identities on one Accumulate partition. An EVM chain names the release and its three contracts, and Midnight the record
+ * of its attestors. This is what the gateway says: hold it to the release list that you trust before you rely on it.
+ */
+export interface KernelNewAccounts {
+  partition: string;
+  /** The release (EVM). */
+  release?: string;
+  /** Hash of the kernel's creation code (EVM). */
+  kernel_build?: string;
+  adapter?: string;
+  adapter_code_hash?: string;
+  anchor?: string | null;
+  light_client?: string;
+  /** Id of the attestors' record (Midnight). */
+  attestors?: string;
   [key: string]: unknown;
 }
 
@@ -1630,8 +1731,8 @@ export interface ChainEntry {
   nativeDecimals?: number;
   /** Typical seconds per block, when the gateway publishes it. */
   blockSeconds?: number;
-  /** Kernel accounts on this chain: for identities on which partitions, and whether a new payment must come from one. */
-  kernel?: { partitions: string[]; required?: boolean };
+  /** Kernel accounts on this chain: for identities on which partitions, whether a new payment must come from one, and what a new one is made of (one entry for each partition). */
+  kernel?: { partitions: string[]; required?: boolean; new_accounts?: KernelNewAccounts[] };
   [key: string]: unknown;
 }
 
@@ -1696,7 +1797,9 @@ export interface ChainReceipt {
 
 export interface ProofShare {
   id?: string;
-  proof_id?: string;
+  proof_id?: string | null;
+  /** The payment, for a link to the evidence of a payment from a kernel account. */
+  intent_id?: string;
   /** Returned once, at creation. Later reads expose only `token_prefix`. */
   token?: string;
   token_prefix?: string;
@@ -1755,8 +1858,8 @@ export interface TransactionDestination {
   tx_hash?: string;
   /** What the validators recorded became of the transaction; null when they have not stated it. */
   settlement?: 'settled' | 'reverted' | 'unobserved' | 'none' | (string & {}) | null;
-  /** Whose word this is. Always `validators`. */
-  source?: 'validators';
+  /** Whose word this is: the validators', or for a kernel payment CERTEN's outcome service, which read it from the chain. */
+  source?: 'validators' | 'outcome_service';
 }
 
 /** `GET /v1/chains/{id}/addresses/{address}/balance`: the native balance of any address, as the chain's node answered it. */
@@ -1957,13 +2060,43 @@ export interface ChainDripResponse {
   note: string;
 }
 
-/** A kernel account of an identity on one chain. */
-/** A file of a Midnight kernel payment's evidence: its SHA-256 and where it is served. */
+/** The page of an authority or a delegate that decided, its version and threshold then, and who signed: keys, or delegates with a page of their own. */
+export interface ApprovingPage {
+  page: string; version: number; threshold: number;
+  /** `key`: the hash of the key as the page has it. A key is not a person. */
+  signers: ({ key: string; type: string } | ({ delegate: string } & ApprovingPage))[];
+}
+/**
+ * A storage slot that you named in `expectedState`, as the gateway says it: the state after the whole block in which the leg ran. `met`: it held `value`; `not_met`: it held
+ * `found`; `not_read`: nothing is proven of it yet, and with a `reason` nothing will be: `state_gone`, no node has the state of that block any more; `not_proven_in_time`, it could not be
+ * proven while they had it. `verifyEvidenceFile(file, { expectedState })` (`@certen.io/sdk/verify`) checks it from the evidence file, without the gateway.
+ */
+export interface StatedSlot { account: string; slot: string; value: string; result: 'met' | 'not_met' | 'not_read'; found?: string; reason?: 'state_gone' | 'not_proven_in_time' | (string & {}) }
+
+/**
+ * Who approved a kernel payment, as the gateway says it. `checked`: CERTEN's separate verifier confirmed the names from the signatures in the evidence. `stated`: only the file says
+ * so, and `reason` says why they are not confirmed: do not show them as checked. `not_shown`: no names, and why. `verifyPaymentEvidence` checks them itself (`legs[].approvers`).
+ */
+export type StatedApprovers =
+  | { state: 'checked'; authorities: ({ authority: string } & ApprovingPage)[] }
+  | { state: 'stated'; reason: string; authorities: ({ authority: string } & ApprovingPage)[] }
+  | { state: 'not_shown'; reason: string };
+
+/** A file of a kernel payment's evidence: its SHA-256 and where it is served. */
 export interface EvidenceFileRef { sha256: string; url: string }
-/** `GET /v1/transaction/{id}/evidence`: for each Midnight leg with evidence, the files its check needs. */
+/** `GET /v1/transaction/{id}/evidence`: for each leg with evidence, the files its check needs. `verifyPaymentEvidence` (`@certen.io/sdk/verify`) checks them. */
 export interface TransactionEvidence {
   intent_id: string;
+  /** Legs on Midnight. */
   legs: { leg_index: number; chain_id: number; entry: EvidenceFileRef; release: EvidenceFileRef; bundles: (EvidenceFileRef & { name: string })[] }[];
+  /** Legs on EVM chains: the one file that proves the outcome, or null while the gateway cannot read it. Not there from an older gateway. */
+  evm_legs?: {
+    leg_index: number; chain_id: number; core_sha256: string; file: EvidenceFileRef | null;
+    /** How final the gateway says that the file proves the block to be: 1, 2 or 3; null, not stated. Not there from an older gateway. `verifyPaymentEvidence` finds it itself. */
+    finality_level?: 1 | 2 | 3 | null;
+    /** Who approved the payment by this file, as the gateway says it. Absent: nothing is stated of it. */
+    approvers?: StatedApprovers;
+  }[];
 }
 
 /** `POST /v1/identity/{id}/kernels/check`: the order would be taken now (`can_order`), or there is one (its state). Nothing was held or written. */
@@ -1978,6 +2111,7 @@ export interface KernelOrderCheck {
   light_client_max_age_s: number;
 }
 
+/** A kernel account of an identity on one chain. */
 export interface IdentityKernel {
   chain: string;
   chain_id: number;

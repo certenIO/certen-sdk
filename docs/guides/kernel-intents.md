@@ -39,6 +39,7 @@ The builder:
 - defaults each call to `minGas` 50,000 and `checkReturn` true (a call to the kernel itself, `approveHash`/`revokeHash`, gets 0 and
   false, which the kernel requires);
 - refuses any header field but the memo and metadata: no `Expire`, `HoldUntil`, extra authorities, hash lock or field above 8 (D-2);
+- signs no transaction whose header has exactly 64 bytes, which no light client can prove; the gateway adds the memo to it, so that it is longer;
 - leaves `WriteToState` off unless asked (half the fee);
 - checks the account URL against the kernel grammar (K-1.1, `CertenKernel._checkUrl`).
 
@@ -88,6 +89,7 @@ The encoder writes the bytes of the validators' Go code and refuses what that co
 | `account_busy` | another write to the same data account is open, or its authorities are being changed (the validators refuse a write that shares its block with another, or whose account's authorities change before they read it) | warn |
 | `moment_sensitive` | an ERC-20/721 approval, or a swap with no minimum output (`KERNEL_MOMENT_SENSITIVE` lists the selectors) | warn |
 | `control_authorities_equal` | the control account's authorities equal the principal's | warn |
+| `zero_target` | a call to the zero address: the kernel lets it through, and the coin is lost (the builder refuses it, `KERNEL_BUILD_INVALID`) | refuse |
 | `kernel_no_code` | the kernel is known to hold no code | warn |
 | `shielded_amount` | a shielded payment on Midnight of more than 2^64 - 1 | refuse |
 | `window` | less than 1 h of the window left / at or after `notAfter` | warn / refuse |
@@ -177,6 +179,25 @@ For a leg on Midnight name your indexer and node: `--midnight-indexer 6436001=ht
 
 Neither signs nor sends. Both exit 1 when any finding refuses; `build` then prints no intent.
 
+A CONTROL intent (who controls the account) is signed and sent by
+
+```bash
+certen kernel send intent.json --release release.json --key-page acc://harbor.acme/control-book/1 --sign-with control-1
+```
+
+Before the key signs, it shows what the change voids: every payment of the account that has not run, and on an EVM chain every digest that the account approved before (EIP-1271).
+CERTEN lists the payments it knows of. When there are any, or when CERTEN does not say which, the command asks once more. `--yes` does not answer for a list that is missing
+(`KERNEL_VOIDS_UNKNOWN`): look yourself, then give `--accept-unlisted-voids`.
+
+Where CERTEN keeps the key it signs in the same call, so the gateway refuses first with `CONTROL_VOIDS_UNSEEN` and the list, and signs only a request that names every payment on it.
+The command shows the list, asks, and sends exactly what was shown; a list that has grown meanwhile is shown again. In the SDK `writeKernelIntent` does it with `beforeVoids`, and
+`sendWithVoidsSeen` for any other request; without either the refusal is thrown. In MCP the answer is `voids_to_confirm`, and the next call names the list in `controlVoidsSeen`.
+
+It demands the release list, reads from Accumulate which key books hold the account, reviews by its own clock, shows the changes in plain words and asks; a script
+needs `--yes`. `writeKernelIntent(client, { ..., beforeSign })` is the same in the SDK. The MCP tool `certen_kernel_control_open` answers first with that text and opens
+the change only for the hash of the text (`acceptedText`), after a person's yes; it holds no key. A key book that needs more signatures waits for them:
+`certen pending sign`. Payments go by `certen send` and `certen call`.
+
 ## Kernel accounts for an identity
 
 ```bash
@@ -194,6 +215,19 @@ Before anything is signed, each chain's order is asked of the gateway (`client.i
 unknown chain, a partition the chain does not serve, a light client older than 7 days, contracts of the release that are not on the chain, the daily
 limit and a balance that does not cover the price are refused by their codes, and nothing is held. The order checks it all again: a light client that
 grows old while the accounts are set up is refused there, and the accounts stay set up under your keys; run the same call again later.
+
+### What you see before you sign
+
+`kernel create`, `kernel separate-control` and `kernel own-authority` (and `certen setup` where it opens a kernel account) first show every transaction they will sign, the
+key pages and keys that sign it, and who holds each account afterwards: the key books, their pages, and how many of which keys must sign. A step that waits on Accumulate
+already is named with its transaction (`pending`), and the key books whose holders have to sign elsewhere are named too (`waitsFor`). Then they ask. In a script, or
+with `--json`, nothing is signed without `--yes`: the command stops with `CONFIRMATION_REQUIRED` (exit 2), and `error.details.plan` holds the plan.
+
+All of that is read from an Accumulate node, the public Kermit node unless you name another with `--accumulate-rpc <url>` (`accumulateRpc` in the SDK). A node that the gateway
+names is never used for it. One thing comes from the gateway, and the plan says so (`sponsorKeysFrom`): which keys are CERTEN's sponsor's, none of which may sign for
+your accounts. In the SDK `sponsorKeyHashes` names them yourself. After the yes everything is read again, and a difference stops the command with `KERNEL_PLAN_CHANGED` before the first signature.
+
+In the SDK `beforeSign: (plan) => boolean` does the same; `kernelSetupPlan`, `kernelSeparationPlan` and `giveKernelOwnAuthority` without `beforeSign` return the plan and sign nothing.
 
 ### Two key books
 
@@ -213,15 +247,44 @@ What stops the set-up before anything is signed:
 | `KERNEL_ACCOUNT_UNREADABLE` | an account, key book or key page cannot be read from the Accumulate node, or is not what it should be |
 | `KERNEL_SPONSOR_KEY` | a key of CERTEN's sponsor is on a page that can sign for one of the accounts |
 | `KERNEL_SPONSOR_KEYS_UNKNOWN` | the gateway does not name its sponsor's keys (`accumulate.sponsor_key_hashes` of `GET /v1/chains`), so that cannot be checked |
+| `KERNEL_WAITING_DIFFERS` | the same step waits on Accumulate already, in a transaction whose header has something that these commands do not put there (`holdUntil`, `expire`, `authorities`, a memo, or anything else): it could run later, never, or need another book. Ask who made it |
 | `KERNEL_CONTROL_SIGNERS_MISSING` | fewer control keys can sign now than the threshold; the control book signs its own set-up |
 | `KERNEL_CONTROL_BOOK_DIFFERS` | a book of that name is there with other keys, another threshold, a second page, a delegate, a further authority or a `transactionBlacklist`; `kernelSetupSteps` and `certen_kernel_setup_plan` refuse it the same way |
 
-`KERNEL_SETUP_WAITING` is no refusal: a step was signed and is not in a block yet, or waits for further signatures. The same call goes on.
+`KERNEL_SETUP_WAITING` is no refusal: a step was signed and is not in a block yet, or waits for further signatures. The same call goes on: a step
+that waits on Accumulate gets the signatures it still lacks, and no second one is made. When another key book of the identity has to sign too, its holders sign that
+transaction (`certen pending sign`), and then the same call goes on.
+
+An account whose authorities need more than one signature has its payments and control changes wait on Accumulate too. Each further signer votes with
+`certen pending sign <transaction hash> --vote approve|reject|abstain`, `execute.cosign`, or `certen_sign_create`. What they are shown is read from the
+transaction's own bytes: the account, the chain, every payment or change, and the end of the window. A yes is refused when the entry cannot be read whole,
+when no light client could prove it (a header of 64 bytes), or when its window is over. A no and an abstention always pass, and say what was wrong.
+Token transfers and approvals are said in words; of any other call all the bytes are shown. A yes to a change of who controls the account needs the published
+release list (`--release <file>`, `release`, `releaseList` in MCP), or `--accept-unlisted-verifiers` (`acceptUnlistedVerifiers`; not in MCP) when you know every
+verifier it adds. Without the list the text opens with a warning that names them.
+A key that is on the account's page only through a delegated key book cannot vote this way yet: that takes a delegated signature, which the gateway does not make.
 
 The order of the steps keeps the account yours at every point. The control book is made with one of your keys and gets the others, with its
 threshold, in one transaction. The control account is created only afterwards, and Accumulate runs that transaction only when the control book
 has signed it too, so there is never a control account that its book cannot sign for. `kernelSetupSteps` (SDK) and `certen_kernel_setup_plan`
 (MCP) show beforehand what will be signed and by which key page.
+
+### An account that has no authority of its own
+
+A data account made without an authority obeys its identity's. It works on Accumulate, but no payment from it can be proven, so a kernel account
+cannot use it. Give it a list of its own, with the same key books that hold it today:
+
+```bash
+certen kernel own-authority <identity id> --account data --sign-with me
+```
+
+or `giveKernelOwnAuthority(client, { identity, page, account: 'data', signer, beforeSign })`; without `beforeSign` the answer is the plan (`state: 'planned'`). It is one transaction, and Accumulate runs it only when every
+key book it names has signed. Name the keys of further books with `--also-sign-with`; if their holders sign elsewhere, `--others-sign-later` signs
+your part and leaves the change waiting for them. Run again, it finds the change that waits and adds only the signatures that are missing; it never makes a second one. Whoever could sign for the account before can afterwards, and nobody else. It refuses, with
+`KERNEL_AUTHORITY_REFUSED` and before anything is signed, where that would not hold: the identity has a disabled authority, or its own key book does
+not hold the account. `KERNEL_AUTHORITY_SIGNERS_MISSING` names the book whose keys are missing.
+
+From then on a change of the identity's authorities no longer reaches the account: change both.
 
 ### An account set up under one key book
 

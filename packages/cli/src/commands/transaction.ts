@@ -1,7 +1,8 @@
 import { Command, Option } from 'commander';
 import { checkIntentSigning, inspectSigningData, estimateFee, type IdentityResponse } from '@certen.io/sdk';
 import { readFileSync } from 'node:fs';
-import { CertenClient, intentOutcome } from '@certen.io/sdk';
+import { CertenClient, chainInfo, describeKernelEnd, intentOutcome, type ReceiptRequest } from '@certen.io/sdk';
+import { keepSigned } from '../receipt-flow.js';
 import { getApiKey, getApiUrl } from '../config.js';
 import { printOutput, hint, human, isJsonMode } from '../output.js';
 import { printTransaction } from '../destination.js';
@@ -11,7 +12,7 @@ import { resolveSigner } from '../signer.js';
 import { assertChain } from '../chains.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
 import { chainArg, uuidArg } from '../next-step.js';
-import { resolveWait, parseWaitBudget, waitForTransaction, TX_WAIT } from '../wait.js';
+import { resolveWait, parseWaitBudget, waitForTransaction, exitForEnd, TX_WAIT } from '../wait.js';
 import { assertFundedForValue } from '../funding-guard.js';
 import { resolveContext, requireIdentity, requireChain, echoFromContext, sourceLabel } from '../context.js';
 import { resolveCommandIdentity, abstractAccountFor } from '../command-context.js';
@@ -25,24 +26,10 @@ async function getClient(): Promise<CertenClient> {
   return new CertenClient({ apiKey: await getApiKey(), baseUrl: getApiUrl() });
 }
 
-/**
- * Pull the hash to sign out of an intent response.
- *
- * The gateway returns snake_case on the wire (`signing_data.hash_to_sign`), which is what the
- * spec documents, what `execute.ts` reads, and — since the SDK's `CreateTransactionResponse` was
- * corrected — what the declared type says too. The camelCase branch below is retained only as a
- * tolerance for an older gateway build, NOT because the SDK type disagrees; it no longer does.
- *
- * (This comment previously claimed the SDK declared `signingData.dataToSign`. That was true once
- * and is not now. A comment describing a bug that has been fixed is worse than no comment: it
- * argues for defensive code nobody can justify from the current source.)
- */
-function hashToSign(result: unknown): string | undefined {
-  const r = result as {
-    signing_data?: { hash_to_sign?: string };
-    signingData?: { dataToSign?: string; hashToSign?: string };
-  };
-  return r.signing_data?.hash_to_sign ?? r.signingData?.hashToSign ?? r.signingData?.dataToSign;
+/** Whether the gateway returned something to sign at all. The hash that is signed is never read from here: it is the one that the check recomputes. */
+function hasSigningData(result: unknown): boolean {
+  const sd = (result as { signing_data?: { hash_to_sign?: string; data_for_signature?: string } }).signing_data;
+  return Boolean(sd?.hash_to_sign ?? sd?.data_for_signature);
 }
 
 function intentIdOf(result: unknown): string | undefined {
@@ -61,6 +48,15 @@ function emitTerminalHints(result: Record<string, unknown>, intentId: string): v
   if (isJsonMode()) return;
   const o = intentOutcome(result as { status?: unknown; reason_code?: unknown });
   const proofId = result.proof_id as string | undefined;
+
+  const end = describeKernelEnd(result);
+  if (end && o.outcome !== 'failed') {
+    human('');
+    human(`  Intent ${intentId} is ${o.status}. ${end}`);
+    hint('');
+    hint(`Next: certen proof verify ${intentId}`);
+    return;
+  }
 
   if (o.outcome === 'completed') {
     human('');
@@ -291,10 +287,9 @@ export function registerTransactionCommands(program: Command): void {
         return;
       }
 
-      const hash = hashToSign(result);
       const intentId = intentIdOf(result);
       const signingData = (result as unknown as { signing_data?: unknown }).signing_data;
-      if (!hash || !intentId) {
+      if (!hasSigningData(result) || !intentId) {
         // Provider mode (the gateway holds a key) returns no signing data. Printing the intent and
         // stopping is honest; pretending we signed something we never saw is not.
         printOutput(result as unknown as Record<string, unknown>);
@@ -347,10 +342,18 @@ export function registerTransactionCommands(program: Command): void {
         ]),
       }, { yes: opts.yes, intentId });
 
-      const signed = await client.transaction.submitSignature(intentId, {
-        signature: signer.sign(hash),
-        publicKey: signer.publicKey,
-      });
+      // What a file with an intent asks for is not told in one line: its receipt is tied by the hash alone.
+      const request: ReceiptRequest | null = opts.intent ? null : {
+        kind: 'transfer', chain: String(toChain), chain_id: chainInfo(String(toChain))?.chainId ?? null, identity_id: who.id!, adi_url: adiUrl, from: fromAddress ?? null, to: opts.to,
+        amount: String(opts.amount), asset: opts.token ?? null, contract_call: null,
+      };
+      const keep = (status: 'signing_required' | 'submitted'): void => {
+        if (kernel) keepSigned({ intentId, gateway: getApiUrl(), request, signedWith: { key: opts.signWith!, public_key_hash: signer.publicKeyHash }, signedTransaction: summary.hashes.transaction }, status);
+      };
+      const signature = signer.sign(summary.hashes.toSign);
+      keep('signing_required');
+      const signed = await client.transaction.submitSignature(intentId, { signature, publicKey: signer.publicKey });
+      keep('submitted');
 
       if (!wait) {
         printOutput(signed as unknown as Record<string, unknown>);
@@ -360,6 +363,7 @@ export function registerTransactionCommands(program: Command): void {
       }
 
       const final = await waitForTransaction(client, intentId, budget);
+      process.exitCode = exitForEnd(final, summary.hashes.transaction);
       printTransaction(final);
       emitTerminalHints(final, intentId);
     });
@@ -465,6 +469,7 @@ export function registerTransactionCommands(program: Command): void {
       }
 
       const final = withOutcomeFields(await waitForTransaction(client, id, budget));
+      process.exitCode = exitForEnd(final);
       printTransaction(final);
       emitOutcomeHints(final);
       emitTerminalHints(final, id);

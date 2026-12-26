@@ -1,0 +1,56 @@
+{
+ "about": "What createKeyPage makes: the hashes of its keys, without the delegates that stand beside them. internal/core/execute/v2/chain/create_key_page.go of Accumulate copies KeyHash only. It also refuses an entry without a KeyHash; no case here says so, because documents of the xpartition suites have such entries. header and body are the binary of the transaction. want null: no page.",
+ "cases": [
+  {
+   "name": "two keys",
+   "page": "acc://some.acme/book/2",
+   "header": "0x01146163633a2f2f736f6d652e61636d652f626f6f6b021111111111111111111111111111111111111111111111111111111111111111",
+   "body": "0x010c02220120aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa02220120bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "want": {
+    "version": 1,
+    "acceptThreshold": 1,
+    "rejectThreshold": 0,
+    "responseThreshold": 0,
+    "keys": [
+     {
+      "publicKeyHash": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "delegate": null
+     },
+     {
+      "publicKeyHash": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "delegate": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "a delegate that is named beside a key is not kept",
+   "page": "acc://some.acme/book/2",
+   "header": "0x01146163633a2f2f736f6d652e61636d652f626f6f6b021111111111111111111111111111111111111111111111111111111111111111",
+   "body": "0x010c02390120aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa02156163633a2f2f6f746865722e61636d652f626f6f6b02220120bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "want": {
+    "version": 1,
+    "acceptThreshold": 1,
+    "rejectThreshold": 0,
+    "responseThreshold": 0,
+    "keys": [
+     {
+      "publicKeyHash": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "delegate": null
+     },
+     {
+      "publicKeyHash": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "delegate": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "a key with neither makes no page",
+   "page": "acc://some.acme/book/2",
+   "header": "0x01146163633a2f2f736f6d652e61636d652f626f6f6b021111111111111111111111111111111111111111111111111111111111111111",
+   "body": "0x010c020180",
+   "want": null
+  }
+ ]
+}

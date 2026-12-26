@@ -115,8 +115,19 @@ or `certen-verify FILE`. Both work without any network. `r.verdict` is `verified
 plain sentences what is proven, what is not shown, and what is still trusted. Ask for `proven` before you pay or ship on the strength of an intent:
 `verified` alone is about what happened on the target chain, not about who signed.
 
+`r.approvers` names who approved: for each authority the page, its version and threshold, and the keys or delegates that signed. Not every file has the part for it (`not_shown`); `require: ['authority']` asks for it.
+
+`expectedState: [{ account, slot, value }]` (`--expect-slot ACCOUNT:SLOT:VALUE`) checks storage slots after the block in which the leg ran, when the file has their proof: `r.expectedState` says `met`,
+`not_met` with the value `found`, or `not_shown`. The verdict does not depend on it: read it, or use `slotsMet`.
+
+`certen proof verify <file>` of `@certen.io/cli` gives the same verdict and the same exit code for such a file.
+
 A block counts when the file proves it final, or when you name it (`trustedBlocks`, `--trusted-block CHAIN:HASH`) from a source of your own.
 The format is in `spec/ZKEV1.md` of the repository.
+
+An outcome can be corrected later. That stands on CERTEN's results account on Accumulate, and `verifyZkevFile` and `certen-verify` do not read it. Bring its entries to `withStanding(answer, read)`:
+a file whose outcome was corrected is then refused as `outcome_corrected`, and `standing` says what holds now and what was written first (`spec/ENTRIES.md`). `certen proof verify --results-account` and
+`readResultsAccount` of `@certen.io/sdk/verify` read the account.
 
 ## The write-back entry of a Midnight payment: `certen-exec-result/1`, module `mn`
 

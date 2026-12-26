@@ -9,6 +9,7 @@
   "not_a_data_account",
   "own_authority",
   "warm_up_write",
+  "chains_not_provable",
   "shared_key_book",
   "shared_key",
   "too_many_keys",

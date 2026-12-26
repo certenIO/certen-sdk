@@ -1,6 +1,7 @@
 import axios, { AxiosError } from 'axios';
 import { DEFAULT_BASE_URL } from './client.js';
 import { CertenError } from './errors.js';
+import { sentWrite, stateAfterFailure } from './send-state.js';
 import type { OAuthTokens } from './types.js';
 
 /**
@@ -43,7 +44,12 @@ async function post<T>(path: string, body: unknown, options: Endpoint): Promise<
       `certen: ${message}`,
       status,
       payload?.code ?? payload?.error ?? (status ? 'OAUTH_ERROR' : 'NETWORK_ERROR'),
-      { body: payload },
+      {
+        body: payload,
+        // A token got with the client's own credentials can be asked for again. A refresh token cannot: it is spent once the gateway has taken it.
+        ...((body as { grant_type?: unknown }).grant_type !== 'client_credentials' && stateAfterFailure('POST', path, status, e.code, payload?.code) === 'may_have_left'
+          ? { outcomeUnknown: true, sent: [sentWrite('POST', path)] } : {}),
+      },
     );
   }
 }

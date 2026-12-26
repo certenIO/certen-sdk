@@ -1,8 +1,9 @@
+import { readFileSync, statSync } from 'node:fs';
 import { EXPOSURE_WINDOW_STATEMENT, openRejectVote } from '@certen.io/sdk';
-import { CertenError, CertenSigningDataError, intentOutcome, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
-import type { CertenClient, WebhookDeliveryStatus } from '@certen.io/sdk';
+import { CertenError, CertenSigningDataError, describeKernelEnd, intentOutcome, kernelEffectsOpen, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
+import type { CertenClient, KernelReleaseList, WebhookDeliveryStatus } from '@certen.io/sdk';
 import { assertChainUsable, assertIntentChains, enabledChainReport } from './chains.js';
-import { runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
+import { voidsSeenOf, runKernelControlOpen, runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
 import { withDestinationNote, withDestinationNotes } from './destination.js';
 import {
   runChainBalanceTool, runCreditsTopupTool, runGasDripTool, runIdentityReadinessTool, runIntentQuoteTool,
@@ -29,7 +30,7 @@ import {
  *      prompt-injected model make this server probe whatever network it sits in. Where a check needs a
  *      node's answer (the execution chain's block header), the CALLER fetches it and passes the answer
  *      in; where the server must call one (Accumulate, for the independent key page read), the operator
- *      configures it (`CERTEN_ACCUMULATE_RPC`) or the gateway's own registry advertises it. A proof SHARE
+ *      configures it (`CERTEN_ACCUMULATE_RPC`) or it is the SDK's fixed default. A proof SHARE
  *      link is the only URL-shaped thing a caller hands over, and it does not choose a host either:
  *      `certen_proof_open_shared` takes only its token and asks this server's own gateway;
  *      `certen_proof_verify` opens a link only on this server's gateway or an origin its operator listed
@@ -120,6 +121,17 @@ function s(args: Record<string, unknown>, key: string): string {
   const v = args[key];
   if (typeof v !== 'string' || v.length === 0) throw new Error(`missing required string: ${key}`);
   return v;
+}
+
+const MAX_EVIDENCE_FILE = 64 * 1024 * 1024;
+/** The bytes of a plain file on this machine. A path to another machine is refused before it is opened, as every address is that a model could name; no error says what a file holds. */
+function localFile(path: string): Uint8Array {
+  const unreadable = (why: string) => new CertenError(`The evidence file cannot be read: ${why}.`, 0, 'EVIDENCE_FILE_UNREADABLE');
+  if (/^[\\/]{2}/.test(path) || /^[a-z][a-z0-9+.-]+:/i.test(path)) throw unreadable('it has to be a path on the machine of this server');
+  const at = statSync(path, { throwIfNoEntry: false });
+  if (!at?.isFile()) throw unreadable('there is no such file');
+  if (at.size > MAX_EVIDENCE_FILE) throw unreadable('it is larger than any evidence file');
+  try { return readFileSync(path); } catch { throw unreadable('this server may not open it'); }
 }
 
 function optS(args: Record<string, unknown>, key: string): string | undefined {
@@ -427,7 +439,10 @@ const READ_TOOLS: ToolDef[] = [
       + 'request can ever succeed. Read this BEFORE deciding what to do about a failure, and '
       + 'especially before retrying: `retryable` answers "will repeating this exact request '
       + 'eventually work?", NOT "whose fault is it" — a 503 from an unavailable rate oracle is '
-      + 'retryable, a 402 is not, because retrying without paying changes nothing. `audience: '
+      + 'retryable, a 402 is not, because retrying without paying changes nothing. A write whose outcome '
+      + 'is not known (no answer, a code this SDK does not know) is never retryable: ask for its status '
+      + 'first. After WRITE_NOT_SEEN sign the SAME request again, by its id; never create a new one. After '
+      + 'PREPARED_REQUEST_GONE read the first transaction by its hash; do not open it again before that. `audience: '
       + 'platform` means there is nothing in the request to change, so tell the user it is ours '
       + 'and stop rather than sending them to debug their own setup. Read from the LIVE gateway, '
       + 'so it includes codes newer than this SDK. Needs no API key.',
@@ -545,7 +560,8 @@ const READ_TOOLS: ToolDef[] = [
       + 'ran but its committed events are missing, NOT a success), `target_reverted` (the contract said no). '
       + '`destination` is the destination-chain transaction (hash, chain, `settlement`) AS THE VALIDATORS RECORDED IT: not verified by the gateway '
       + 'and not proof, which is why `destination_note` says so whenever it is present. null means not recorded yet, or an intent on several chains '
-      + '(read `validator.members`). Check it with certen_receipt before telling anyone the transfer happened.',
+      + '(read `validator.members`). Check it with certen_receipt before telling anyone the transfer happened. '
+      + 'For a payment from a kernel account `legs[].corrections` is there when the outcome of a leg was corrected after it had been told: `was` held before, the leg itself says what holds now. Tell the person that it changed.',
     inputSchema: {
       type: 'object',
       properties: { intentId: str('Intent id returned when the transaction was opened') },
@@ -642,7 +658,8 @@ const READ_TOOLS: ToolDef[] = [
       + 'The result carries `outcome`, the named state: `completed` (executed and proven); '
       + '`completed_unproven` (the action EXECUTED but its proof can never be produced - gas only, fee waived, '
       + 'nothing to verify; this is not a failure and not "completed"); `executed` (only with until:"executed": the '
-      + 'action ran on its chain and the proof bundle is still being produced). A failed or expired intent comes back '
+      + 'action ran on its chain and the proof bundle is still being produced), and for a payment from a kernel account that the gateway has CLOSED there (`terminal` true): no record on Accumulate will come. '
+      + '`partial` true means that only a part of such a payment ran: never report it as paid. `evidence_note` says in words how a kernel payment ended and whether its evidence is there yet. `effects_open` names each leg that ran without what was declared of it: `not_there`, or `not_shown`, with `reason` where a storage slot will never be read: do not report that as done. A failed or expired intent comes back '
       + 'as an INTENT_FAILED error with its reason_code. If time runs out the error is WAIT_TIMEOUT with the last '
       + 'status seen: the intent may still complete, so check it again rather than opening a second one. A `destination` in the result is the '
       + 'validators\' record of the destination transaction, not verified by the gateway (`destination_note` says so); certen_receipt is what checks the proof.',
@@ -668,7 +685,9 @@ const READ_TOOLS: ToolDef[] = [
         throw new Error(`until must be "terminal" or "executed", got ${JSON.stringify(until)}`);
       }
       const tx = await c.execute.wait(s(a, 'intentId'), { timeoutMs: optN(a, 'timeoutMs') ?? 360_000, until });
-      return { ...withDestinationNote(tx), outcome: intentOutcome(tx) };
+      const note = describeKernelEnd(tx);
+      const open = kernelEffectsOpen(tx);
+      return { ...withDestinationNote(tx), outcome: intentOutcome(tx), ...(note ? { evidence_note: note } : {}), ...(open.length > 0 ? { effects_open: open } : {}) };
     },
   },
   {
@@ -798,7 +817,7 @@ const READ_TOOLS: ToolDef[] = [
       + 'asking the gateway is not independent verification. To close the outcome layer, fetch the block header of the execution chain '
       + 'yourself and pass it as header. A proof SHARE link is opened only if it is on this server\'s own gateway or on an origin its operator '
       + 'listed in CERTEN_SHARE_ORIGINS; a link anywhere else is refused (SHARE_ORIGIN_NOT_ALLOWED) before any request, and a bare cps_ token '
-      + 'is this gateway\'s.',
+      + 'is this gateway\'s. A downloaded evidence file of a payment from a kernel account goes to certen_payment_evidence_verify.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -835,6 +854,7 @@ const READ_TOOLS: ToolDef[] = [
         // The host is decided by this server's configuration, never by the link: the gateway it is set up for, or an origin its operator listed. The fetch also
         // refuses to be redirected off that origin (the SDK's rule), so an allowed host cannot send it elsewhere.
         const shared = await fetchSharedProof(target, { baseUrl: shareSource(target, env).baseUrl });
+        if (shared.evidence) throw new CertenError('This link is to the evidence of a payment from a kernel account. Use certen_payment_evidence_verify.', 0, 'KERNEL_EVIDENCE_ELSEWHERE');
         evidence = { bundle: decodeSharedBundle(shared.bundle), bundleError: null as string | null, portable: null as unknown, notServed: null as { code: string; reason: string } | null, gateway: null };
         if (!evidence.bundle) throw new CertenError('The shared bundle is not JSON this tool can read.', 0, 'UNREADABLE_BUNDLE');
       } else {
@@ -859,6 +879,83 @@ const READ_TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'certen_payment_evidence_verify',
+    tier: 'read',
+    mutates: false,
+    endpoint: 'GET /v1/transaction/{id}/evidence',
+    alsoReaches: ['GET /v1/transaction/{id}', 'GET /v1/kernel-intents/{tx_hash}', 'GET /v1/transaction/{id}/evidence/{sha256}', 'GET /v1/proof/shared/{token}', 'GET /v1/proof/shared/{token}/{sha256}'],
+    description:
+      'Check the evidence of a payment from a KERNEL account LOCALLY, leg by leg. Such a payment has evidence files and no proof bundle (certen_proof_verify answers KERNEL_EVIDENCE_ELSEWHERE for it). '
+      + 'overall says whether the evidence holds, NOT that money moved: read legs[].outcome. `verified` with outcome `not_executed` proves that the leg did not run and no longer can. '
+      + 'verified needs every leg: leg_count is how many the payment\'s own transaction has, never the gateway\'s word, and notes names the legs that are missing. '
+      + 'partial: a leg is not established (its reason says why, mostly that a block has no source you named) or has no evidence yet; failed: a file does not hold or is about something else; '
+      + 'no_evidence: none is there yet. outcome is null whenever a leg is not established: never report such a leg as paid. An EVM leg rests on the blocks that its evidence names: a block '
+      + 'the file does not prove final counts only when you pass its hash in trustedBlocks, read from a node of your own. This server asks no node you name. finality_level is how final the file proves those blocks, found here: 1 not at all (your word), 2 their data is in finalized Ethereum state, 3 final under the chain\'s own rules. legs[].approvers names who approved a verified leg: for each authority its page, version, threshold and signers, a key with its type or a delegate with its own page. null means that the evidence does not show it, never that nobody approved. On Midnight the outcome is the signed word '
+      + 'of CERTEN\'s attestors (basis `attestors`), and counts only against the release you name in midnightRelease. An outcome can be corrected later, when its chain replaced a block or a person ruled: that stands on CERTEN\'s results account. legs[].standing says whether the outcome of this evidence still holds, how often it was corrected, what was written first and what holds now; a leg whose outcome was corrected is failed with the reason outcome_corrected. Pass resultsAccount for it, else standing.state is not_known, which never means "not corrected": say so. When you pass it and the account cannot be read to its end, or has no entry of the leg, the leg is not_established. legs[].gateway_correction is what the gateway itself says of a correction, with a line in notes: always pass that on; a leg whose evidence shows another outcome than the gateway says holds now is not_established. Compare tx_hash with your own record of what was agreed: for a transaction hash as target, evidence of any other transaction is failed; for an id it is what the evidence is about. '
+      + 'expectedState asks what storage slots held after the block in which a leg ran: legs[].expected_state says `met`, `not_met` with what it held (`found`), or `not_shown` with why. It changes no verdict, so read it: a payment can be verified and a slot hold another value. '
+      + 'A share link is opened only on this server\'s gateway or an origin its operator allows. An evidence file that the person downloaded (from the web app, a link or the gateway) is checked with '
+      + '`file`, its path on the machine of this server: nobody is asked then (but the results account, when you name it), the answer is about the one leg of the file (so overall is partial for a payment with more legs, while that leg is verified), and a file about another transaction than `target` is failed.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        target: str('An intent id, an Accumulate transaction hash (64 hex), or a share link to the evidence of a payment. With `file`: the transaction hash of the payment you ask about'),
+        file: str('The path of one downloaded evidence file on the machine of this server. It is checked offline, from its own bytes'),
+        trustedBlocks: {
+          type: 'array',
+          description: 'Blocks you vouch for, with hashes from a node of your own, never from the evidence itself',
+          items: { type: 'object', properties: { chainId: { type: 'string', pattern: '^[1-9][0-9]*$' }, hash: { type: 'string', pattern: '^0x[0-9a-f]{64}$' } }, required: ['chainId', 'hash'], additionalProperties: false },
+        },
+        expectedState: {
+          type: 'array',
+          maxItems: 1024,
+          description: 'Storage slots and what each has to hold after the block in which the payment ran there, by the person\'s own record and never from the evidence or the gateway. Without chainId every leg on an EVM chain is asked. The answers are in legs[].expected_state',
+          items: {
+            type: 'object',
+            properties: {
+              account: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$' }, slot: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' }, value: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' },
+              chainId: { type: 'string', pattern: '^[1-9][0-9]*$' },
+            },
+            required: ['account', 'slot', 'value'],
+            additionalProperties: false,
+          },
+        },
+        midnightRelease: str('The SHA-256 of the attestors\' release you trust, from its release notes, for a leg on Midnight'),
+        resultsAccount: str('CERTEN\'s results account on Accumulate (acc://...), from a source of the person, never from the evidence or the gateway. It says whether an outcome was corrected later'),
+      },
+      required: ['target'],
+      additionalProperties: false,
+    },
+    run: async (c, a, env = process.env) => {
+      const { intentOf, loadPaymentEvidence, paymentVerdictOfFile, sharedEvidenceOf, transactionHashOf, verifyEvidenceFile, verifyPaymentEvidence } = await import('@certen.io/sdk/verify');
+      const target = s(a, 'target');
+      const none = () => new CertenError('This is no payment of yours from a kernel account. For a proof, use certen_proof_verify.', 0, 'NOT_A_KERNEL_PAYMENT');
+      const blocks = (a.trustedBlocks ?? []) as { chainId: string; hash: `0x${string}` }[];
+      if (!Array.isArray(blocks) || blocks.some((b) => !/^[1-9]\d*$/.test(String(b?.chainId)) || !/^0x[0-9a-f]{64}$/.test(String(b?.hash)))) {
+        throw new CertenError('trustedBlocks takes { chainId, hash }: a decimal chain id and 0x with 64 small hex digits.', 0, 'INVALID_ARGUMENT');
+      }
+      const results = typeof a.resultsAccount === 'string' ? { resultsAccount: a.resultsAccount, ...(env.CERTEN_ACCUMULATE_RPC ? { accumulateRpc: env.CERTEN_ACCUMULATE_RPC } : {}) } : {};
+      const slots = a.expectedState === undefined ? {} : { expectedState: a.expectedState as { account: string; slot: string; value: string; chainId?: string }[] };
+      if (a.file !== undefined) {
+        if (transactionHashOf(target) === null) throw new CertenError('With file, target is the Accumulate transaction hash of the payment you ask about (64 hex).', 0, 'INVALID_ARGUMENT');
+        if (a.midnightRelease !== undefined) throw new CertenError('midnightRelease is not for a file: the evidence of a leg on Midnight is several files. Use its share link.', 0, 'INVALID_ARGUMENT');
+        if (Array.isArray(a.expectedState) && a.expectedState.some((x) => (x as { chainId?: unknown } | null)?.chainId !== undefined)) {
+          throw new CertenError('With file, an expected slot takes no chainId: the file is about one leg on one chain.', 0, 'INVALID_ARGUMENT');
+        }
+        return paymentVerdictOfFile(await verifyEvidenceFile(localFile(s(a, 'file')), { payment: target, trustedBlocks: blocks, ...slots, ...results }));
+      }
+      let src;
+      if (/^https?:\/\//i.test(target) || /^cps_/.test(target)) {
+        const at = shareSource(target, env);
+        src = sharedEvidenceOf(target, await fetchSharedProof(target, at), at);
+      } else {
+        const intent = await intentOf(c, target);
+        src = intent?.execution_mode === 'kernel' ? await loadPaymentEvidence(c, intent.intent_id, target, intent) : null;
+      }
+      if (!src) throw none();
+      return verifyPaymentEvidence(src, { trustedBlocks: blocks, ...slots, ...results, ...(typeof a.midnightRelease === 'string' ? { midnightRelease: a.midnightRelease } : {}) });
+    },
+  },
+  {
     name: 'certen_readiness',
     tier: 'read',
     mutates: false,
@@ -870,7 +967,7 @@ const READ_TOOLS: ToolDef[] = [
       + 'and a `fix` stated in words. Gate on `state`, not on one check: `ready` means every check is ok or warn; `blocked` means something failed (read `first_blocker`); '
       + '`unconfirmed` means nothing failed but something could not be answered, and it is NOT ready - an `unknown` is never read as `ok`. Pass `keyHash` (the SHA-256 of the signing '
       + 'key\'s PUBLIC key; never the key itself) and the key page is read from an Accumulate node as well as from the gateway, and two reads that disagree are a blocker '
-      + '(`KEY_PAGE_DISAGREES`); without it the check is a `warn`, which is only the gateway\'s word. That read goes to the Accumulate node the gateway\'s registry advertises, or to '
+      + '(`KEY_PAGE_DISAGREES`); without it the check is a `warn`, which is only the gateway\'s word. That read goes to the public Kermit node, never one that the gateway names, or to '
       + 'CERTEN_ACCUMULATE_RPC if the operator set it: this tool never calls a node you name (an argument that names one is refused). Gas is the account\'s balance against `amount` (whole units as a string, never wei) '
       + 'plus an estimate of the gas, labelled as one: the gateway publishes no per-execution figure. '
       + 'Run it before certen_transaction_open, and when something is not working. Creates and changes nothing; the balance check is `unknown` for a key without billing:read. '
@@ -884,6 +981,7 @@ const READ_TOOLS: ToolDef[] = [
         keyHash: str('SHA-256 of the signing key\'s PUBLIC key, 64 hex characters. Never the key itself. Without it the key page is not compared with Accumulate.'),
         amount: str('The native amount about to be moved, in whole units as a string ("0.001"), never wei. Judged together with an estimate of the gas.'),
         tokenSymbol: str('The token being moved when it is not the chain\'s native one: the amount is then not counted against the gas balance.'),
+        execution: { type: 'string', enum: ['kernel'], description: 'OPTIONAL. Judge for a payment from the identity\'s kernel account. Left out, that is judged by itself where the chain takes nothing else, or where the identity has a kernel account there and no abstract account. `context.kernel_account` is the address to pay from; open the payment with `execution: "kernel"`.' },
       },
       required: ['identityId', 'chain'],
       additionalProperties: false,
@@ -896,7 +994,7 @@ const READ_TOOLS: ToolDef[] = [
     mutates: false,
     endpoint: 'GET /v1/chains',
     description:
-      'What setting up a kernel account will have signed, in order and by which key page, checked against Accumulate before anybody signs. A kernel account needs TWO key books: the '
+      'What setting up a kernel account will have signed, in order and by which key page, checked against Accumulate before anybody signs (node: which node said it; never one the gateway names), and who holds each account afterwards (accounts). A kernel account needs TWO key books: the '
       + 'identity\'s own pays, and a second one, with other keys, holds the control account. Whoever can pay must not be able to take the account, and nobody can rescue it when its '
       + 'control keys are lost. So this refuses by name: no control keys (`KERNEL_CONTROL_KEYS_MISSING`; there is no default, ask the person), fewer than threshold + 1 '
       + '(`KERNEL_CONTROL_KEYS_TOO_FEW`), a key or book that also pays (`KERNEL_CONTROL_KEY_SHARED`, `KERNEL_CONTROL_BOOK_SHARED`), a key of CERTEN\'s sponsor (`KERNEL_SPONSOR_KEY`). '
@@ -922,7 +1020,7 @@ const READ_TOOLS: ToolDef[] = [
     tier: 'read',
     mutates: false,
     endpoint: 'GET /v1/transaction/{id}',
-    alsoReaches: ['GET /v1/proof/{id}/bundle', 'GET /v1/proof/tx/{txHash}/receipt', 'GET /v1/chains'],
+    alsoReaches: ['GET /v1/proof/{id}/bundle', 'GET /v1/proof/tx/{txHash}/receipt', 'GET /v1/chains', 'GET /v1/transaction/{id}/evidence', 'GET /v1/transaction/{id}/evidence/{sha256}'],
     description:
       'Everything known about one intent, in one call instead of four: what happened, the ids to keep (the intent, the Accumulate transaction, the destination transaction and a link '
       + 'to it), whether the proof holds, and what of the effect is established. It reads the intent, fetches its proof (the bundle, the proof v2 document and the Accumulate receipt) '
@@ -938,11 +1036,17 @@ const READ_TOOLS: ToolDef[] = [
       + 'certen_execute_wait first (minutes), or read `pending` and come back. Reads only; it keeps no state and writes nothing (the CLI keeps receipts in ~/.certen; here the '
       + 'result is the record). The same document as `certen receipt --json`, plus `destination`: the gateway\'s record of the destination transaction (hash, chain_id, `settlement`; null '
       + 'when it has none), AS THE VALIDATORS RECORDED IT and not verified by the gateway, with `destination_note` saying so. `ids.destination_tx_source` says where the receipt\'s own '
-      + 'hash came from: `proof` (the execution proof carries it) or `validators` (their word only). Neither is by itself confirmation that a transfer happened: read `verdict` and `effect`.',
+      + 'hash came from: `proof` (the execution proof carries it) or `validators` (their word only). Neither is by itself confirmation that a transfer happened: read `verdict` and `effect`. '
+      + 'A payment from a KERNEL account has no proof id: its evidence is checked here instead, and `proof.legs` has, for each leg, the verdict, the outcome, the target transaction and the '
+      + 'finality level that the evidence proves; a leg whose evidence is not there yet is `pending`. `header.hash` vouches for a block of it, and the operator\'s nodes of all its chains are used. '
+      + 'The gateway only SAYS which transaction belongs to the intent, and it could name somebody else\'s payment: pass `transactionHash`, the hash that was signed, and another one that the gateway names is `failed`. '
+      + 'Without it, `transfer` with `from` (the kernel account that pays) is compared with the evidence; with neither, the gap PAYMENT_NOT_TIED is named and the receipt is never `verified`. '
+      + '`proof.tied_by` says which of them holds.',
     inputSchema: {
       type: 'object',
       properties: {
         intentId: str('The intent\'s id (UUID), returned when it was opened.'),
+        transactionHash: str('For a payment from a kernel account: the hash of the Accumulate transaction that was SIGNED for it, by your own record (signing.hashes.transaction of what opened it), never copied from an answer of the gateway about this intent.'),
         header: {
           type: 'object',
           description:
@@ -954,8 +1058,8 @@ const READ_TOOLS: ToolDef[] = [
         },
         transfer: {
           type: 'object',
-          description: 'This intent was a native transfer: { chain, to, amount } (whole units as a string). The receipt then states that the recipient\'s balance was not checked, rather than being silent about it.',
-          properties: { chain: { type: 'string' }, to: { type: 'string' }, amount: { type: 'string' } },
+          description: 'This intent was a native transfer: { chain, to, amount, from? } (whole units as a string; `from` is the kernel account that pays). The receipt then states that the recipient\'s balance was not checked, rather than being silent about it.',
+          properties: { chain: { type: 'string' }, to: { type: 'string' }, amount: { type: 'string' }, from: { type: 'string' } },
           required: ['chain', 'to', 'amount'],
           additionalProperties: false,
         },
@@ -1373,7 +1477,7 @@ const WRITE_TOOLS: ToolDef[] = [
           type: 'string',
           enum: ['kernel'],
           description:
-            'OPTIONAL. `kernel`: the payment runs from the identity\'s kernel account. State it as `legs` (amounts in WHOLE units, e.g. "0.5"; a call\'s value in wei); '
+            'OPTIONAL. `kernel`: the payment or call runs from the identity\'s kernel account; the only way where the chain takes nothing else (certen_readiness then has `context.kernel_account`). State it as `legs` (amounts in WHOLE units, e.g. "0.5"; a call\'s value in wei); '
             + 'the legs of one chain run together or not at all, each chain on its own unless the intent asks for an order: `executionMode` `sequential` '
             + '(or `rollbackPolicy` `stop`) runs the chains one after the other in the order of the legs, held back after one that cannot run; with '
             + '`rollbackPolicy` `continue_on_failure` the later ones run all the same. The order is signed (the header\'s metadata) and is SERVICED, not '
@@ -1465,7 +1569,9 @@ const WRITE_TOOLS: ToolDef[] = [
       + 'inbox action id from certen_pending_list and the gateway derives the signer from it, while '
       + 'a 64-character transaction hash (bare, 0x-prefixed, or as an acc://<hash>@<account> TxID) '
       + 'has no inbox row behind it and REQUIRES identity, signerUrl and publicKey. Pass a UUID '
-      + 'straight through from certen_pending_list rather than re-deriving a hash.',
+      + 'straight through from certen_pending_list rather than re-deriving a hash. '
+      + 'Where CERTEN keeps the key it signs in this call. An approve of a change of who controls a kernel account is then refused first with CONTROL_VOIDS_UNSEEN and nothing signed: `voids` says '
+      + 'what the change takes away. Show it to the person, and only after THEIR yes call again with `controlVoidsSeen`, exactly `voided_payments`, or [] when that is null: which payments are lost is then NOT known, and the person has to be told so.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1476,6 +1582,8 @@ const WRITE_TOOLS: ToolDef[] = [
         signerUrl: str('Signer URL — required with a transaction hash'),
         publicKey: str('Public key that will sign, 64-char hex — required with a transaction hash'),
         vote: { type: 'string', enum: ['approve', 'reject', 'abstain'], description: 'Vote to cast' },
+        releaseList: { type: 'object', description: 'Published release list, from the person and never from a transaction: needed for an approve of a change of who controls a kernel account' },
+        controlVoidsSeen: { type: 'array', items: { type: 'string' }, maxItems: 10000, description: 'Only where CERTEN keeps the key: the transaction hash of every payment that the PERSON was shown as void with this change of control, [] when none was listed. Leave it out the first time; never fill it in without their yes.' },
         confirm: CONFIRM,
       },
       // Only targetId is unconditionally required: an inbox id derives the other three. The hash
@@ -1488,6 +1596,8 @@ const WRITE_TOOLS: ToolDef[] = [
     run: async (c, a) => {
       const target = resolveSignTarget(s(a, 'targetId'));
       const vote = optS(a, 'vote') ?? 'approve';
+      const seen = voidsSeenOf(a);
+      const list = a.releaseList ? { release: a.releaseList as KernelReleaseList } : {};
       if (target.type === 'pending_action') {
         const created = await c.sign.create({
           type: 'pending_action',
@@ -1496,10 +1606,11 @@ const WRITE_TOOLS: ToolDef[] = [
           signerUrl: optS(a, 'signerUrl'),
           publicKey: optS(a, 'publicKey'),
           vote,
+          ...(seen ? { controlVoidsSeen: seen } : {}),
         });
         // An inbox id does not name the transaction, so the data can be rebuilt and described but not matched to anything the caller named.
         const sd = (created as unknown as { signing_data?: unknown }).signing_data as { transaction?: unknown } | undefined;
-        const signing = await signingFor(created as never, () => inspectSigningData(sd, { existing: true }));
+        const signing = await signingFor(created as never, () => inspectSigningData(sd, { existing: true, ...list }));
         return { ...(created as unknown as Record<string, unknown>), ...signing };
       }
       const missing = (['identity', 'signerUrl', 'publicKey'] as const).filter((k) => !optS(a, k));
@@ -1523,6 +1634,7 @@ const WRITE_TOOLS: ToolDef[] = [
         signerUrl: s(a, 'signerUrl'),
         publicKey: s(a, 'publicKey'),
         vote,
+        ...(seen ? { controlVoidsSeen: seen } : {}),
       });
       // For a transaction named by hash the data is rebuilt and matched to THAT transaction, the vote, the signer and the page.
       const signing = await signingFor(created as never, () => checkCosigning((created as unknown as { signing_data?: unknown }).signing_data, {
@@ -1530,6 +1642,7 @@ const WRITE_TOOLS: ToolDef[] = [
         signerPublicKey: optS(a, 'publicKey')!,
         signerKeyPage: optS(a, 'signerUrl')!,
         vote: vote as 'approve' | 'reject' | 'abstain',
+        ...list,
       }));
       return { ...(created as unknown as Record<string, unknown>), ...signing };
     },
@@ -1602,6 +1715,39 @@ const WRITE_TOOLS: ToolDef[] = [
         signature: s(a, 'signature'),
         publicKey: s(a, 'publicKey'),
       }),
+  },
+  {
+    name: 'certen_kernel_control_open',
+    tier: 'write',
+    mutates: true,
+    destructive: false,
+    idempotent: false,
+    endpoint: 'POST /v1/governance',
+    description:
+      'Open a change of WHO CONTROLS a kernel account (a CONTROL intent: verifiers or attestors added or removed). Whoever such a change puts in charge can move everything the account holds. '
+      + 'Two calls, with a PERSON between them. The first sends and signs nothing: it reviews the change against the release list and answers `to_confirm` with `text`, the change in plain words. '
+      + 'Show it word for word to the person who controls the account. Only after THEIR yes, call again with `acceptedText` set to `text_hash`; do not say yes for them. Then the entry is prepared, '
+      + 'and `signing` is there if the signing data is exactly this change; with `signing_check` instead, DO NOT SIGN. '
+      + '`voids` says what the change takes away: payments of the account that have not run, and digests it approved. Show it to the person before the signature is made. '
+      + 'THIS SERVER DOES NOT SIGN AND HOLDS NO KEY: sign the raw bytes of `signing.hashes.toSign` where the key lives, then certen_governance_submit_signature. '
+      + 'Where CERTEN keeps the key it would sign at once, so the answer is first `voids_to_confirm`, with nothing signed: show `voids`, and after THEIR yes call again with `controlVoidsSeen`, exactly the list that was shown. '
+      + 'A verifier that is not on `release` is refused (KERNEL_REVIEW_REFUSED); there is no default list, and an agent must not make one up.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        intent: { type: 'object', description: 'The CONTROL intent as `certen kernel build` or kernelIntentToJson() writes it' },
+        release: { type: 'object', description: 'The release list that the person trusts: { kernelCreationHash, chains: { "<chain id>": { verifiers: [{ address, codeHash, name }] } } }. Required' },
+        keyPage: str('The key page that signs, of a key book that holds the control account, e.g. acc://harbor.acme/control-book/1'),
+        signerPublicKey: str('The PUBLIC key that will sign, 64-char hex'),
+        context: { type: 'object', description: 'OPTIONAL facts for the review: { currentVerifiers, pendingControlIntents, authorities }' },
+        acceptedText: str('`text_hash` of the text that the person said yes to. Leave it out the first time'),
+        controlVoidsSeen: { type: 'array', items: { type: 'string' }, maxItems: 10000, description: 'Only where CERTEN keeps the key: the transaction hash of every payment that the PERSON was shown as void with this change of control, [] when none was listed. Leave it out the first time; never fill it in without their yes.' },
+        confirm: CONFIRM,
+      },
+      required: ['intent', 'release', 'keyPage', 'signerPublicKey', 'confirm'],
+      additionalProperties: false,
+    },
+    run: (c, a, env = process.env) => runKernelControlOpen(c, a, env),
   },
   {
     name: 'certen_governance_submit_signature',

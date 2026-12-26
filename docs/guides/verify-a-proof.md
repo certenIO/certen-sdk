@@ -72,6 +72,52 @@ An AI agent asks the MCP server instead: `certen_receipt { intentId }` does the 
 (`CERTEN_RPC_URL_<CHAIN>`), it reads the recipient's balance and compares the header itself, and a transfer can come back confirmed. A proof *share link* given to `certen_proof_verify` is opened
 only on the server's own gateway or an origin its operator allows (`CERTEN_SHARE_ORIGINS`). `certen_readiness` is the question before it: can this identity, on this chain, act right now?
 
+## A payment from a kernel account
+
+Such a payment has no proof bundle. Its evidence is files, one for each leg on an EVM chain, and the same commands check them:
+
+```bash
+certen proof verify <intent id | transaction hash | share link> --rpc <your node>     # one --rpc for each chain
+certen proof share <intent id>                                                        # a link for someone without an account
+certen proof open <share link> --out evidence                                         # its files, for certen-verify
+```
+
+- `verified` says that the evidence holds, not that money moved. Read what each leg did: `it ran`, or `it did NOT run`, which is proven just as well.
+- A leg rests on the blocks its evidence names. Your own node confirms them, when it has them as final with the same hash; `--trusted-block chain:hash` names one
+  you checked yourself. Without either the leg is `NOT CHECKED`, unless the file itself proves its block final.
+- On Midnight the outcome is what CERTEN's attestors signed. It counts only against the release you name with `--midnight-release <sha256>`, from its release notes.
+- Each EVM leg says the finality level that was proven here: 1, its blocks are final on your word or your node's; 2, their data is in a batch in finalized Ethereum state;
+  3, they are final under the rules of the chain itself. The gateway states a level too; it is not used.
+- The payment is `verified` only when every leg is. How many legs there are is read from the payment's own transaction, never from the gateway; with one missing or
+  not established the answer is `PARTIAL`, and it names the missing legs. A single leg can be verified while the payment is partial.
+- Ask by the transaction hash when you have it: evidence of any other transaction is then refused, whichever payment the gateway gives. Asked by an intent id or a link,
+  the answer names the transaction it checked, and comparing that with your own record is yours.
+- `proof share` needs a key with `proof:read`, and for the evidence of a payment `transaction:read` or `transaction:write` too (`EVIDENCE_SHARE_SCOPE_MISSING`). A link to a proof needs `proof:read` alone.
+
+### One evidence file
+
+Anyone who holds the evidence file of a leg (downloaded in the web app, from a share link or from the gateway) checks it offline, without an API key:
+
+```bash
+certen proof verify certen-evidence-<...>-leg0.json --payment <Accumulate transaction hash>
+```
+
+- The verdict, the words and the exit code are those of `certen-verify <file>`: `0` verified, `1` refused, `2` not established, `3` no answer, `4` the outcome is
+  verified but not that the intent was signed. `@<file>` is the same. `--payment` refuses a file about another transaction, however good its evidence is.
+- Mostly the file cannot show that its blocks are on the chain. It is then `NOT ESTABLISHED` until you name them with `--trusted-block chain:hash` or let
+  a node of yours confirm them with `--rpc <url>`. Without `--rpc` nothing is asked over the network.
+- Read the lines `Not shown:` and `Trusted:`. The file speaks of one leg (with `--json`, `about` says which, and of how many).
+- Who approved: a line `Approved by <authority>: page <page>, version <n>, 2 of the needed 2: ed25519 b7591d06…, …` for each authority, with a delegate's own page in brackets (`--json`: `approvers`).
+  Not every file has the part for it; then the answer says `Not shown: who approved`, and `--require authority` makes that `NOT ESTABLISHED`. The keys' signatures are checked here. A key is not a person.
+- A leg on Midnight is proven by several files, which are checked together through the share link. One of them alone is refused, as is any file that is neither
+  such evidence nor a CERTEN proof (`EVIDENCE_FILE_UNKNOWN`).
+- An outcome can be corrected later, when a chain replaced a block or a person ruled. That stands on CERTEN's results account on Accumulate, and no file shows it. Name
+  the account with `--results-account acc://...` (and a node with `--accumulate-rpc`): evidence of an outcome that was corrected is then refused as `outcome_corrected`, and
+  the answer says which outcome holds and what was written first. Without it the answer says `Not known: whether this outcome was corrected later`.
+  With it, an account that cannot be read, or has no entry of the leg, leaves the outcome not established: a check that you asked for and that was not made is never `verified`.
+
+In code: `verifyEvidenceFile(bytes, { payment, trustedBlocks })`. For a whole payment `loadPaymentEvidence` or `fetchSharedEvidence`, then `verifyPaymentEvidence`, all from `@certen.io/sdk/verify`. An AI agent uses `certen_payment_evidence_verify`, with `file` for a downloaded file.
+
 ## What `verified` rests on
 
 A proof the validators emit today is **evidence 2.1**; the verifier reads 2.0 and 2.1. The layers of a 2.1 proof, in the order `certen proof verify` prints them:

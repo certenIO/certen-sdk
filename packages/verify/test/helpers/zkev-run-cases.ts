@@ -55,7 +55,7 @@ export function runCases(load: (path: string) => any, prove: Prove): Case[] {
   add('requirements that nothing meets', ['require unverifiable authority', 'require unverifiable finality_level'], () => checks(ask(run(), { ...trusting(run()), require: ['authority', 'finality:2'] })).slice(good.length));
   add('what each of several missing parts leaves of the answer', [true, true], () => { const r = ask(run(), { require: ['authority', 'proven', 'finality:3'] }); return [r.outcome !== null, r.actionKey !== null]; });
   const finality = (core: any, level = 2, evidence = '0x01', block = core.outcome.block): any => ({ block: readHeader(block, 'x').hash, core: sha256(canonical(core)), evidence, format: 'zkev-add/1', kind: 'finality', level });
-  add('a finality proof that nobody can judge', [[bare, 'finality unverifiable finality_not_judged'], ['finality_not_judged', 'release_list_older_than_block'], 'finality_not_judged', true], () => {
+  add('a finality proof that nobody can judge', [[bare, 'finality unverifiable finality_not_judged'], ['authority_not_given', 'finality_not_judged', 'release_list_older_than_block'], 'finality_not_judged', true], () => {
     const r = ask(run(), trusting(run(), 0), [finality(run())]);
     return [checks(r).slice(good.length), r.notShown, r.reason, r.detail.includes('cannot judge')];
   });

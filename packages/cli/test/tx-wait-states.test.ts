@@ -182,3 +182,60 @@ describe('exit 3 means the gateway was not reached, and nothing else', () => {
     expect(exitFor({ message: 'socket hang up', status: 0 })).toBe(EXIT.UNREACHABLE);
   });
 });
+
+describe('a payment from a kernel account that the gateway has closed', () => {
+  const leg = (i: number, outcome: string, evidence: string | null) => ({ leg_index: i, chain_id: 84532, outcome, evidence_sha256: evidence });
+  const closed = (more: object = {}) => ({ status: 'executed', execution_mode: 'kernel', partial: false, completed_at: '2026-12-20T10:00:00Z', evidence_url: null, legs: [leg(0, 'executed', null)], ...more });
+
+  it('ends the wait with exit 0, and says whether its evidence is there yet', async () => {
+    const g = await gateway([{ ...closed(), completed_at: null }, closed()]);
+    try {
+      const r = await certen(WAIT, g.url);
+      expect([r.code, g.polls()]).toEqual([EXIT.OK, 2]);
+      expect(`${r.stdout}${r.stderr}`).toContain('The gateway has closed it: no record on Accumulate will come. Its evidence is not there yet.');
+      expect(`${r.stdout}${r.stderr}`).toContain('Next: certen proof verify intent-1');
+    } finally { await g.close(); }
+  }, 60_000);
+
+  it('exits 4 when only a part of it ran, and the envelope names the leg', async () => {
+    const g = await gateway([closed({ partial: true, evidence_url: '/e', legs: [leg(0, 'executed', 'ab'), leg(1, 'not_executed', null)] })]);
+    try {
+      const r = await certen(['--json', ...WAIT], g.url);
+      expect(r.code).toBe(EXIT.PARTIAL);
+      expect(envelope(r.stdout)).toMatchObject({ ok: true, data: { status: 'executed', evidence_note: expect.stringMatching(/Only a part of the payment ran: leg 1 did not\..*there for leg 0, and not yet for leg 1/) } });
+    } finally { await g.close(); }
+  }, 60_000);
+
+  it('exits 4 when what was declared of a leg is not there or cannot be shown, and says which', async () => {
+    for (const [more, words] of [[{ effects: 'unmet' }, /leg 0 ran, and what was declared of it is NOT there/], [{ expected_state: [{ account: '0x1', slot: '0x2', value: '0x3', result: 'not_met', found: '0x4' }] }, /NOT there/], [{ expected_state: [{ account: '0x1', slot: '0x2', value: '0x3', result: 'not_read', reason: 'state_gone' }] }, /cannot be shown: .*state of that block/], [{ effects: 'unprovable' }, /cannot be shown/]] as const) {
+      const g = await gateway([closed({ evidence_url: '/e', legs: [{ ...leg(0, 'executed', 'ab'), ...more }] })]);
+      try {
+        const r = await certen(['--json', ...WAIT], g.url);
+        expect(r.code).toBe(EXIT.PARTIAL);
+        expect(envelope(r.stdout)).toMatchObject({ ok: true, data: { evidence_note: expect.stringMatching(words) } });
+      } finally { await g.close(); }
+    }
+  }, 90_000);
+
+  it('a storage slot that is still asked for is said to be open, and is no exit 4', async () => {
+    const g = await gateway([closed({ evidence_url: '/e', legs: [{ ...leg(0, 'executed', 'ab'), expected_state: [{ account: '0x1', slot: '0x2', value: '0x3', result: 'not_read' }] }] })]);
+    try {
+      const r = await certen(['--json', ...WAIT], g.url);
+      expect([r.code, envelope(r.stdout).data.evidence_note]).toEqual([EXIT.OK, expect.stringContaining('not proven yet')]);
+    } finally { await g.close(); }
+  }, 60_000);
+
+  it('a retired one is a failure, and an unknown state is named at the end of the wait', async () => {
+    for (const [step, code, words] of [
+      [closed({ status: 'failed', reason_code: 'generation_retired' }), 'TX_FAILED', /former CERTEN validators/],
+      [closed({ status: 'settled_elsewhere' }), 'TX_WAIT_TIMEOUT', /settled_elsewhere.*does not recognise/],
+    ] as const) {
+      const g = await gateway([step]);
+      try {
+        const r = await certen(['--json', ...WAIT, '--timeout', '1s'], g.url);
+        expect([r.code, envelope(r.stdout || r.stderr).error.code]).toEqual([EXIT.FAILED, code]);
+        expect(envelope(r.stdout || r.stderr).error.message).toMatch(words);
+      } finally { await g.close(); }
+    }
+  }, 60_000);
+});

@@ -100,9 +100,16 @@ Check the intent again; do not open a second one.
 | `completed` (also `proven`) | yes | `0` | Executed and proven. `proof get` has something to fetch. |
 | `completed_unproven` | yes | `0` | The action **executed**, and its proof can never be produced (billed gas only, fee waived). Branch on `data.status`: there is nothing to verify, so do not treat exit `0` as "a proof exists". |
 | `executed` | **no** | — | The action ran on its chain; the proof bundle is still being produced. The wait keeps going and prints it as progress. |
+| `executed` of a payment from a kernel account, with `data.completed_at` | yes | `0` | The payment ran, and the gateway has closed it: no record on Accumulate will come. |
+| any of these with `data.partial: true` (kernel account) | yes | `4` | Only a part of the payment ran. `data.legs[].outcome` says which. |
+| any of these where a leg of a kernel account ran without what was declared of it | yes | `4` | An event or a storage slot is not there, or cannot be shown: also a slot that is `not_read` with a `reason` (`state_gone`, `not_proven_in_time`), which is final. `data.evidence_note` says which leg and why. A slot that is `not_read` without a `reason` is still asked for: the note says "not proven yet", and it changes no exit code. |
 | `failed`, `expired` | yes | `1` | `TX_FAILED`; will not execute. |
+| any other word | **no** | `1` at the end of `--timeout` | A status this CLI does not know. It is named, never taken for done: `TX_WAIT_TIMEOUT`, `last_class: "unknown"`. |
 
 `completed_unproven` is never reported as `completed`, and `executed` is never reported as a failure.
+
+An ended payment from a kernel account carries `data.evidence_note`: how it ended and whether its evidence is there yet, as the gateway says it. `certen proof verify` checks
+that evidence. `certen watch` ends in the same states, with the exit code of its receipt.
 
 #### Refused header authorities carry guidance
 
@@ -149,7 +156,7 @@ parsing prose:
 | `0` | Success | Continue. |
 | `1` | The gateway answered, and the operation did not succeed | Read `error.code`. Do not retry unless `retryable` is true. |
 | `2` | Usage error — bad invocation, unknown command, missing flag, no API key configured | Fix the invocation. Never retry. |
-| `3` | The gateway could not be reached | **Nothing was submitted.** Safe to retry. |
+| `3` | The gateway could not be reached | **Nothing was submitted.** Safe to retry. (Once a signature or a write may have left it is never `3`: exit `1`, `retryable: false`, with `error.guidance` and `error.sent`.) |
 | `4` | `proof verify`: **partial** — the layers the proof carries were checked and one is not established. `send`, `receipt` and `watch` (section 10): the receipt is **PARTIAL** (something is not established; `data.receipt.gaps` names each) or still **pending** | Read `data.layers` (`proof verify`) or `data.receipt.gaps` (section 10): every layer with `verdict: not_checked` names why. This is not a verified proof, and not a failure either. |
 | `5` | `proof verify`: **no evidence** — nothing the Accumulate side can be checked from (`data.evidence.code`: `PROOF_V2_EVIDENCE_NOT_SERVED`, or `PROOF_SERVICE_UNAVAILABLE`). `send`, `receipt` and `watch`: the same, as `data.receipt.proof.verdict: "no_evidence"` | The gateway serves no proof v2 document for this proof (yet). Do not treat the gateway's own receipt as verification. |
 | `130` | `setup`, `gas`, `send` and `watch`: **stopped with Ctrl-C while waiting** (`error.code` `INTERRUPTED`): for funds in `setup` and `gas`, for the proof cycle in `send` and `watch` | Nothing was left half-done. For `setup` and `gas`, run the same command again to continue. For `send` and `watch` **the intent keeps running** (nothing was cancelled): `error.details.resume` is the command that picks it back up, and the receipt so far is saved. Never a failure of the operation. |
@@ -157,13 +164,15 @@ parsing prose:
 The distinction between `2` and `3` is the one that matters most: `3` guarantees no request was
 accepted, so a retry cannot double-execute.
 
-> **LOUD, additive exception to that guarantee: `credits topup` and `gas --drip` (section 16).** They spend the **platform's** funds, and for them exit `3`
-> means *no response was received*, **not** that nothing was submitted: a connection that drops after the request left may have been acted on. The
-> failure says so, carries `error.details.idempotency_key`, and the safe retry is the SAME key (`--idempotency-key`), which can never be a second
-> draw. A retry with a new key can. These two commands also exit `1` with `CREDIT_TOPUP_UNCONFIRMED` / `DRIP_UNCONFIRMED` when the gateway itself does not
-> know whether it acted (section 16). No other command's exit codes change.
+**One rule for every command that writes.** One run is one thing. As long as nothing has left (nothing was sent, no connection was made, or the
+gateway refused with a 4xx, or with a 5xx that its catalogue marks `nothing_done`) a failure is what its code says. From the moment a signature or a write **may** have left (it was taken, or got any other 5xx, a 408,
+no answer, or `PREPARED_REQUEST_GONE`, which speaks of an earlier one), no failure of that run is retryable and none exits `3`, whichever later request it was and whatever its code: the exit is `1`,
+`error.guidance` says that it may have been sent, `error.sent` lists what left (`request`, `kind`, `id`, `transaction`), and `error.next` asks for its
+status (`certen watch <intent-id>` for a payment). `credits topup` and `gas --drip` follow it too and add their key: `error.details.idempotency_key`. The
+safe repeat of those is the SAME key (`--idempotency-key`), which can never be a second draw. They also exit `1` with `CREDIT_TOPUP_UNCONFIRMED` /
+`DRIP_UNCONFIRMED` when the gateway itself does not know whether it acted (section 16).
 
-Exit `3` is exactly the SDK's `NETWORK_ERROR`. Other SDK errors also carry `status: 0` because they were
+Exit `3` is the SDK's `NETWORK_ERROR` before that moment. Other SDK errors also carry `status: 0` because they were
 raised locally, and they are **not** "unreachable": `WAIT_TIMEOUT`, `INTENT_FAILED` and `PROOF_NOT_ASSIGNED`
 are about an intent the gateway already holds, so they exit `1`; retrying the command by opening the
 intent again would be wrong. (Before, any status-0 error exited `3`.)
@@ -205,6 +214,28 @@ proof v2 portable document (`@certen.io/proof-verify`) and the bundle's own exec
 | `evidence` | `{ found, code?, reason?, bundleError? }`: whether a portable document was found, and why not |
 | `gateway` | The gateway's own receipt, for information only |
 
+For a payment from a kernel account `data` is `{ overall, tx_hash, leg_count, legs[], notes[] }` instead. Each leg has `state` (`verified`, `failed`, `not_established`),
+`outcome` (`executed`, `not_executed`, or null while it is not established), `target_tx`, `intent_proven`, `basis` (`proof`, or `attestors` on Midnight) and `reason`.
+`leg_count` is the number of legs that the payment's own transaction has, as the evidence proves it (null: no evidence shows it), never the gateway's word; `notes[]` names the legs that are missing.
+`overall: "verified"` says that there is evidence for every one of them and that it holds; a leg that is proven not to have run is `verified` too, so a script reads `legs[].outcome`.
+`--rpc` may be repeated, one for each chain; `--trusted-block <chain:hash>`, `--midnight-release <sha256>`, `--results-account <url>` and `--accumulate-rpc <url>` are for such a payment only.
+
+**An outcome can be corrected later** on CERTEN's results account on Accumulate, when a chain replaced a block or a person ruled. `--results-account` names that account and `--accumulate-rpc` the node
+(default: the public Kermit node). `legs[].standing` then is `{ state, corrections, ruled, first, now, text }`: `state` is `holds`, `corrected`, `differs` (the account says another outcome and never
+said this one), `no_entry` or `not_known`; `first` is what was written first and `now` what holds. A leg whose outcome was corrected is `failed` with a `reason` that begins with `outcome_corrected`;
+`differs` leaves it `not_established` (`entry_differs`). Without the flag `state` is `not_known`: that is not "not corrected". **With the flag the check has to come out**: an account that cannot be read to its
+end (`standing_not_known`; also one with more than 20000 entries) or that has no entry of the leg (`no_entry`) leaves the leg `not_established`, so `overall` is not `verified` and the exit code is `4`, or `2` for a file. It is null on Midnight.
+`legs[].gateway_correction` is what the gateway says of a correction (`{ leg_index, chain_id, count, ruled, first, now }`, or null), and `notes[]` says it in words. It proves nothing; evidence of another outcome than
+the one the gateway says holds now is `not_established` (`gateway_says_corrected`). `tx status` names a corrected leg too.
+
+**The evidence file of such a payment** (`proof verify <file>` or `@<file>`, of format `zkev/1` or `zkev-file/1`) is judged offline as the program `certen-verify` judges it.
+`data` is the answer of `certen-verify --json` (`standing` as above, with `outcome_corrected` a refusal, exit `1`, and `entry_differs`, `no_entry` and `standing_not_known` not established, exit `2`; `verdict`: `verified`, `refused` or `unverifiable`; `reason`, `outcome`, `intentProven`, `notShown`, `trust`, `summary[]`, and so on)
+`file_sha256`, and `about` (`{ tx, leg_index, chain, legs }`, or null while the file does not show it). **Its exit codes are those of `certen-verify`, not the ones below**: `0` verified, `1` refused, `2` not established, `3` no answer (bad use, or a node
+of yours that cannot answer; the envelope then has `error`), `4` the outcome is verified but not that the intent was signed. `--payment <hash>` refuses a file about another
+transaction (`reason: "other_payment"`). `--require`, `--segment` and `--release-list` are those of `certen-verify`. A file that is neither such evidence nor a CERTEN proof exits
+`1` with `EVIDENCE_FILE_UNKNOWN`. A path without `@` is taken as a file unless it has the form of an id, a hash or a link; if there is no such file, exit `2`,
+`INVALID_PROOF_TARGET`, and nothing is requested.
+
 Exit `0` verified, `1` failed (or an unreadable input that is not a usage error), `2` usage error, `3` gateway unreachable, `4` partial, `5` no evidence. Before this
 release `proof verify` exited `0` whenever the gateway reported an anchored receipt and, because the entrypoint overwrote `process.exitCode`, also after a failed
 outcome check; the entrypoint now honours the exit code a command sets, and the verdict is the layer verdict above.
@@ -223,8 +254,9 @@ the answer is the same on both paths. The catalog lives in
 [`tools/agentgen/lib/errors.mjs`](../tools/agentgen/lib/errors.mjs) and is reconciled against the
 SDK by test.
 
-Retryable: `RATE_LIMIT_EXCEEDED`, `INTERNAL_ERROR`, `BAD_GATEWAY`, `NETWORK_ERROR`. Everything else
-is a condition that will not change on its own.
+For a code of the gateway it is what the gateway says of that code (`certen errors --retryable` lists them), not what the
+HTTP status suggests: `WRITE_NOT_SEEN` is a 504 and not retryable. Once a signature or a write of the run may have left,
+it is `false` whatever the code (section 3): `error.guidance` says how to find out, and `next` where to look.
 
 ### 5. `certen --help --json` returns the whole command tree
 
@@ -441,7 +473,7 @@ not cost the caller it), exactly as `doctor` does:
 - `context.accumulate_rpc` is `null` when no independent read was made.
 
 **The key page is read twice**, from two parties. The gateway's `can_sign` is one party's word; the CLI also asks an **Accumulate node**
-(`--accumulate-rpc`, else the endpoint `GET /v1/chains` advertises) for the key page and compares its key hashes with the hash of the local
+(`--accumulate-rpc`, else the public Kermit node, never the one `GET /v1/chains` names) for the key page and compares its key hashes with the hash of the local
 key. No CERTEN credential is sent to that node, and no redirect is followed. It trusts the node it asked; it does not check a Merkle receipt.
 
 | `code` on `key page` | `status` | Meaning |
@@ -475,7 +507,7 @@ the others it is `warn` (`KEY_PAGE_NOT_INDEPENDENTLY_CHECKED`).
 **`certen doctor`** keeps its organization-wide checks and its shape. When the context names an identity and a chain, five more checks are
 appended, always the same five, `skipped` (with the reason) when they cannot run: `identity`, `chain`, `key page`, `accumulate credits`,
 `gas`. In `doctor`'s vocabulary (`ok` | `warn` | `fail` | `skipped`) an `unknown` is a `warn` whose `detail` begins `could not confirm:`; it
-is never a pass. `doctor` takes `--identity`, `--chain` and `--sign-with` to name the pair explicitly. Where a fix needs a chain it names the
+is never a pass. `doctor` takes `--identity`, `--chain` and `--sign-with` to name the pair explicitly, and `--accumulate-rpc` for the node that the key page is read from. Where a fix needs a chain it names the
 context's, or the placeholder `<chain>`; it never names a chain nobody chose.
 
 #### Errors (exit `2`, raised before any request)
@@ -619,6 +651,9 @@ type and where it came from, then the rebuilt summary (`You are about to sign: �
 signature authorises exactly this: it was rebuilt from the gateway's bytes and matched to your request.* Under it, at a terminal, the question
 `Sign with "<key>"?`.
 
+- **The kernel commands need `--yes` in a script.** `kernel create`, `separate-control`, `own-authority`, `send` and `register`, and `setup` where it opens a kernel account, show what
+  they will sign and ask. There `--json` is not consent: with `--json` or without a terminal they exit `2` with `CONFIRMATION_REQUIRED` and sign nothing, and what would be signed is in
+  `error.details` (`plan`, for `register` and `send` `text`). What follows on `--json` holds for the other commands.
 - **The question is asked only of a person.** At a terminal, without `--yes` and without `--json`. The default answer is yes on a known testnet and **no
   on anything else**, where the card also puts the chain name in capitals and says `NOT A KNOWN TESTNET: this moves real funds` (a chain nobody can
   classify is treated the same way: unknown is not ok). A `no` ends the command with `SIGNING_DECLINED` (exit `1`; `error.details.intent_id` when an intent
@@ -730,8 +765,8 @@ error carries only what it already had. Ctrl-C stops the **wait**, not the inten
 #### `certen receipt` and `certen watch`
 
 ```
-certen receipt [<intent>] [--list] [--explain] [--rpc <url>] [--expect <address:topic0[:topic1]>] [--share] [--offline] [--refresh]
-certen watch <intent> [--timeout <duration>] [--poll-interval <interval>] [--rpc <url>] [--expect <address:topic0[:topic1]>]
+certen receipt [<intent>] [--list] [--explain] [--rpc <url>] [--transaction <hash>] [--expect <address:topic0[:topic1]>] [--share] [--offline] [--refresh]
+certen watch <intent> [--timeout <duration>] [--poll-interval <interval>] [--rpc <url>] [--transaction <hash>] [--expect <address:topic0[:topic1]>]
 ```
 
 **`receipt`** with no argument shows the most recent saved receipt (it says which, on stderr; `NO_RECEIPTS`, exit `2`, when there is none). With an intent id it reads the intent,
@@ -744,9 +779,14 @@ shown, not only one this machine sent; a receipt for one it did not send has no 
 - **`--explain`**: the human receipt also lists the proof layer by layer (stdout in table mode, stderr with `--json`). The envelope always carries the layers in `receipt.proof.layers`.
 - **`--rpc <url>`** (or `CERTEN_RPC_URL`): a node you trust on the execution chain. The bundle's receipts root and block hash are compared with the header it returns (closing the proof's execution layer), and the recipient's balance is read from it.
   With no snapshot saved before signing, the balance at the block before the execution block is the baseline (a node that no longer holds that state makes the effect `unreadable`, not `not_observed`).
+- **`--transaction <hash>`**: for a payment from a kernel account, the hash of the Accumulate transaction that was **signed**, by your own record. The gateway only says which transaction belongs to
+  an intent, and it could name somebody else's payment. `send`, `call` and `tx create --sign-with` save the hash as the key signs, so their receipts need no flag, whatever became of the command: `--no-wait`, `--json`, a wait that ran out, a lost answer (`ids.accumulate_tx_source: "signed"`,
+  `proof.tied_by: "signed"`). Without it the evidence is compared with the order that was saved: payer, chain, recipient, asset and amount (`tied_by: "request"`); another payment is `failed`. With
+  neither, the gap `PAYMENT_NOT_TIED` is named and the verdict is at most `partial` (exit `4`). When the gateway names another transaction than the one that was signed the receipt is `failed`.
+  A receipt that an older certen saved has no such hash: that is said on stderr, and is no failure.
 - **`--expect <address:topic0[:topic1]>`**: an event the execution receipt must contain, as in `proof verify`. For a contract-call receipt it decides `effect.expected_event`.
 - **`--share`**: `proof.share` on the receipt's `ids.proof_id`: a link a counterparty opens to verify the proof with no CERTEN account. `data.share` is `{ "url", "expires_at" }`.
-  A receipt without a proof id is `NOTHING_TO_SHARE` (exit `1`).
+  A payment from a kernel account has no proof id: the link is to its evidence, by the intent. With neither, `NOTHING_TO_SHARE` (exit `1`).
 
 `data` is `{ "receipt", "saved_to", "refreshed": true, "destination" }` (plus `share`, and `saved_receipt_kept`, below). `destination` is as above and is absent from `--offline` and from a final receipt shown as saved.
 
@@ -839,6 +879,14 @@ not hold is `failed`. Everything else is `partial`: a proof with a layer not est
 | `PROOF_LAYER_FAILED` | A layer was checked and does not hold |
 | `NODE_NOT_CONSULTED` | The execution layer rests on the validators' own statement of the block until it is compared with a header from a node you trust (or the node you gave could not be used, and `text` says why) |
 | `EFFECT_UNCHECKED` · `EFFECT_UNREADABLE` · `EFFECT_NOT_OBSERVED` | The three non-confirming states of `effect`, with its `detail` |
+| `LEG_NOT_EXECUTED` | Payment from a kernel account: the evidence proves that a leg did **not** run |
+| `PAYMENT_NOT_TIED` | Payment from a kernel account: the gateway named the transaction, and nothing here ties it to your order. Never `verified` then. `--transaction <hash>` of the transaction that you signed settles it |
+
+**A payment from a kernel account** has no proof id. Its evidence is checked here instead, and `proof.legs` (present only then) has one entry for each leg:
+`{ leg_index, chain_id, chain, verdict, outcome, target_tx, finality_level, basis, reason, stated_tx }`. `verdict` is `verified` · `failed` · `not_established` · `pending`; `outcome` is what
+the evidence proves, `executed` or `not_executed`, so read both. `finality_level` is `1` (a block that you or your node vouch for), `2` (finalized Ethereum state) or `3` (the chain's own rules).
+`stated_tx` is what the gateway names, unchecked. `proof.layers` has the same legs as `leg-0`, `leg-1`, and so on. A leg whose evidence is not there yet is `pending`, and so is the receipt; `no_evidence` is said only when the
+gateway has closed the payment without any. With several chains, `certen proof verify <intent> --rpc <url> --rpc <url>` takes a node for each.
 
 **What VERIFIED needs, plainly.** The proof's execution layer (S6) leaves `not_checked` only when the receipts root is compared with a block header from **a node of yours**
 (`--rpc` or `CERTEN_RPC_URL`), because until then it is the validators' statement about themselves. **Without one, a receipt is PARTIAL, naming that layer, however good the rest is**; that is the
@@ -870,14 +918,15 @@ hashes, verdicts, the gateway's address and a node's **host**; it holds no key, 
 (a failed intent, a timeout and Ctrl-C included; the first reading of a wait is saved at once). `RECEIPT_NOT_SAVED` (exit `1`) says the transaction is unaffected and names the intent id to keep. Tests and tools point `HOME` / `USERPROFILE` at a
 temporary directory.
 
-**`call` in table mode.** `call --wait` (not `--json`) ends with the same receipt after its usual output, and saves it; a receipt that cannot be built is a hint on stderr, never a failed call. Its `--json` envelope (the transaction) and its exit code are unchanged; `certen receipt <intent> --json` is the receipt.
+**`call` in table mode.** `call --wait` (not `--json`) ends with the same receipt after its usual output, and saves it; a receipt that cannot be built is a hint on stderr, never a failed call. Its `--json` envelope (the transaction) and its exit code are unchanged; `certen receipt <intent> --json` is the receipt. One exception, in both modes and for `tx create --wait`: when the gateway tells of another Accumulate transaction than the one that was signed here for a payment from a kernel account, the exit is `1`.
 
 #### New error codes
 
 | `error.code` | Exit | Where |
 |---|:--:|---|
-| `CONFIRMATION_REQUIRED` | 2 | `send` with no terminal, no `--yes`, no `--json` |
+| `CONFIRMATION_REQUIRED` | 2 | `send` with no terminal, no `--yes`, no `--json`; `kernel create`, `separate-control`, `own-authority`, `send` and `register`, and `setup` where it opens a kernel account, without `--yes` when there is no terminal **or with `--json`** |
 | `SIGNING_DECLINED` | 1 | a person answered no to the card (any signing command); `details.intent_id` when an intent was opened |
+| `KERNEL_VOIDS_UNKNOWN` | 2 | `kernel send`, `pending sign` with `--yes`: CERTEN did not say which payments a change of control takes away, and `--yes` does not answer for that. `--accept-unlisted-voids` does; `details.voids` has the words |
 | `INVALID_ADDRESS` | 2 | `send --to` is not an EVM address, or its EIP-55 checksum does not hold |
 | `UNSUPPORTED_ASSET` | 2 | `send`: the asset is not the chain's native token |
 | `UNSUPPORTED_CHAIN` | 2 | `send`: the chain is not one the CLI can state the native token of |
@@ -1026,7 +1075,7 @@ Where it differs, and why (each is a rule of the MCP server, tested in `packages
   name rather than skipped; a bare token is the configured gateway's; and a fetch that is redirected off its origin is refused (`FOREIGN_ORIGIN_URL`), in the SDK for every caller. `certen_proof_open_shared` was never affected:
   it takes only the token and asks the server's own gateway. A counterparty verifying a proof shared from a **different deployment** needs the operator to list it. The CLI and the SDK are unchanged.
 - **`certen_readiness` never names a command.** `checks[].fix` is `{ text, url? }`; `fix.command` is a CLI's addition and an agent has no CLI to run. The Accumulate endpoint for the independent key page read
-  is the one the gateway's chain registry advertises, or the operator's `CERTEN_ACCUMULATE_RPC`; it is never an argument.
+  is the public Kermit node, never one that the gateway names, or the operator's `CERTEN_ACCUMULATE_RPC`; it is never an argument.
 - **The invocation is checked before a request is made**, with status `0`: `INVALID_IDENTITY_ID` and `INVALID_INTENT_ID` (not a UUID), `INVALID_KEY_HASH`, `INVALID_AMOUNT` (not whole units, or wei-looking),
   `INVALID_ADDRESS` (bad EIP-55 checksum included), `INVALID_TRANSFER`, `INVALID_CALL`, `INVALID_EXPECTATION`, `CONFLICTING_OPTIONS` (`transfer` with `call`), `INVALID_HEADER`, and `UNSUPPORTED_CHAIN` for a chain this server does
   not enable (`CERTEN_ENABLED_CHAINS`).
@@ -1122,13 +1171,13 @@ run them without an `Idempotency-Key`. What the CLI does about that is a contrac
 4. **One attempt; limits and switches are explained, not retried.** The client used here does not retry on its own. `CREDIT_TOPUP_DISABLED` and `DRIP_DISABLED` (not retryable: an operator turns them on),
    `CREDIT_TOPUP_LIMIT`, `DRIP_LIMIT`, `DRIP_UNAVAILABLE`, `DRIP_TESTNET_ONLY` and `DRIP_RECIPIENT_REJECTS` each fail with exit `1` and a plain message that says nothing was spent and what to do instead; for
    `gas --drip` the manual funding plan rides in `error.details` (section 9). `error.retryable` is still the SDK's (section 4): for the two limit codes it is `true` and means *after the window the message
-   gives*, not now.
+   gives*, not now; for `DRIP_UNAVAILABLE` it is `false`, because the same key is refused: nothing was sent, and a later try takes a new key.
 5. **`unconfirmed` is not a success and is not hidden.** If the gateway does not know whether it acted, the answer is an **error**: `CREDIT_TOPUP_UNCONFIRMED` / `DRIP_UNCONFIRMED`, exit `1`
    (the `TX_WAIT_TIMEOUT` precedent: neither success nor failure), `retryable: false`, a message that says the credits (or gas) **MAY** already be there and not to repeat with a new key,
    `error.details` with the gateway's whole answer (`result`, or `drip`) and `idempotency_key`, and `error.next` the command that settles it: `certen identity readiness <id>` to read the credits
    back, `certen gas --chain <chain> --wait` to watch for the gas. A status the CLI does not know is treated the same way for `credits topup`. With `gas --drip --wait` an unconfirmed drip is instead
    reported and the existing wait for the gas decides: exit `0` only if the gas arrived.
-6. **Exit `3` here does not promise that nothing was submitted** (the exception in section 3). A dropped connection says the spend **may** have happened and hands over the key; repeat with it.
+6. **A dropped connection or a 5xx says the spend may have happened** (exit `1`, `retryable: false`, section 3) and hands over the key; repeat with it. Exit `3` means that the gateway was not reached and nothing was sent.
 
 `credits topup` `data` on success (exit `0`, `status: "submitted"`: accepted, **not yet confirmed**): the gateway's answer (`topup_id`, `identity_id`, `key_page_url`, `credits`, `status`, `tx_id`, `credits_before`,
 `note`) plus `idempotency_key`.
@@ -1147,7 +1196,7 @@ transaction hash and the explorer link; `skipped` says the gateway found the acc
 | `1` | `TOPUP_DECLINED`, `DRIP_DECLINED` | a person answered no at the terminal |
 | `1` | `ENDPOINT_NOT_ON_GATEWAY` | the gateway is older than this CLI and does not serve the route |
 | `2` | `INVALID_ADDRESS`, `INVALID_CREDITS`, `INVALID_IDEMPOTENCY_KEY`, `CONFIRMATION_REQUIRED`, `CONFLICTING_FLAGS`, `CONFLICTING_QUOTE_ARGS`, `MISSING_VALUE`, `MISSING_CHAIN` | a mistake in the invocation, raised before any request |
-| `3` | `NETWORK_ERROR` | no response. For `credits topup` and `gas --drip` the spend **may** have happened: repeat with the same key |
+| `3` | `NETWORK_ERROR` | the gateway was not reached; nothing was sent |
 
 Every one of these codes has an explicit `error.next` (section 11). Nothing here prints the API key, a passphrase or a node URL, on either channel.
 

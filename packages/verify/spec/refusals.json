@@ -8,7 +8,7 @@
  {
   "name": "addition_core",
   "section": "9",
-  "rule": "the addition names another core, or is a state for a leg that ran",
+  "rule": "the addition names another core, is a state for a leg that ran, names storage slots of a leg that did not run, or shows the approvers of a leg that is not proven",
   "verdict": "refused"
  },
  {
@@ -463,7 +463,7 @@
  },
  {
   "name": "segment_hash",
-  "section": "6.4, 9.6",
+  "section": "6.4, 9.7",
   "rule": "a segment file under the name of another",
   "verdict": "refused"
  },
@@ -534,6 +534,102 @@
   "verdict": "refused"
  },
  {
+  "name": "authority_form",
+  "section": "9.6, B.1",
+  "rule": "wrong numbers or order of accounts and roots, not four aunts, a subtree higher than 62, or a second such addition",
+  "verdict": "refused"
+ },
+ {
+  "name": "authority_header",
+  "section": "9.6, B.2",
+  "rule": "the core does not reach the header, or the header has another state root",
+  "verdict": "refused"
+ },
+ {
+  "name": "authority_root",
+  "section": "9.6, B.2",
+  "rule": "another state root is not an entry that only the system writes, in the ledger or the anchors of its partition",
+  "verdict": "refused"
+ },
+ {
+  "name": "authority_state",
+  "section": "9.6, B.1",
+  "rule": "an account does not decode, has another type, is not under its root, or the account of the payment is not there",
+  "verdict": "refused"
+ },
+ {
+  "name": "authority_chain",
+  "section": "9.6, B.1",
+  "rule": "a chain does not fold, is not closed by its index, or an entry of it is none that this chain can have",
+  "verdict": "refused"
+ },
+ {
+  "name": "authority_block",
+  "section": "9.6, B.2",
+  "rule": "no signature on the account of the payment is shown for the block in which it ran",
+  "verdict": "refused"
+ },
+ {
+  "name": "authority_transaction",
+  "section": "9.6, B.2",
+  "rule": "the main chain of the account has another transaction at the place that the statement names",
+  "verdict": "refused"
+ },
+ {
+  "name": "authority_start",
+  "section": "9.6, B.2",
+  "rule": "the payment of credits that began the transaction is not shown before the votes",
+  "verdict": "refused"
+ },
+ {
+  "name": "authority_missing",
+  "section": "9.6, B.2",
+  "rule": "no authority voted",
+  "verdict": "refused"
+ },
+ {
+  "name": "authority_twice",
+  "section": "9.6, B.2",
+  "rule": "one authority accepted twice",
+  "verdict": "refused"
+ },
+ {
+  "name": "authority_page",
+  "section": "9.6, B.2",
+  "rule": "a vote comes from an account that is no page of the book, or by way of more than 20 pages",
+  "verdict": "refused"
+ },
+ {
+  "name": "authority_history",
+  "section": "9.6, B.3",
+  "rule": "the main chain of a page does not lead to its state",
+  "verdict": "refused"
+ },
+ {
+  "name": "authority_cause",
+  "section": "9.6, B.2",
+  "rule": "what a vote names as its cause is no vote of that page for this transaction",
+  "verdict": "refused"
+ },
+ {
+  "name": "authority_version",
+  "section": "9.6, B.2",
+  "rule": "a key signed for a version that the page did not have then",
+  "verdict": "refused"
+ },
+ {
+  "name": "authority_key",
+  "section": "9.6, B.2",
+  "rule": "a voter was not on the page then",
+  "verdict": "refused"
+ },
+ {
+  "name": "authority_not_needed",
+  "section": "9.6, B.2",
+  "rule": "an account or a root that nothing uses",
+  "verdict": "refused"
+ },
+ {
   "name": "too_large",
   "section": "2.1",
   "rule": "the file or a list of nodes is larger than this verifier takes",
@@ -547,7 +643,7 @@
  },
  {
   "name": "segment_missing",
-  "section": "6.4, 9.6",
+  "section": "6.4, 9.7",
   "rule": "nobody gave the file of a segment",
   "verdict": "unverifiable"
  },
@@ -609,6 +705,84 @@
   "name": "not_proven",
   "section": "8",
   "rule": "the caller asked for a proven intent, and nothing proves that Accumulate executed it",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "slot_nodes_missing",
+  "section": "9.8",
+  "rule": "a part of the proof of a storage slot is missing. This does not lower the verdict: nothing is then said of that slot",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "authority_chains_unknown",
+  "section": "9.6, B.1",
+  "rule": "an account has other chains than those known here, or an empty one. This and the names below do not lower the verdict: they only leave the approvers out",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "authority_state_unproven",
+  "section": "9.6, B.4",
+  "rule": "nobody examined what the state of this Accumulate network can hold",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "authority_bytes_missing",
+  "section": "9.6, B.2",
+  "rule": "a page, or the bytes of a signature or an index entry that is needed, is not in the file",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "authority_history_missing",
+  "section": "9.6, B.3",
+  "rule": "the history of a page is not all there, or has something whose effect is not known here",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "authority_none_accepted",
+  "section": "9.6, B.2",
+  "rule": "authorities voted and none accepted, as can be when all of them are disabled",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "authority_order",
+  "section": "9.6, B.2",
+  "rule": "a page changed in the block of a vote, and which came first is open",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "authority_key_replaced",
+  "section": "9.6, B.2",
+  "rule": "an updateKey stands between two votes that count together, or may stand there",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "authority_key_twice",
+  "section": "9.6, B.3",
+  "rule": "a page has one key in two entries",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "authority_threshold",
+  "section": "9.6, B.2",
+  "rule": "the votes that are shown do not decide at the one that Accumulate decided at",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "authority_cause_elsewhere",
+  "section": "9.6, B.2",
+  "rule": "the whole signature chain of a page is shown, and the cause of a vote is not on it",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "authority_vote_unsigned",
+  "section": "9.6, B.2",
+  "rule": "a signature does not cover the vote that it was counted for",
+  "verdict": "unverifiable"
+ },
+ {
+  "name": "authority_vote_unjudged",
+  "section": "9.6, B.2",
+  "rule": "a signature that this verifier cannot judge",
   "verdict": "unverifiable"
  }
 ]

@@ -265,6 +265,10 @@ describe('next-step: the drift gate', () => {
       // The SDK's refusals of a kernel account's set-up (kernel/control.ts), raised before anything is signed by `kernel create`, `separate-control` and `setup`.
       'KERNEL_CONTROL_KEYS_MISSING', 'KERNEL_CONTROL_KEYS_TOO_FEW', 'KERNEL_CONTROL_KEY_SHARED', 'KERNEL_CONTROL_BOOK_SHARED', 'KERNEL_CONTROL_SIGNERS_MISSING',
       'KERNEL_CONTROL_BOOK_DIFFERS', 'KERNEL_SPONSOR_KEY', 'KERNEL_SPONSOR_KEYS_UNKNOWN', 'KERNEL_SETUP_WAITING',
+      // The SDK's refusal of `kernel own-authority` (kernel/own-authority.ts).
+      'KERNEL_AUTHORITY_SIGNERS_MISSING',
+      // The SDK's refusal to sign what differs from what was shown (kernel/signing-plan.ts), and its refusals about evidence files (payment-evidence.ts).
+      'KERNEL_PLAN_CHANGED', 'KERNEL_WAITING_DIFFERS', 'EVIDENCE_LIST_UNREADABLE', 'EVIDENCE_FILE_TOO_LARGE', 'EVIDENCE_SHARE_SCOPE_MISSING',
     ]);
     const stale = [...explicit].filter((c) => !raised.has(c) && !elsewhere.has(c)).sort();
     expect(stale, `no longer raised anywhere; delete from STEPS:\n  ${stale.join('\n  ')}`).toEqual([]);
@@ -285,16 +289,20 @@ describe('next-step: the drift gate', () => {
       'commands/proof-verify.ts err.code',
       'commands/proof-verify.ts err.code',
       'commands/proof-verify.ts err.code',
+      // A payment from a kernel account: the SDK's refusal of a node or a file, carried on.
+      'commands/proof-verify.ts err.code',
       // The Midnight indexer and node named on the command line: a usage error for half a source or a credential, a failure for an unreadable one.
       'commands/proof-verify.ts err.code',
       'commands/proof-verify.ts err.code',
+      // No answer on the evidence file of a kernel payment: the code of the SDK, the CLI or a node is carried on, with the exit code of certen-verify.
+      'commands/proof-verify.ts code',
       'commands/send.ts err instanceof CertenError ? err.code : \'INVALID_RPC\'',
-      'commands/send.ts down ? \'NETWORK_ERROR\' : \'NOT_READY\'',
       'commands/setup.ts base.code',
       'commands/status.ts err.code',
       'commands/status.ts down ? \'NETWORK_ERROR\' : r.state === \'blocked\' ? \'NOT_READY\' : \'NOT_CONFIRMED\'',
       'duration.ts code',
       'header-flags.ts code',
+      'readiness-render.ts down ? \'NETWORK_ERROR\' : \'NOT_READY\'',
       'receipt-flow.ts err.code',
       // The gateway's refusal of a spend, said in plain words under the code it came with.
       'spend.ts err.code',
