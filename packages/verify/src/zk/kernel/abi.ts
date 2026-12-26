@@ -1,5 +1,5 @@
 /** The contract ABI as far as ZKEV1 needs it: canonical encodings, and whether an input is one (6.2, 7.3). */
-import { ascii, big, concat, equal, hex, keccak, unhex, word, type Hex } from '../bytes.js';
+import { ascii, big, concat, equal, hex, keccak, unhex, word, words, type Hex } from '../bytes.js';
 
 export const w32 = (x: bigint | number | Hex): Uint8Array => unhex(word(x));
 const roomy = (n: number): number => 32 * Math.ceil(n / 32);
@@ -13,6 +13,8 @@ export function abiTuple(parts: readonly Uint8Array[]): Uint8Array {
 }
 const selector = (signature: string): Hex => keccak(ascii(signature)).slice(0, 10);
 export const PROVE = selector('proveIntent(bytes,bytes,bytes)');
+/** P_intent version 5: the chains that the proof was made for come with it. */
+const PROVE_FOR = selector('proveIntent(bytes,uint256[],bytes,bytes)');
 const EXECUTE = selector('execute((uint32,bytes32,bytes32,uint64,uint64,bytes32),(address,uint256,bytes,uint256,bool)[],address,bytes)');
 const CONTROL = selector('control((uint32,bytes32,bytes32,uint64,uint64,bytes32),(uint8,address,bytes32)[],bytes32,address,bytes)');
 
@@ -31,6 +33,23 @@ export function directProof(tx: Call, to: Hex, selectors: readonly Hex[], length
     return b;
   }) as [Uint8Array, Uint8Array, Uint8Array];
   return equal(concat(tx.input.subarray(0, 4), abiTuple([publicValues, proofA, proofB].map(abiBytes))), tx.input) ? { publicValues, proofA, proofB } : null;
+}
+
+const listOf = (x: readonly bigint[]): Uint8Array => concat(w32(x.length), ...x.map(w32));
+/** `abi.encode(uint256[])`, which word 5 of version 5 is the SHA-256 of. */
+export const abiChains = (chains: readonly bigint[]): Uint8Array => abiTuple([listOf(chains)]);
+/** 6.2: the same for version 5, whose call also carries the list of chains. */
+export function directProofFor(tx: Call, to: Hex, length: number): (ProofCall & { chains: bigint[] }) | null {
+  if (!calls(tx, to, [PROVE_FOR])) return null;
+  const b = tx.input.subarray(4);
+  let at = 128;
+  const take = (size: number): Uint8Array => b.subarray(at + 32, (at += 32 + roomy(size)) - roomy(size) + size);
+  const publicValues = take(length);
+  const n = big(b.subarray(at, at + 32));
+  if (n > BigInt(b.length >> 5)) return null; // more than the input holds
+  const chains = words(take(32 * Number(n))).map(BigInt);
+  const [proofA, proofB] = [take(356), take(260)];
+  return equal(b, abiTuple([abiBytes(publicValues), listOf(chains), abiBytes(proofA), abiBytes(proofB)])) ? { publicValues, chains, proofA, proofB } : null;
 }
 
 /**

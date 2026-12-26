@@ -4,8 +4,9 @@ import type { AdditionOf, Core, Inclusion } from '../format.js';
 import type { LegFacts, ProofFacts } from '../leg.js';
 import { canonicalText } from '../json.js';
 import { Malformed, need, Refusal } from '../refusal.js';
-import type { Row } from '../release.js';
+import { isV5, type Row } from '../release.js';
 import type { Session } from '../session.js';
+import { mayBecome } from '../statement/statement.js';
 import { EVENT, firstProof, included, isBy, isLater, ofChain, readHeader, State, type Found, type Header, type Log } from '../target/block.js';
 import { MissingNode, Nodes } from '../target/trie.js';
 import { replay, type Ends, type Life, type Member, type Step } from './history.js';
@@ -173,15 +174,25 @@ function recordHead(v: View, row: Row, txHash: Hex, S: Session): { exists: boole
 }
 const recordBase = (txHash: Hex): Hex => keccak(unhex(join(txHash, word(0))));
 
-/** 6.5: the first row of the kernel's set whose anchor held a record by D. A record made after D is shown as such. */
+/**
+ * 6.5: the first row of the kernel's set whose anchor held a record by D. A record made after D is shown as such, by its first event. The two
+ * adapters of version 5 have one anchor, so one event: it stands for the first of them.
+ */
 export function checkRecords(v: View, adapter: Hex | null, rows: readonly Row[], f: LegFacts, S: Session): void {
+  const claimed = rows.find((r) => r.adapter === adapter);
   const left = [...v.later.proofs];
+  const seen = new Set<Hex>();
   for (const r of rows) {
     if (r.adapter === adapter) break; // checkAnchored compares it
     if (!recordHead(v, r, f.intent.hash, S)?.exists) continue;
+    if (isV5(r)) {
+      need(r.anchor !== claimed?.anchor, 'canonical_choice', 'an adapter before this one has the same anchor');
+      if (seen.has(r.anchor)) continue;
+      seen.add(r.anchor);
+    }
     const next = left.shift();
     need(next?.adapter === r.adapter, 'proof_event_missing', 'an anchor holds a record, and its first event is not shown');
-    firstProof(next.event, r.anchor, f.intent.hash, f.chain, 'state_events', S);
+    need(firstProof(next.event, r, f.intent.hash, f.chain, 'state_events', S).first, 'state_events', 'not the first proof');
   }
   need(!v.whole || left.length === 0, 'state_events', 'a proof that no record asks for');
 }
@@ -198,8 +209,9 @@ export function checkAnchored(v: View, p: ProofFacts, row: Row, f: LegFacts, S: 
   need(fits(account, pv[7]!) && fits(commitment, pv[9]!) && fits(id, f.accountId), 'anchor_record', 'account or commitment');
   if (rec !== null) {
     const n = (i: number): bigint => BigInt(pv[i]!);
-    need(rec.height === n(3) && rec.index === n(10) && rec.executor === n(11), 'anchor_record', 'height, index or executor');
-    need((rec.flags & n(12)) === n(12) && ((rec.flags ^ n(12)) & ~17n) === 0n, 'anchor_record', 'flags');
+    need(rec.height === n(3) && rec.index === n(10) && (isV5(row) || rec.executor === n(11)), 'anchor_record', 'height, index or executor');
+    if (isV5(row)) need(mayBecome(p.record, { flags: rec.flags, rules: rec.executor }), 'anchor_record', 'flags or rules');
+    else need((rec.flags & n(12)) === n(12) && ((rec.flags ^ n(12)) & ~17n) === 0n, 'anchor_record', 'flags');
   }
 
   const lc = row.lightClient;

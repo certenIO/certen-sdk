@@ -1,30 +1,50 @@
 /** The release list (ZKEV1 5, release.schema.json), and the reading of a list from its Accumulate account (RELEASE-LIST-PROPOSAL.md). */
 import { sha256, unhex, type Hex } from './bytes.js';
-import { anything, bytes, canonical, list, num, obj, oneOf, orNull, parse, plain, small, yesNo, type Of } from './json.js';
+import { anything, bytes, canonical, canonicalText, either, list, num, obj, oneOf, orNull, parse, plain, small, yesNo, type Of } from './json.js';
 import { need } from './refusal.js';
 
 const H32 = bytes(32);
 const ADDRESS = bytes(20);
-const ROW = obj({
-  chainId: num(256), partition: plain, chainIdHash: H32, minHeaderHeight: num(64), requiredFlags: small(0, 29), allowedExecutorVersions: list(small(1, 255)),
+/** What a deployment has for every version of P_intent. */
+const COMMON = {
+  chainId: num(256), partition: plain, chainIdHash: H32, minHeaderHeight: num(64),
   adapter: ADDRESS, anchor: ADDRESS, lightClient: ADDRESS, verifierA: ADDRESS, verifierB: ADDRESS,
   adapterCodeHash: H32, anchorCodeHash: H32, lightClientCodeHash: H32, verifierACodeHash: H32, verifierBCodeHash: H32,
   intentProgramA: H32, intentProgramB: H32, stepProgramA: H32, stepProgramB: H32, aggProgramA: orNull(H32), aggProgramB: orNull(H32),
   checkpoint: obj({ height: num(64), headerHash: H32, nextValsHash: H32, timeSeconds: num(64), timeNanos: num(64) }),
-});
+};
+const V4 = { ...COMMON, requiredFlags: small(0, 29), allowedExecutorVersions: list(small(1, 255)) };
+/** 5.1. A pair in `rules` is an Accumulate version and its KourouPatch level; the list is that of the anchor. */
+const V5 = { ...COMMON, statementVersion: small(5, 5), role: oneOf('payments', 'control'), rules: list(obj({ version: small(9, 65534), level: small(0, 65534) })) };
+const ROW = either(V4, V5);
 const BUILD = obj({
   creationCode: bytes(), creationHash: H32, runtimeCode: bytes(), deployer: ADDRESS, principalHashOffsets: list(small(0, 24576)), controlHashOffsets: list(small(0, 24576)),
 });
 const RELEASE = obj({ id: plain, validFrom: num(64), deployments: list(ROW), effectAsserter: anything, kernels: list(BUILD) });
 const LIST = obj({ format: oneOf('certen-release-list/1'), readAt: num(64), releases: list(RELEASE) });
 export type Row = Of<typeof ROW>;
+/** A deployment for P_intent version 5. */
+export type RowV5 = Extract<Row, { rules: unknown }>;
+export const isV5 = (r: Row): r is RowV5 => 'rules' in r;
 export type KernelBuild = Of<typeof BUILD>;
 export type Release = Of<typeof RELEASE>;
 export type ReleaseList = Of<typeof LIST>;
 
 const twice = (a: readonly string[]): boolean => new Set(a).size !== a.length;
+/** 5.1: what the constructor of the anchor takes: one to four pairs, rising by version and then by level, none before the tagged state tree (9 with level 2). */
+const goodRules = (l: RowV5['rules']): boolean => {
+  const place = (x: RowV5['rules'][number]): number => x.version * 65536 + x.level;
+  return l.length >= 1 && l.length <= 4 && place(l[0]!) >= 9 * 65536 + 2 && l.every((x, i) => i === 0 || place(x) > place(l[i - 1]!));
+};
+/** 5.1: adapters that share an anchor differ in nothing that the anchor or its light client fixes. */
+const ofAnchor = (r: Row): string => {
+  const { adapter: _a, adapterCodeHash: _c, minHeaderHeight: _m, ...rest } = r;
+  return canonicalText({ ...rest, role: null });
+};
+const goodV5 = (rows: readonly Row[]): boolean => rows.every((r) => !isV5(r) || (goodRules(r.rules)
+  && rows.every((x) => x.chainId !== r.chainId || (x === r || x.adapter !== r.adapter) && (x.anchor !== r.anchor || ofAnchor(x) === ofAnchor(r)))));
 /** Whether a release that has the shape can be used: rows, kernel builds, and no build twice. */
-const usable = (r: Release): boolean => r.deployments.length > 0 && r.kernels.length > 0 && !twice(r.kernels.map((k) => k.creationHash));
+const usable = (r: Release): boolean => r.deployments.length > 0 && r.kernels.length > 0 && !twice(r.kernels.map((k) => k.creationHash)) && goodV5(r.deployments);
 
 /** The list that a verifier works with. Throws when it is none: then there is no answer, as that is no fault of a file. */
 export function checkReleaseList(v: unknown): ReleaseList {
@@ -36,7 +56,7 @@ export function checkReleaseList(v: unknown): ReleaseList {
   }
   const l = v as ReleaseList;
   if (!good || l.releases.length === 0 || !l.releases.every(usable) || twice(l.releases.map((r) => r.id)) || twice(l.releases.map((r) => r.validFrom))) {
-    throw new RangeError('the release list does not fit its schema, is empty somewhere, or has an id, a validFrom or a creationHash twice');
+    throw new RangeError('the release list does not fit its schema, is empty somewhere, has an id, a validFrom or a creationHash twice, or has a deployment for version 5 that no anchor can be');
   }
   return l;
 }

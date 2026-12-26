@@ -96,6 +96,7 @@ export function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseLis
     block_from_caller: 'You gave the hash of one or more blocks. This answer is only as good as your source for them.',
     checked_by_contract: "What the contracts checked when the leg ran is not checked again here: that the leg ran once only, and that the account's verifier accepted it. Which other verifiers the account accepts is not shown.",
     kernel_other_verifiers: 'The account also accepts a verifier that is not in the release list. That party can move it too.',
+    rules_not_examined: "The rules by which Accumulate ran this transaction are not shown to be ones that the release list names: the proof found others, or none, or left out the block's results, or the ledger held a part that it did not read. What it says of the execution then rests on those rules giving the parts it read the same meaning.",
     proof_checked_by_contract: 'The zero-knowledge proof of the intent is not in a form that can be checked here. The anchor contract checked it.',
   };
   const said = v.verdict === 'verified' ? [headline(v), `Deciding block: ${v.outcome!.block.number}.`] : [`Not established: ${v.reason}. ${v.detail}`];
