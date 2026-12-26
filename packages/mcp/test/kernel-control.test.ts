@@ -13,18 +13,19 @@ import { ADI, KERNEL } from '../../sdk/test/helpers/honest-kernel.js';
 /** `certen_kernel_control_open`: a person reads the change in plain words before the gateway hears of it, and this server signs nothing. */
 const PAGE = `${ADI}/control-book/1`;
 const KEY = '12'.repeat(32);
-const release = { kernelCreationHash: `0x${'aa'.repeat(32)}`, chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: CODE, name: 'A' }] } } };
+const release = { kernelCreationHash: `0x${'aa'.repeat(32)}`, chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: CODE, name: 'A', partition: 'BVN1' }] } } };
 const evm = { getCode: async () => '0x6080', call: async () => `0x${'07'.repeat(32)}` };
 const build = async (over: object = {}) => kernelIntentToJson(await buildKernelIntent({ principalOrControlUrl: CONTROL, evm, legs: [{ chainId: 84532, kernel: KERNEL, ops: [{ kind: 'add', addr: VERIFIER, codeHash: CODE }], salt: `0x${'01'.repeat(32)}` }], ...over } as any));
 const fits = new Ajv2020({ strict: false, allErrors: true }).compile(outputSchemaFor('certen_kernel_control_open')!);
 
-async function run(calls: (Record<string, unknown> | ((before: any) => Record<string, unknown>))[], o: { authorities?: object[]; entries?: (e: string[]) => string[]; provider?: boolean; voids?: object; unseen?: object; tool?: string } = {}) {
+async function run(calls: (Record<string, unknown> | ((before: any) => Record<string, unknown>))[], o: { authorities?: object[]; entries?: (e: string[]) => string[]; provider?: boolean; voids?: object; unseen?: object; tool?: string; partition?: string } = {}) {
   const asked: string[] = [];
   const srv = http.createServer(async (req, res) => {
     let raw = '';
     for await (const c of req) raw += c;
     const q = JSON.parse(raw || '{}');
     const send = (status: number, body: unknown) => void res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    if (req.url === '/acc' && q.method === 'network-status') return send(200, { jsonrpc: '2.0', id: 1, result: { routing: { routes: [{ length: 1, partition: o.partition ?? 'BVN1' }, { length: 1, value: 1, partition: o.partition ?? 'BVN1' }] } } });
     if (req.url === '/acc') return send(200, { jsonrpc: '2.0', id: 1, result: { account: { type: 'dataAccount', url: q.params.scope, authorities: o.authorities ?? [{ url: `${ADI}/control-book` }] } } });
     asked.push(`${req.method} ${req.url}`);
     const missed = ((o.unseen as any)?.payments ?? []).some((p: any) => !(q.control_voids_seen ?? []).includes(p.tx_hash));
@@ -138,5 +139,13 @@ describe('certen_kernel_control_open', () => {
     const { out } = await run([{ intent, release }, (b) => ({ intent, release, acceptedText: b.text_hash })], { entries: (e) => [...e.slice(0, -1), 'ff'.repeat(40)] });
     expect(out[1]).toMatchObject({ state: 'opened', signing_check: { ok: false }, how: expect.stringMatching(/^DO NOT SIGN/) });
     expect(out[1].signing).toBeUndefined();
+  });
+});
+
+describe('the partition of the account', () => {
+  it('is read from Accumulate: a verifier for another one opens nothing, whatever the context says', async () => {
+    const intent = await build();
+    const { out: [r], asked } = await run([{ intent, release, context: { partition: 'BVN1' } }], { partition: 'BVN2' });
+    expect([r.error?.code ?? r.code, JSON.stringify(r).includes('verifier_partition'), asked]).toEqual(['KERNEL_REVIEW_REFUSED', true, []]);
   });
 });

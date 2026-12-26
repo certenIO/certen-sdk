@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   CertenError, CertenSigningDataError, DEFAULT_ACCUMULATE_RPC, DEFAULT_BASE_URL, chainInfo, describeControlVoids, describeKernelControl, evmAddressProblem, kernelIntentFromJson, kernelReviewRefuses, kernelSetupSteps, nativeSymbolFor,
-  openKernelIntent, readKernelAccountAuthorities, reviewKernelIntent, wholeUnitAmountProblem,
+  openKernelIntent, readAccountPartition, readKernelAccountAuthorities, reviewKernelIntent, wholeUnitAmountProblem,
 } from '@certen.io/sdk';
 import type { CertenClient, KernelReleaseList, KernelReviewContext, Readiness, Receipt, ReceiptRequest } from '@certen.io/sdk';
 import { ALLOW_ANY_CHAIN_ENV_VAR, assertChainUsable, configuredChains, receiptNodeFor } from './chains.js';
@@ -151,10 +151,13 @@ export async function runKernelControlOpen(client: CertenClient, args: Record<st
   const intent = kernelIntentFromJson(plain(whole?.intent) ?? whole);
   if (intent.kind !== 'control') throw refuse('This intent is a payment. certen_transaction_open with execution "kernel" opens those.', 'INVALID_ARGUMENT');
 
-  const { authorities } = await readKernelAccountAuthorities(intent.account, { rpc: env[ACCUMULATE_RPC_ENV_VAR]?.trim() || DEFAULT_ACCUMULATE_RPC });
+  const rpc = env[ACCUMULATE_RPC_ENV_VAR]?.trim() || DEFAULT_ACCUMULATE_RPC;
+  const { authorities } = await readKernelAccountAuthorities(intent.account, { rpc });
+  // Read here, whatever the context says: an added verifier must read the partition that the account is on.
+  const partition = intent.legs.some((l) => l.ops?.some((o) => o.kind === 1)) ? { partition: await readAccountPartition(intent.account, { rpc }) } : {};
   // The clock is this server's: a window that is over stays over, whatever the context says.
   const { now: _now, ...context } = (plain(args.context) ?? {}) as KernelReviewContext;
-  const review: KernelReviewContext = { ...context, release: release as unknown as KernelReleaseList, accountAuthorities: authorities };
+  const review: KernelReviewContext = { ...context, release: release as unknown as KernelReleaseList, accountAuthorities: authorities, ...partition };
   const findings = reviewKernelIntent(intent, review);
   if (kernelReviewRefuses(findings)) {
     throw new CertenError(`the review refuses this change, and nothing was sent: ${findings.filter((f) => f.level === 'refuse').map((f) => `${f.rule}: ${f.message}`).join(' | ')}`, 0, 'KERNEL_REVIEW_REFUSED', { details: { findings } });
