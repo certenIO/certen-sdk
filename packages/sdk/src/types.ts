@@ -221,7 +221,7 @@ export interface ListIdentitiesParams {
  *
  * - `on_demand` (default) — starts immediately. It takes minutes, not seconds (measured on the hosted gateway: a median of about
  *   26 minutes, a p90 of about an hour), so poll rather than hold a request open.
- * - `on_cadence` — batched with other proofs by the validators. Cheaper per proof, higher latency.
+ * - `on_cadence` — batched with other proofs. Cheaper per proof, higher latency.
  *   Use it for bulk settlement where nobody is watching the clock.
  *
  * A union rather than `string` because the two values are the whole vocabulary, and a typo previously
@@ -323,11 +323,10 @@ export interface HeaderFields {
    * Key books (`acc://…`, at most 8) added to the Accumulate transaction header as authorities that
    * must also sign. Lowercased and de-duplicated before sending.
    *
-   * Accumulate holds the transaction until every named book signs; CERTEN validators count and prove
-   * those signatures (proof v2 role `header-authority`), so it executes once all have signed. A gateway
-   * whose operator has opted out (`INTENT_HEADER_AUTHORITIES=reject`) refuses this with HTTP 422
-   * `HEADER_AUTHORITY_NOT_EXECUTABLE` (`CertenHeaderAuthorityNotExecutableError`); there, make a party
-   * that must co-sign an authority on the ACCOUNT instead.
+   * Not for a payment from a kernel account, which refuses it (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`): there,
+   * add the key book to the payment account (`<adi>/kernel`), and every payment waits for it. A gateway whose
+   * operator has opted out (`INTENT_HEADER_AUTHORITIES=reject`) refuses it for every payment with HTTP 422
+   * `HEADER_AUTHORITY_NOT_EXECUTABLE` (`CertenHeaderAuthorityNotExecutableError`).
    */
   additionalAuthorities?: string[];
   /**

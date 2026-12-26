@@ -47,6 +47,7 @@ describe('certen_transaction_open header fields', () => {
     const props = open.inputSchema.properties as Record<string, { description?: string; maxItems?: number }>;
     expect(props.additionalAuthorities.maxItems).toBe(8);
     expect(props.additionalAuthorities.description).toContain('HEADER_AUTHORITY_NOT_EXECUTABLE');
+    expect(props.additionalAuthorities.description).toContain('KERNEL_AUTHORITIES_ON_ACCOUNT');
     expect(props.expiresAt.description).toMatch(/RFC 3339/);
     expect(open.inputSchema.required).not.toContain('additionalAuthorities');
     expect(open.inputSchema.required).not.toContain('expiresAt');

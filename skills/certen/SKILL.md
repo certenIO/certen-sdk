@@ -150,9 +150,8 @@ certen call --identity <id> --chain base-sepolia --to <contract> \
   immediate and costs more on Ethereum.
 
 - `--expires-in 30m` (s, m, h, d) sets a deadline. Unsigned past it, the intent ends failed.
-- `--authority acc://…` (header authority): that book must also sign; validators count and prove it.
-  A gateway whose operator has opted out refuses it (`HEADER_AUTHORITY_NOT_EXECUTABLE`). Do not retry that;
-  the owner asks the operator to allow it, or makes the co-signer an authority on the account instead.
+- Do not use `--authority acc://…` (header authority). A payment from a kernel account refuses it
+  (`KERNEL_AUTHORITIES_ON_ACCOUNT`): the owner adds the key book to the payment account (`<adi>/kernel`), and every payment waits for it.
 
 Wait for the outcome with `certen tx status <intent_id> --wait --json`. Failures mean different
 things — read `reason_code`:
@@ -196,7 +195,7 @@ out. The owner runs:
 
 ```bash
 certen governance add-authority --identity acc://<handle>.acme \
-  --authority acc://<owner-policy>.acme/book --sign-with agent --json
+  --account acc://<handle>.acme/kernel --authority acc://<owner-policy>.acme/book --sign-with agent --json
 ```
 
 Once that is in place, a `call` or `tx create` returns with the transaction pending; the policy

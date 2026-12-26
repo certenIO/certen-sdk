@@ -23,6 +23,9 @@ const operation = (o: Record<string, unknown>): string => {
   }
 };
 
+/** What a person must know before they open an account: nobody has a way in when its proofs can no longer be checked (kernel-spec, THREATS). */
+export const NO_RECOVERY = 'A kernel account cannot be recovered; there is no administrator, and CERTEN has no way in. Nobody can move what it holds once none of its verifiers can check a proof any more: when their light clients have closed (21 days without an update), or after an update of Accumulate that none of them reads. If too many control keys are lost, the verifiers can never be changed: move the funds to a new account while payments still run. If too many payment keys are lost, nobody can pay from it. On a Midnight network the account has attestors in the place of verifiers: nobody can move what it holds when too few of them sign.';
+
 export function planLines(p: KernelSigningPlan): string[] {
   const out = [`This will be signed for ${p.identity} (read from the Accumulate node ${p.node}):`];
   p.steps.forEach((s, i) => {
@@ -42,6 +45,7 @@ export function planLines(p: KernelSigningPlan): string[] {
     }
   }
   if (p.sponsorKeysFrom) out.push(`None of these keys is one of CERTEN's sponsor, by the list that ${p.sponsorKeysFrom === 'gateway' ? 'the gateway gives' : 'you gave'}.`);
+  if (p.registers?.length || p.steps.some((s) => s.operations.some((o) => (o as { type?: string }).type === 'create_data_account'))) out.push(NO_RECOVERY);
   if (p.waitsFor?.length && !p.steps.some((s) => s.waitsFor?.length)) out.push(`It runs only after the holders of ${p.waitsFor.join(', ')} have signed it too.`);
   return out;
 }

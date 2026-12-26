@@ -192,13 +192,13 @@ describe('certen kernel create and separate-control', () => {
       'Who holds each account afterwards:',
       `  ${ADI}/kernel`, `    ${ADI}/book`, `      page 1, 1 of 1 must sign: key hash ${me}`,
       `  ${ADI}/control`, `    ${ADI}/control-book`, `      page 1, 1 of 2 must sign: key hash ${h1}, key hash ${h2}`,
-      "None of these keys is one of CERTEN's sponsor, by the list that the gateway gives.",
+      "None of these keys is one of CERTEN's sponsor, by the list that the gateway gives.", expect.stringMatching(/^A kernel account cannot be recovered; there is no administrator, .*after an update of Accumulate that none of them reads\. If too many control keys are lost, .*move the funds to a new account while payments still run\. If too many payment keys/),
     ];
     const keys = [`  ${ADI}/book/1: ${key.me}`, `  ${ADI}/control-book/1: ${key.c1}`];
-    expect((await shown()).slice(0, 27)).toEqual(text([`     signed by ${ADI}/book/1`], keys));
+    expect((await shown()).slice(0, 28)).toEqual(text([`     signed by ${ADI}/book/1`], keys));
     expect(envelope(await run([...create, ...control, '--timeout', '0.02'])).error!.code).toBe('KERNEL_SETUP_WAITING');
     const [hash] = [...g.pending.keys()];
-    expect((await shown()).slice(0, 28)).toEqual(text(['     nothing more to sign here', `     on Accumulate already, in transaction ${hash}: no second one is made`], keys));
+    expect((await shown()).slice(0, 29)).toEqual(text(['     nothing more to sign here', `     on Accumulate already, in transaction ${hash}: no second one is made`], keys));
   }, 120_000);
   it('register shows the text it will sign, and signs it only with --yes', async () => {
     const { world: g, home } = await start();

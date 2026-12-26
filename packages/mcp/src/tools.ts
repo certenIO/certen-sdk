@@ -1495,10 +1495,9 @@ const WRITE_TOOLS: ToolDef[] = [
           maxItems: 8,
           items: { type: 'string', pattern: '^acc://' },
           description:
-            'OPTIONAL, and normally OMIT. Extra acc:// key books (at most 8) added to the transaction header as '
-            + 'authorities that must also sign; validators count and prove their signatures, so the intent '
-            + 'executes once all have signed. A gateway whose operator has opted out refuses it with 422 '
-            + 'HEADER_AUTHORITY_NOT_EXECUTABLE; there, make the co-signer\'s book an authority on the account instead.',
+            'OMIT. Extra acc:// key books (at most 8) for the transaction header. Not for a payment from a kernel account, which refuses it '
+            + '(422 KERNEL_AUTHORITIES_ON_ACCOUNT): there, add the key book to the payment account (<adi>/kernel), and every payment waits for it. '
+            + 'A gateway whose operator has opted out refuses it for every payment (HEADER_AUTHORITY_NOT_EXECUTABLE).',
         },
         expiresAt: str(
           'OPTIONAL deadline, RFC 3339 with an offset (e.g. 2026-09-14T12:30:00Z), between 90 seconds and 7 days from now '
