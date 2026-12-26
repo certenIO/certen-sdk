@@ -9,7 +9,7 @@
  * | `helper_not_released` | a helper being set is not on that list (`helpers`): it can say yes to any signature question in the account's name | refuse |
  * | `verifier_partition` | a light-client verifier being added reads another partition of Accumulate than the account is on (partition.ts) | refuse |
  * | `verifier_partition_unknown` | the list does not say which partition it reads, or the account's is not known | refuse |
- * | `control_pair_incomplete` | adapter A without adapter C or C without A is what the account would have | refuse |
+ * | `control_pair_incomplete` | adapter A without adapter C or C without A is what the account would have; a half that the change does not touch counts when no whole pair is there | refuse |
  * | `control_pair_order` | a new pair is added and verifiers are removed in one change; or the old pair is removed, and whether the new one is there is not known | refuse / warn |
  * | `verifier_set_full` | more than four verifiers | refuse |
  * | `release_list_missing` | no release list supplied | refuse for CONTROL, warn for EXECUTE |
@@ -40,7 +40,7 @@ import {
 import { KERNEL_MIDNIGHT_MAX_SHIELDED, type KernelMidnightPayload } from './midnight.js';
 import { decodeKernelIntent, type KernelIntent, type KernelIntentCall } from './build.js';
 import { kernelOwnAuthorityProblem } from './lightclient.js';
-import { isPaired, verifierProblems } from './partition.js';
+import { isPaired, isValidatorVerifier, verifierProblems } from './partition.js';
 import { describeKernelOrder, kernelOrderOf, kernelOrderProblem, type KernelLegOrder } from './order.js';
 import { chainInfo } from '../chains.js';
 import { keccak256 } from '../execution-proof.js';
@@ -66,9 +66,9 @@ export interface KernelReleaseVerifier {
   /** On a Midnight network the id of the attestor record, 32 bytes; it fixes the record, and `codeHash` is not looked at. */
   address: string;
   codeHash: string;
-  /** e.g. `V1`, `A`. A name starting with V is read as a validator-quorum verifier, A as a light-client verifier (table 3.4). */
+  /** `V` or `V` and a number is the verifier that the validators sign for, and only without a `partition`; `A` or `A` and a number a light-client verifier (table 3.4). No other name says anything. */
   name: string;
-  /** The partition of Accumulate whose blocks it reads, e.g. `BVN1`. Every light-client verifier has one. */
+  /** The partition of Accumulate whose blocks it reads, e.g. `BVN1`. A row that names one is compared with the account's; a row that names none is refused, but for that of the validators. */
   partition?: string;
   /** For a pair of adapters (statement version 5): `payments` is adapter A, `control` adapter C, which changes the verifiers when Accumulate's rules are new. */
   role?: 'payments' | 'control';
@@ -166,9 +166,10 @@ function nameOf(release: KernelReleaseList | null | undefined, chainId: bigint, 
 function setRow(release: KernelReleaseList | null | undefined, chainId: bigint, set: string[]): string {
   const rows = set.map((a) => release?.chains?.[chainId.toString()]?.verifiers?.find((x) => String(x.address).toLowerCase() === a) ?? { address: a, codeHash: '', name: a });
   const pair = (['payments', 'control'] as const).every((role) => rows.some((r) => r.role === role));
-  const hasV = rows.some((r) => !isPaired(r) && /^v/i.test(r.name));
-  const hasA = rows.some((r) => isPaired(r) || /^a/i.test(r.name));
-  const other = rows.filter((r) => !isPaired(r) && !/^[va]/i.test(r.name));
+  const isA = (r: KernelReleaseVerifier): boolean => isPaired(r) || /^a\d*$/i.test(r.name);
+  const hasV = rows.some(isValidatorVerifier);
+  const hasA = rows.some(isA);
+  const other = rows.filter((r) => !isValidatorVerifier(r) && !isA(r));
   const row = other.length ? undefined : hasA && hasV ? KERNEL_SET_TABLE[2] : pair ? KERNEL_SET_TABLE[4] : hasA ? KERNEL_SET_TABLE[1] : hasV ? KERNEL_SET_TABLE[0] : undefined;
   return row ? `this is row "${row.set}" of table 3.4: controls the account besides the ADI: ${row.controls}; freezes it: ${row.freezes}` : 'table 3.4 has no row for this set';
 }

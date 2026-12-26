@@ -85,7 +85,7 @@ The encoder writes the bytes of the validators' Go code and refuses what that co
 | `verifier_not_released` | a verifier being added is not on the release list for that chain (address and code hash) | refuse |
 | `verifier_partition` | a light-client verifier being added reads another partition of Accumulate than the account is on | refuse |
 | `verifier_partition_unknown` | the release list does not say which partition it reads, or nobody said where the account is (`partition`, `readAccountPartition`) | refuse |
-| `control_pair_incomplete` | the account would have adapter A without adapter C, or C without A | refuse |
+| `control_pair_incomplete` | the account would have adapter A without adapter C, or C without A; a half that the change does not touch counts too, unless a whole pair is there | refuse |
 | `control_pair_order` | a new pair is added and verifiers are removed in one change, or every verifier is removed / the old pair is removed and it is not known whether the new one is there | refuse / warn |
 | `verifier_set_full` | the account would have more than four verifiers | refuse |
 | `release_list_missing` | no release list supplied | refuse for CONTROL, warn for EXECUTE |
@@ -107,7 +107,8 @@ The review re-derives everything from the intent's items before judging, so it r
 
 From Accumulate's KourouPatch1 and 2 on, a kernel account has two light-client verifiers that read one anchor: adapter A takes payments, and adapter C takes a change of
 control when Accumulate has rules that A does not know, so that new rules stop payments but lock nobody out. In the release list each has a `role` (`payments`, `control`),
-the `anchor` they share, and the `partition` of Accumulate whose blocks they read. An account and its verifiers are on **one** partition; no contract checks that, so the SDK
+the `anchor` they share, and the `partition` of Accumulate whose blocks they read. Every other row needs a `partition` as well, but for the verifier that the validators
+sign for: `V`, or `V` and a number, without a partition. An account and its verifiers are on **one** partition; no contract checks that, so the SDK
 does, before the account is made (`KERNEL_PARTITION_DIFFERS`) and for every verifier that a change adds.
 
 The next pair takes two changes, never one, because a verifier cannot prove its own removal:

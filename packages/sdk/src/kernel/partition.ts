@@ -37,8 +37,9 @@ export function partitionByTable(table: unknown, account: string): string {
   let n = 0n;
   for (const b of sha256(utf8(id)).subarray(0, 8)) n = (n << 8n) | BigInt(b);
   const fits = (t.routes as { length?: unknown; value?: unknown; partition?: unknown }[]).filter((r) => {
-    const [length, value] = [Number(r?.length), Number(r?.value ?? 0)];
-    if (!Number.isInteger(length) || length < 1 || length > 53 || !Number.isSafeInteger(value) || value < 0) return bad('a route cannot be read');
+    // With one BVN no bit is read: length 0, which the node's JSON leaves out, as it does with value 0.
+    const [length, value] = [Number(r?.length ?? 0), Number(r?.value ?? 0)];
+    if (!Number.isInteger(length) || length < 0 || length > 53 || !Number.isSafeInteger(value) || value < 0) return bad('a route cannot be read');
     return n >> BigInt(64 - length) === BigInt(value);
   });
   return fits.length === 1 ? named(fits[0]!.partition) : bad(`${fits.length} routes fit it`);
@@ -50,8 +51,13 @@ const low = (a: string): string => String(a).toLowerCase();
 const NOBODY = `0x${'00'.repeat(20)}`;
 /** One of a pair: adapter A (`payments`) or adapter C (`control`), which name one anchor. */
 export const isPaired = (v: KernelReleaseVerifier): boolean => v.role !== undefined || v.anchor !== undefined;
-/** Reads the blocks of one partition. The validators' own verifier does not: it is told what every partition did. */
-const readsOnePartition = (v: KernelReleaseVerifier): boolean => isPaired(v) || !/^v/i.test(v.name);
+/**
+ * The verifier that the validators sign for. It is told what every partition did, so it names none. Only `V` and a number is its name: by one that merely
+ * begins with a V, a light-client verifier would go uncompared.
+ */
+export const isValidatorVerifier = (v: KernelReleaseVerifier): boolean => !isPaired(v) && v.partition === undefined && /^v\d*$/i.test(v.name);
+/** Reads the blocks of one partition. */
+const readsOnePartition = (v: KernelReleaseVerifier): boolean => !isValidatorVerifier(v);
 
 /** Whether these operations add a verifier that reads one partition, so that the account's own has to be known. */
 export function addsOnePartition(release: KernelReleaseList | null | undefined, chainId: bigint, ops: readonly KernelOp[]): boolean {
@@ -128,6 +134,17 @@ export function verifierProblems(c: VerifierChange): VerifierProblem[] {
     if (mine !== true && theirs !== false && now?.has(a) !== false && !(theirs === true && added.includes(b))) {
       refuse('control_pair_incomplete', `${word(a)} is removed and ${word(b)} stays${theirs === undefined ? ', unless the account does not have it (currentVerifiers)' : ''}: ${row.role === 'payments' ? 'no payment gets through that one'
         : 'when Accumulate changes its rules, nothing is left to change the verifiers with'}. Remove both in one change`);
+    }
+  }
+  // What the change does not touch counts too: a half that is left without its partner. Beside a whole pair for the account's partition it does no harm.
+  if (now) {
+    const after = c.rows.filter((r) => isPaired(r) && has(low(r.address)));
+    const whole = (r: KernelReleaseVerifier): boolean => { const other = partnerOf(c.rows, r); return other !== undefined && has(low(other.address)) === true; };
+    if (!after.some((r) => whole(r) && (!home || samePartition(r.partition!, home.is)))) {
+      for (const r of after.filter((x) => !whole(x) && !paired.includes(low(x.address)))) {
+        refuse('control_pair_incomplete', `after this change the account has ${word(low(r.address))} without its partner, and no whole pair: ${r.role === 'payments'
+          ? 'when Accumulate changes its rules, nothing is left to change the verifiers with' : 'that one never lets a payment through'}. Add the partner first, or remove this one too`);
+      }
     }
   }
   if (added.some((a) => paired.includes(a)) && removed.length) {

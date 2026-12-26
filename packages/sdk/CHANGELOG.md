@@ -11,6 +11,7 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
   control that adds such a verifier is refused by `reviewKernelIntent`, `writeKernelIntent` and `checkCosigning` when it reads another partition than the account is on (`verifier_partition`), or when
   that is not known (`verifier_partition_unknown`): the release list names it (`partition`), and `readAccountPartition` reads the account's. `openKernelAccounts` stops with
   `KERNEL_PARTITION_DIFFERS`, before anything is signed, when the gateway names another partition than Accumulate. **A release list without `partition` for a light-client verifier is refused now.**
+  A row that names a partition is always compared; the only row that needs none is that of the validators, called `V` or `V` and a number. A half that a change leaves behind is refused too.
   For the adapters A and C of statement version 5 (`role`, `anchor` in the list): half a pair is refused (`control_pair_incomplete`), and so are adding the new pair and removing the old one in one
   change (`control_pair_order`) and a fifth verifier (`verifier_set_full`). `nextAdapterStep` and `readKernelVerifiers` say which change comes next.
 - `execute.cosign` signed the field `data_for_signature` of the gateway's answer, while `checkCosigning` checked `hash_to_sign` when both were there: a gateway that lied could get a signature on

@@ -49,9 +49,15 @@ describe('the partition of an account', () => {
 
   it.each([
     ['no table', undefined], ['no routes', { routes: [] }], ['a gap', { routes: [{ length: 60, value: 1, partition: 'BVN1' }] }], ['two that fit', { routes: [{ length: 1, partition: 'X' }, { length: 1, value: 1, partition: 'X' }, { length: 2, partition: 'Y' }, { length: 2, value: 1, partition: 'Y' }, { length: 2, value: 2, partition: 'Y' }, { length: 2, value: 3, partition: 'Y' }] }],
-    ['a route without a length', { routes: [{ partition: 'BVN1' }] }], ['a value that is no number', { routes: [{ length: 1, value: 'x', partition: 'BVN1' }] }], ['no name', { overrides: [{ account: ADI }], routes: kermit.routes }],
+    ['a length that is no number', { routes: [{ length: 'x', partition: 'BVN1' }] }], ['a length below zero', { routes: [{ length: -1, partition: 'BVN1' }] }], ['a value where no bit is read', { routes: [{ length: 0, value: 1, partition: 'BVN1' }] }],
+    ['no bit to read, and another route', { routes: [{ partition: 'BVN1' }, { length: 1, partition: 'BVN2' }, { length: 1, value: 1, partition: 'BVN2' }] }], ['a value that is no number', { routes: [{ length: 1, value: 'x', partition: 'BVN1' }] }], ['no name', { overrides: [{ account: ADI }], routes: kermit.routes }],
   ])('is not guessed: %s', (_what, t) => {
     expect(() => partitionByTable(t, ADI)).toThrow(expect.objectContaining({ code: 'KERNEL_PARTITION_UNKNOWN' }));
+  });
+
+  // BuildSimpleTable of one BVN: length 0, value 0, and the node's JSON leaves out both.
+  it.each([[{ length: 0, value: 0, partition: 'BVN0' }], [{ length: 0, partition: 'BVN0' }], [{ partition: 'BVN0' }]])('of a network with one BVN is that one: %j', (route) => {
+    expect(partitionByTable({ routes: [route] }, ADI)).toBe('BVN0');
   });
 
   it('is read from the node by network-status, and an error is no answer', async () => {
@@ -81,6 +87,19 @@ describe('a verifier of another partition', () => {
     // The verifier that the validators sign for is of no partition.
     expect(await review(add(V1), { partition: undefined })).toEqual([]);
   });
+  it('is judged by the partition that the row names, whatever the row is called', async () => {
+    for (const name of ['verifier A v4', 'V1', 'V', 'Verifier', 'v-adapter', 'A']) {
+      const row = { ...OLD, name, partition: 'BVN2' };
+      expect(await review(add(row), { release: list(row) }), name).toEqual(['verifier_partition:refuse']);
+      expect(await review(add(row), { release: list(row), partition: 'BVN2' }), name).toEqual([]);
+      expect(await review(add(row), { release: list(row), partition: undefined }), name).toEqual(['verifier_partition_unknown:refuse']);
+    }
+  });
+  it('a row without a partition is refused, but for V and a number, which the validators sign for', async () => {
+    for (const name of ['verifier A v4', 'V1b', 'V 1', 'Validator', 'VA', '']) expect(await review(add({ ...V1, name }), { release: list({ ...V1, name }) }), name).toEqual(['verifier_partition_unknown:refuse']);
+    for (const name of ['V', 'v2', 'V10']) expect(await review(add({ ...V1, name }), { release: list({ ...V1, name }) }), name).toEqual([]);
+    for (const partition of ['', null]) { const row = { ...V1, partition } as any; expect(await review(add(row), { release: list(row) })).toEqual(['verifier_partition_unknown:refuse']); }
+  });
 });
 
 describe('the pair of adapters', () => {
@@ -105,6 +124,14 @@ describe('the pair of adapters', () => {
     ['a fifth', add(V1), has(A, C, A2, C2), ['verifier_set_full:refuse']],
     ['a pair, with three there', add(A2, C2), has(A, C, V1), ['verifier_set_full:refuse']],
     ['a fourth', add(V1), has(A, C, OLD), []],
+    ['the old pair, and only an A stays', remove(A, C), has(A, C, A2), ['control_pair_incomplete:refuse']],
+    ['the old pair, and only a C stays', remove(A, C), has(A, C, C2), ['control_pair_incomplete:refuse']],
+    ['the verifier beside a half', remove(V1), has(V1, A2), ['control_pair_incomplete:refuse']],
+    ['one more beside a half', add(V1), has(A2), ['control_pair_incomplete:refuse']],
+    ['the old pair, and two halves stay', remove(A, C), has(A, C, A2, C9), ['control_pair_incomplete:refuse', 'control_pair_incomplete:refuse']],
+    ['a half beside the pair for another partition', remove(V1), has(V1, A, A9, C9), ['control_pair_incomplete:refuse']],
+    ['a verifier beside a pair and a half', remove(V1), has(V1, A, A2, C2), []],
+    ['the next pair beside an old half', add(A2, C2), has(OLD, A), []],
   ])('%s', async (_what, ops, context, want) => { expect(await review(ops, context)).toEqual(want); });
 
   it('a list that names no partner, or two, names no pair', async () => {
@@ -121,6 +148,11 @@ describe('the pair of adapters', () => {
     expect(await said(remove(OLD), OLD, A, C)).toContain('{A, C}; this is row "A + C"');
     expect(await said(add(A, C), V1)).toContain('this is row "A + V"');
     expect(await said(remove(V1), OLD, V1)).toContain('this is row "A" of');
+    // A name that only begins like one of them is not one of them.
+    for (const name of ['verifier A v4', 'Attestors']) {
+      const f = reviewKernelIntent(await change(remove(V1)), { release: list(V1, { ...OLD, name }), partition: 'BVN1', ...has(OLD, V1) }).find((x) => x.rule === 'control_change')!;
+      expect(f.message, name).toContain('table 3.4 has no row for this set');
+    }
     expect(describeKernelControl(await change(add(A, C)), ALL).join('\n')).toContain(`${C.address} (C)`);
   });
 });
