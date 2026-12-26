@@ -239,9 +239,9 @@ HTTP 422
 ```
 
 The request named `additional_authorities` (SDK `additionalAuthorities`, CLI `--authority`) on a
-gateway whose operator has opted out of them (`INTENT_HEADER_AUTHORITIES=reject`). CERTEN
-validators count and prove a header authority's signature (proof v2 role `header-authority`), so on a
-gateway running `allow` the intent executes once every named book has signed. The SDK raises
+gateway whose operator has opted out of them (`INTENT_HEADER_AUTHORITIES=reject`). Accumulate
+holds the transaction until every named book has signed, so on a gateway running `allow` nothing
+executes before that. The SDK raises
 `CertenHeaderAuthorityNotExecutableError`, whose `guidance` says what to do instead: ask the operator to
 allow header authorities, make the party that must co-sign an authority on the **account**, or have it
 accept in a separate transaction first. Retrying the same request is refused again.

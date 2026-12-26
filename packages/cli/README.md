@@ -283,8 +283,8 @@ certen call … --authority acc://fictional-firm.acme/book --authority acc://fic
 ```
 
 Repeatable, up to 8 `acc://` key books, added to the Accumulate transaction header as authorities
-that must also sign. Accumulate holds the transaction until each one signs, and CERTEN validators count
-and prove those signatures (proof v2 role `header-authority`), so the intent executes once all have signed.
+that must also sign. Accumulate holds the transaction until each one has signed, so the intent executes
+only after all have.
 A gateway whose operator has opted out (`INTENT_HEADER_AUTHORITIES=reject`) refuses it with
 `HEADER_AUTHORITY_NOT_EXECUTABLE` (HTTP 422, exit 1); there, make the co-signer's key book an authority on
 the **account** (`certen governance add-authority`), or have it accept in a separate transaction before the

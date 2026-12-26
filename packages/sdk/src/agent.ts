@@ -145,7 +145,7 @@ export interface ProvisionParams {
 /** Common knobs on every proof-gated action. */
 interface ActionOpts {
   /**
-   * Extra header authorities (`acc://` key books, at most 8), counted and proven by validators. A
+   * Extra header authorities (`acc://` key books, at most 8); Accumulate holds the transaction until they have signed. A
    * gateway whose operator has opted out refuses them (`HEADER_AUTHORITY_NOT_EXECUTABLE`); there, use
    * `governance.requireSigner` to make a book an account authority instead. See `HeaderFields`.
    */
@@ -390,7 +390,7 @@ export class CertenAgent {
   }
 
   /**
-   * Any contract call from the agent's account, proof-gated: the validators execute exactly this
+   * Any contract call from the agent's account, proof-gated: the account's contract executes exactly this
    * (target, value, calldata) or nothing. `value` is wei. Name the events the call must emit so
    * the proof is of the effect, not merely of non-revert.
    */

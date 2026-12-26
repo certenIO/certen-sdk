@@ -45,8 +45,8 @@ curl -X POST $CERTEN_API_URL/v1/transaction \
   }'
 ```
 
-The bridge ABI-encodes `functionSignature` + `args`; validators execute `target.call{value}(data)`,
-proof-gated to that exact `(target, value, calldata)` triple.
+The bridge ABI-encodes `functionSignature` + `args`; the account's contract executes `target.call{value}(data)`,
+and only with a proof of that exact `(target, value, calldata)` triple.
 
 | Field | Notes |
 |---|---|
@@ -102,8 +102,7 @@ still missing when it passes, the intent ends `failed` / `reason_code: expired`:
 fee or gas is charged. Held (`pending`), denied (`policy_denied`) and expired (`expired`) are distinct.
 
 `additionalAuthorities` (`additional_authorities`) adds key books to the transaction header. Accumulate
-holds the transaction until each signs, and CERTEN validators count and prove those signatures (proof v2
-role `header-authority`), so the call executes once all have signed. A gateway whose operator has opted out
+holds the transaction until each has signed, so the call executes only after all have. A gateway whose operator has opted out
 (`INTENT_HEADER_AUTHORITIES=reject`) refuses it with 422 `HEADER_AUTHORITY_NOT_EXECUTABLE`;
 there, make the co-signer's key book an authority on the account instead.
 

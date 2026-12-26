@@ -8,9 +8,8 @@ import { CertenError } from './errors.js';
  * before anything is signed — not after a round trip that names a snake_case field the caller never
  * typed.
  *
- * Header authorities: Accumulate holds the transaction until every named book signs, and CERTEN
- * validators count and prove those signatures (proof v2 role `header-authority`), so the intent
- * executes once all have signed. A gateway whose operator has opted out
+ * Header authorities: Accumulate holds the transaction until every named book has signed, so the
+ * intent executes only after all have. A gateway whose operator has opted out
  * (`INTENT_HEADER_AUTHORITIES=reject`) refuses them with HTTP 422 `HEADER_AUTHORITY_NOT_EXECUTABLE`;
  * there, put a party that must co-sign on the ACCOUNT's authorities instead.
  */

@@ -1496,8 +1496,8 @@ const WRITE_TOOLS: ToolDef[] = [
           items: { type: 'string', pattern: '^acc://' },
           description:
             'OPTIONAL, and normally OMIT. Extra acc:// key books (at most 8) added to the transaction header as '
-            + 'authorities that must also sign; validators count and prove their signatures, so the intent '
-            + 'executes once all have signed. A gateway whose operator has opted out refuses it with 422 '
+            + 'authorities that must also sign; Accumulate holds the transaction until they have, so the intent '
+            + 'executes only after all have signed. A gateway whose operator has opted out refuses it with 422 '
             + 'HEADER_AUTHORITY_NOT_EXECUTABLE; there, make the co-signer\'s book an authority on the account instead.',
         },
         expiresAt: str(

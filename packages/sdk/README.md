@@ -326,8 +326,7 @@ books, at most 8). Both are validated before anything is sent.
 - **`expiresAt`** — unsigned past the deadline, the intent ends `failed` with `reason_code: 'expired'`:
   nothing executes, no fee or gas.
 - **`additionalAuthorities`** — key books written into the transaction header. Accumulate holds the
-  transaction until each signs (`execute.cosign`), and validators count and prove those signatures (proof v2
-  role `header-authority`), so it executes once all have signed. A gateway whose operator has opted out
+  transaction until each has signed (`execute.cosign`), so it executes only after all have. A gateway whose operator has opted out
   (`INTENT_HEADER_AUTHORITIES=reject`) refuses it with HTTP 422, thrown as
   `CertenHeaderAuthorityNotExecutableError` (see its `guidance`); there, make a required co-signer an
   authority on the account instead (`agent.governance.requireSigner`).
