@@ -13,6 +13,9 @@
 - Ready for Accumulate's KourouPatch1: `updateKey` raises the version of its page, the ledger of a partition has chains for block hashes and outcomes, and its root index names the executor's version. Histories from before the patch read as before. The state tree of KourouPatch2, whose hashes carry a tag, is read in `zkev/1` files. In proof v2 documents it is not, and they are refused there.
 
 ### Added
+- **Payments that statement version 5 proves**, as all are from Accumulate's KourouPatch1 and 2 on (`spec/ZKEV1.md` 5.1, 6.1a, 6.5a). A deployment in the release list can be for version 5: it names the
+  adapter's role (`payments` or `control`) and the pairs of Accumulate version and level whose rules were examined. Files of version 4 are judged as before. The list in this package has no deployment for
+  version 5 yet. New refusals `adapter_role` and `unknown_fields`, and the trust line `rules_not_examined`. Midnight entries are still of version 4 only.
 - `withoutSlots`: a summary without the lines that say what a storage slot holds.
 - `zkevEntry(bytes)` reads the transaction hash, the data account and the items of the entry in an evidence file. It checks nothing: ask it only about a file that `verifyZkevFile` verified.
 - `verifyZkevFile(bytes, options)` judges an evidence file of format `zkev/1` (`spec/ZKEV1.md`): both zero-knowledge proofs (SP1 and RISC Zero), the

@@ -283,8 +283,8 @@
  },
  {
   "name": "intent_proven_log",
-  "section": "6.5",
-  "rule": "not the anchor's first event for this transaction, or it differs from the statement",
+  "section": "6.1a, 6.5",
+  "rule": "not the anchor's first event for this transaction (version 5: not one that made or changed the record), or it differs from the statement",
   "verdict": "refused"
  },
  {
@@ -295,14 +295,14 @@
  },
  {
   "name": "statement_version",
-  "section": "6.1",
-  "rule": "an older version of P_intent",
+  "section": "6.1, 6.1a",
+  "rule": "an older version of P_intent than the deployment is for",
   "verdict": "refused"
  },
  {
   "name": "guest_version",
-  "section": "6.1",
-  "rule": "word 1 is not 4",
+  "section": "6.1, 6.1a",
+  "rule": "word 1 is not the version that the deployment is for",
   "verdict": "refused"
  },
  {
@@ -319,8 +319,8 @@
  },
  {
   "name": "statement_chain",
-  "section": "6.1",
-  "rule": "the statement is for another target chain",
+  "section": "6.1, 6.1a",
+  "rule": "the statement is for another target chain. In version 5: the chains in the call are not 1 to 32 rising ones with this one among them, or word 5 is not their hash",
   "verdict": "refused"
  },
  {
@@ -349,8 +349,8 @@
  },
  {
   "name": "executor_version",
-  "section": "6.1",
-  "rule": "an Accumulate executor version that is not allowed",
+  "section": "6.1, 6.1a, 6.5a",
+  "rule": "an Accumulate executor version that is not allowed. In version 5: a pair below the lowest of the anchor, or a leg that ran through adapter A under one that is not listed",
   "verdict": "refused"
  },
  {
@@ -361,8 +361,20 @@
  },
  {
   "name": "flags_required",
-  "section": "6.1",
+  "section": "6.1, 6.1a, 6.5a",
   "rule": "a required flag is missing",
+  "verdict": "refused"
+ },
+ {
+  "name": "unknown_fields",
+  "section": "6.5a",
+  "rule": "a leg ran through adapter A, and the anchor's record says that the ledger held fields that no proof read",
+  "verdict": "refused"
+ },
+ {
+  "name": "adapter_role",
+  "section": "6.5a",
+  "rule": "a leg ran through adapter C, and it is a payment, or the anchor's record is one that adapter A takes",
   "verdict": "refused"
  },
  {

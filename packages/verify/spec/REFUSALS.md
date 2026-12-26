@@ -53,20 +53,22 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `anchor_code` | 9.2 | other code at the anchor address |
 | `light_client_code` | 9.2, 9.4 | other code at the light client address |
 | `anchor_record` | 9.2 | the anchor's record is missing or differs from the statement |
-| `intent_proven_log` | 6.5 | not the anchor's first event for this transaction, or it differs from the statement |
+| `intent_proven_log` | 6.1a, 6.5 | not the anchor's first event for this transaction (version 5: not one that made or changed the record), or it differs from the statement |
 | `statement_id` | 6.1 | not a P_intent statement |
-| `statement_version` | 6.1 | an older version of P_intent |
-| `guest_version` | 6.1 | word 1 is not 4 |
+| `statement_version` | 6.1, 6.1a | an older version of P_intent than the deployment is for |
+| `guest_version` | 6.1, 6.1a | word 1 is not the version that the deployment is for |
 | `chain_id_hash` | 6.1 | the statement is for another partition |
 | `header_height` | 6.1 | a height below the lowest allowed, or too wide |
-| `statement_chain` | 6.1 | the statement is for another target chain |
+| `statement_chain` | 6.1, 6.1a | the statement is for another target chain. In version 5: the chains in the call are not 1 to 32 rising ones with this one among them, or word 5 is not their hash |
 | `statement_anchor` | 6.1 | the statement is for another anchor |
 | `statement_account` | 6.1 | words 7 or 14 are not the source account |
 | `statement_tx` | 6.1 | word 8 is not the transaction |
 | `statement_range` | 6.1 | word 10 too wide, or word 13 not zero |
-| `executor_version` | 6.1 | an Accumulate executor version that is not allowed |
+| `executor_version` | 6.1, 6.1a, 6.5a | an Accumulate executor version that is not allowed. In version 5: a pair below the lowest of the anchor, or a leg that ran through adapter A under one that is not listed |
 | `flags_unknown` | 6.1 | an undefined flag bit |
-| `flags_required` | 6.1 | a required flag is missing |
+| `flags_required` | 6.1, 6.1a, 6.5a | a required flag is missing |
+| `unknown_fields` | 6.5a | a leg ran through adapter A, and the anchor's record says that the ledger held fields that no proof read |
+| `adapter_role` | 6.5a | a leg ran through adapter C, and it is a payment, or the anchor's record is one that adapter A takes |
 | `public_values_mismatch_between_stacks` | 12 | a pair of proof files with different public values |
 | `stack_missing` | 6.3 | a proof of one stack is missing |
 | `program_id` | 6.3, 12 | a pair of proof files for programs that belong to no release |

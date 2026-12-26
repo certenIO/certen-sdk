@@ -53,20 +53,22 @@ accumulate_receipt|6.5|the receipt does not lead to its anchor
 anchor_code|9.2|other code at the anchor address
 light_client_code|9.2, 9.4|other code at the light client address
 anchor_record|9.2|the anchor's record is missing or differs from the statement
-intent_proven_log|6.5|not the anchor's first event for this transaction, or it differs from the statement
+intent_proven_log|6.1a, 6.5|not the anchor's first event for this transaction (version 5: not one that made or changed the record), or it differs from the statement
 statement_id|6.1|not a P_intent statement
-statement_version|6.1|an older version of P_intent
-guest_version|6.1|word 1 is not 4
+statement_version|6.1, 6.1a|an older version of P_intent than the deployment is for
+guest_version|6.1, 6.1a|word 1 is not the version that the deployment is for
 chain_id_hash|6.1|the statement is for another partition
 header_height|6.1|a height below the lowest allowed, or too wide
-statement_chain|6.1|the statement is for another target chain
+statement_chain|6.1, 6.1a|the statement is for another target chain. In version 5: the chains in the call are not 1 to 32 rising ones with this one among them, or word 5 is not their hash
 statement_anchor|6.1|the statement is for another anchor
 statement_account|6.1|words 7 or 14 are not the source account
 statement_tx|6.1|word 8 is not the transaction
 statement_range|6.1|word 10 too wide, or word 13 not zero
-executor_version|6.1|an Accumulate executor version that is not allowed
+executor_version|6.1, 6.1a, 6.5a|an Accumulate executor version that is not allowed. In version 5: a pair below the lowest of the anchor, or a leg that ran through adapter A under one that is not listed
 flags_unknown|6.1|an undefined flag bit
-flags_required|6.1|a required flag is missing
+flags_required|6.1, 6.1a, 6.5a|a required flag is missing
+unknown_fields|6.5a|a leg ran through adapter A, and the anchor's record says that the ledger held fields that no proof read
+adapter_role|6.5a|a leg ran through adapter C, and it is a payment, or the anchor's record is one that adapter A takes
 public_values_mismatch_between_stacks|12|a pair of proof files with different public values
 stack_missing|6.3|a proof of one stack is missing
 program_id|6.3, 12|a pair of proof files for programs that belong to no release
@@ -184,12 +186,14 @@ sch={"$schema":"https://json-schema.org/draft/2020-12/schema","title":"zkev/1 co
   core=H32,format=c("zkev-add/1"),header=o(appHash=H32,aunts=ar(H32),height=W,steps=ar(ref("step"))),kind=c("authority"),roots=ar(o(account=it(0,2**31),chain=T,hash=H32))),
  "file":o(format=c("zkev-file/1"),core=ref("core"),additions=ar({"oneOf":[ref(x) for x in ("authority","control","finality","hop","records","slots","state")]}),segments=ar(HX))}}
 open(S+'zkev1.schema.json','w',newline='\n').write(json.dumps(sch,indent=1)+'\n')
-row=o(**{**{k:AD for k in("adapter","anchor","lightClient","verifierA","verifierB")},**{k:H32 for k in("adapterCodeHash","anchorCodeHash","lightClientCodeHash","verifierACodeHash","verifierBCodeHash","chainIdHash","intentProgramA","intentProgramB","stepProgramA","stepProgramB")},
- "aggProgramA":nul(H32),"aggProgramB":nul(H32),"chainId":N,"partition":T,"minHeaderHeight":W,"requiredFlags":it(0,29),"allowedExecutorVersions":ar(it(1,255),minItems=1),
- "checkpoint":o(height=W,headerHash=H32,nextValsHash=H32,timeSeconds=W,timeNanos=W)})
+row=lambda **more:o(**{**{k:AD for k in("adapter","anchor","lightClient","verifierA","verifierB")},**{k:H32 for k in("adapterCodeHash","anchorCodeHash","lightClientCodeHash","verifierACodeHash","verifierBCodeHash","chainIdHash","intentProgramA","intentProgramB","stepProgramA","stepProgramB")},
+ "aggProgramA":nul(H32),"aggProgramB":nul(H32),"chainId":N,"partition":T,"minHeaderHeight":W,
+ "checkpoint":o(height=W,headerHash=H32,nextValsHash=H32,timeSeconds=W,timeNanos=W),**more})
+rows={"oneOf":[row(requiredFlags=it(0,29),allowedExecutorVersions=ar(it(1,255),minItems=1)),
+ row(statementVersion=c(5),role={"enum":["payments","control"]},rules=ar(o(version=it(9,65534),level=it(0,65534)),minItems=1,maxItems=4))]}
 off=ar(it(0,24576),minItems=1)
 rs={"$schema":"https://json-schema.org/draft/2020-12/schema","title":"certen-release-list/1","description":"ZKEV1.md section 5. Written by tools/zkev/gen_release.py from records.",
- **o(format=c("certen-release-list/1"),readAt=W,releases=ar(o(id=T,validFrom=W,deployments=ar(row,minItems=1),effectAsserter={"type":"null"},
+ **o(format=c("certen-release-list/1"),readAt=W,releases=ar(o(id=T,validFrom=W,deployments=ar(rows,minItems=1),effectAsserter={"type":"null"},
  kernels=ar(o(creationCode=HX,creationHash=H32,runtimeCode=HX,deployer=AD,principalHashOffsets=off,controlHashOffsets=off),minItems=1)),minItems=1))}
 open(S+'release.schema.json','w',newline='\n').write(json.dumps(rs,indent=1)+'\n')
 print(len(a))

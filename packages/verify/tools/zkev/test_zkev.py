@@ -345,6 +345,56 @@ class BrokenLists(unittest.TestCase):
         self.assertEqual(self.out(lambda l, r: r.update(validFrom="1")).returncode, 0)  # another list that keeps the form
 
 
+class Version5(unittest.TestCase):
+    """the files that the TypeScript makes of payments of P_intent version 5 (test/helpers/zkev-v5-cases.ts), with the same answers"""
+    DATA = json.load(open(os.path.join(HERE, "..", "..", "test", "fixtures", "zk-v5", "files.json")))
+
+    def full(self, v):
+        if isinstance(v, str):
+            return self.DATA["texts"][int(v[1:])] if v[:1] == "@" else v
+        return [self.full(x) for x in v] if isinstance(v, list) else {k: self.full(x) for k, x in v.items()} if isinstance(v, dict) else v
+
+    def test_every_file(self):
+        real = ref.both_stacks
+
+        def stand_in(a, b, pv, proof_a, proof_b, where):  # nobody can prove an intent of version 5 here
+            if where != "intent":
+                return real(a, b, pv, proof_a, proof_b, where)
+            need(good and (a, b, len(proof_a), len(proof_b)) == (b"\xa5" * 32, b"\xb5" * 32, 356, 260), "proof_invalid")
+        ref.both_stacks = stand_in
+        try:
+            for x in self.DATA["files"]:
+                good, lst = x["good"], self.full(self.DATA["lists"][x["list"]])
+                plist.check_list(lst)
+                r = ref.verify(canonical(self.full(x["file"])), lst, [(int(x["chainId"]), unhex(h)) for h in x["trusted"]])
+                with self.subTest(x["name"]):
+                    self.assertEqual(" ".join([r["verdict"]] + ([r["reason"]] if r["reason"] else [])), x["want"], r["detail"])
+                    self.assertEqual(r["evidenceHash"], x["evidenceHash"])
+                    if x["trust"] is not None:
+                        self.assertEqual(r["trust"], x["trust"])
+        finally:
+            ref.both_stacks = real
+        self.assertGreater(len(self.DATA["files"]), 100)
+
+    def test_rows(self):
+        lst = copy.deepcopy(LIST)
+        rows = lst["releases"][0]["deployments"]
+        old = rows[0]
+        five = {**{k: v for k, v in old.items() if k not in ("requiredFlags", "allowedExecutorVersions")}, "statementVersion": 5, "role": "payments", "rules": [{"version": 9, "level": 2}]}
+        control = {**five, "adapter": "0x" + "77" * 20, "role": "control"}
+        pairs = lambda *l: {**five, "rules": [{"version": a, "level": b} for a, b in l]}
+        for good, new in ((True, [five]), (True, [five, control]), (False, [five, {**control, "adapter": five["adapter"]}]), (False, [five, {**control, "lightClient": "0x" + "77" * 20}]),
+                          (False, [five, {**old, "adapter": "0x" + "77" * 20}]), (False, [pairs()]), (False, [pairs((9, 1))]), (True, [pairs((10, 0))]), (False, [pairs((10, 0), (9, 2))]),
+                          (False, [pairs((9, 2), (9, 2))]), (True, [pairs((9, 2), (9, 3), (10, 0), (11, 0))]), (False, [pairs((9, 2), (9, 3), (10, 0), (11, 0), (12, 0))]), (False, [pairs((65535, 0))])):
+            lst["releases"][0]["deployments"] = new + rows[1:]
+            try:
+                plist.check_list(lst)
+                took = True
+            except (Refused, ValueError):
+                took = False
+            self.assertEqual(took, good, new)
+
+
 class DirectCalls(unittest.TestCase):
     """which calls of the light client are direct (6.2, C07 review B5)"""
     ROW = {"aggProgramA": "0x01"}
