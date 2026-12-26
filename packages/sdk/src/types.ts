@@ -2100,6 +2100,8 @@ export type StatedApprovers =
   | { state: 'stated'; reason: string; authorities: ({ authority: string } & ApprovingPage)[] }
   | { state: 'not_shown'; reason: string };
 
+/** `GET /v1/retired-payments/{hash}`: a payment in the format before kernel accounts that certainly nobody executed. */
+export interface RetiredPayment { tx_hash: string; status: 'not_executed'; reason_code: 'generation_retired'; block_time: string; message: string }
 /** A file of a kernel payment's evidence: its SHA-256 and where it is served. */
 export interface EvidenceFileRef { sha256: string; url: string }
 /** `GET /v1/transaction/{id}/evidence`: for each leg with evidence, the files its check needs. `verifyPaymentEvidence` (`@certen.io/sdk/verify`) checks them. */

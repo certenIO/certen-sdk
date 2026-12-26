@@ -2647,7 +2647,7 @@
             }
           },
           "503": {
-            "description": "This deployment does not create kernel accounts, the chain cannot be read reliably, or its light client is older than 7 days.",
+            "description": "This deployment does not create kernel accounts, the chain cannot be read reliably, its light client is older than 7 days, or its release does not fit the rules that Accumulate runs now: KERNEL_RELEASE_OUTDATED (Accumulate was updated and the release has no verifier for its new rules yet) or KERNEL_RELEASE_EARLY (the release is for the rules after an update that is not active yet). These two are refused before anything is held.",
             "headers": {
               "x-ratelimit-limit": {
                 "schema": {
@@ -2668,7 +2668,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "This deployment does not create kernel accounts, the chain cannot be read reliably, or its light client is older than 7 days.",
+                  "description": "This deployment does not create kernel accounts, the chain cannot be read reliably, its light client is older than 7 days, or its release does not fit the rules that Accumulate runs now: KERNEL_RELEASE_OUTDATED (Accumulate was updated and the release has no verifier for its new rules yet) or KERNEL_RELEASE_EARLY (the release is for the rules after an update that is not active yet). These two are refused before anything is held.",
                   "type": "object",
                   "additionalProperties": true
                 }
@@ -2803,6 +2803,26 @@
                     "light_client_max_age_s": {
                       "type": "integer",
                       "description": "The light client must stay younger than this, or the order is refused."
+                    },
+                    "notices": {
+                      "type": "array",
+                      "description": "What does not stop the order and has to be done all the same. Absent when there is nothing. `accumulate_update`: the verifiers to add before the next update of Accumulate, after which nobody can change the account.",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "rule",
+                          "message"
+                        ],
+                        "properties": {
+                          "rule": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -3123,7 +3143,7 @@
             }
           },
           "503": {
-            "description": "KERNEL_LIGHT_CLIENT_OLD, KERNEL_CHAIN_UNREADABLE, KERNEL_DEPLOY_UNAVAILABLE, or no price now.",
+            "description": "KERNEL_LIGHT_CLIENT_OLD, KERNEL_CHAIN_UNREADABLE, KERNEL_DEPLOY_UNAVAILABLE, KERNEL_RELEASE_OUTDATED, KERNEL_RELEASE_EARLY, or no price now.",
             "headers": {
               "x-ratelimit-limit": {
                 "schema": {
@@ -3144,7 +3164,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "KERNEL_LIGHT_CLIENT_OLD, KERNEL_CHAIN_UNREADABLE, KERNEL_DEPLOY_UNAVAILABLE, or no price now.",
+                  "description": "KERNEL_LIGHT_CLIENT_OLD, KERNEL_CHAIN_UNREADABLE, KERNEL_DEPLOY_UNAVAILABLE, KERNEL_RELEASE_OUTDATED, KERNEL_RELEASE_EARLY, or no price now.",
                   "type": "object",
                   "additionalProperties": true
                 }
@@ -4181,8 +4201,19 @@
         "tags": [
           "Identity"
         ],
-        "description": "Asks the platform's sponsor wallet to send the identity's DEPLOYED account on `chain` a small, fixed amount of the chain's native token (ETH, or TEL on Telcoin Adiri), so the account can pay for its first transactions without a faucet. TESTNETS ONLY. There is nothing to choose, and the request takes no body: the destination is the address the gateway recorded for the account (never one you send), and the amount is the platform operator's configuration. `chain` is the registry id (`base-sepolia`) or numeric chain id. The sponsor wallet is the one that pays for account deployments, so the drip is limited: OFF unless the operator enables it (`DRIP_DISABLED`), one drip per account and chain per cooldown, and a daily ceiling per organization and for the whole platform (`DRIP_LIMIT`). An account that already holds enough is sent nothing (`status: skipped`). An `Idempotency-Key` header is REQUIRED (`IDEMPOTENCY_KEY_REQUIRED`): a repeated key is never a second drip. `status: sent` means the transfer was mined (200). `status: unconfirmed` (202) means the bridge did not say whether it sent, or the node accepted the transfer and it had not mined: it MAY have been sent, so do NOT retry it, check the account's balance (`GET /v1/chains/{id}/addresses/{address}/balance`), and it counts toward the limits as if it had been sent. A drip the platform could not make is an error and counts for nothing. Requires identity:write.",
+        "description": "Asks the platform's sponsor wallet to send the identity's DEPLOYED account on `chain` a small, fixed amount of the chain's native token (ETH, or TEL on Telcoin Adiri), so the account can pay for its first transactions without a faucet. TESTNETS ONLY. An identity without one gets it to its KERNEL account on that chain, when it uses one there (`kind: kernel`); `?account=kernel` asks for that also when both exist. The request takes no body: the destination is the address the gateway recorded for the account (never one you send), and the amount is the platform operator's configuration. `chain` is the registry id (`base-sepolia`) or numeric chain id. The sponsor wallet is the one that pays for account deployments, so the drip is limited: OFF unless the operator enables it (`DRIP_DISABLED`), one drip per identity and chain per cooldown, whichever of its accounts it goes to, and a daily ceiling per organization and for the whole platform (`DRIP_LIMIT`). An account that already holds enough is sent nothing (`status: skipped`). An `Idempotency-Key` header is REQUIRED (`IDEMPOTENCY_KEY_REQUIRED`): a repeated key is never a second drip. `status: sent` means the transfer was mined (200). `status: unconfirmed` (202) means the bridge did not say whether it sent, or the node accepted the transfer and it had not mined: it MAY have been sent, so do NOT retry it, check the account's balance (`GET /v1/chains/{id}/addresses/{address}/balance`), and it counts toward the limits as if it had been sent. A drip the platform could not make is an error and counts for nothing. Requires identity:write.",
         "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^(kernel|[aA][cC][cC]://[^\\s/]+/\\S+)$"
+            },
+            "in": "query",
+            "name": "account",
+            "required": false,
+            "description": "`kernel`: send it to the identity's kernel account. With several on one chain, the data account the kernel obeys (`acc://…/kernel`). Never a chain address."
+          },
           {
             "schema": {
               "type": "string",
@@ -4281,6 +4312,17 @@
                       "type": "string",
                       "description": "The account the gateway recorded for this identity on this chain: the only place the drip can go."
                     },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "kernel"
+                      ],
+                      "description": "Present when the drip went to a kernel account."
+                    },
+                    "account": {
+                      "type": "string",
+                      "description": "With `kind: kernel`: the data account that kernel account obeys."
+                    },
                     "status": {
                       "type": "string",
                       "enum": [
@@ -4370,6 +4412,17 @@
                     "address": {
                       "type": "string",
                       "description": "The account the gateway recorded for this identity on this chain: the only place the drip can go."
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "kernel"
+                      ],
+                      "description": "Present when the drip went to a kernel account."
+                    },
+                    "account": {
+                      "type": "string",
+                      "description": "With `kind: kernel`: the data account that kernel account obeys."
                     },
                     "status": {
                       "type": "string",
@@ -4522,7 +4575,7 @@
             }
           },
           "409": {
-            "description": "The identity is not active, has no deployed account on this chain, a drip is already in progress, or this Idempotency-Key was already used.",
+            "description": "The identity is not active, has no deployed account and no kernel account in use on this chain, or has several kernel accounts there and none was named, a drip is already in progress, or this Idempotency-Key was already used.",
             "headers": {
               "x-ratelimit-limit": {
                 "schema": {
@@ -4543,7 +4596,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "The identity is not active, has no deployed account on this chain, a drip is already in progress, or this Idempotency-Key was already used.",
+                  "description": "The identity is not active, has no deployed account and no kernel account in use on this chain, or has several kernel accounts there and none was named, a drip is already in progress, or this Idempotency-Key was already used.",
                   "type": "object",
                   "additionalProperties": true
                 }
@@ -4680,7 +4733,7 @@
         "tags": [
           "Portfolio"
         ],
-        "description": "Compound read that builds a portfolio view across the caller's identities. For each identity it fetches live wallet balances for every linked chain (in parallel, best-effort — failures surface as \"unavailable\") and the cached pending-action count, then aggregates a total chain count. Pass the optional `identity` query param (an ADI URL or identity id, org-scoped) to scope the result to a single identity; omit it to return all identities for the org. Requires portfolio:read, identity:read, or identity:write scope.",
+        "description": "Compound read that builds a portfolio view across the caller's identities. For each identity it fetches live wallet balances for every linked chain account and every kernel account it uses (in parallel, best-effort — a balance that could not be read is \"unavailable\", never 0). A kernel account is marked `kind: kernel`, with the data account it obeys in `account`. The view adds the cached pending-action count of each identity and a total chain count. Pass the optional `identity` query param (an ADI URL or identity id, org-scoped) to scope the result to a single identity; omit it to return all identities for the org. Requires portfolio:read, identity:read, or identity:write scope.",
         "parameters": [
           {
             "schema": {
@@ -4762,7 +4815,8 @@
                       }
                     },
                     "total_chains": {
-                      "type": "number"
+                      "type": "number",
+                      "description": "The accounts listed in all `chains` together. An identity with two accounts on one chain, a linked one and a kernel, counts 2 there."
                     }
                   }
                 }
@@ -9389,6 +9443,27 @@
                                       }
                                     }
                                   }
+                                },
+                                "expectedState": {
+                                  "type": "array",
+                                  "description": "Storage slots that must hold a value after the block in which the call ran, proven from its state root. In a kernel payment: beside at least one event, at most 16 on one chain, each once.",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "account": {
+                                        "type": "string",
+                                        "description": "The contract whose storage it is"
+                                      },
+                                      "slot": {
+                                        "type": "string",
+                                        "description": "The storage key: 0x and 64 hex digits"
+                                      },
+                                      "value": {
+                                        "type": "string",
+                                        "description": "The value it must hold: 0x and 64 hex digits; zeros for a slot that must be empty"
+                                      }
+                                    }
+                                  }
                                 }
                               }
                             }
@@ -9470,7 +9545,7 @@
                     "enum": [
                       "kernel"
                     ],
-                    "description": "`kernel`: the payment is made from your kernel account and needs no CERTEN validator. The legs of one chain become one payment that runs whole or not at all; each chain runs on its own unless an order is asked for. `executionMode` `sequential`, `rollbackPolicy` `stop`, or a `dependsOnLegs` on a leg of another chain run the chains one after the other in the order of the legs (`continue_on_failure` with `sequential`: the later ones run even when one before could not). The order is written in the metadata of the transaction header (`certen-order/1;on-failure=stop` or `=continue`), so it is signed; the answer carries `order` with `guarantee` `serviced`: CERTEN proves and sends a leg only when those before it are over in a final block, but a third party who proves a later leg himself can run it early. Each leg gets its own window end, the time of the legs after it before `expires_at` (422 `ORDER_WINDOW_TOO_SHORT` names an end that is long enough); a chain may not come back after another (400); `atomic` between chains is refused (422 `ORDER_NEEDS_LINKED_INTENTS`). The status gives each leg `order_status` `waiting_for_leg` or `held_back`. A contract call must name an event it will emit (422 `EFFECT_REQUIRED`; 422 `EFFECT_UNPROVABLE` for an effect that no event can show). When it has run, `effects` of its leg says `met`, `unmet`, `unprovable` (the execution came inside a transaction of somebody else, who could have planted the event) or `no_effect_declared`, with `effects_why`. Once the evidence of an EVM leg is verified, its `finality_level` says how final that evidence proves the block to be (1, 2 or 3; null while none is stated), and its `approvers` who approved the payment, with `state` `checked` only when CERTEN's separate verifier confirmed the names (`GET /v1/transaction/{id}/evidence` explains both). Should a chain replace the block that decided a leg, the leg says what holds now and `corrections` lists what held before (`was`, and `told` as this API said it; `ruled` when a person ruled), and an ended payment sends its webhook again with `corrected_from`. `expires_at` is at most seven days away, 24 hours when absent. `intent.account` names the data account when more than one could pay. On a Midnight network a leg is one payment (`targetKind` `user`, or `shielded` with the type and the decimals of its token), and one intent makes one payment there; its outcome is attested by 3 of CERTEN's 4 Midnight attestors, one operator. Rebuild `signing_data.kernel.items` with the SDK (`decodeKernelIntent`, `checkKernelSigningData`) before you sign. It is charged when it is admitted, so it takes no `quote_id`. Absent: CERTEN validators settle it."
+                    "description": "`kernel`: the payment is made from your kernel account and needs no CERTEN validator. The legs of one chain become one payment that runs whole or not at all; each chain runs on its own unless an order is asked for. `executionMode` `sequential`, `rollbackPolicy` `stop`, or a `dependsOnLegs` on a leg of another chain run the chains one after the other in the order of the legs (`continue_on_failure` with `sequential`: the later ones run even when one before could not). The order is written in the metadata of the transaction header (`certen-order/1;on-failure=stop` or `=continue`), so it is signed; the answer carries `order` with `guarantee` `serviced`: CERTEN proves and sends a leg only when those before it are over in a final block, but a third party who proves a later leg himself can run it early. Each leg gets its own window end, the time of the legs after it before `expires_at` (422 `ORDER_WINDOW_TOO_SHORT` names an end that is long enough); a chain may not come back after another (400); `atomic` between chains is refused (422 `ORDER_NEEDS_LINKED_INTENTS`). The status gives each leg `order_status` `waiting_for_leg` or `held_back`. A contract call must name an event it will emit (422 `EFFECT_REQUIRED`; 422 `EFFECT_UNPROVABLE` for one that would show nothing). When it has run, `effects` of its leg says `met`, `unmet`, `unprovable` (the execution came inside a transaction of somebody else, who could have planted the event) or `no_effect_declared`, with `effects_why`. Storage slots named in `expectedState` stand in `expected_state` of the leg, each with `result` `met`, `not_met` (and `found`, the value it held) or `not_read`: the first two only by a proof from the state root of the block in the verified evidence; what is not read yet is asked for again, for three days at most; a `not_read` with a `reason` is final: `state_gone` (no node of the chain has the state of that block any more) or `not_proven_in_time`. It says nothing about the value. `expected_state` is `[]` from the start when none were named; it is absent while named slots were not looked at. A slot shows the state after the whole block, which another transaction of it may have changed too. Once the evidence of an EVM leg is verified, its `finality_level` says how final that evidence proves the block to be (1, 2 or 3; null while none is stated), and its `approvers` who approved the payment, with `state` `checked` only when CERTEN's separate verifier confirmed the names (`GET /v1/transaction/{id}/evidence` explains both). Should a chain replace the block that decided a leg, the leg says what holds now and `corrections` lists what held before (`was`, and `told` as this API said it; `ruled` when a person ruled), and an ended payment sends its webhook again with `corrected_from`. `expires_at` is at most seven days away, 24 hours when absent. `intent.account` names the data account when more than one could pay. On a Midnight network a leg is one payment (`targetKind` `user`, or `shielded` with the type and the decimals of its token), and one intent makes one payment there; its outcome is attested by 3 of CERTEN's 4 Midnight attestors, one operator. Rebuild `signing_data.kernel.items` with the SDK (`decodeKernelIntent`, `checkKernelSigningData`) before you sign. It is charged when it is admitted, so it takes no `quote_id`. Absent: CERTEN validators settle it."
                   },
                   "idempotency_key": {
                     "type": "string",
@@ -9864,6 +9939,35 @@
               "application/json": {
                 "schema": {
                   "description": "Identity not found for this organization.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "KERNEL_RULES_MISMATCH: a kernel payment only. The verifiers that the kernel account trusts can prove nothing under the rules that Accumulate runs now, so the payment could never run; nothing was prepared.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "KERNEL_RULES_MISMATCH: a kernel payment only. The verifiers that the kernel account trusts can prove nothing under the rules that Accumulate runs now, so the payment could never run; nothing was prepared.",
                   "type": "object",
                   "additionalProperties": true
                 }
@@ -10637,7 +10741,7 @@
                     },
                     "reason_code": {
                       "type": "string",
-                      "description": "Why the intent ended where it did, as a stable value rather than prose. `target_reverted` is the one to branch on: CERTEN validated, proved, anchored and submitted, and the DESTINATION CONTRACT rejected the call. That is a business outcome — it is billed, and retrying the identical call reverts again. `validator_refused`: the validators refused the intent itself (it cannot be settled as written, no entitlement, or its governance fell short); nothing executed. `proof_history_unavailable`: the validators could not capture the intent's required proof v2 because the Accumulate node they read no longer serves the block a governing key page had to be read at (an infrastructure limit of that node, not a verdict on the intent); nothing executed and nothing is charged, and `completion_evidence.validator.proof_history_unavailable` names the `partition` and `height`. `validator_unprocessed`, `validator_expired`: a kernel intent none of whose legs can run any more (its window passed unused, the epoch of the kernel moved, its afterTx never ran, or Accumulate executed it after its window); nothing executed and nothing is charged; the reason from the validators names each leg. `chain_settlement_failed`, `validator_failed_unclassified`, `post_submission_timeout`, `network_failed`, `pre_submission_error`, `relayer_exhausted`, `expectation_unmet`, `expectation_unverifiable`: CERTEN did not complete. `execution_proof_unavailable` (status `completed_unproven`): the action executed, and its proof can never be produced. Null when the intent has not ended, or ended without a recorded reason. `expired` means the `expires_at` deadline passed before every required authority signed; nothing executed and nothing is charged. A deadline-derived `expired` on a submitted transaction is re-checked for INTENT_EXPIRY_RECHECK_HOURS and reopened if Accumulate reports it delivered after all.",
+                      "description": "Why the intent ended where it did, as a stable value rather than prose. `target_reverted` is the one to branch on: CERTEN validated, proved, anchored and submitted, and the DESTINATION CONTRACT rejected the call. That is a business outcome — it is billed, and retrying the identical call reverts again. `validator_refused`: the validators refused the intent itself (it cannot be settled as written, no entitlement, or its governance fell short); nothing executed. `proof_history_unavailable`: the validators could not capture the intent's required proof v2 because the Accumulate node they read no longer serves the block a governing key page had to be read at (an infrastructure limit of that node, not a verdict on the intent); nothing executed and nothing is charged, and `completion_evidence.validator.proof_history_unavailable` names the `partition` and `height`. `validator_unprocessed`, `validator_expired`: a kernel intent none of whose legs can run any more (its window passed unused, the epoch of the kernel moved, its afterTx never ran, or Accumulate executed it after its window); nothing executed and nothing is charged; the reason from the validators names each leg. `proof_not_made`: a payment from a kernel account whose window passed unused because CERTEN could not make its proof; nothing executed and nothing is charged. Until then its leg says so in `delayed` (`reason`, `message`, `since`), and whoever has a proof can still run it. `generation_retired`: a payment that only the validators could settle, signed after they were stopped; nothing executed and nothing is charged. `chain_settlement_failed`, `validator_failed_unclassified`, `post_submission_timeout`, `network_failed`, `pre_submission_error`, `relayer_exhausted`, `expectation_unmet`, `expectation_unverifiable`: CERTEN did not complete. `execution_proof_unavailable` (status `completed_unproven`): the action executed, and its proof can never be produced. Null when the intent has not ended, or ended without a recorded reason. `expired` means the `expires_at` deadline passed before every required authority signed; nothing executed and nothing is charged. A deadline-derived `expired` on a submitted transaction is re-checked for INTENT_EXPIRY_RECHECK_HOURS and reopened if Accumulate reports it delivered after all.",
                       "nullable": true
                     },
                     "additional_authorities": {
@@ -11128,7 +11232,7 @@
         "tags": [
           "Transaction"
         ],
-        "description": "Evaluates what `POST /v1/transaction` would do with this request RIGHT NOW and creates nothing: no transaction, no quote, no hold, no charge, no payment target. Send the body you would send to `POST /v1/transaction`; only `intent` and `proof_class` are read, anything else is ignored, and a `quote_id` is ignored too (admission without one prices fresh, and so does this). It runs the same gates in the same order and refuses what admission refuses, with the same code: a chain this gateway does not serve (`UNKNOWN_CHAIN`, `CHAIN_NOT_ENABLED`), a leg that names no chain (`CHAIN_UNRESOLVED`), an unknown `proof_class`, a suspended chain (`CHAIN_SUSPENDED`), and a price that cannot be computed (`NO_PRICE_BOOK`, `CHAIN_NOT_PRICEABLE`, an FX refusal). A funds shortfall is NOT an error here: admission answers it with a 402 that mints a payment target, and a preflight states it instead, as `funds`. This is an ESTIMATE, not a quote: it carries no `quote_id` and promises nothing. Balances move, a chain can be suspended, and the FX rate and cost window shift; it is true as of `evaluated_at`. `checked` lists what it evaluated and `not_checked` what it did not (the identity and its key page, destination-chain gas, quota, header conditions, the bridge's own validation), so an answer that finds nothing wrong is not read as more than it is. Where billing is off, or this operation is not gated, nothing is priced and `billing.state` says so. Requires transaction:write, the scope that creates the transaction.",
+        "description": "Evaluates what `POST /v1/transaction` would do with this request RIGHT NOW and creates nothing: no transaction, no quote, no hold, no charge, no payment target. Send the body you would send to `POST /v1/transaction`; only `intent`, `proof_class`, `execution` and, for a kernel payment, `identity_id` are read, anything else is ignored, and a `quote_id` is ignored too (admission without one prices fresh, and so does this). It runs the same gates in the same order and refuses what admission refuses, with the same code: a chain this gateway does not serve (`UNKNOWN_CHAIN`, `CHAIN_NOT_ENABLED`), a leg that names no chain (`CHAIN_UNRESOLVED`), an unknown `proof_class`, a suspended chain (`CHAIN_SUSPENDED`), and a price that cannot be computed (`NO_PRICE_BOOK`, `CHAIN_NOT_PRICEABLE`, an FX refusal). A funds shortfall is NOT an error here: admission answers it with a 402 that mints a payment target, and a preflight states it instead, as `funds`. This is an ESTIMATE, not a quote: it carries no `quote_id` and promises nothing. Balances move, a chain can be suspended, and the FX rate and cost window shift; it is true as of `evaluated_at`. `checked` lists what it evaluated and `not_checked` what it did not (the identity and its key page, destination-chain gas, quota, header conditions, the bridge's own validation), so an answer that finds nothing wrong is not read as more than it is. Where billing is off, or this operation is not gated, nothing is priced and `billing.state` says so. Requires transaction:write, the scope that creates the transaction.",
         "requestBody": {
           "required": true,
           "content": {
@@ -11148,6 +11252,10 @@
                       "kernel"
                     ],
                     "description": "`kernel`: the price of a kernel payment, one charge for each chain."
+                  },
+                  "identity_id": {
+                    "type": "string",
+                    "description": "Of a kernel payment: whose kernel accounts `kernel_rules` judges. Omitted or unknown, `kernel_rules` is `unknown`."
                   },
                   "proof_class": {
                     "type": "string",
@@ -11271,6 +11379,36 @@
                           ]
                         },
                         "chain": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "kernel_rules": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "description": "A kernel payment only: whether the verifiers that the paying kernel account trusts can prove a payment under the rules that Accumulate runs now. `mismatch`: POST /v1/transaction would refuse it with `code` (KERNEL_RULES_MISMATCH), and `reason` says what to do; `unknown`: the account, its chain or Accumulate could not be read here.",
+                      "required": [
+                        "state"
+                      ],
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "fits",
+                            "mismatch",
+                            "unknown"
+                          ]
+                        },
+                        "chain": {
+                          "type": "string"
+                        },
+                        "kernel": {
+                          "type": "string"
+                        },
+                        "code": {
                           "type": "string"
                         },
                         "reason": {
@@ -12450,7 +12588,7 @@
         "tags": [
           "Proof"
         ],
-        "description": "The state of the contract-identity container the validators recorded for this proof (certen-contract-identity/1): recorded (with the leg, the digest and the member), absent, malformed or too_large, each with a fixed status text. It is the validators record: the gateway has not verified it; verify it offline with proofverify or @certen.io/proof-verify. ETag follows the recorded row; a matching If-None-Match is 304. For your own payment from a kernel account (its id or its Accumulate transaction hash): `state` `kernel`, and for each leg the kernel, its verifiers (adapters) and their light client, with addresses and code hashes: `on_chain` as the chain says them now (`state` `read`, or `unread` when it cannot be read reliably), `recorded` as CERTEN wrote them down for the account, or null. Requires the proof:read scope.",
+        "description": "The state of the contract-identity container the validators recorded for this proof (certen-contract-identity/1): recorded (with the leg, the digest and the member), absent, malformed or too_large, each with a fixed status text. It is the validators record: the gateway has not verified it; verify it offline with proofverify or @certen.io/proof-verify. ETag follows the recorded row; a matching If-None-Match is 304. For your own payment from a kernel account (its id or its Accumulate transaction hash): `state` `kernel`, and for each leg the kernel, its verifiers (adapters) and their light client, with addresses and code hashes: `on_chain` as the chain says them now (`state` `read`, or `unread` when it cannot be read reliably), `recorded` as CERTEN wrote them down for the account, or null. Where an account holds two verifiers that belong together, `role` says which one runs its payments (`payments`) and which one only changes its control when Accumulate has new rules (`control`). Requires the proof:read scope.",
         "parameters": [
           {
             "schema": {
@@ -14566,10 +14704,180 @@
         }
       }
     },
+    "/v1/retired-payments/{txHash}": {
+      "get": {
+        "summary": "Ask whether a payment came in the retired format",
+        "description": "CERTEN no longer executes payments in the format before kernel accounts (`CERTEN_INTENT`). One that Accumulate took after the stop is recorded, and is found here by its Accumulate transaction hash: `status` is `not_executed` and `reason_code` is `generation_retired`. That is said only when Accumulate and the validators' records, read at most 30 seconds before, show that no validator took it. 404: it cannot be said, now or at all. That does not mean that the payment ran, nor that it did not: do not make it again because of a 404. No authentication.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(0x)?[0-9a-fA-F]{64}$"
+            },
+            "in": "path",
+            "name": "txHash",
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tx_hash": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "not_executed"
+                      ]
+                    },
+                    "reason_code": {
+                      "type": "string",
+                      "enum": [
+                        "generation_retired"
+                      ]
+                    },
+                    "block_time": {
+                      "type": "string",
+                      "description": "When Accumulate made the block that has it."
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded. Every response — not only this one — carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, so this is avoidable by watching `x-ratelimit-remaining` reach 0. **`x-ratelimit-reset` is SECONDS REMAINING, not a Unix timestamp** — reading it as an epoch yields an instant in 1970 and silently disables any throttle built on it. On this response, wait `retry-after` seconds and prefer that over any local backoff curve.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "retry-after": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Rate limit exceeded. Every response — not only this one — carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, so this is avoidable by watching `x-ratelimit-remaining` reach 0. **`x-ratelimit-reset` is SECONDS REMAINING, not a Unix timestamp** — reading it as an epoch yields an instant in 1970 and silently disables any throttle built on it. On this response, wait `retry-after` seconds and prefer that over any local backoff curve.",
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`RETIRED_PAYMENTS_BUSY` (with Retry-After): too many of these questions are being answered. It says nothing about the payment.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "`RETIRED_PAYMENTS_BUSY` (with Retry-After): too many of these questions are being answered. It says nothing about the payment.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/chains": {
       "get": {
         "summary": "List the chains CERTEN is deployed on, with contract addresses",
-        "description": "The contract registry: anchor, account factory, and BLS/ZK verifier addresses per network, with explorer links and on-chain verification status. PUBLIC — no API key required. `verified: true` means the address was confirmed to carry contract bytecode via eth_getCode; non-EVM entries are transcribed from validator configuration and are not independently verified. `kernel.partitions`, where present, names the Accumulate partitions whose identities can have a kernel account on that chain, and `kernel.required` is true when nothing else is admitted any more: a new payment there must come from a kernel account. Only the networks enabled on this gateway are listed; a chain that is not enabled is not quotable or linkable.",
+        "description": "The contract registry: anchor, account factory, and BLS/ZK verifier addresses per network, with explorer links and on-chain verification status. PUBLIC — no API key required. `verified: true` means the address was confirmed to carry contract bytecode via eth_getCode; non-EVM entries are transcribed from validator configuration and are not independently verified. `kernel.partitions`, where present, names the Accumulate partitions whose identities can have a kernel account on that chain, and `kernel.required` is true when nothing else is admitted any more: a new payment there must come from a kernel account. `kernel.new_accounts` names for each of them the release a new account is made from, and the adapter, anchor and light client it trusts, with `control_adapter` where the release has a second adapter that only changes the control of the account when Accumulate has new rules (on Midnight the record of its attestors). `kernel.next_accounts`, where present, names the same for a release that has not begun, with `valid_from` (unix seconds): new accounts are made from it from then on, and an account that exists adds its two adapters with one control entry before then, because nobody can change it after the update of Accumulate that comes with it. Where no kernel account can be made, `kernel_absent` stands in its place and `reason` says why: `network_not_supported`, `chain_not_in_release`, `not_set_up`, `release_unreadable`, `release_outdated` (Accumulate was updated, and the release has no verifier for its new rules yet) or `release_early` (the release is for the rules after an update of Accumulate that is not active yet). A partition where one of the last two is so is not named above either. `contracts` belong to payments that validators settle: their `status` is `retired` once no new payment uses them. Only the networks enabled on this gateway are listed; a chain that is not enabled is not quotable or linkable.",
         "parameters": [
           {
             "schema": {
@@ -15274,7 +15582,7 @@
                           },
                           "nothing_done": {
                             "type": "boolean",
-                            "description": "Only on a 5xx, and only true: it is raised before the request changed or sent anything. Without it, a 5xx to a write may have had its effect."
+                            "description": "Only on a 5xx, and only true: it is raised before the request sent, ordered or charged anything; a one-time challenge may be used up. Without it, a 5xx to a write may have had its effect."
                           },
                           "action": {
                             "type": "string"
@@ -16058,11 +16366,11 @@
     },
     "/v1/signup/challenge": {
       "post": {
-        "summary": "Get a nonce to sign",
+        "summary": "Get a message to sign",
         "tags": [
           "Registration"
         ],
-        "description": "Issues a single-use, short-lived nonce for keypair-proof signup. Sign the RAW BYTES of the returned hex nonce with your Ed25519 private key and present the detached signature to POST /v1/signup. Needs no credential — obtaining one is the point. Supplying public_key binds the challenge to that key, so nobody else can answer it.",
+        "description": "Issues a single-use, short-lived nonce for keypair-proof signup. Sign the UTF-8 bytes of the returned `message` with your Ed25519 private key and present the detached signature to POST /v1/signup. Make the text yourself and compare: never sign a bare number. Needs no credential — obtaining one is the point. Supplying public_key binds the challenge to that key, so nobody else can answer it.",
         "requestBody": {
           "required": true,
           "content": {
@@ -16084,7 +16392,7 @@
         "x-retry-note": "Each call issues a DIFFERENT nonce. Harmless to repeat — the extra nonces simply expire unused — but the answer you must sign is the one from the LAST call.",
         "responses": {
           "201": {
-            "description": "A nonce to sign.",
+            "description": "A message to sign, and the nonce in it.",
             "headers": {
               "x-ratelimit-limit": {
                 "schema": {
@@ -16105,7 +16413,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "A nonce to sign.",
+                  "description": "A message to sign, and the nonce in it.",
                   "type": "object",
                   "additionalProperties": true,
                   "properties": {
@@ -16120,6 +16428,10 @@
                     },
                     "instructions": {
                       "type": "string"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "The text to sign: what it is for, your public key and the nonce. Present when public_key was given."
                     }
                   }
                 }
@@ -16258,7 +16570,7 @@
                   },
                   "signature": {
                     "type": "string",
-                    "description": "Detached Ed25519 signature over the nonce BYTES, as hex."
+                    "description": "Detached Ed25519 signature over the UTF-8 bytes of `message`, as hex."
                   },
                   "org_name": {
                     "type": "string",
@@ -16500,6 +16812,15 @@
                     "type": "string",
                     "maxLength": 128,
                     "description": "Public key that will sign, as hex. Optional; defaults to the identity's key. Must be a current key on signer_key_page. hash_to_sign commits to this key, so it is fixed at preparation time and a signature from any other key is invalid."
+                  },
+                  "control_voids_seen": {
+                    "type": "array",
+                    "maxItems": 10000,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^(0x)?[0-9a-fA-F]{64}$"
+                    },
+                    "description": "Only where CERTEN keeps the key and a change of control of a kernel account is signed: the `tx_hash` of every payment in `control_voids`, `[]` when they could not be listed. When it is needed and missing, or one payment is missing in it, nothing is signed and the answer is 409 `CONTROL_VOIDS_UNSEEN` with `control_voids`."
                   }
                 }
               }
@@ -16796,6 +17117,35 @@
               "application/json": {
                 "schema": {
                   "description": "Identity not found for this organization.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`CONTROL_VOIDS_UNSEEN`: CERTEN would sign a change of control of a kernel account, and `control_voids_seen` does not name every payment that it voids, or they could not be listed and it is missing. Nothing was signed. `control_voids` lists them or says why not.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "`CONTROL_VOIDS_UNSEEN`: CERTEN would sign a change of control of a kernel account, and `control_voids_seen` does not name every payment that it voids, or they could not be listed and it is missing. Nothing was signed. `control_voids` lists them or says why not.",
                   "type": "object",
                   "additionalProperties": true
                 }
@@ -17775,7 +18125,7 @@
         "tags": [
           "Sign"
         ],
-        "description": "Multi-signature signing entrypoint. Accumulate multi-sig: a transaction stays PENDING until the key page's acceptThreshold of signers have signed, at which point Accumulate executes it automatically. `type: \"pending_action\"` signs an inbox item (discovered via GET /v1/pending) by its pending-action id (`target_id`). `type: \"pending_tx\"` signs a pending transaction directly BY HASH (`target_id` = the pending tx hash, plus `identity`, `signer_url`, and `public_key`) — used to add an additional key-page signer's vote without waiting for inbox discovery. `type: \"transaction\"` is rejected (use POST /v1/transaction/{id}/signature instead). The signing data is computed for the ACTUAL signer's key, so any key on the page can cast a vote. Provider-mode identities auto-sign and submit the vote; external-mode identities receive signing_data + a submit_url for the 2-step flow. Requires the `sign:write` scope and supports an Idempotency-Key.",
+        "description": "Multi-signature signing entrypoint. Accumulate multi-sig: a transaction stays PENDING until the key page's acceptThreshold of signers have signed, at which point Accumulate executes it automatically. `type: \"pending_action\"` signs an inbox item (discovered via GET /v1/pending) by its pending-action id (`target_id`). `type: \"pending_tx\"` signs a pending transaction directly BY HASH (`target_id` = the pending tx hash, plus `identity`, `signer_url`, and `public_key`) — used to add an additional key-page signer's vote without waiting for inbox discovery. `type: \"transaction\"` is rejected (use POST /v1/transaction/{id}/signature instead). The signing data is computed for the ACTUAL signer's key, so any key on the page can cast a vote. Provider-mode identities auto-sign and submit the vote; external-mode identities receive signing_data + a submit_url for the 2-step flow. For a change of control of a kernel account the answer carries `control_voids` (in `signing_data`; in provider mode first in a 409 `CONTROL_VOIDS_UNSEEN`, and it is signed when `control_voids_seen` names what it lists): the open payments it voids, and its approved digests as a class. Where the gateway cannot read what the transaction writes and has no record of it, `control_voids` is `{listed: false, message}` and never an empty list. Requires the `sign:write` scope and supports an Idempotency-Key.",
         "requestBody": {
           "required": true,
           "content": {
@@ -17823,6 +18173,15 @@
                   "public_key": {
                     "type": "string",
                     "pattern": "^[a-fA-F0-9]{64}$"
+                  },
+                  "control_voids_seen": {
+                    "type": "array",
+                    "maxItems": 10000,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^(0x)?[0-9a-fA-F]{64}$"
+                    },
+                    "description": "Only where CERTEN keeps the key and a change of control of a kernel account is signed: the `tx_hash` of every payment in `control_voids`, `[]` when they could not be listed. When it is needed and missing, or one payment is missing in it, nothing is signed and the answer is 409 `CONTROL_VOIDS_UNSEEN` with `control_voids`."
                   }
                 }
               }
@@ -18039,6 +18398,35 @@
               "application/json": {
                 "schema": {
                   "description": "Pending action or identity not found for this organization.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`CONTROL_VOIDS_UNSEEN`: CERTEN would sign a change of control of a kernel account, and `control_voids_seen` does not name every payment that it voids, or they could not be listed and it is missing. Nothing was signed. `control_voids` lists them or says why not.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "`CONTROL_VOIDS_UNSEEN`: CERTEN would sign a change of control of a kernel account, and `control_voids_seen` does not name every payment that it voids, or they could not be listed and it is missing. Nothing was signed. `control_voids` lists them or says why not.",
                   "type": "object",
                   "additionalProperties": true
                 }

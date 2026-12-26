@@ -588,7 +588,7 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
             },
             "nothing_done": {
               "type": "boolean",
-              "description": "Only on a 5xx, and only true: it is raised before the request changed or sent anything. Without it, a 5xx to a write may have had its effect."
+              "description": "Only on a 5xx, and only true: it is raised before the request sent, ordered or charged anything; a one-time challenge may be used up. Without it, a 5xx to a write may have had its effect."
             },
             "action": {
               "type": "string"
@@ -974,7 +974,7 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           "string",
           "null"
         ],
-        "description": "Why the intent ended where it did, as a stable value rather than prose. `target_reverted` is the one to branch on: CERTEN validated, proved, anchored and submitted, and the DESTINATION CONTRACT rejected the call. That is a business outcome — it is billed, and retrying the identical call reverts again. `validator_refused`: the validators refused the intent itself (it cannot be settled as written, no entitlement, or its governance fell short); nothing executed. `proof_history_unavailable`: the validators could not capture the intent's required proof v2 because the Accumulate node they read no longer serves the block a governing key page had to be read at (an infrastructure limit of that node, not a verdict on the intent); nothing executed and nothing is charged, and `completion_evidence.validator.proof_history_unavailable` names the `partition` and `height`. `validator_unprocessed`, `validator_expired`: a kernel intent none of whose legs can run any more (its window passed unused, the epoch of the kernel moved, its afterTx never ran, or Accumulate executed it after its window); nothing executed and nothing is charged; the reason from the validators names each leg. `chain_settlement_failed`, `validator_failed_unclassified`, `post_submission_timeout`, `network_failed`, `pre_submission_error`, `relayer_exhausted`, `expectation_unmet`, `expectation_unverifiable`: CERTEN did not complete. `execution_proof_unavailable` (status `completed_unproven`): the action executed, and its proof can never be produced. Null when the intent has not ended, or ended without a recorded reason. `expired` means the `expires_at` deadline passed before every required authority signed; nothing executed and nothing is charged. A deadline-derived `expired` on a submitted transaction is re-checked for INTENT_EXPIRY_RECHECK_HOURS and reopened if Accumulate reports it delivered after all."
+        "description": "Why the intent ended where it did, as a stable value rather than prose. `target_reverted` is the one to branch on: CERTEN validated, proved, anchored and submitted, and the DESTINATION CONTRACT rejected the call. That is a business outcome — it is billed, and retrying the identical call reverts again. `validator_refused`: the validators refused the intent itself (it cannot be settled as written, no entitlement, or its governance fell short); nothing executed. `proof_history_unavailable`: the validators could not capture the intent's required proof v2 because the Accumulate node they read no longer serves the block a governing key page had to be read at (an infrastructure limit of that node, not a verdict on the intent); nothing executed and nothing is charged, and `completion_evidence.validator.proof_history_unavailable` names the `partition` and `height`. `validator_unprocessed`, `validator_expired`: a kernel intent none of whose legs can run any more (its window passed unused, the epoch of the kernel moved, its afterTx never ran, or Accumulate executed it after its window); nothing executed and nothing is charged; the reason from the validators names each leg. `proof_not_made`: a payment from a kernel account whose window passed unused because CERTEN could not make its proof; nothing executed and nothing is charged. Until then its leg says so in `delayed` (`reason`, `message`, `since`), and whoever has a proof can still run it. `generation_retired`: a payment that only the validators could settle, signed after they were stopped; nothing executed and nothing is charged. `chain_settlement_failed`, `validator_failed_unclassified`, `post_submission_timeout`, `network_failed`, `pre_submission_error`, `relayer_exhausted`, `expectation_unmet`, `expectation_unverifiable`: CERTEN did not complete. `execution_proof_unavailable` (status `completed_unproven`): the action executed, and its proof can never be produced. Null when the intent has not ended, or ended without a recorded reason. `expired` means the `expires_at` deadline passed before every required authority signed; nothing executed and nothing is charged. A deadline-derived `expired` on a submitted transaction is re-checked for INTENT_EXPIRY_RECHECK_HOURS and reopened if Accumulate reports it delivered after all."
       },
       "additional_authorities": {
         "type": [
@@ -1208,6 +1208,17 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
       "address": {
         "type": "string",
         "description": "The account the gateway recorded for this identity on this chain: the only place the drip can go."
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "kernel"
+        ],
+        "description": "Present when the drip went to a kernel account."
+      },
+      "account": {
+        "type": "string",
+        "description": "With `kind: kernel`: the data account that kernel account obeys."
       },
       "status": {
         "type": "string",
@@ -1936,6 +1947,36 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           }
         }
       },
+      "kernel_rules": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A kernel payment only: whether the verifiers that the paying kernel account trusts can prove a payment under the rules that Accumulate runs now. `mismatch`: POST /v1/transaction would refuse it with `code` (KERNEL_RULES_MISMATCH), and `reason` says what to do; `unknown`: the account, its chain or Accumulate could not be read here.",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "fits",
+              "mismatch",
+              "unknown"
+            ]
+          },
+          "chain": {
+            "type": "string"
+          },
+          "kernel": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "billing": {
         "type": "object",
         "additionalProperties": true,
@@ -2250,7 +2291,8 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
         }
       },
       "total_chains": {
-        "type": "number"
+        "type": "number",
+        "description": "The accounts listed in all `chains` together. An identity with two accounts on one chain, a linked one and a kernel, counts 2 there."
       }
     }
   },
@@ -2905,7 +2947,7 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           "string",
           "null"
         ],
-        "description": "Why the intent ended where it did, as a stable value rather than prose. `target_reverted` is the one to branch on: CERTEN validated, proved, anchored and submitted, and the DESTINATION CONTRACT rejected the call. That is a business outcome — it is billed, and retrying the identical call reverts again. `validator_refused`: the validators refused the intent itself (it cannot be settled as written, no entitlement, or its governance fell short); nothing executed. `proof_history_unavailable`: the validators could not capture the intent's required proof v2 because the Accumulate node they read no longer serves the block a governing key page had to be read at (an infrastructure limit of that node, not a verdict on the intent); nothing executed and nothing is charged, and `completion_evidence.validator.proof_history_unavailable` names the `partition` and `height`. `validator_unprocessed`, `validator_expired`: a kernel intent none of whose legs can run any more (its window passed unused, the epoch of the kernel moved, its afterTx never ran, or Accumulate executed it after its window); nothing executed and nothing is charged; the reason from the validators names each leg. `chain_settlement_failed`, `validator_failed_unclassified`, `post_submission_timeout`, `network_failed`, `pre_submission_error`, `relayer_exhausted`, `expectation_unmet`, `expectation_unverifiable`: CERTEN did not complete. `execution_proof_unavailable` (status `completed_unproven`): the action executed, and its proof can never be produced. Null when the intent has not ended, or ended without a recorded reason. `expired` means the `expires_at` deadline passed before every required authority signed; nothing executed and nothing is charged. A deadline-derived `expired` on a submitted transaction is re-checked for INTENT_EXPIRY_RECHECK_HOURS and reopened if Accumulate reports it delivered after all."
+        "description": "Why the intent ended where it did, as a stable value rather than prose. `target_reverted` is the one to branch on: CERTEN validated, proved, anchored and submitted, and the DESTINATION CONTRACT rejected the call. That is a business outcome — it is billed, and retrying the identical call reverts again. `validator_refused`: the validators refused the intent itself (it cannot be settled as written, no entitlement, or its governance fell short); nothing executed. `proof_history_unavailable`: the validators could not capture the intent's required proof v2 because the Accumulate node they read no longer serves the block a governing key page had to be read at (an infrastructure limit of that node, not a verdict on the intent); nothing executed and nothing is charged, and `completion_evidence.validator.proof_history_unavailable` names the `partition` and `height`. `validator_unprocessed`, `validator_expired`: a kernel intent none of whose legs can run any more (its window passed unused, the epoch of the kernel moved, its afterTx never ran, or Accumulate executed it after its window); nothing executed and nothing is charged; the reason from the validators names each leg. `proof_not_made`: a payment from a kernel account whose window passed unused because CERTEN could not make its proof; nothing executed and nothing is charged. Until then its leg says so in `delayed` (`reason`, `message`, `since`), and whoever has a proof can still run it. `generation_retired`: a payment that only the validators could settle, signed after they were stopped; nothing executed and nothing is charged. `chain_settlement_failed`, `validator_failed_unclassified`, `post_submission_timeout`, `network_failed`, `pre_submission_error`, `relayer_exhausted`, `expectation_unmet`, `expectation_unverifiable`: CERTEN did not complete. `execution_proof_unavailable` (status `completed_unproven`): the action executed, and its proof can never be produced. Null when the intent has not ended, or ended without a recorded reason. `expired` means the `expires_at` deadline passed before every required authority signed; nothing executed and nothing is charged. A deadline-derived `expired` on a submitted transaction is re-checked for INTENT_EXPIRY_RECHECK_HOURS and reopened if Accumulate reports it delivered after all."
       },
       "additional_authorities": {
         "type": [

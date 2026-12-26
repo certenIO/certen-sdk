@@ -1,10 +1,8 @@
 # Changelog — @certen.io/sdk
 
-## 0.19.0 — the control account of a kernel account gets a key book of its own (unreleased; tag sdk-v0.19.0 publishes it)
+## 0.20.0 — statement version 5, and the partition of a verifier (unreleased; tag sdk-v0.20.0 publishes it)
 
-Requires `@certen.io/proof-verify` `^0.7.0`.
-
-Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_hashes`; with an older one the set-up stops by name.
+Requires `@certen.io/proof-verify` `^0.8.0`.
 
 ### Security
 - **The partition of a kernel account's verifiers, and pairs of adapters.** A light-client verifier reads one partition of Accumulate, and no contract refuses one for another partition. Now a change of
@@ -15,6 +13,24 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
   An anchor can have two adapters of one role; `nextAdapterStep` takes `paymentsAdapter` and `controlAdapter` to choose. The partition is read for a removal as well.
   For the adapters A and C of statement version 5 (`role`, `anchor` in the list): half a pair is refused (`control_pair_incomplete`), and so are adding the new pair and removing the old one in one
   change (`control_pair_order`) and a fifth verifier (`verifier_set_full`). `nextAdapterStep` and `readKernelVerifiers` say which change comes next.
+
+### Added
+- For the next update of Accumulate: the notice `accumulate_update` in `KERNEL_ACCOUNT_RULES`, `kernel.next_accounts` (`KernelNextAccounts`, with `valid_from`) and `kernel_absent` in the chain registry,
+  `notices` in `KernelOrderCheck`, and the code `KERNEL_RELEASE_OUTDATED`: no kernel account is ordered where Accumulate was updated and the release has no verifier for it. Nothing is held.
+  `KERNEL_RELEASE_EARLY` is the reverse: the release is for an update that is not active yet. `KERNEL_RULES_MISMATCH` refuses a payment that the account's own verifiers could never prove;
+  `kernel_rules` in `TransactionQuoteResponse` says it before.
+- `transaction.retired(hash)`: what became of a payment in the format before kernel accounts (`GET /v1/retired-payments/{hash}`). It says `not_executed` or nothing: never pay again because of a 404.
+
+### Changed
+- `VENDORED_ERROR_CODES` has all 150 codes of the gateway, three more than 0.19.0; the gateway marks 23 of its 5xx codes `nothing_done`, two more.
+
+## 0.19.0 — the control account of a kernel account gets a key book of its own (unreleased; tag sdk-v0.19.0 publishes it)
+
+Requires `@certen.io/proof-verify` `^0.7.0`.
+
+Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_hashes`; with an older one the set-up stops by name.
+
+### Security
 - `execute.cosign` signed the field `data_for_signature` of the gateway's answer, while `checkCosigning` checked `hash_to_sign` when both were there: a gateway that lied could get a signature on
   another transaction than the one shown. It now signs only the hash that was recomputed here, and two different hashes are refused. Every earlier version is affected.
 - `selfSignup` signed the 32 bytes that the gateway sent as a nonce, which could have been the hash of a transaction. It now signs `signupMessage(publicKey, nonce)`, a text made here, and refuses a gateway
@@ -30,10 +46,6 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
 ### Changed
 - Types for what the gateway adds: `kernel.new_accounts` and the contracts' `status` in the chain registry, `control_voids` in the signing data and in the answer to a signature, and the
   kernel account rule `chains_not_provable`.
-- For the next update of Accumulate: the notice `accumulate_update` in `KERNEL_ACCOUNT_RULES`, `kernel.next_accounts` (`KernelNextAccounts`, with `valid_from`) and `kernel_absent` in the chain registry,
-  `notices` in `KernelOrderCheck`, and the code `KERNEL_RELEASE_OUTDATED`: no kernel account is ordered where Accumulate was updated and the release has no verifier for it. Nothing is held.
-  `KERNEL_RELEASE_EARLY` is the reverse: the release is for an update that is not active yet. `KERNEL_RULES_MISMATCH` refuses a payment that the account's own verifiers could never prove;
-  `kernel_rules` in `TransactionQuoteResponse` says it before.
 - Where CERTEN keeps the key, a change of control is refused with `CONTROL_VOIDS_UNSEEN` and the payments that it voids. `writeKernelIntent` shows them to `beforeVoids` and, after a yes, sends exactly
   that list (`controlVoidsSeen`); a list that has grown is shown again. Without `beforeVoids` the refusal is thrown. `sendWithVoidsSeen` does the same for `governance.create` and `sign.create`.
 - `describeKernelEnd` names effects that were not met or cannot be shown; `kernelEffectsOpen(tx)` lists them. `StatedSlot` has `reason` where a storage slot will never be read (`not_shown`); one that is still
@@ -51,7 +63,7 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
   `evidence` (nodes of further chains, blocks you vouch for, the Midnight release). New gap code `LEG_NOT_EXECUTED`.
 - A yes to a change of who controls a kernel account is refused by `checkCosigning`, `inspectSigningData` and `execute.cosign` without `release` (the published list) or `acceptUnlistedVerifiers`.
 - `isRetryable` is the gateway's own word for each of its codes, no longer the HTTP status: `WRITE_NOT_SEEN` (504) and 22 other codes with a 5xx or 429 are not retryable, `ACCOUNT_BUSY` and
-  three other 409s are. From the moment a signature or a write may have left (any 5xx to it but the 23 codes the gateway marks `nothing_done`, a 408, no answer, or a later read of the same call that failed) an error has
+  three other 409s are. From the moment a signature or a write may have left (any 5xx to it but the 21 codes the gateway marks `nothing_done`, a 408, no answer, or a later read of the same call that failed) an error has
   `outcomeUnknown: true` and is never retryable, whatever its code; `sent` names what left, by id and transaction, and `guidance` says how to find out, `idempotencyKey` is the key to repeat it with. The client repeats a write by itself only where the gateway says that a second one does no harm,
   and not after a timeout or an answer without a code. `PREPARED_REQUEST_GONE` counts as such a failure: its `guidance` says to read the first transaction,
   not to prepare it again. The kernel set-ups do not give a signature again of which nobody knows what became.
@@ -61,7 +73,7 @@ Needs a gateway that serves `create_key_book` and names `accumulate.sponsor_key_
   that needs more than one signature or a second key book can finish or refuse them. Before, every such vote ended in `SIGNING_DATA_MISMATCH` at the memo. The summary names the account,
   the chain, each payment or change and the end of the window. A yes is refused when the entry cannot be read whole, when its header has 64 bytes and when its window is over; a no and
   an abstention always pass and say what was wrong.
-- `VENDORED_ERROR_CODES` has all 150 codes of the gateway; it lacked 76.
+- `VENDORED_ERROR_CODES` has all 147 codes of the gateway; it lacked 76.
 - What a kernel tool signs next is read from `accumulateRpc`, by default `DEFAULT_ACCUMULATE_RPC` (the public Kermit node), and never from the node that the gateway names.
 - `giveKernelOwnAuthority` signs only after `beforeSign(plan)` returned true. Without it the answer is `{ state: 'planned', plan }` and nothing is signed. A change that waits on
   Accumulate already is signed, and no second one is made. `setupKernelAccounts`, `warmUpKernelAccounts`, `separateKernelControl` and `openKernelAccounts` take `beforeSign` too;

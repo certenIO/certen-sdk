@@ -16,6 +16,7 @@ import type {
   TransactionQuoteParams,
   TransactionQuoteResponse,
   TransactionEvidence,
+  RetiredPayment,
   ProofShare,
 } from '../types.js';
 
@@ -91,6 +92,16 @@ export class TransactionResource {
   /** A kernel payment by its Accumulate transaction: the same answer as `get()`, also for one written without this API. Needs transaction:read. */
   async getByKernelTx(txHash: string): Promise<TransactionResponse> {
     const { data } = await this.http.get(apiPath`/v1/kernel-intents/${txHash}`);
+    return data;
+  }
+
+  /**
+   * What became of a payment in the format before kernel accounts (`CERTEN_INTENT`), by its Accumulate transaction. CERTEN no longer executes that format.
+   * The one answer is `not_executed`, given only when it is certain. A 404 says neither that it ran nor that it did not: **never pay again because of it.** Public.
+   */
+  async retired(txHash: string): Promise<RetiredPayment> {
+    if (!/^(0x)?[0-9a-f]{64}$/i.test(txHash)) throw new CertenError('txHash is the hash of an Accumulate transaction: 64 hexadecimal characters', 0, 'INVALID_ARGUMENT');
+    const { data } = await this.http.get(apiPath`/v1/retired-payments/${txHash}`);
     return data;
   }
 
