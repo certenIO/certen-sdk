@@ -1393,7 +1393,7 @@ const WRITE_TOOLS: ToolDef[] = [
     endpoint: 'POST /v1/identity/{id}/chain-accounts/{chain}/drip',
     description:
       'SPENDS THE PLATFORM\'S FUNDS, ON TESTNETS ONLY. Asks the platform\'s sponsor wallet to send the identity\'s own account on `chain` (deployed or kernel) a small, fixed amount of native token (ETH, or TEL on Telcoin Adiri) '
-      + 'so it can pay for its first transactions without a faucet. No address and no amount can be named: the account is one that the gateway recorded for the identity (`kernel_account` asks for a kernel account) and the amount is the '
+      + 'so it can pay for its first transactions without a faucet. There is no destination and no amount to name: the account is one that the gateway recorded for the identity (`kernel_account` asks for a kernel account) and the amount is the '
       + 'operator\'s setting; an argument naming either is refused. Use it when certen_identity_readiness (with `chain`) or certen_chain_balance shows the account short of gas, and a person has agreed. '
       + 'Result `status`: `sent` (the gateway reports it mined: `tx_hash`, `explorer_url`), `skipped` (the account already held enough; nothing was sent), or `unconfirmed` (the drip MAY have been sent and counts '
       + 'against the limits as if it had: do NOT drip again with a new key, read the balance with certen_chain_balance first). It is OFF on most deployments (DRIP_DISABLED: the operator has not switched it on; '
