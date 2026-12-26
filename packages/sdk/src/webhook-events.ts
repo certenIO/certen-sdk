@@ -67,12 +67,13 @@ export interface WebhookIntentHeader {
 
 /**
  * The rules the gateway's daily check holds a kernel account to (api-gateway src/services/kernel/account-checks.ts `KERNEL_RULES`), and its own
- * `unreadable`: the account could not be read completely for a day. A problem of `kernel_account.at_risk` names one of them. A newer gateway may name
+ * `unreadable`: the account could not be read completely for a day. `accumulate_update` breaks no rule: it is a notice, that the account trusts only
+ * verifiers from before the next update of Accumulate and must add the new ones before it. A problem of `kernel_account.at_risk` names one of them. A newer gateway may name
  * a rule this SDK does not list yet: the `message` says what to do either way.
  */
 export const KERNEL_ACCOUNT_RULES = [
-  'sponsor_key', 'not_a_data_account', 'own_authority', 'warm_up_write', 'chains_not_provable', 'shared_key_book', 'shared_key', 'too_many_keys',
-  'spare_control_key', 'partition_differs', 'partition_not_served', 'code_not_confirmed', 'verifier_missing', 'light_client_old', 'release_entry_missing', 'unreadable',
+  'sponsor_key', 'not_a_data_account', 'own_authority', 'warm_up_write', 'chains_not_provable', 'length_not_provable', 'shared_key_book', 'shared_key', 'too_many_keys',
+  'spare_control_key', 'partition_differs', 'partition_not_served', 'code_not_confirmed', 'verifier_missing', 'light_client_old', 'release_entry_missing', 'unreadable', 'accumulate_update',
 ] as const;
 
 export type KernelAccountRule = typeof KERNEL_ACCOUNT_RULES[number];
@@ -92,7 +93,7 @@ export interface WebhookKernelAccount {
   /** The payment account and the control account on Accumulate. */
   account: string;
   control: string;
-  /** Each broken rule by its name, with what to do. `about`: which of the two accounts, where each must keep the rule. Empty when it is well. */
+  /** Each broken rule (and the notice `accumulate_update`) by its name, with what to do. `about`: which of the two accounts, where each must keep the rule. Empty when it is well. */
   problems: Array<{ rule: KernelAccountRule | (string & {}); about?: string; message: string }>;
   checked_at: string;
 }

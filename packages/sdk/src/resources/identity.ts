@@ -149,7 +149,7 @@ export class IdentityResource {
   }
 
   /**
-   * Ask the platform to send this identity's deployed account on `chain` a small amount of native token for gas, **on testnets only**.
+   * Ask the platform to send this identity's own account on `chain` (deployed, or kernel: `account`) a small amount of native token for gas, **on testnets only**.
    *
    * The destination is the account the gateway recorded for the identity, and the amount is the operator's: the request carries neither,
    * so there is nothing here to point elsewhere. `status` is `sent` (mined), `skipped` (the account already held enough; nothing sent) or
@@ -163,7 +163,7 @@ export class IdentityResource {
     const { data } = await this.http.post(
       apiPath`/v1/identity/${id}/chain-accounts/${chain}/drip`,
       undefined,
-      { headers: this.idempotencyHeaders(params.idempotencyKey) },
+      { headers: this.idempotencyHeaders(params.idempotencyKey), ...(params.account === undefined ? {} : { params: { account: params.account } }) },
     );
     return data;
   }

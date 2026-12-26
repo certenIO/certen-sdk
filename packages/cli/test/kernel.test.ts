@@ -259,7 +259,7 @@ describe('certen kernel create and separate-control', () => {
       const evm = { getCode: async () => '0x6080', call: async () => EPOCH };
       const intent = await buildKernelIntent({ principalOrControlUrl: `${ADI}/control`, evm, legs: [{ chainId: 84532, kernel: K1, ops: [{ kind: 'add', addr: VERIFIER, codeHash: VERIFIER_CODE }], salt: '0x' + '01'.repeat(32) }], ...over } as any);
       writeFileSync(join(home, 'intent.json'), JSON.stringify(kernelIntentToJson(intent)));
-      writeFileSync(join(home, 'release.json'), JSON.stringify({ kernelCreationHash: '0x' + 'aa'.repeat(32), chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: VERIFIER_CODE, name: 'A' }] } } }));
+      writeFileSync(join(home, 'release.json'), JSON.stringify({ kernelCreationHash: '0x' + 'aa'.repeat(32), chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: VERIFIER_CODE, name: 'A', partition: 'BVN1' }] } } }));
       writeFileSync(join(home, 'other.json'), JSON.stringify({ kernelCreationHash: '0x' + 'aa'.repeat(32), chains: { 84532: { verifiers: [] } } }));
     };
     const send = ['send', 'intent.json', '--key-page', `${ADI}/book/1`, '--sign-with', 'me'];
@@ -280,6 +280,32 @@ describe('certen kernel create and separate-control', () => {
       expect(done.code, done.stdout + done.stderr).toBe(0);
       expect(envelope(done).data).toMatchObject({ account: `${ADI}/control`, signedBy: 'principal', changes: expect.arrayContaining([`  add verifier ${VERIFIER} (A) (code ${VERIFIER_CODE})`]) });
       expect([g.signatures, g.log]).toEqual([1, ['writeData control']]);
+    }, 60_000);
+    it('refuses a verifier for another partition, whatever the context file says, and one without a partition', async () => {
+      const { world: g, run, home } = await start();
+      g.oneBook();
+      await file(home);
+      g.partition = 'BVN3';
+      writeFileSync(join(home, 'context.json'), JSON.stringify({ partition: 'BVN1' }));
+      const e = envelope(await run([...send, ...list, '--context', 'context.json'])).error!;
+      expect([e.code, e.details.findings.map((f: { rule: string }) => f.rule), g.signatures]).toEqual(['KERNEL_REVIEW_REFUSED', ['control_change', 'verifier_partition'], 0]);
+      g.partition = 'BVN1';
+      writeFileSync(join(home, 'silent.json'), JSON.stringify({ kernelCreationHash: '0x' + 'aa'.repeat(32), chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: VERIFIER_CODE, name: 'A' }] } } }));
+      expect(envelope(await run([...send, '--release', 'silent.json'])).error!.details.findings.map((f: { rule: string }) => f.rule)).toEqual(['control_change', 'verifier_partition_unknown']);
+      expect(g.log).toEqual([]);
+    }, 90_000);
+    it('reads the partition for a removal too: a half beside a pair for another partition does not stay', async () => {
+      const { world: g, run, home } = await start();
+      g.oneBook();
+      const row = (n: string, role: string, partition: string) => ({ address: '0x' + n.repeat(20), codeHash: '0x' + n.repeat(32), name: n, role, anchor: '0x' + (partition === 'BVN1' ? 'e1' : 'e9').repeat(20), partition });
+      const verifiers = [row('a9', 'payments', 'BVN2'), row('c9', 'control', 'BVN2'), row('a1', 'payments', 'BVN1'), { address: VERIFIER, codeHash: VERIFIER_CODE, name: 'V1' }];
+      await file(home, { legs: [{ chainId: 84532, kernel: K1, ops: [{ kind: 'remove', addr: VERIFIER }], salt: '0x' + '01'.repeat(32) }] });
+      writeFileSync(join(home, 'release.json'), JSON.stringify({ kernelCreationHash: '0x' + 'aa'.repeat(32), chains: { 84532: { verifiers } } }));
+      // The file says the other partition; what the node says goes before it.
+      writeFileSync(join(home, 'context.json'), JSON.stringify({ partition: 'BVN2', currentVerifiers: { [`84532:${K1.toLowerCase()}`]: verifiers.map((v) => v.address) } }));
+      g.partition = 'BVN1';
+      const e = envelope(await run([...send, ...list, '--context', 'context.json'])).error!;
+      expect([e.code, e.details?.findings?.map((f: { rule: string }) => f.rule), g.signatures]).toEqual(['KERNEL_REVIEW_REFUSED', ['control_change', 'control_pair_incomplete'], 0]);
     }, 60_000);
     it('where CERTEN does not say what is lost, a person is asked, and --yes alone signs nothing', async () => {
       const { world: g, run, home } = await start();
@@ -344,4 +370,39 @@ describe('certen kernel create and separate-control', () => {
     const r = await run([...create, '--timeout', '0']);
     expect([r.code === 0, envelope(r).error!.code, g.log]).toEqual([false, 'INVALID_ARGUMENT', []]);
   }, 60_000);
+});
+
+describe('certen kernel next', () => {
+  it('leads through the two changes, and what it writes builds', async () => {
+    const half = (name: string, n: string, role: string, anchor: string) => ({ address: '0x' + n.repeat(20), codeHash: '0x' + n.repeat(32), name, role, anchor: '0x' + anchor.repeat(20), partition: 'BVN1' });
+    const [A, C, A2, C2] = [half('A', 'a1', 'payments', 'e1'), half('C', 'c1', 'control', 'e1'), half('A2', 'a2', 'payments', 'e2'), half('C2', 'c2', 'control', 'e2')];
+    let now = [A, C];
+    const server = http.createServer(async (req, res) => {
+      let raw = ''; for await (const c of req) raw += c;
+      const q = JSON.parse(raw);
+      const routes = [{ length: 1, partition: 'BVN1' }, { length: 1, value: 1, partition: 'BVN1' }];
+      const verifiers = '0x' + [0, 1, 2, 3].map((i) => (now[i]?.address.slice(2) ?? '').padStart(64, '0')).join('') + '00'.repeat(128);
+      const result = q.method === 'network-status' ? { routing: { routes } } : q.method === 'eth_chainId' ? '0x14a34' : q.method === 'eth_getCode' ? '0x6080' : q.params[0].data === '0x900cf0cf' ? EPOCH : verifiers;
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: q.id, result }));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    close = () => server.close();
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const home = newHome();
+    writeFileSync(join(home, 'release.json'), JSON.stringify({ kernelCreationHash: '0x' + 'aa'.repeat(32), chains: { 84532: { verifiers: [A, C, A2, C2] } } }));
+    const next = (...more: string[]) => certen(['--json', 'kernel', 'next', K1, '--control', 'acc://harbor.acme/control', '--chain-id', '84532', '--rpc', url, '--accumulate-rpc', url, '--release', 'release.json', ...more], { home });
+    const build = () => certen(['--json', 'kernel', 'build', '--spec', 'spec.json', '--context', 'context.json', '--rpc', `84532=${url}`, '--release', 'release.json'], { home });
+    expect(envelope(await next()).error).toMatchObject({ code: 'KERNEL_NEXT_PAIR', message: expect.stringContaining(A2.anchor) });
+    const args = ['--anchor', A2.anchor, '--spec-out', 'spec.json', '--context-out', 'context.json'];
+    for (const [state, ops, then] of [['add', [A2, C2], [A, C, A2, C2]], ['remove', [A, C], [A2, C2]]] as const) {
+      const r = await next(...args);
+      expect(r.code, r.stderr).toBe(0);
+      expect(envelope(r).data).toMatchObject({ state, partition: 'BVN1', ops: ops.map((v) => ({ kind: state, addr: v.address })) });
+      const built = await build();
+      expect(built.code, built.stdout + built.stderr).toBe(0);
+      expect(envelope(built).data!.findings.map((f: { rule: string }) => f.rule)).toEqual(['control_change']);
+      now = [...then];
+    }
+    expect(envelope(await next(...args)).data).toMatchObject({ state: 'done', spec: null });
+  }, 90_000);
 });

@@ -161,6 +161,36 @@ const EXTRA_CLASSES: Readonly<Record<string, ExtraClass>> = {
   CreditPayment: {
     fields: [f(1, 'type', 'uint', { keepEmpty: true }), f(2, 'paid', 'uint'), f(3, 'payer', 'url'), f(4, 'initiator', 'bool'), f(5, 'txID', 'txid'), f(6, 'cause', 'txid')],
   },
+  // since KourouPatch1
+  AuthorityDecision: {
+    fields: [
+      f(1, 'signerVersion', 'uint'), f(2, 'keyCount', 'uint'), f(3, 'acceptThreshold', 'uint'), f(4, 'rejectThreshold', 'uint'), f(5, 'responseThreshold', 'uint'),
+      f(6, 'signatures', 'hash', { repeatable: true }),
+    ],
+  },
+  ExecutorActivation: { fields: [f(1, 'version', 'enum', { enumType: core.ExecutorVersion as unknown as EnumNames }), f(2, 'kourouPatch', 'uint'), f(3, 'blockIndex', 'uint')] },
+};
+
+/**
+ * Fields that KourouPatch1 and 2 add at the end of classes that the SDK has (protocol/*.yml of Accumulate !1347). They are optional: an object of before the
+ * patch has none of them and keeps its bytes. A PartitionAnchor is also embedded in the two anchor bodies.
+ */
+interface LaterField { field: FieldDesc; ref?: string }
+const executedUnder = (number: number): LaterField => ({ field: f(number, 'executorVersion', 'enum', { enumType: core.ExecutorVersion as unknown as EnumNames }) });
+const LATER_FIELDS: Readonly<Record<string, LaterField>> = {
+  AuthoritySignature: { field: f(9, 'decision', 'reference'), ref: 'AuthorityDecision' },
+  SystemLedger: { field: f(10, 'activations', 'reference', { repeatable: true }), ref: 'ExecutorActivation' },
+  PartitionSyntheticLedger: { field: f(6, 'lastBlockIndex', 'uint') },
+  NetworkGlobals: { field: f(8, 'kourouPatch', 'uint') },
+  IndexEntry: executedUnder(6),
+  PartitionAnchor: executedUnder(7),
+};
+const laterField = (cls: string): LaterField | undefined => (Object.prototype.hasOwnProperty.call(LATER_FIELDS, cls) ? LATER_FIELDS[cls] : undefined);
+const EMBEDS_PARTITION_ANCHOR = ['DirectoryAnchor', 'BlockValidatorAnchor'];
+/** Once the SDK has the field itself, it is not added a second time. */
+const withLater = (cls: string, fields: FieldDesc[]): FieldDesc[] => {
+  const later = laterField(cls)?.field;
+  return later === undefined || fields.some((d) => d.number === later.number) ? fields : [...fields, later];
 };
 
 /**
@@ -227,12 +257,12 @@ export function fieldsOf(cls: string): FieldDesc[] {
   for (const f of enc.fields) {
     if (f.embedded && f.embedded.length) {
       // the SDK's placeholder for field N holding an embedded struct: its own fields are numbered from 1
-      out.push({ number: f.number, name: '', kind: 'embedded', repeatable: false, keepEmpty: false, embedded: f.embedded.map(describe).sort((a, b) => a.number - b.number) });
+      out.push({ number: f.number, name: '', kind: 'embedded', repeatable: false, keepEmpty: false, embedded: withLater(EMBEDS_PARTITION_ANCHOR.includes(cls) ? 'PartitionAnchor' : '', f.embedded.map(describe).sort((a, b) => a.number - b.number)) });
     } else out.push(describe(f));
   }
-  out.sort((a, b) => a.number - b.number);
-  descCache.set(cls, out);
-  return out;
+  const all = withLater(cls, out.sort((a, b) => a.number - b.number));
+  descCache.set(cls, all);
+  return all;
 }
 
 /** The fields of a class with embedded structs flattened into it (what its JSON shows). */
@@ -244,6 +274,8 @@ export function flatFields(cls: string): FieldDesc[] {
 export function registryType(cls: string, field: string): string | undefined {
   const extra = Object.prototype.hasOwnProperty.call(EXTRA_CLASSES, cls) ? EXTRA_CLASSES[cls]!.refs?.[field] : undefined;
   if (extra) return extra;
+  const later = laterField(cls);
+  if (later?.ref !== undefined && later.field.name === field) return later.ref;
   const def = SCHEMA[cls];
   const hit = def?.find(([n]) => n === field);
   return hit ? hit[1].replace(/\[\]$/, '') : undefined;

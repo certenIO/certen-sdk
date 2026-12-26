@@ -105,6 +105,20 @@ jobs:
       - name: No critical advisory anywhere
         run: npm audit --audit-level=critical
 
+  # The rules of zkev/1 are written twice, in TypeScript and in Python. The Python reference judges the files that the TypeScript made
+  # (packages/verify/test/fixtures/zk-v5) and has to give every one the same answer. The whole of test_zkev takes half an hour; run it by hand.
+  python-reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The Python reference answers like the TypeScript
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zkev"
+          echo "pycryptodome==3.23.0 --hash=sha256:c8987bd3307a39bc03df5c8e0e3d8be0c4c3518b7f044b0f4c15d1aa78f52575" > "$RUNNER_TEMP/zkev.txt"
+          "$RUNNER_TEMP/zkev/bin/pip" install --only-binary :all: --require-hashes -r "$RUNNER_TEMP/zkev.txt"
+          cd packages/verify/tools/zkev
+          "$RUNNER_TEMP/zkev/bin/python" -m unittest -v test_zkev.Version5 test_zkev.ReleaseListProposal test_zkev.BrokenLists
+
   # A published package is only as good as its tarball. `files`, `exports`, and `prepack` are all easy to
   # get wrong in ways that install cleanly and fail on first import — and npm versions are immutable, so
   # that mistake cannot be corrected, only superseded.

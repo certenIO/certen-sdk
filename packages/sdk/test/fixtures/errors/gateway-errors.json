@@ -1,7 +1,7 @@
 {
   "source": "api-gateway src/utils/error-codes.ts, ERROR_CODES",
-  "gateway_commit": "a166317",
-  "sha256": "6911fae0d37d23c8bfc2cfae5b7007ed2f4e2b3b9e7183dd598642d09ec474dc",
+  "gateway_commit": "c13b90d",
+  "sha256": "78169714ed409877ac4b5d0279bbb62c8e6d132a19374a5f05142b6f32e4c670",
   "codes": {
     "ACCOUNT_BUSY": {
       "status": 409,
@@ -455,10 +455,27 @@
       "retryable": false,
       "audience": "caller"
     },
+    "KERNEL_RELEASE_EARLY": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform",
+      "nothing_done": true
+    },
+    "KERNEL_RELEASE_OUTDATED": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform",
+      "nothing_done": true
+    },
     "KERNEL_REPORT_INVALID": {
       "status": 422,
       "retryable": false,
       "audience": "platform"
+    },
+    "KERNEL_RULES_MISMATCH": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
     },
     "KERNEL_STATUS_CONFLICT": {
       "status": 409,

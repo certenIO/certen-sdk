@@ -12,6 +12,8 @@ export type Schema =
   | { readonly k: 'int'; readonly min: bigint; readonly max: bigint }
   | { readonly k: 'raw' }
   | { readonly k: 'slice'; readonly of: Schema }
+  /** *T: null while nothing named it, and again after a null. */
+  | { readonly k: 'ptr'; readonly of: Schema }
   | { readonly k: 'struct'; readonly fields: readonly (readonly [string, Schema])[]; readonly exact?: boolean };
 
 export class GoDecodeError extends Error {}
@@ -25,6 +27,7 @@ export const U8: Schema = { k: 'int', min: 0n, max: 255n };
 export const U32: Schema = { k: 'int', min: 0n, max: 0xffffffffn };
 export const INT: Schema = { k: 'int', min: -(1n << 63n), max: (1n << 63n) - 1n };
 export const slice = (of: Schema): Schema => ({ k: 'slice', of });
+export const ptr = (of: Schema): Schema => ({ k: 'ptr', of });
 export const struct = (fields: Record<string, Schema>, exact = false): Schema => ({ k: 'struct', fields: Object.entries(fields), exact });
 
 /** encoding/json's foldName: every rune to the smallest rune of its Go SimpleFold set (src/s3/fold.ts, from a Go-written table). */
@@ -39,7 +42,7 @@ export function zero(s: Schema): GoValue {
     case 'string': return '';
     case 'int': return 0n;
     case 'raw': return undefined;
-    case 'slice': return null;
+    case 'slice': case 'ptr': return null;
     case 'struct': return Object.fromEntries(s.fields.map(([n, f]) => [n, zero(f)]));
   }
 }
@@ -56,7 +59,7 @@ function intOf(raw: string, s: { min: bigint; max: bigint }): bigint {
 /** Decode v into the place s, which holds cur. */
 export function decodeInto(s: Schema, v: JValue, cur: GoValue = zero(s)): GoValue {
   if (s.k === 'raw') return v;
-  if (v.t === 'null') return s.k === 'slice' ? null : cur;
+  if (v.t === 'null') return s.k === 'slice' || s.k === 'ptr' ? null : cur;
   switch (s.k) {
     case 'string':
       return v.t === 'str' ? v.v : bad('not a string');
@@ -67,6 +70,8 @@ export function decodeInto(s: Schema, v: JValue, cur: GoValue = zero(s)): GoValu
       const old = Array.isArray(cur) ? cur : [];
       return v.items.map((x, i) => decodeInto(s.of, x, i < old.length ? old[i] : zero(s.of)));
     }
+    case 'ptr':
+      return decodeInto(s.of, v, cur === null ? zero(s.of) : cur);
     case 'struct': {
       if (v.t !== 'obj') return bad('not an object');
       const out: { [k: string]: GoValue } = { ...(cur as { [k: string]: GoValue }) };

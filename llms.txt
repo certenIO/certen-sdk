@@ -1,6 +1,6 @@
 # CERTEN TypeScript SDK
 
-> Proof-gated cross-chain execution on Accumulate. Package: `@certen.io/sdk` (v0.19.0).
+> Proof-gated cross-chain execution on Accumulate. Package: `@certen.io/sdk` (v0.20.0).
 
 ## Install
 ```
@@ -208,7 +208,7 @@ not proof**; `destination_note` says so beside it.
 
 ## Methods
 
-96 methods across 18 resources. Signatures and field-level detail: `llms-full.txt`.
+97 methods across 18 resources. Signatures and field-level detail: `llms-full.txt`.
 
 **certen.admin**
   - `certen.admin.scopes()` — Every permission a key can be granted, and what each one covers.
@@ -267,7 +267,7 @@ not proof**; `destination_note` says so beside it.
   - `certen.identity.get()` — Fetch one identity.
   - `certen.identity.readiness()` — What is needed to act as this identity, in ONE gateway read: the identity and its status, whether its key is on its key page, its credits, optionally one chain's account and native balance, and the organisation's spendable balance.
   - `certen.identity.topUpCredits()` — Top up the Accumulate credits of this identity's key page, **paid by the platform's sponsor account** (the organisation is not charged).
-  - `certen.identity.drip()` — Ask the platform to send this identity's deployed account on `chain` a small amount of native token for gas, **on testnets only**.
+  - `certen.identity.drip()` — Ask the platform to send this identity's own account on `chain` (deployed, or kernel: `account`) a small amount of native token for gas, **on testnets only**.
   - `certen.identity.createKernel()` — Order a kernel account on one chain.
   - `certen.identity.checkKernel()` — Would `createKernel` take this order now?
   - `certen.identity.update()` — Link or unlink chains, set a webhook, or supply a `publicKey` to repair an identity created without one.
@@ -318,6 +318,7 @@ not proof**; `destination_note` says so beside it.
   - `certen.transaction.submitSignature()` — Submit signature for a transaction intent
   - `certen.transaction.get()` — Get a transaction intent status
   - `certen.transaction.getByKernelTx()` — A kernel payment by its Accumulate transaction: the same answer as `get()`, also for one written without this API.
+  - `certen.transaction.retired()` — What became of a payment in the format before kernel accounts (`CERTEN_INTENT`), by its Accumulate transaction.
   - `certen.transaction.evidence()` — The evidence files of a kernel payment, by SHA-256.
   - `certen.transaction.evidenceFile()` — One evidence file, as its bytes.
   - `certen.transaction.shareEvidence()` — A link to the evidence of a kernel payment, for someone without a CERTEN account.
@@ -342,6 +343,6 @@ not proof**; `destination_note` says so beside it.
   - `certen.webhooks.delivery()` — One delivery, including the response body the endpoint returned.
   - `certen.webhooks.redeliver()` — Send a delivery again.
 
-The gateway exposes 142 operations; the SDK wraps 92 of them. Anything not listed
+The gateway exposes 143 operations; the SDK wraps 93 of them. Anything not listed
 above has **no SDK method** — see the closing section of `llms-full.txt` for what is reachable only
 by raw HTTP. Do not invent a method name.

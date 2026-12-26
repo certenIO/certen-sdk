@@ -4,13 +4,13 @@
  */
 import { concat, hex, keccak, sha256, unhex, words, type Hex } from './bytes.js';
 import type { AccumulateReceipt, Core } from './format.js';
-import { directProof, PROVE, type ProofCall } from './kernel/abi.js';
+import { directProof, directProofFor, PROVE } from './kernel/abi.js';
 import { accountId, kernelAddress, kernelUrlOk } from './kernel/address.js';
 import { decodeIndex, leafOf, WEEK, type Leg } from './kernel/derivation.js';
 import { Malformed, need, Refusal } from './refusal.js';
-import { releaseHash, type KernelBuild, type Release, type ReleaseList, type Row } from './release.js';
+import { isV5, releaseHash, type KernelBuild, type Release, type ReleaseList, type Row } from './release.js';
 import type { Session } from './session.js';
-import { checkStatement, eventsAgree, INTENT_BYTES, statementOfEvents, type Statement } from './statement/statement.js';
+import { checkAdapter, checkStatement, eventsAgree, headersOf, INTENT_BYTES, INTENT_BYTES_V5, mergeAgrees, recordOf, statementOfEvents, versionOf, type Record, type Statement } from './statement/statement.js';
 import { bothProofs, followSteps, type HeaderFiles, type Head, type Prove } from './statement/steps.js';
 import { decodeTransaction, type Transaction as Intent } from './statement/transaction.js';
 import { firstProof, isBy, type Header } from './target/block.js';
@@ -89,41 +89,56 @@ export function claimedRow(core: Core, f: LegFacts): Row | null {
 }
 
 /**
- * The proof of the intent: the event of the first one, its statement, both proofs and the steps to its headers. run: the place of the run, when the leg
+ * The proof of the intent: the event of the first one (in version 5: of one that made or changed the record), its statement, both proofs and the steps to its headers. run: the place of the run, when the leg
  * ran. -> what the anchor and the light client must hold.
  */
 export function checkProof(core: Core, f: LegFacts, row: Row, D: Header, run: { index: number; logIndex: number } | null, files: HeaderFiles, S: Session, prove: Prove): ProofFacts {
   const { event, steps } = core.authorization;
-  const p = firstProof(event!, row.anchor, f.intent.hash, f.chain, 'intent_proven_log', S);
+  const p = firstProof(event!, row, f.intent.hash, f.chain, 'intent_proven_log', S);
   need(isBy(p.block, D), 'intent_proven_log', 'after the deciding block');
   if (run !== null && p.block.hash === D.hash) {
     need(event!.index < run.index || (event!.index === run.index && event!.logIndex < run.logIndex), 'intent_proven_log', 'after the leg ran');
   }
-  const call: ProofCall | null = directProof(p.transaction, row.anchor, [PROVE], INTENT_BYTES);
+  // A record that a leg ran under can be the work of several proofs. For one that did not run the first is named, as in version 4.
+  need(run !== null || p.first, 'intent_proven_log', 'not the first proof');
+  const v5 = isV5(row);
+  const listed = v5 ? directProofFor(p.transaction, row.anchor, INTENT_BYTES_V5) : null;
+  const call = v5 ? listed : directProof(p.transaction, row.anchor, [PROVE], INTENT_BYTES);
+  const record = recordOf(p.proven);
   const pv = call === null ? statementOfEvents(row, f.intent.hash, p.account, p.proven, p.ledger) : words(call.publicValues);
   if (call === null) S.trust.add('proof_checked_by_contract');
-  else need(eventsAgree(pv, p.account, p.proven, p.ledger), 'intent_proven_log', 'the event differs from the statement');
+  else {
+    need(eventsAgree(pv, p.account, p.proven, p.ledger, v5), 'intent_proven_log', 'the event differs from the statement');
+    if (v5) {
+      const said: Record = { rules: BigInt(pv[11]!), flags: BigInt(pv[12]!) };
+      need(mergeAgrees(said, record), 'intent_proven_log', 'no anchor makes this record of the statement');
+      const same = said.rules === record.rules && said.flags === record.flags;
+      need(same || !p.first, 'intent_proven_log', 'the first proof makes the record that it says');
+      if (!same) S.trust.add('proof_checked_by_contract'); // an earlier proof is behind the rest
+    }
+  }
   S.ok('authorization', call === null ? 'wrapped' : 'direct');
 
-  checkStatement(pv, { row, principal: f.intent.principal, accountId: f.accountId, txHash: f.intent.hash, entryHash: f.intent.entryHash, ran: run !== null });
-  S.ok('statement', 'P_intent version 4');
+  checkStatement(pv, { row, principal: f.intent.principal, accountId: f.accountId, txHash: f.intent.hash, entryHash: f.intent.entryHash, ran: run !== null, chains: listed && listed.chains });
+  if (v5) checkAdapter(row, record, f.leg.kind, run !== null, S);
+  S.ok('statement', versionOf(row));
   if (call !== null) {
     bothProofs(prove, row.intentProgramA, row.intentProgramB, call.publicValues, hex(call.proofA), hex(call.proofB), 'the intent');
     S.ok('groth16', 'both stacks');
   }
-  const heights = ([[3, 4], [16, 15], [18, 17]] as const).map(([height, hash]) => [BigInt(pv[height]!), pv[hash]!] as const);
+  const heights = headersOf(row, pv);
   const reached = new Map<bigint, Head>();
   const heads = followSteps(steps!, row, heights, files, S, prove, undefined, reached);
-  if (heads === null) return { pv, heights, heads, reached };
+  if (heads === null) return { pv, record, heights, heads, reached };
   const base = heads.get(heights[0]![0])!;
   need(base.seconds === BigInt(core.leg.time), 'leg_time', `the header of the statement has the time ${base.seconds}`);
   need(run === null || f.leg.notAfter <= base.seconds + WEEK, 'time_rule');
   S.ok('headers', 'from the checkpoint');
-  return { pv, heights, heads, reached };
+  return { pv, record, heights, heads, reached };
 }
 
 /** The statement, the headers that it names, and those that the steps lead to; null when a segment file is missing. */
-export interface ProofFacts { pv: Statement; heights: readonly (readonly [bigint, Hex | null])[]; heads: Map<bigint, Head> | null; /** every header that a path leads to */ reached: ReadonlyMap<bigint, Head> }
+export interface ProofFacts { pv: Statement; /** flags and rules in the anchor's event */ record: Record; heights: readonly (readonly [bigint, Hex | null])[]; heads: Map<bigint, Head> | null; /** every header that a path leads to */ reached: ReadonlyMap<bigint, Head> }
 
 /** The path inside Accumulate of a leg that was never proven. Its end is not proven either (6.5). */
 export function checkAccumulateReceipt(r: AccumulateReceipt, txHash: Hex): void {

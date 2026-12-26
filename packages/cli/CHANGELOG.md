@@ -1,5 +1,16 @@
 # Changelog — @certen.io/cli
 
+## 0.21.0 — `certen kernel next` (unreleased; tag cli-v0.21.0 publishes it)
+
+Requires `@certen.io/sdk` `^0.20.0`.
+
+### Added
+- `certen send` names the identity in its estimate, so the card says before you sign that a kernel payment would be refused (`kernel_rules`).
+- **`certen kernel next`** leads a kernel account to the next pair of adapters: it reads the verifiers and the partition, says which of the two changes comes now, and writes its spec and context.
+  `kernel build`, `kernel review`, `pending sign` and `keys sign` take `--partition`, and the last two `--context`. A verifier for another partition than the account's is refused, and a release list has to
+  name the partition of a light-client verifier.
+- `kernel next` takes `--payments-adapter` and `--control-adapter` where an anchor has two adapters of one role; `kernel send` reads the partition for a removal too.
+
 ## 0.20.0 — `kernel create` and `setup` make a second key book; `kernel separate-control` (unreleased; tag cli-v0.20.0 publishes it)
 
 Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.

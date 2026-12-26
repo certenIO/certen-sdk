@@ -79,7 +79,7 @@ npm test             # every package, one run — no network, no key
 npm run typecheck
 ```
 
-The suite today: <!-- test-counts:start -->49322 tests in 538 files (sdk 1903, cli 1579, mcp 416, verify 45424), 0 skipped<!-- test-counts:end --> (measured by `npm run test:counts`; `npm run test:counts:write` refreshes this line, and CI fails when it is stale).
+The suite today: <!-- test-counts:start -->49728 tests in 545 files (sdk 1984, cli 1583, mcp 419, verify 45742), 0 skipped<!-- test-counts:end --> (measured by `npm run test:counts`; `npm run test:counts:write` refreshes this line, and CI fails when it is stale).
 
 ### On Windows, trust the summary over npm's exit code
 
@@ -296,7 +296,7 @@ cd packages/sdk && npm version minor
 git tag sdk-v0.2.0 && git push --follow-tags
 ```
 
-Order: `verify-v0.7.0`, then `sdk-v0.19.0`, then `cli-v0.20.0` and `mcp-v0.14.0` (the tag prefix is the package directory; the number is the `version` in its `package.json`). See
+Order: `verify-v0.8.0`, then `sdk-v0.20.0`, then `cli-v0.21.0` and `mcp-v0.15.0` (the tag prefix is the package directory; the number is the `version` in its `package.json`). See
 [.github/workflows/release.yml](.github/workflows/release.yml). Publishing uses npm trusted publishing (OIDC) with **staged publishing**: the owner
 configures each package on npmjs.com to accept this workflow with "Allow npm publish" unchecked, the tagged run STAGES the version, and a
 maintainer approves it with their own two-factor proof (npmjs.com, or `npm stage list` then `npm stage approve <stage-id>`). Approve each

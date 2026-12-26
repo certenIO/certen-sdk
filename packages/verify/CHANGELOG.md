@@ -1,5 +1,18 @@
 # Changelog — @certen.io/proof-verify
 
+## 0.8.0 — evidence of payments that statement version 5 proves (unreleased; tag verify-v0.8.0 publishes it)
+
+### Added
+- **Payments that statement version 5 proves**, as all are from Accumulate's KourouPatch1 and 2 on (`spec/ZKEV1.md` 5.1, 6.1a, 6.5a). A deployment in the release list can be for version 5: it names the
+  adapter's role (`payments` or `control`) and the pairs of Accumulate version and level whose rules were examined. Files of version 4 are judged as before. The list in this package has no deployment for
+  version 5 yet. New refusals `adapter_role` and `unknown_fields`, and the trust line `rules_not_examined`. Midnight entries (`certen.zkev.mn/1`) know version 5
+  too, by the optional `statementV5` of an attestor release; a release without it answers as before.
+  A release whose two programs are the same one is refused, and so is one where version 5 names a program of version 4.
+  The release list for `zkev/1` is held to the same, and a row for version 5 needs a lowest height and an anchor that is not its light client.
+
+### Changed
+- Ready for Accumulate's KourouPatch1: `updateKey` raises the version of its page, the ledger of a partition has chains for block hashes and outcomes, and its root index names the executor's version. Histories from before the patch read as before. The state tree of KourouPatch2, whose hashes carry a tag, is read in `zkev/1` files. In proof v2 documents it is not, and they are refused there.
+
 ## 0.7.0 — evidence files of kernel accounts (`zkev/1`), and the program `certen-verify` (unreleased; tag verify-v0.7.0 publishes it)
 
 0.6.0 does not know these files. It never calls one verified, but its answer (`verifyProofDocument`: `failed`; `verifyPortable`: an unknown format) reads like a bad proof and only means an old package.

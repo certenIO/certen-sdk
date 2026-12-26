@@ -2,6 +2,7 @@
 import { keyHashesOf } from '../key-page.js';
 import { entriesOf, KERNEL_ACCOUNT_LIMITS, KERNEL_TOO_MANY_KEYS, keyHashOf, type ControlPage, type Signers } from './control.js';
 import { kernelFail } from './wire.js';
+import { partitionByTable } from './partition.js';
 
 export const KERNEL_ACCOUNT_UNREADABLE = 'KERNEL_ACCOUNT_UNREADABLE';
 const lower = (u: unknown): string => String(u ?? '').toLowerCase().replace(/\/+$/, '');
@@ -17,9 +18,17 @@ export interface PageVotes { keys: Map<string, Set<number>>; delegates: Set<stri
 /** A transaction that waits for signatures on an account: the votes given for each key page (`votesOn` says which count), and the key books that have voted for it. */
 export interface PendingTransaction { hash: string; principal: string; body: Record<string, unknown>; signed: Map<string, PageVotes>; voted: Set<string>; /** What its header has besides `OWN_HEADER`. */ extra: { name: string; value: unknown }[] }
 
-/** What the header of every step of these set-ups has. Whatever else stands in one (holdUntil, expire, authorities, a memo, or what nobody knows yet) was put there by somebody else. */
+/**
+ * What the header of every step of these set-ups has. Whatever else stands in one (holdUntil, expire, authorities, a memo, or what nobody knows yet) was put there by
+ * somebody else. The one exception is the bridge's own memo, and only where it needs one: principal and initiator alone are exactly 64 bytes for a URL of 29
+ * characters, and from KourouPatch1 on Accumulate refuses a header of that length.
+ */
 const OWN_HEADER = ['principal', 'initiator'];
-export const extraOf = (header: object): { name: string; value: unknown }[] => Object.entries(header).filter(([name]) => !OWN_HEADER.includes(name)).map(([name, value]) => ({ name, value }));
+const SIZE_MEMO = 'CERTEN';
+const needsMemo = (principal: unknown): boolean => typeof principal === 'string' && new TextEncoder().encode(principal).length === 29;
+export const extraOf = (header: object): { name: string; value: unknown }[] => Object.entries(header)
+  .filter(([name, value]) => !OWN_HEADER.includes(name) && !(name === 'memo' && value === SIZE_MEMO && needsMemo((header as { principal?: unknown }).principal)))
+  .map(([name, value]) => ({ name, value }));
 
 export interface AccumulateNode {
   /** Which node this is, without the rest of its address, which may hold a key. */
@@ -31,6 +40,8 @@ export interface AccumulateNode {
   /** How many entries a data account has. */
   entries(url: string): Promise<number>;
   signers(books: readonly string[]): Promise<Signers>;
+  /** The partition that this account is on, by the routing table of the node. */
+  partition(url: string): Promise<string>;
   /** Every transaction of the account's main chain with its signatures, as the node gives them, and the time of the node's last block (null: it does not say). Refused when there are more than `most`. */
   mainChain(url: string, most: number): Promise<{ records: unknown[]; asOf: number | null }>;
 }
@@ -146,14 +157,14 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname);
   if (endpoint.protocol !== 'https:' && !(endpoint.protocol === 'http:' && local)) bad(`the Accumulate endpoint must be https (http only on localhost): ${rpc}`);
 
-  async function ask(scope: string, query?: object, most = 1_000_000): Promise<Record<string, unknown> | null> {
+  async function ask(scope: string, query?: object, most = 1_000_000, method = 'query'): Promise<Record<string, unknown> | null> {
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), o.timeoutMs ?? 10_000);
     let body: { result?: Record<string, unknown>; error?: { code?: unknown; message?: unknown } };
     try {
       const res = await (o.fetch ?? fetch)(endpoint.toString(), {
         method: 'POST', headers: { 'content-type': 'application/json' }, redirect: 'error', signal: stop.signal,
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'query', params: { scope, ...(query ? { query } : {}) } }),
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: method === 'query' ? { scope, ...(query ? { query } : {}) } : query }),
       });
       const text = await res.text();
       if (text.length > most) return bad(`the answer for ${scope} is too large`);
@@ -261,6 +272,7 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
 
   return {
     host: endpoint.host, account, signers, pending, mainChain,
+    partition: async (url) => partitionByTable((await ask(`the partition of ${url}`, { partition: 'Directory' }, 1_000_000, 'network-status'))?.routing, url),
     entries: async (url) => {
       const r = await ask(url, { queryType: 'data', range: { start: 0, count: 1 } });
       if (r === null) return 0;
@@ -269,3 +281,6 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
     },
   };
 }
+
+/** The partition of Accumulate that an account is on, e.g. `BVN1`, by the routing table of your node (read only). Every light-client verifier of its kernel account must read this one. */
+export const readAccountPartition = (account: string, o: { rpc: string; fetch?: typeof fetch; timeoutMs?: number }): Promise<string> => accumulateNode(o.rpc, o).partition(account);

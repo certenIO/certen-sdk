@@ -131,6 +131,18 @@ describe('fetchEstimate: whatever goes wrong is "unavailable", never a throw', (
     expect(stub.seen[1]!.body).toEqual({ intent: INTENT, proof_class: 'on_demand' });
   });
 
+  it('names the identity of a kernel payment, and says first when the payment would be refused', async () => {
+    const quote = { ...QUOTE, kernel_rules: { state: 'mismatch', code: 'KERNEL_RULES_MISMATCH', reason: 'could never run' } };
+    stub = await startStub(() => ({ body: quote }));
+    const got = await fetchEstimate(clientFor(stub.url), INTENT, undefined, 'kernel', 'id-1');
+    expect(stub.seen[0]!.body).toEqual({ intent: INTENT, execution: 'kernel', identity_id: 'id-1' });
+    expect(estimateLines(got)[0]).toBe('THIS PAYMENT WOULD BE REFUSED (KERNEL_RULES_MISMATCH): could never run');
+    expect(estimateLines({ state: 'available', quote: { ...quote, kernel_rules: { state: 'unknown', reason: 'the ledger cannot be read' } } } as never)[0]).toMatch(/^not known: .*the ledger cannot be read/);
+    expect(estimateLines({ state: 'available', quote: { ...quote, kernel_rules: { state: 'fits' } } } as never).join()).not.toMatch(/REFUSED|not known/);
+    await fetchEstimate(clientFor(stub.url), INTENT, undefined, undefined, 'id-1');
+    expect(stub.seen[1]!.body).toEqual({ intent: INTENT });
+  });
+
   it('a gateway without the route (an older one) is unavailable, and says why', async () => {
     stub = await startStub((r) => ({ status: 404, body: { message: `Route ${r.method}:${r.path} not found`, error: 'Not Found', statusCode: 404 } }));
     const got = await fetchEstimate(clientFor(stub.url), INTENT);

@@ -83,6 +83,11 @@ The encoder writes the bytes of the validators' Go code and refuses what that co
 |---|---|---|
 | `control_change` | any CONTROL leg: what changes, and table 3.4 of the kernel spec for the resulting set | warn |
 | `verifier_not_released` | a verifier being added is not on the release list for that chain (address and code hash) | refuse |
+| `verifier_partition` | a light-client verifier being added reads another partition of Accumulate than the account is on | refuse |
+| `verifier_partition_unknown` | the release list does not say which partition it reads, or nobody said where the account is (`partition`, `readAccountPartition`) | refuse |
+| `control_pair_incomplete` | the account would have adapter A without adapter C, or C without A; a half that the change does not touch counts too, unless a whole pair for the account's partition is there; it is only told when nothing is removed | refuse / warn |
+| `control_pair_order` | a new pair is added and verifiers are removed in one change, or every verifier is removed / the old pair is removed and it is not known whether the new one is there | refuse / warn |
+| `verifier_set_full` | the account would have more than four verifiers | refuse |
 | `release_list_missing` | no release list supplied | refuse for CONTROL, warn for EXECUTE |
 | `call_defaults` | a call with `minGas` 0 or `checkReturn` false that the building tool did not set explicitly | warn |
 | `control_pending` | another CONTROL intent for the same kernel is pending | warn |
@@ -97,6 +102,30 @@ The encoder writes the bytes of the validators' Go code and refuses what that co
 | `index_rules` | the index, the item shape (`[index, payload…]`) or a payload breaks a rule | refuse |
 
 The review re-derives everything from the intent's items before judging, so it reviews the bytes that will be signed.
+
+## Moving on to the next pair of adapters
+
+From Accumulate's KourouPatch1 and 2 on, a kernel account has two light-client verifiers that read one anchor: adapter A takes payments, and adapter C takes a change of
+control when Accumulate has rules that A does not know, so that new rules stop payments but lock nobody out. In the release list each has a `role` (`payments`, `control`),
+the `anchor` they share, and the `partition` of Accumulate whose blocks they read. Every other row needs a `partition` as well, but for the verifier that the validators
+sign for: `V`, or `V` and a number, without a partition. An account and its verifiers are on **one** partition; no contract checks that, so the SDK
+does, before the account is made (`KERNEL_PARTITION_DIFFERS`) and for every verifier that a change adds.
+
+The next pair takes two changes, never one, because a verifier cannot prove its own removal:
+
+1. Let the payments that are signed and have not run finish: every change of control voids them. Then add the new A and the new C, together. The adapters of today prove this.
+2. When it has run, let payments finish again, and remove the old A and the old C, together. The new A proves this; C does not take it.
+
+```bash
+certen kernel next 0x<kernel> --control acc://harbor.acme/control --chain-id 84532 --rpc <your node> --release release.json \
+  --anchor 0x<anchor of the new pair> --spec-out change.json --context-out context.json
+certen kernel build --spec change.json --context context.json --release release.json --rpc 84532=<your node> --out intent.json
+certen kernel send intent.json --context context.json --release release.json --key-page acc://harbor.acme/control-book/1 --sign-with control-1
+```
+
+`kernel next` reads the verifiers the account has now and the partition it is on, says which of the two changes comes next, and writes it; it signs nothing. Run it again after
+each change until it says `done`. Two adapters of one role on one anchor are allowed: name the one to use with `--payments-adapter` or `--control-adapter`. In code: `readKernelVerifiers`, `readAccountPartition`, `nextAdapterStep`. A further signer gives the same context
+(`certen pending sign --context context.json`); without it a change to one half of a pair is refused.
 
 ## Verifier A, the ZK light client
 

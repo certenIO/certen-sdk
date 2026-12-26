@@ -17,6 +17,7 @@ import { MIDNIGHT_CONTRACT_RECIPIENT_REASON } from './midnight-address.js';
 import { KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_OP_ADD, KERNEL_OP_SET_HELPER, kernelKeccak } from './kernel/wire.js';
 import { hexToBytes as hexBytes } from './bytes.js';
 import { checkKernelSigningData, matchKernelPayment, readKernelEntry, type KernelPaymentChain } from './kernel/signing.js';
+import { needsPartition } from './kernel/partition.js';
 import { describeKernelOrder, kernelOrderOf, type KernelLegOrder } from './kernel/order.js';
 import { describeKernelCall, describeKernelMidnightOps, describeKernelOps, describeControlVoids, reviewKernelIntent, type KernelReleaseList, type KernelReviewFinding } from './kernel/review.js';
 import { KERNEL_DEFAULT_MIN_GAS, type KernelIntent, type KernelIntentLeg } from './kernel/build.js';
@@ -504,8 +505,15 @@ async function checkKernelEntry(signingData: unknown, check: (v: Verifier) => Si
   }
   // A change of control hands the account over: as for the first signer, a yes needs the published list, or the caller's word that they know who is put in.
   const unlisted: string[] = [];
+  // Only an added verifier that reads one partition needs it, or a removal, for what stays, and only a yes: a no needs no node.
+  let partition = list.partition;
+  if (!partition && yes && list.partitionOf && intent.legs.some((l) => needsPartition(list.release, l.chainId, l.ops ?? []))) {
+    try { partition = await list.partitionOf(intent.account); } catch (e) { return asSigningError(e); }
+  }
   let findings: KernelReviewFinding[];
-  try { findings = reviewKernelIntent(intent, { release: list.release ?? null }); } catch (e) {
+  try {
+    findings = reviewKernelIntent(intent, { release: list.release ?? null, ...(partition ? { partition } : {}), ...(list.currentVerifiers ? { currentVerifiers: list.currentVerifiers } : {}) });
+  } catch (e) {
     // A list of the wrong shape names nobody. It must not keep anybody from a no.
     if (yes) return asSigningError(new CertenError(`refusing to sign: the release list cannot be read: ${e instanceof Error ? e.message : String(e)}. Nothing was signed.`, 0, 'kernel_release_list_missing'));
     findings = reviewKernelIntent(intent);
@@ -567,6 +575,12 @@ export interface CosignContext extends ControlVoteOptions {
 export interface ControlVoteOptions {
   /** The published release list: every verifier the change adds must be on it. */
   release?: KernelReleaseList | null;
+  /** The partition of Accumulate that the account is on (`readAccountPartition`): a light-client verifier for another one is refused, also one that cannot be compared. */
+  partition?: string;
+  /** Reads it when it is needed and not given: `(account) => readAccountPartition(account, { rpc })`. */
+  partitionOf?: (account: string) => Promise<string>;
+  /** The verifiers that each kernel has now, keyed `<chain id>:<kernel>` (`readKernelVerifiers`). Without it a change to one half of a pair is refused. */
+  currentVerifiers?: Record<string, string[]>;
   /** You have looked at every verifier the change puts in and know it: sign although no list names it. The text still says that it was not checked. */
   acceptUnlistedVerifiers?: boolean;
 }

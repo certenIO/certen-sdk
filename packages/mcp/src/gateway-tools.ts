@@ -56,7 +56,7 @@ export async function runIdentityReadinessTool(client: CertenClient, args: Recor
 
 /** An estimate of what an intent would cost and whether it would be admitted. Creates, charges and signs nothing. */
 export async function runIntentQuoteTool(client: CertenClient, args: Record<string, unknown>, env: Env): Promise<TransactionQuoteResponse> {
-  onlyKnown('certen_intent_quote', 'arguments', args, ['intent', 'proof_class', 'execution'], 'The estimate is the gateway\'s; there is no node to name.');
+  onlyKnown('certen_intent_quote', 'arguments', args, ['intent', 'proof_class', 'execution', 'identity_id'], 'The estimate is the gateway\'s; there is no node to name.');
   if (!isRecord(args.intent)) {
     throw refuse(`intent must be the object you would pass to certen_transaction_open ({fromChain,toChain,amount,...} or {adiUrl,legs:[...]}), got ${show(args.intent)}. Nothing was sent.`, 'INVALID_INTENT');
   }
@@ -68,9 +68,10 @@ export async function runIntentQuoteTool(client: CertenClient, args: Record<stri
     proofClass = args.proof_class;
   }
   if (given(args.execution) && args.execution !== 'kernel') throw refuse(`execution must be "kernel" or left out, got ${show(args.execution)}. Nothing was sent.`, 'INVALID_EXECUTION');
+  const identityId = given(args.identity_id) ? uuid(args, 'identity_id', 'INVALID_IDENTITY_ID', 'the identity\'s id (an acc:// URL is not accepted: certen_portfolio_get lists the ids)') : undefined;
   // The same rule as certen_transaction_open: an estimate for a chain this server would refuse to open on is an estimate of something that cannot happen here.
   await assertIntentChains(client, args.intent, env);
-  return client.transaction.quote({ intent: args.intent as unknown as TransactionQuoteParams['intent'], proofClass, ...(args.execution === 'kernel' ? { execution: 'kernel' as const } : {}) });
+  return client.transaction.quote({ intent: args.intent as unknown as TransactionQuoteParams['intent'], proofClass, ...(args.execution === 'kernel' ? { execution: 'kernel' as const } : {}), ...(identityId ? { identityId } : {}) });
 }
 
 // ── the two that spend the platform's funds ───────────────────────────────────────────────────────────────────
@@ -227,17 +228,21 @@ export async function runGasDripTool(client: CertenClient, args: Record<string, 
   const choice = Object.keys(args).find((k) => DRIP_CHOICE.test(k));
   if (choice) {
     throw refuse(
-      `certen_gas_drip has no "${choice}" argument: the drip goes to the identity's own deployed account on the chain, which the gateway recorded, and the amount is the operator's setting. `
-      + 'Neither is the caller\'s to choose. It takes: identity_id, chain, idempotency_key, confirm. Nothing was sent.',
+      `certen_gas_drip has no "${choice}" argument: the drip goes to the identity's own account on the chain, which the gateway recorded, and the amount is the operator's setting. `
+      + 'Neither is the caller\'s to choose. It takes: identity_id, chain, kernel_account, idempotency_key, confirm. Nothing was sent.',
       'UNKNOWN_ARGUMENT',
     );
   }
-  onlyKnown('certen_gas_drip', 'arguments', args, ['identity_id', 'chain', 'idempotency_key', 'confirm'], 'The drip is made by the platform\'s own sponsor wallet; there is no node to name.');
+  onlyKnown('certen_gas_drip', 'arguments', args, ['identity_id', 'chain', 'kernel_account', 'idempotency_key', 'confirm'], 'The drip is made by the platform\'s own sponsor wallet; there is no node to name.');
   const id = uuid(args, 'identity_id', 'INVALID_IDENTITY_ID', 'the identity\'s id (an acc:// URL is not accepted: certen_portfolio_get lists the ids)');
   const chain = await assertChainUsable(client, chainName(args.chain, 'certen_gas_drip'), env);
+  const account = args.kernel_account;
+  if (given(account) && (typeof account !== 'string' || !/^(kernel|acc:\/\/[^\s/]+\/\S+)$/i.test(account))) {
+    throw refuse(`kernel_account must be "kernel" or the data account that the kernel account obeys (acc://…/kernel), never a chain address, got ${show(account)}. Nothing was sent.`, 'INVALID_KERNEL_ACCOUNT');
+  }
   const key = idempotencyKeyOf(args);
   try {
-    const result = await client.identity.drip(id, chain, { idempotencyKey: key });
+    const result = await client.identity.drip(id, chain, { idempotencyKey: key, ...(given(account) ? { account: account as string } : {}) });
     return { ...result, idempotency_key: key, next_step: dripNextStep(result, key) };
   } catch (error) {
     throw withKey(error, key);

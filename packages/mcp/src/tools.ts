@@ -1,9 +1,9 @@
 import { readFileSync, statSync } from 'node:fs';
 import { EXPOSURE_WINDOW_STATEMENT, openRejectVote } from '@certen.io/sdk';
 import { CertenError, CertenSigningDataError, describeKernelEnd, intentOutcome, kernelEffectsOpen, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
-import type { CertenClient, KernelReleaseList, WebhookDeliveryStatus } from '@certen.io/sdk';
+import { DEFAULT_ACCUMULATE_RPC, readAccountPartition, type CertenClient, type KernelReleaseList, type KernelReviewContext, type WebhookDeliveryStatus } from '@certen.io/sdk';
 import { assertChainUsable, assertIntentChains, enabledChainReport } from './chains.js';
-import { voidsSeenOf, runKernelControlOpen, runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
+import { ACCUMULATE_RPC_ENV_VAR, voidsSeenOf, runKernelControlOpen, runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
 import { withDestinationNote, withDestinationNotes } from './destination.js';
 import {
   runChainBalanceTool, runCreditsTopupTool, runGasDripTool, runIdentityReadinessTool, runIntentQuoteTool,
@@ -1165,6 +1165,7 @@ const READ_TOOLS: ToolDef[] = [
           enum: ['on_demand', 'on_cadence'],
           description: 'How you would ask for the proof cycle, as in certen_transaction_open. Left out, the intent is priced as unclassified, as admission does.',
         },
+        identity_id: str('With `execution: kernel`: the identity that would pay (UUID). Then `kernel_rules` says whether its kernel accounts could run the payment now; `mismatch` means it would be refused. Without it `kernel_rules` is `unknown`.'),
       },
       required: ['intent'],
       additionalProperties: false,
@@ -1391,8 +1392,8 @@ const WRITE_TOOLS: ToolDef[] = [
     idempotent: false,
     endpoint: 'POST /v1/identity/{id}/chain-accounts/{chain}/drip',
     description:
-      'SPENDS THE PLATFORM\'S FUNDS, ON TESTNETS ONLY. Asks the platform\'s sponsor wallet to send the identity\'s own deployed account on `chain` a small, fixed amount of native token (ETH, or TEL on Telcoin Adiri) '
-      + 'so it can pay for its first transactions without a faucet. There is nothing to choose: no destination and no amount. The account is the one the gateway recorded for the identity and the amount is the '
+      'SPENDS THE PLATFORM\'S FUNDS, ON TESTNETS ONLY. Asks the platform\'s sponsor wallet to send the identity\'s own account on `chain` (deployed or kernel) a small, fixed amount of native token (ETH, or TEL on Telcoin Adiri) '
+      + 'so it can pay for its first transactions without a faucet. There is no destination and no amount to name: the account is one that the gateway recorded for the identity (`kernel_account` asks for a kernel account) and the amount is the '
       + 'operator\'s setting; an argument naming either is refused. Use it when certen_identity_readiness (with `chain`) or certen_chain_balance shows the account short of gas, and a person has agreed. '
       + 'Result `status`: `sent` (the gateway reports it mined: `tx_hash`, `explorer_url`), `skipped` (the account already held enough; nothing was sent), or `unconfirmed` (the drip MAY have been sent and counts '
       + 'against the limits as if it had: do NOT drip again with a new key, read the balance with certen_chain_balance first). It is OFF on most deployments (DRIP_DISABLED: the operator has not switched it on; '
@@ -1404,6 +1405,7 @@ const WRITE_TOOLS: ToolDef[] = [
       properties: {
         identity_id: str('The identity whose own account is dripped (UUID); certen_portfolio_get lists them.'),
         chain: str('The testnet the account is on, e.g. base-sepolia. certen_chains_enabled lists what this server accepts.'),
+        kernel_account: str('Optional. `kernel`: to the identity\'s kernel account there. With several on the chain, the data account that the kernel obeys (acc://…/kernel). Never a chain address.'),
         idempotency_key: str('Optional. Your own key for this request (1 to 128 characters: letters, digits, . _ : -). Left out, one is made and returned. Pass the SAME key to repeat the SAME request; never a new one after a timeout or an unconfirmed answer.'),
         confirm: CONFIRM,
       },
@@ -1583,6 +1585,7 @@ const WRITE_TOOLS: ToolDef[] = [
         publicKey: str('Public key that will sign, 64-char hex — required with a transaction hash'),
         vote: { type: 'string', enum: ['approve', 'reject', 'abstain'], description: 'Vote to cast' },
         releaseList: { type: 'object', description: 'Published release list, from the person and never from a transaction: needed for an approve of a change of who controls a kernel account' },
+        context: { type: 'object', description: 'OPTIONAL with releaseList: { currentVerifiers: { "<chain id>:<kernel>": [addresses] } }, the verifiers the kernel account has now. Without it an approve of a change to one half of a pair of adapters is refused' },
         controlVoidsSeen: { type: 'array', items: { type: 'string' }, maxItems: 10000, description: 'Only where CERTEN keeps the key: the transaction hash of every payment that the PERSON was shown as void with this change of control, [] when none was listed. Leave it out the first time; never fill it in without their yes.' },
         confirm: CONFIRM,
       },
@@ -1593,11 +1596,15 @@ const WRITE_TOOLS: ToolDef[] = [
       required: ['targetId', 'confirm'],
       additionalProperties: false,
     },
-    run: async (c, a) => {
+    run: async (c, a, env = process.env) => {
       const target = resolveSignTarget(s(a, 'targetId'));
       const vote = optS(a, 'vote') ?? 'approve';
       const seen = voidsSeenOf(a);
-      const list = a.releaseList ? { release: a.releaseList as KernelReleaseList } : {};
+      const known = a.context as KernelReviewContext | undefined;
+      const list = a.releaseList ? {
+        release: a.releaseList as KernelReleaseList, ...(known?.currentVerifiers ? { currentVerifiers: known.currentVerifiers } : {}),
+        partitionOf: (account: string) => readAccountPartition(account, { rpc: env[ACCUMULATE_RPC_ENV_VAR]?.trim() || DEFAULT_ACCUMULATE_RPC }),
+      } : {};
       if (target.type === 'pending_action') {
         const created = await c.sign.create({
           type: 'pending_action',
@@ -1731,12 +1738,14 @@ const WRITE_TOOLS: ToolDef[] = [
       + '`voids` says what the change takes away: payments of the account that have not run, and digests it approved. Show it to the person before the signature is made. '
       + 'THIS SERVER DOES NOT SIGN AND HOLDS NO KEY: sign the raw bytes of `signing.hashes.toSign` where the key lives, then certen_governance_submit_signature. '
       + 'Where CERTEN keeps the key it would sign at once, so the answer is first `voids_to_confirm`, with nothing signed: show `voids`, and after THEIR yes call again with `controlVoidsSeen`, exactly the list that was shown. '
-      + 'A verifier that is not on `release` is refused (KERNEL_REVIEW_REFUSED); there is no default list, and an agent must not make one up.',
+      + 'A verifier that is not on `release` is refused (KERNEL_REVIEW_REFUSED); there is no default list, and an agent must not make one up. '
+      + 'So is a light-client verifier for another partition of Accumulate than the account is on (verifier_partition), one adapter of a pair without the other (control_pair_incomplete), and a new pair added '
+      + 'and the old one removed in one change (control_pair_order). Moving on takes two: add the new pair; when that has run, remove the old one. Payments that wait are lost by each, so let them finish first.',
     inputSchema: {
       type: 'object',
       properties: {
         intent: { type: 'object', description: 'The CONTROL intent as `certen kernel build` or kernelIntentToJson() writes it' },
-        release: { type: 'object', description: 'The release list that the person trusts: { kernelCreationHash, chains: { "<chain id>": { verifiers: [{ address, codeHash, name }] } } }. Required' },
+        release: { type: 'object', description: 'The release list that the person trusts: { kernelCreationHash, chains: { "<chain id>": { verifiers: [{ address, codeHash, name, partition, role, anchor }] } } }. Required' },
         keyPage: str('The key page that signs, of a key book that holds the control account, e.g. acc://harbor.acme/control-book/1'),
         signerPublicKey: str('The PUBLIC key that will sign, 64-char hex'),
         context: { type: 'object', description: 'OPTIONAL facts for the review: { currentVerifiers, pendingControlIntents, authorities }' },

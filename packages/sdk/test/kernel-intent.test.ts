@@ -44,7 +44,7 @@ const pay = (over: Record<string, unknown> = {}) => buildKernelIntent({
 });
 const release: KernelReleaseList = {
   kernelCreationHash: '0x' + 'aa'.repeat(32),
-  chains: { [SEPOLIA.toString()]: { verifiers: [{ address: VERIFIER_V, codeHash: VERIFIER_V_CODE, name: 'V1' }, { address: VERIFIER_A, codeHash: VERIFIER_A_CODE, name: 'A' }] } },
+  chains: { [SEPOLIA.toString()]: { verifiers: [{ address: VERIFIER_V, codeHash: VERIFIER_V_CODE, name: 'V1' }, { address: VERIFIER_A, codeHash: VERIFIER_A_CODE, name: 'A', partition: 'BVN1' }] } },
 };
 const rules = (f: KernelReviewFinding[]) => f.map((x) => `${x.rule}:${x.level}`);
 
@@ -162,7 +162,7 @@ describe('reviewKernelIntent: every rule fires, and does not fire', () => {
   });
   it('control_change: shown for every control intent, with table 3.4 and the resulting set when the current set is known', async () => {
     const ctl = await buildKernelIntent({ principalOrControlUrl: CONTROL, evm: fakeEvm().evm, now: NOW, legs: [{ chainId: SEPOLIA, kernel: K1, ops: [{ kind: 'add', addr: VERIFIER_A, codeHash: VERIFIER_A_CODE }] }] });
-    const f = reviewKernelIntent(ctl, { now: NOW, release, currentVerifiers: { [`${SEPOLIA}:${K1}`]: [VERIFIER_V, '0x' + '00'.repeat(20)] } });
+    const f = reviewKernelIntent(ctl, { now: NOW, release, partition: 'BVN1', currentVerifiers: { [`${SEPOLIA}:${K1}`]: [VERIFIER_V, '0x' + '00'.repeat(20)] } });
     expect(rules(f)).toEqual(['control_change:warn']);
     expect(f[0]!.message).toContain('Resulting set: {V1, A}');
     expect(f[0]!.message).toContain('row "A + V"');
@@ -318,7 +318,7 @@ describe('writeKernelIntent', () => {
       return { status: 404 };
     });
     try {
-      const r = await writeKernelIntent(clientFor(gw.url), { intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: key, review: { now: NOW, release } });
+      const r = await writeKernelIntent(clientFor(gw.url), { intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: key, review: { now: NOW, release, partition: 'BVN1' } });
       const create = gw.seen.find((e) => e.path === '/v1/governance')!;
       expect(create.body.operations).toEqual([{ type: 'write_data', account_url: PRINCIPAL, entries: intent.items.map((h) => h.slice(2)) }]);
       expect(r).toMatchObject({ signedBy: 'principal', memo: KERNEL_MEMO, writeToState: false, findings: [] });
@@ -330,7 +330,7 @@ describe('writeKernelIntent', () => {
     const intent = await pay();
     const gw = await gateway((e) => (e.path === '/v1/governance' ? writeAnswer(e, { expire: { atTime: '2027-01-01T00:00:00Z' } }) : { body: {} }));
     try {
-      await expect(writeKernelIntent(clientFor(gw.url), { intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: ed25519Signer(), review: { now: NOW, release } }))
+      await expect(writeKernelIntent(clientFor(gw.url), { intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: ed25519Signer(), review: { now: NOW, release, partition: 'BVN1' } }))
         .rejects.toMatchObject({ code: 'KERNEL_HEADER_FORBIDDEN' });
       expect(gw.seen.filter((e) => e.path.endsWith('/signature'))).toHaveLength(0);
     } finally { gw.close(); }
@@ -343,7 +343,7 @@ describe('writeKernelIntent', () => {
     for (const memo of [KERNEL_MEMO, undefined]) {
       const gw = await gateway((e) => (e.path === '/v1/governance' ? writeAnswer(e, memo ? { memo } : {}) : { body: { status: 'completed' } }));
       try {
-        const done = writeKernelIntent(clientFor(gw.url), { intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: ed25519Signer(), review: { now: NOW, release } });
+        const done = writeKernelIntent(clientFor(gw.url), { intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: ed25519Signer(), review: { now: NOW, release, partition: 'BVN1' } });
         if (memo) expect(await done).toMatchObject({ memo, signedBy: 'principal' });
         else await expect(done).rejects.toMatchObject({ code: 'KERNEL_HEADER_FORBIDDEN', message: expect.stringMatching(/exactly 64 bytes.*Nothing was signed/) });
         expect(gw.seen.filter((e) => e.path.endsWith('/signature'))).toHaveLength(memo ? 1 : 0);
@@ -358,7 +358,7 @@ describe('writeKernelIntent', () => {
         const seen: string[] = [];
         const key = ed25519Signer();
         const done = writeKernelIntent(clientFor(gw.url), {
-          intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: { publicKey: key.publicKey, sign: async (h) => key.sign(h) }, review: { now: NOW, release },
+          intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: { publicKey: key.publicKey, sign: async (h) => key.sign(h) }, review: { now: NOW, release, partition: 'BVN1' },
           beforeSign: async (x) => { expect(gw.seen).toEqual([]); seen.push(...x.text); expect(x.findings.map((f) => f.rule)).toContain('control_change'); return yes; },
         });
         if (yes) expect(await done).toMatchObject({ signedBy: 'principal', status: 'submitted' });
@@ -390,7 +390,7 @@ describe('writeKernelIntent', () => {
       try {
         let lines = '';
         const done = writeKernelIntent(clientFor(gw.url), {
-          intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: ed25519Signer(), review: { now: NOW, release },
+          intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: ed25519Signer(), review: { now: NOW, release, partition: 'BVN1' },
           beforeVoids: (v) => { expect(gw.seen.map((e) => e.path)).toEqual(['/v1/governance']); expect(v.payments).toEqual(payments); lines = v.lines.join('\n'); return yes; },
         });
         if (yes) expect((await done).voidedPayments).toEqual(payments);
@@ -418,7 +418,7 @@ describe('writeKernelIntent', () => {
       });
       try {
         const done = await writeKernelIntent(clientFor(gw.url), {
-          intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: ed25519Signer(), review: { now: NOW, release },
+          intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: ed25519Signer(), review: { now: NOW, release, partition: 'BVN1' },
           ...(ask ? { beforeVoids: (v: { payments: string[] | null }) => { shown.push(v.payments); return ask(v.payments); } } : {}),
         }).catch((e) => e);
         return { done, shown, sent: gw.seen.map((e) => (e.body as any).control_voids_seen) };

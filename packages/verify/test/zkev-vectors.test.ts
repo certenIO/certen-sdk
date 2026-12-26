@@ -110,6 +110,7 @@ describe('zkev/1 vectors', () => {
       expect(names.has(`${e.verdict} ${e.reason}`), `${name}: ${e.verdict} ${e.reason}`).toBe(true);
       seen.add(`${e.verdict} ${e.reason}`);
     }
+    for (const { want } of json('./fixtures/zk-v5/files.json').files) if (want !== 'verified') seen.add(want);
     expect([...names].filter((n) => !seen.has(n))).toEqual([]);
   });
 

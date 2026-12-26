@@ -1,0 +1,273 @@
+package zkevmn
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"math/big"
+	"os"
+	"testing"
+
+	"github.com/certen/midnight-attestor/pkg/release"
+	"github.com/certen/midnight-attestor/pkg/statement"
+	"github.com/certen/midnight-attestor/pkg/wire"
+	"github.com/certen/midnight-attestor/pkg/writeback"
+)
+
+type xAuth struct {
+	Result       string   `json:"result"`
+	Reason       string   `json:"reason"`
+	Missing      string   `json:"missing"`
+	Labels       []string `json:"labels"`
+	Unverifiable []string `json:"unverifiable"`
+}
+type xExec struct {
+	Result    string   `json:"result"`
+	Reason    string   `json:"reason"`
+	Threshold int      `json:"threshold"`
+	Power     int      `json:"power"`
+	RecordID  string   `json:"recordId"`
+	Labels    []string `json:"labels"`
+}
+type xVec struct {
+	Name          string            `json:"name"`
+	Entry         string            `json:"entry"`
+	Release       string            `json:"release"`
+	ReleaseSha256 string            `json:"releaseSha256"`
+	Bundles       []string          `json:"bundles"`
+	Checker       map[string]string `json:"checker"`
+	Authorization xAuth             `json:"authorization"`
+	Execution     xExec             `json:"execution"`
+}
+
+type yes struct{}
+
+func (yes) CheckPair(_, _ [32]byte, _, _, _ []byte) error { return nil }
+
+func list(x []string) []string { return append([]string{}, x...) }
+
+// Writes test/fixtures/mn/zkevmn-xvec-v5.json of @certen.io/proof-verify: put this file into pkg/zkevmn of midnight-attestor 0574622 and run
+// XVEC_V5_OUT=<file> go test ./pkg/zkevmn/ -run TestXvecV5 -count=1
+// Entries of statement version 5. No proof of version 5 exists yet: a checker that accepts every proof stands in ("acceptAll"), or the real one.
+func TestXvecV5(t *testing.T) {
+	out := os.Getenv("XVEC_V5_OUT")
+	blobs := map[string]string{}
+	put := func(b []byte) string {
+		h := sha256.Sum256(b)
+		k := hex.EncodeToString(h[:])
+		blobs[k] = base64.StdEncoding.EncodeToString(b)
+		return k
+	}
+	var vecs []xVec
+	record := func(name, kind string, w *world, entry []byte) {
+		var ck ProofChecker = yes{}
+		if kind == "real" {
+			ck = nil
+		}
+		v := Verify(entry, w.relBytes, Options{ReleaseSha256: w.rel.Sha256, Bundles: [][]byte{w.bundle}, Checker: ck, TempDir: t.TempDir()})
+		a, e := v.Authorization, v.Execution
+		vecs = append(vecs, xVec{name, put(entry), put(w.relBytes), hex.EncodeToString(w.rel.Sha256[:]), []string{put(w.bundle)}, map[string]string{"kind": kind},
+			xAuth{string(a.Result), a.Reason, a.Missing, list(a.Labels), list(a.Unverifiable)},
+			xExec{string(e.Result), e.Reason, int(e.Threshold), int(e.Power), hex.EncodeToString(e.RecordID[:]), list(e.Labels)}})
+		t.Logf("%-28s %s %s / %s %s", name, a.Result, a.Reason, e.Result, e.Reason)
+	}
+	s5 := func(mod func(*release.StatementV5)) func(*release.File) {
+		return func(f *release.File) {
+			s := &release.StatementV5{StatementID: wire.HexOf(statement.StatementIDV5[:]), GuestVersion: 5, Length: 544, KnownFlags: 45, RequiredFlags: 13,
+				Rules: []uint32{131081}, Source: "TEST"}
+			s.ProgramIDs = release.ProgramPair{IntentA: "0x" + hex.EncodeToString(sum("a5")), IntentB: "0x" + hex.EncodeToString(sum("b5"))}
+			if mod != nil {
+				mod(s)
+			}
+			f.StatementV5 = s
+		}
+	}
+	const label = "execute-unshielded-0"
+	w := newWorldR(t, label, 0, nil, s5(nil))
+	set := func(pv []byte, i int, v *big.Int) []byte {
+		c := append([]byte(nil), pv...)
+		v.FillBytes(c[32*i : 32*i+32])
+		return c
+	}
+	u := func(x uint64) *big.Int { return new(big.Int).SetUint64(x) }
+	two64 := new(big.Int).Lsh(big.NewInt(1), 64)
+	b := append([]byte(nil), w.ev.PublicValues[:544]...)
+	b = set(set(set(set(b, 0, new(big.Int).SetBytes(statement.StatementIDV5[:])), 1, u(5)), 11, u(131081)), 12, u(13))
+	// an entry whose core has these public values, with the header refs that they name
+	entry := func(w *world, pv []byte) []byte {
+		ev := cloneEv(w.ev)
+		ev.PublicValues = pv
+		return w.withCore(w.good(), w.outcome, ev)
+	}
+	height := func(i int) uint64 { return beU64(word32(b, i)) }
+	record("version 5", "acceptAll", w, entry(w, b))
+	record("version 5, the real checker", "real", w, entry(w, b))
+	record("version 4 beside it", "acceptAll", w, w.good())
+	for _, c := range []struct {
+		name string
+		pv   []byte
+	}{
+		{"version 4 id", set(b, 0, new(big.Int).SetBytes(statement.StatementID[:]))},
+		{"guest version 4", set(b, 1, u(4))},
+		{"guest version, high bits", set(b, 1, new(big.Int).Add(two64, u(5)))},
+		{"another partition", set(b, 2, u(1))},
+		{"a list of EVM chains", set(b, 5, new(big.Int).Lsh(big.NewInt(3), 250))},
+		{"an EVM anchor", set(b, 6, u(1))},
+		{"height above 64 bits", set(b, 3, new(big.Int).Add(two64, u(height(3))))},
+		{"index above 64 bits", set(b, 10, two64)},
+		{"rules above 32 bits", set(b, 11, u(1<<32|131081))},
+		{"flag 1", set(b, 12, u(13|2))},
+		{"flag 4", set(b, 12, u(13|16))},
+		{"flag 6", set(b, 12, u(13|64))},
+		{"flag 64", set(b, 12, new(big.Int).Add(two64, u(13)))},
+		{"level 0", set(b, 11, u(9))},
+		{"level 1", set(b, 11, u(9+65536))},
+		{"level 3", set(b, 11, u(9+3*65536))},
+		{"executor version 10", set(b, 11, u(10+2*65536))},
+		{"rules not recorded", set(b, 11, u(0))},
+		{"level or more", set(b, 11, u(0xffff0009))},
+		{"unread fields", set(b, 12, u(13|32))},
+		{"no results", set(b, 12, u(12))},
+		{"no own authority", set(b, 12, u(9))},
+		{"no kernel url", set(b, 12, u(5))},
+		{"authority digest", set(b, 13, u(1))},
+		{"header height", set(b, 3, u(height(3)+1))},
+		{"header hash", set(b, 4, u(7))},
+		{"ledger height", set(b, 16, u(height(16)-1))},
+		{"ledger hash", set(b, 15, u(7))},
+		{"ledger height above 64 bits", set(b, 16, new(big.Int).Add(two64, u(height(16))))},
+		{"another transaction", set(b, 8, u(1))},
+		{"another entry", set(b, 9, u(1))},
+		{"another account", set(b, 14, u(1))},
+		{"index 1", set(b, 10, u(1))},
+		{"a later index", set(b, 10, u(7))},
+		{"two faults: rules and flags", set(set(b, 11, u(9)), 12, u(12))},
+		{"two faults: flags and digest", set(set(b, 12, u(12)), 13, u(1))},
+	} {
+		record(c.name, "acceptAll", w, entry(w, c.pv))
+	}
+	for _, c := range []struct {
+		name string
+		pv   []byte
+		refs func([]writeback.HeaderRef) []writeback.HeaderRef
+	}{
+		{"one header", set(set(b, 16, u(height(3))), 15, new(big.Int).SetBytes(b[128:160])), func(h []writeback.HeaderRef) []writeback.HeaderRef { return h[1:] }},
+		{"one header, two refs", set(set(b, 16, u(height(3))), 15, new(big.Int).SetBytes(b[128:160])), func(h []writeback.HeaderRef) []writeback.HeaderRef { return h }},
+		{"a ref missing", b, func(h []writeback.HeaderRef) []writeback.HeaderRef { return h[1:] }},
+		{"a ref to another header", b, func(h []writeback.HeaderRef) []writeback.HeaderRef { h[0].Hash[0] ^= 1; return h }},
+	} {
+		ev := cloneEv(w.ev)
+		ev.PublicValues, ev.Headers = c.pv, c.refs(ev.Headers)
+		record(c.name, "acceptAll", w, w.withCore(w.good(), w.outcome, ev))
+	}
+	// releases
+	for _, c := range []struct {
+		name string
+		mod  func(*release.StatementV5)
+	}{
+		{"release: more rules", func(s *release.StatementV5) { s.Rules = []uint32{10, 131081, 9 + 3*65536} }},
+		{"release: other rules", func(s *release.StatementV5) { s.Rules = []uint32{10} }},
+	} {
+		x := newWorldR(t, label, 0, nil, s5(c.mod))
+		record(c.name, "acceptAll", x, entry(x, b))
+	}
+	old := newWorldR(t, label, 0, nil, nil)
+	record("release without version 5", "acceptAll", old, entry(old, b))
+	record("release without version 5, version 4", "acceptAll", old, old.good())
+	for _, c := range []struct {
+		name string
+		mod  func(*release.StatementV5)
+	}{
+		{"id", func(s *release.StatementV5) { s.StatementID = wire.HexOf(statement.StatementID[:]) }},
+		{"no id", func(s *release.StatementV5) { s.StatementID = "" }},
+		{"version", func(s *release.StatementV5) { s.GuestVersion = 4 }},
+		{"length", func(s *release.StatementV5) { s.Length = 608 }},
+		{"known flags", func(s *release.StatementV5) { s.KnownFlags = 13 }},
+		{"asked flags", func(s *release.StatementV5) { s.RequiredFlags = 12 }},
+		{"no rules", func(s *release.StatementV5) { s.Rules = nil }},
+		{"empty rules", func(s *release.StatementV5) { s.Rules = []uint32{} }},
+		{"rules not recorded", func(s *release.StatementV5) { s.Rules = []uint32{0} }},
+		{"version 8", func(s *release.StatementV5) { s.Rules = []uint32{8 + 2*65536} }},
+		{"level 0", func(s *release.StatementV5) { s.Rules = []uint32{9} }},
+		{"level 1", func(s *release.StatementV5) { s.Rules = []uint32{65545} }},
+		{"level or more", func(s *release.StatementV5) { s.Rules = []uint32{0xffff0009} }},
+		{"version or more", func(s *release.StatementV5) { s.Rules = []uint32{0x2ffff} }},
+		{"rules twice", func(s *release.StatementV5) { s.Rules = []uint32{131081, 131081} }},
+		{"no program", func(s *release.StatementV5) { s.ProgramIDs.IntentA = "0x" + hex.EncodeToString(make([]byte, 32)) }},
+		{"no program B", func(s *release.StatementV5) { s.ProgramIDs.IntentB = "" }},
+		{"program of version 4", func(s *release.StatementV5) { s.ProgramIDs.IntentA = intentA }},
+		{"program B of version 4", func(s *release.StatementV5) { s.ProgramIDs.IntentB = intentB }},
+		{"both programs the same", func(s *release.StatementV5) { s.ProgramIDs.IntentB = s.ProgramIDs.IntentA }},
+		{"B is A of version 4", func(s *release.StatementV5) { s.ProgramIDs.IntentB = intentA }},
+		{"A is B of version 4", func(s *release.StatementV5) { s.ProgramIDs.IntentA = intentB }},
+		{"no source", func(s *release.StatementV5) { s.Source = " " }},
+	} {
+		var f release.File
+		if err := json.Unmarshal(w.relBytes, &f); err != nil {
+			t.Fatal(err)
+		}
+		c.mod(f.StatementV5)
+		raw := canonical(t, f)
+		x := *w
+		r := *w.rel
+		r.Sha256 = sha256.Sum256(raw)
+		x.relBytes, x.rel = raw, &r
+		record("release file: "+c.name, "acceptAll", &x, entry(&x, b))
+	}
+	for _, five := range []bool{true, false} {
+		var f release.File
+		if err := json.Unmarshal(w.relBytes, &f); err != nil {
+			t.Fatal(err)
+		}
+		f.Statement.ProgramIDs.IntentB = f.Statement.ProgramIDs.IntentA
+		name, pv := "with version 5", b
+		if !five {
+			f.StatementV5, name, pv = nil, "without version 5", w.ev.PublicValues
+		}
+		raw := canonical(t, f)
+		x := *w
+		r := *w.rel
+		r.Sha256 = sha256.Sum256(raw)
+		x.relBytes, x.rel = raw, &r
+		record("release file: version 4 has one program for both, "+name, "acceptAll", &x, entry(&x, pv))
+	}
+	// JSON that a Go struct does not write
+	for _, c := range []struct {
+		name string
+		mod  func(map[string]any)
+	}{
+		{"null", func(m map[string]any) { m["statementV5"] = nil }},
+		{"unknown field", func(m map[string]any) { m["statementV5"].(map[string]any)["extra"] = 1 }},
+		{"a rule as text", func(m map[string]any) { m["statementV5"].(map[string]any)["rules"] = []any{"131081"} }},
+		{"a rule above 32 bits", func(m map[string]any) { m["statementV5"].(map[string]any)["rules"] = []any{json.Number("4294967296")} }},
+		{"a rule with a fraction", func(m map[string]any) { m["statementV5"].(map[string]any)["rules"] = []any{json.Number("131081.0")} }},
+		{"a list", func(m map[string]any) { m["statementV5"] = []any{} }},
+		{"empty", func(m map[string]any) { m["statementV5"] = map[string]any{} }},
+		{"another case", func(m map[string]any) { m["STATEMENTv5"] = m["statementV5"]; delete(m, "statementV5") }},
+	} {
+		m := generic(t, w.relBytes)
+		c.mod(m)
+		raw := canonical(t, m)
+		x := *w
+		r := *w.rel
+		r.Sha256 = sha256.Sum256(raw)
+		x.relBytes, x.rel = raw, &r
+		record("release JSON: "+c.name, "acceptAll", &x, entry(&x, b))
+	}
+	// proof lengths and program ids are the real checker's
+	ev := cloneEv(w.ev)
+	ev.PublicValues, ev.ProofA = b, ev.ProofA[:len(ev.ProofA)-1]
+	record("a short proof", "real", w, w.withCore(w.good(), w.outcome, ev))
+	if out != "" {
+		raw, err := json.MarshalIndent(map[string]any{"format": "certen-mn4-xvec/1", "source": "midnight-attestor 0574622 pkg/zkevmn", "vectors": vecs, "blobs": blobs}, "", " ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(out, append(raw, '\n'), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func sum(s string) []byte { h := sha256.Sum256([]byte(s)); return h[:] }

@@ -41,176 +41,373 @@
      "deployments": {
       "type": "array",
       "items": {
-       "type": "object",
-       "additionalProperties": false,
-       "required": [
-        "adapter",
-        "adapterCodeHash",
-        "aggProgramA",
-        "aggProgramB",
-        "allowedExecutorVersions",
-        "anchor",
-        "anchorCodeHash",
-        "chainId",
-        "chainIdHash",
-        "checkpoint",
-        "intentProgramA",
-        "intentProgramB",
-        "lightClient",
-        "lightClientCodeHash",
-        "minHeaderHeight",
-        "partition",
-        "requiredFlags",
-        "stepProgramA",
-        "stepProgramB",
-        "verifierA",
-        "verifierACodeHash",
-        "verifierB",
-        "verifierBCodeHash"
-       ],
-       "properties": {
-        "adapter": {
-         "type": "string",
-         "pattern": "^0x[0-9a-f]{40}$"
-        },
-        "anchor": {
-         "type": "string",
-         "pattern": "^0x[0-9a-f]{40}$"
-        },
-        "lightClient": {
-         "type": "string",
-         "pattern": "^0x[0-9a-f]{40}$"
-        },
-        "verifierA": {
-         "type": "string",
-         "pattern": "^0x[0-9a-f]{40}$"
-        },
-        "verifierB": {
-         "type": "string",
-         "pattern": "^0x[0-9a-f]{40}$"
-        },
-        "adapterCodeHash": {
-         "type": "string",
-         "pattern": "^0x[0-9a-f]{64}$"
-        },
-        "anchorCodeHash": {
-         "type": "string",
-         "pattern": "^0x[0-9a-f]{64}$"
-        },
-        "lightClientCodeHash": {
-         "type": "string",
-         "pattern": "^0x[0-9a-f]{64}$"
-        },
-        "verifierACodeHash": {
-         "type": "string",
-         "pattern": "^0x[0-9a-f]{64}$"
-        },
-        "verifierBCodeHash": {
-         "type": "string",
-         "pattern": "^0x[0-9a-f]{64}$"
-        },
-        "chainIdHash": {
-         "type": "string",
-         "pattern": "^0x[0-9a-f]{64}$"
-        },
-        "intentProgramA": {
-         "type": "string",
-         "pattern": "^0x[0-9a-f]{64}$"
-        },
-        "intentProgramB": {
-         "type": "string",
-         "pattern": "^0x[0-9a-f]{64}$"
-        },
-        "stepProgramA": {
-         "type": "string",
-         "pattern": "^0x[0-9a-f]{64}$"
-        },
-        "stepProgramB": {
-         "type": "string",
-         "pattern": "^0x[0-9a-f]{64}$"
-        },
-        "aggProgramA": {
-         "anyOf": [
-          {
-           "type": "null"
-          },
-          {
-           "type": "string",
-           "pattern": "^0x[0-9a-f]{64}$"
-          }
-         ]
-        },
-        "aggProgramB": {
-         "anyOf": [
-          {
-           "type": "null"
-          },
-          {
-           "type": "string",
-           "pattern": "^0x[0-9a-f]{64}$"
-          }
-         ]
-        },
-        "chainId": {
-         "type": "string",
-         "pattern": "^(0|[1-9][0-9]{0,77})$"
-        },
-        "partition": {
-         "type": "string",
-         "pattern": "^[ -~]{0,4096}$"
-        },
-        "minHeaderHeight": {
-         "type": "string",
-         "pattern": "^(0|[1-9][0-9]{0,19})$"
-        },
-        "requiredFlags": {
-         "type": "integer",
-         "minimum": 0,
-         "maximum": 29
-        },
-        "allowedExecutorVersions": {
-         "type": "array",
-         "items": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 255
-         },
-         "minItems": 1
-        },
-        "checkpoint": {
+       "oneOf": [
+        {
          "type": "object",
          "additionalProperties": false,
          "required": [
-          "headerHash",
-          "height",
-          "nextValsHash",
-          "timeNanos",
-          "timeSeconds"
+          "adapter",
+          "adapterCodeHash",
+          "aggProgramA",
+          "aggProgramB",
+          "allowedExecutorVersions",
+          "anchor",
+          "anchorCodeHash",
+          "chainId",
+          "chainIdHash",
+          "checkpoint",
+          "intentProgramA",
+          "intentProgramB",
+          "lightClient",
+          "lightClientCodeHash",
+          "minHeaderHeight",
+          "partition",
+          "requiredFlags",
+          "stepProgramA",
+          "stepProgramB",
+          "verifierA",
+          "verifierACodeHash",
+          "verifierB",
+          "verifierBCodeHash"
          ],
          "properties": {
-          "height": {
+          "adapter": {
            "type": "string",
-           "pattern": "^(0|[1-9][0-9]{0,19})$"
+           "pattern": "^0x[0-9a-f]{40}$"
           },
-          "headerHash": {
+          "anchor": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{40}$"
+          },
+          "lightClient": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{40}$"
+          },
+          "verifierA": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{40}$"
+          },
+          "verifierB": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{40}$"
+          },
+          "adapterCodeHash": {
            "type": "string",
            "pattern": "^0x[0-9a-f]{64}$"
           },
-          "nextValsHash": {
+          "anchorCodeHash": {
            "type": "string",
            "pattern": "^0x[0-9a-f]{64}$"
           },
-          "timeSeconds": {
+          "lightClientCodeHash": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "verifierACodeHash": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "verifierBCodeHash": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "chainIdHash": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "intentProgramA": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "intentProgramB": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "stepProgramA": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "stepProgramB": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "aggProgramA": {
+           "anyOf": [
+            {
+             "type": "null"
+            },
+            {
+             "type": "string",
+             "pattern": "^0x[0-9a-f]{64}$"
+            }
+           ]
+          },
+          "aggProgramB": {
+           "anyOf": [
+            {
+             "type": "null"
+            },
+            {
+             "type": "string",
+             "pattern": "^0x[0-9a-f]{64}$"
+            }
+           ]
+          },
+          "chainId": {
+           "type": "string",
+           "pattern": "^(0|[1-9][0-9]{0,77})$"
+          },
+          "partition": {
+           "type": "string",
+           "pattern": "^[ -~]{0,4096}$"
+          },
+          "minHeaderHeight": {
            "type": "string",
            "pattern": "^(0|[1-9][0-9]{0,19})$"
           },
-          "timeNanos": {
+          "checkpoint": {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "headerHash",
+            "height",
+            "nextValsHash",
+            "timeNanos",
+            "timeSeconds"
+           ],
+           "properties": {
+            "height": {
+             "type": "string",
+             "pattern": "^(0|[1-9][0-9]{0,19})$"
+            },
+            "headerHash": {
+             "type": "string",
+             "pattern": "^0x[0-9a-f]{64}$"
+            },
+            "nextValsHash": {
+             "type": "string",
+             "pattern": "^0x[0-9a-f]{64}$"
+            },
+            "timeSeconds": {
+             "type": "string",
+             "pattern": "^(0|[1-9][0-9]{0,19})$"
+            },
+            "timeNanos": {
+             "type": "string",
+             "pattern": "^(0|[1-9][0-9]{0,19})$"
+            }
+           }
+          },
+          "requiredFlags": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 29
+          },
+          "allowedExecutorVersions": {
+           "type": "array",
+           "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 255
+           },
+           "minItems": 1
+          }
+         }
+        },
+        {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "adapter",
+          "adapterCodeHash",
+          "aggProgramA",
+          "aggProgramB",
+          "anchor",
+          "anchorCodeHash",
+          "chainId",
+          "chainIdHash",
+          "checkpoint",
+          "intentProgramA",
+          "intentProgramB",
+          "lightClient",
+          "lightClientCodeHash",
+          "minHeaderHeight",
+          "partition",
+          "role",
+          "rules",
+          "statementVersion",
+          "stepProgramA",
+          "stepProgramB",
+          "verifierA",
+          "verifierACodeHash",
+          "verifierB",
+          "verifierBCodeHash"
+         ],
+         "properties": {
+          "adapter": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{40}$"
+          },
+          "anchor": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{40}$"
+          },
+          "lightClient": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{40}$"
+          },
+          "verifierA": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{40}$"
+          },
+          "verifierB": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{40}$"
+          },
+          "adapterCodeHash": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "anchorCodeHash": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "lightClientCodeHash": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "verifierACodeHash": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "verifierBCodeHash": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "chainIdHash": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "intentProgramA": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "intentProgramB": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "stepProgramA": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "stepProgramB": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "aggProgramA": {
+           "anyOf": [
+            {
+             "type": "null"
+            },
+            {
+             "type": "string",
+             "pattern": "^0x[0-9a-f]{64}$"
+            }
+           ]
+          },
+          "aggProgramB": {
+           "anyOf": [
+            {
+             "type": "null"
+            },
+            {
+             "type": "string",
+             "pattern": "^0x[0-9a-f]{64}$"
+            }
+           ]
+          },
+          "chainId": {
+           "type": "string",
+           "pattern": "^(0|[1-9][0-9]{0,77})$"
+          },
+          "partition": {
+           "type": "string",
+           "pattern": "^[ -~]{0,4096}$"
+          },
+          "minHeaderHeight": {
            "type": "string",
            "pattern": "^(0|[1-9][0-9]{0,19})$"
+          },
+          "checkpoint": {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "headerHash",
+            "height",
+            "nextValsHash",
+            "timeNanos",
+            "timeSeconds"
+           ],
+           "properties": {
+            "height": {
+             "type": "string",
+             "pattern": "^(0|[1-9][0-9]{0,19})$"
+            },
+            "headerHash": {
+             "type": "string",
+             "pattern": "^0x[0-9a-f]{64}$"
+            },
+            "nextValsHash": {
+             "type": "string",
+             "pattern": "^0x[0-9a-f]{64}$"
+            },
+            "timeSeconds": {
+             "type": "string",
+             "pattern": "^(0|[1-9][0-9]{0,19})$"
+            },
+            "timeNanos": {
+             "type": "string",
+             "pattern": "^(0|[1-9][0-9]{0,19})$"
+            }
+           }
+          },
+          "statementVersion": {
+           "const": 5
+          },
+          "role": {
+           "enum": [
+            "payments",
+            "control"
+           ]
+          },
+          "rules": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+             "level",
+             "version"
+            ],
+            "properties": {
+             "version": {
+              "type": "integer",
+              "minimum": 9,
+              "maximum": 65534
+             },
+             "level": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65534
+             }
+            }
+           },
+           "minItems": 1,
+           "maxItems": 4
           }
          }
         }
-       }
+       ]
       },
       "minItems": 1
      },

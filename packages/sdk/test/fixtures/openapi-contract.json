@@ -319,10 +319,18 @@
             "partition",
             "state",
             "light_client_head",
-            "light_client_max_age_s"
+            "light_client_max_age_s",
+            "notices"
           ]
         },
-        "responseShapes": {}
+        "responseShapes": {
+          "200": {
+            "notices": [
+              "rule",
+              "message"
+            ]
+          }
+        }
       }
     },
     "/v1/identity/{id}/mnemonic/{token}": {
@@ -425,7 +433,9 @@
         "required": [],
         "properties": [],
         "propertyTypes": {},
-        "query": [],
+        "query": [
+          "account"
+        ],
         "responses": {
           "200": [
             "drip_id",
@@ -433,6 +443,8 @@
             "chain",
             "chain_id",
             "address",
+            "kind",
+            "account",
             "status",
             "tx_hash",
             "amount",
@@ -446,6 +458,8 @@
             "chain",
             "chain_id",
             "address",
+            "kind",
+            "account",
             "status",
             "tx_hash",
             "amount",
@@ -1194,11 +1208,13 @@
         "properties": [
           "intent",
           "execution",
+          "identity_id",
           "proof_class"
         ],
         "propertyTypes": {
           "intent": "object",
           "execution": "string",
+          "identity_id": "string",
           "proof_class": "string"
         },
         "query": [],
@@ -1210,6 +1226,7 @@
             "checked",
             "not_checked",
             "capacity",
+            "kernel_rules",
             "billing"
           ]
         },
@@ -1224,6 +1241,13 @@
             "capacity": [
               "state",
               "chain",
+              "reason"
+            ],
+            "kernel_rules": [
+              "state",
+              "chain",
+              "kernel",
+              "code",
               "reason"
             ],
             "billing": [
@@ -1440,6 +1464,24 @@
         "responseShapes": {}
       }
     },
+    "/v1/retired-payments/{txHash}": {
+      "get": {
+        "required": [],
+        "properties": [],
+        "propertyTypes": {},
+        "query": [],
+        "responses": {
+          "200": [
+            "tx_hash",
+            "status",
+            "reason_code",
+            "block_time",
+            "message"
+          ]
+        },
+        "responseShapes": {}
+      }
+    },
     "/v1/chains": {
       "get": {
         "required": [],
@@ -1620,7 +1662,8 @@
             "nonce",
             "expires_in",
             "algorithm",
-            "instructions"
+            "instructions",
+            "message"
           ]
         },
         "responseShapes": {}
@@ -1669,14 +1712,16 @@
           "operations",
           "key_page_url",
           "signer_key_page",
-          "signer_public_key"
+          "signer_public_key",
+          "control_voids_seen"
         ],
         "propertyTypes": {
           "identity": "string",
           "operations": "array",
           "key_page_url": "string",
           "signer_key_page": "string",
-          "signer_public_key": "string"
+          "signer_public_key": "string",
+          "control_voids_seen": "array"
         },
         "query": [],
         "responses": {
@@ -1812,7 +1857,8 @@
           "signer_url",
           "vote",
           "signature",
-          "public_key"
+          "public_key",
+          "control_voids_seen"
         ],
         "propertyTypes": {
           "type": "string",
@@ -1821,7 +1867,8 @@
           "signer_url": "string",
           "vote": "string",
           "signature": "string",
-          "public_key": "string"
+          "public_key": "string",
+          "control_voids_seen": "array"
         },
         "query": [],
         "responses": {

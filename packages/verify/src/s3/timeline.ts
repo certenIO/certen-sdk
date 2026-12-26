@@ -206,7 +206,7 @@ export function replayHistory(pa: ProvenAcct, p: PageState): States {
   }
   let replayed: ReturnType<typeof replay>;
   try {
-    replayed = replay(genesis, blocks[0]!, events);
+    replayed = replay(genesis, blocks[0]!, events, kp.version);
   } catch (e) {
     throw refusal21(State.HistoryUnreplayable, id, blk, `${p.url}: ${(e as Error).message}`);
   }

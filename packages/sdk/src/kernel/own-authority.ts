@@ -17,7 +17,7 @@ import type { CertenClient } from '../client.js';
 import { asOneWrite, type Left } from '../send-state.js';
 import { keyHashOf, type KernelSigner } from './control.js';
 import { furthest, votesOn, type AccumulateNode, type PendingTransaction } from './node.js';
-import { KERNEL_AUTHORITY_REFUSED } from './lightclient.js';
+import { KERNEL_AUTHORITY_REFUSED, kernelStateLengthProblem } from './lightclient.js';
 import { act, cosign, GOES_ON, there, type Party, type Run, type Step } from './setup-steps.js';
 import { approveKernelPlan, holdersOf, keysOf, planNode, type BeforeKernelSign, type KernelSigningPlan } from './signing-plan.js';
 import { kernelFail } from './wire.js';
@@ -110,6 +110,8 @@ async function judge(a: KernelOwnAuthorityParams): Promise<Judged | KernelOwnAut
   if (has === null) return refuse(account, `${account} is not there.`);
   if (has.type !== 'dataAccount') return refuse(account, `${account} is a ${has.type}, not a data account.`);
   const enabled = has.list.filter((x) => !x.disabled).map((x) => x.url);
+  const now = kernelStateLengthProblem(account, has.list);
+  if (has.list.length > 0 && now) return refuse(account, `As it is, ${now}`);
   if (enabled.length > 0) return { account, state: 'already', books: enabled };
   if (has.list.length > 0) return refuse(account, `${account} has authorities of its own and all are disabled, so it obeys none. To enable one is to decide who holds it: do that by name.`);
 
@@ -120,6 +122,8 @@ async function judge(a: KernelOwnAuthorityParams): Promise<Judged | KernelOwnAut
   if (!books.includes(book)) return refuse(account, `${account} is held by ${books.join(', ')}, not by ${book}. The gateway could add ${book}, and it would hold more than today.`);
 
   const order = [book, ...books.filter((x) => x !== book)];
+  const length = kernelStateLengthProblem(account, order.map((url) => ({ url })));
+  if (length) return refuse(account, `With authorities of its own, ${length}.`);
   const open = waiting(await node.pending(account), account, order);
 
   // Which page of each book signs, with which keys. Settled for all before the first signature. What was signed before is not signed again, by a key or by a whole book.

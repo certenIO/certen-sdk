@@ -1,0 +1,167 @@
+{
+ "comment": "A partition ledger under its state root, as Accumulate's own simulator built it around the block that turned KourouPatch2 on (accumulate-zk-lightclient corpus/v5/core-states.jsonl, case 0to2). The step from the value to the leaf is left out of a tagged way: the verifier makes it.",
+ "rows": [
+  {
+   "case": "0to2",
+   "block": 10,
+   "tagged": false,
+   "url": "acc://bvn-BVN0.acme/ledger",
+   "key": "0x204603af7cbd46d3075c777e63dda5ae632e65fb0069d47ec9238cd9c1c53654",
+   "value": "0x070c877bb6e71e5f5329e90e90dc7d15a621af78563a6bc0ce4c6b9452a378a5",
+   "path": [
+    {
+     "hash": "0x629c4d659e32d62e3481860e9cadbc069588ae4e938520b89772a7c53414a51a",
+     "right": false
+    },
+    {
+     "hash": "0xe792842bc899be02aa1ee23f61d1d847670c44ba7bf2657fa04c7ddf7e08cd28",
+     "right": true
+    },
+    {
+     "hash": "0x496737ca42008020d6eff5fa5d661c77e3f4ac72a5ba928ee375ecd11961190b",
+     "right": false
+    },
+    {
+     "hash": "0xc2cc973a4211a81e1215cd075533d816d76fd2bcac0cf18a6dc388053c0fe87b",
+     "right": false
+    }
+   ],
+   "root": "0x77e06394c78fef8a2a5549074b4929f2d80ba2ef658a8f2d8c30b80f4a579ca8"
+  },
+  {
+   "case": "0to2",
+   "block": 14,
+   "tagged": false,
+   "url": "acc://bvn-BVN0.acme/ledger",
+   "key": "0x204603af7cbd46d3075c777e63dda5ae632e65fb0069d47ec9238cd9c1c53654",
+   "value": "0x72ce42612fd4a1f12e78ee44f08e66bcee3bd1f0394ca8872cd1177fc55d9516",
+   "path": [
+    {
+     "hash": "0x88e75aa1a8e5fe3f009e2ccb25d42f4cfd329342e3401c24a40b963c21393ae6",
+     "right": false
+    },
+    {
+     "hash": "0xe792842bc899be02aa1ee23f61d1d847670c44ba7bf2657fa04c7ddf7e08cd28",
+     "right": true
+    },
+    {
+     "hash": "0x10c704289406c3a971fe3332c488cfd226edbfefc3f6daff3ae083ee5b804176",
+     "right": false
+    },
+    {
+     "hash": "0xbe544846a4a4c3eda106e87082504381bc7548c4abb1c5157078aa765f7beff6",
+     "right": false
+    }
+   ],
+   "root": "0x60f520ddd44d64ea892eee402b3554479636f82e64f4867551fb860d0a605e6d"
+  },
+  {
+   "case": "0to2",
+   "block": 15,
+   "tagged": false,
+   "url": "acc://bvn-BVN0.acme/ledger",
+   "key": "0x204603af7cbd46d3075c777e63dda5ae632e65fb0069d47ec9238cd9c1c53654",
+   "value": "0x082c37f2c09841c82d3b4b197740c5b2e0e2dfd3f951f41a1637ca5ddb399ff7",
+   "path": [
+    {
+     "hash": "0x4070f096c7b7ffc3f53d67259377fc6f5bc0d4de412c708309b70393f6df33ef",
+     "right": false
+    },
+    {
+     "hash": "0xde16121785e9111aa4140c08c6baff9239fb066f171fb8ee93e64484dcc3deff",
+     "right": true
+    },
+    {
+     "hash": "0xfeec56e2595812290a017f57e145ac383e41927bf106e863d63d05088b9932ce",
+     "right": false
+    },
+    {
+     "hash": "0x89bace9b53d024008fa24e2b402af7a2959811972b6ce1f9541eabe4ac15fbd1",
+     "right": false
+    }
+   ],
+   "root": "0x967281929161b9b1706bede4614accc6c352694f95466bd080b78251ff752e32"
+  },
+  {
+   "case": "0to2",
+   "block": 16,
+   "tagged": true,
+   "url": "acc://bvn-BVN0.acme/ledger",
+   "key": "0x204603af7cbd46d3075c777e63dda5ae632e65fb0069d47ec9238cd9c1c53654",
+   "value": "0x40fc2136db5b6992ea2c1832af9ef30163d0e6f6555fa75e5dd4f007e944062e",
+   "path": [
+    {
+     "hash": "0xbd660496ccb50e8cf5093755308ef5e7f2690a9e3ce6e587722598d4851a02e7",
+     "right": false
+    },
+    {
+     "hash": "0xa368c5c5e22cae8feec861a616d905b389dde049a9a3f9be4bdb0b4b97ca5fb2",
+     "right": true
+    },
+    {
+     "hash": "0xf957c3d39993bbb274d1fd6bca7a65b4f066c2f65dc12be131aba9ebc01d6279",
+     "right": false
+    },
+    {
+     "hash": "0x9ae157940c599811caa8dcdfa3463097c7bd2b221651c6ae7bd7d6767f99c1c4",
+     "right": false
+    }
+   ],
+   "root": "0xecd0b27e99fd98db3cc2fa5200efa541825c9d9aa92ff32051314a2a3d76bdf6"
+  },
+  {
+   "case": "0to2",
+   "block": 17,
+   "tagged": true,
+   "url": "acc://bvn-BVN0.acme/ledger",
+   "key": "0x204603af7cbd46d3075c777e63dda5ae632e65fb0069d47ec9238cd9c1c53654",
+   "value": "0xc9b8c424b08ad1c9318ea08a8d4895e8c4e4670f5766cd6e7946c4d0cac28f1e",
+   "path": [
+    {
+     "hash": "0x211d09c61a710c1f03458b6b5d60d63bfbeabf8eb84fa82ed1b5ac0452ff8a47",
+     "right": false
+    },
+    {
+     "hash": "0xa368c5c5e22cae8feec861a616d905b389dde049a9a3f9be4bdb0b4b97ca5fb2",
+     "right": true
+    },
+    {
+     "hash": "0xb5ca2c402fccfa88c299a58140512dcd0079aa937eecb771b9705c24f16dbb7b",
+     "right": false
+    },
+    {
+     "hash": "0xbfe0aec47a4e6afa7437b4e7483f365c90351f308f584f0a5abf83af2cfd1e71",
+     "right": false
+    }
+   ],
+   "root": "0x08413c2c04a496e3c408b0bb7e472ff8af8fe5d422c312db817de4b92a711ee6"
+  },
+  {
+   "case": "0to2",
+   "block": 27,
+   "tagged": true,
+   "url": "acc://bvn-BVN0.acme/ledger",
+   "key": "0x204603af7cbd46d3075c777e63dda5ae632e65fb0069d47ec9238cd9c1c53654",
+   "value": "0x373fbee1a7e6264216f9213dcc65478929d5dad48099e6b400f2c52cac9550f1",
+   "path": [
+    {
+     "hash": "0x957fb05ba03e0006e53d319d6ba09ce863b7e82653d344c8432c07dd38ab49a9",
+     "right": false
+    },
+    {
+     "hash": "0xa368c5c5e22cae8feec861a616d905b389dde049a9a3f9be4bdb0b4b97ca5fb2",
+     "right": true
+    },
+    {
+     "hash": "0xf4152c29601e9cf08010e8fe3f3edaed80f77a57a156029ac8f7386857aed188",
+     "right": false
+    },
+    {
+     "hash": "0x659c5e367a66eb85c072fbb845ff17e1ad108c47792b3619836bb586589fb126",
+     "right": false
+    }
+   ],
+   "root": "0xef5cf274ddb93120d833e00a717dc00d570fc06aaccc824ef08a825155c66a07"
+  }
+ ]
+}

@@ -1,3 +1,5 @@
+import type { KernelAccountRule } from './webhook-events.js';
+
 // ---- Client Options ----
 
 /**
@@ -1696,11 +1698,20 @@ export interface KernelNewAccounts {
   kernel_build?: string;
   adapter?: string;
   adapter_code_hash?: string;
+  /** The second adapter of a pair (statement version 5): it takes the changes of control that `adapter` does not, when Accumulate has new rules. */
+  control_adapter?: string;
+  control_adapter_code_hash?: string;
   anchor?: string | null;
   light_client?: string;
   /** Id of the attestors' record (Midnight). */
   attestors?: string;
   [key: string]: unknown;
+}
+
+/** The same for a release that has not begun (EVM). */
+export interface KernelNextAccounts extends KernelNewAccounts {
+  /** Unix seconds: from then on new accounts are made from it. An account that exists adds its two adapters with one control entry before then: after the update of Accumulate that comes with it nobody can change the account. */
+  valid_from: number;
 }
 
 /**
@@ -1732,7 +1743,9 @@ export interface ChainEntry {
   /** Typical seconds per block, when the gateway publishes it. */
   blockSeconds?: number;
   /** Kernel accounts on this chain: for identities on which partitions, whether a new payment must come from one, and what a new one is made of (one entry for each partition). */
-  kernel?: { partitions: string[]; required?: boolean; new_accounts?: KernelNewAccounts[] };
+  kernel?: { partitions: string[]; required?: boolean; new_accounts?: KernelNewAccounts[]; /** Absent when no later release is known. */ next_accounts?: KernelNextAccounts[] };
+  /** In the place of `kernel` where no kernel account can be made. `release_outdated`: Accumulate was updated and the release has no verifier for its new rules yet; `release_early`: the release is for the rules after an update that is not active yet. */
+  kernel_absent?: { reason: 'network_not_supported' | 'chain_not_in_release' | 'not_set_up' | 'release_unreadable' | 'release_outdated' | 'release_early' | (string & {}); message: string };
   [key: string]: unknown;
 }
 
@@ -1946,6 +1959,8 @@ export interface TransactionQuoteParams {
   proofClass?: 'on_demand' | 'on_cadence';
   /** `kernel`: the price of a kernel payment, one charge for each chain. */
   execution?: TransactionExecution;
+  /** Of a kernel payment: whose kernel accounts `kernel_rules` judges. Without it `kernel_rules` is `unknown`. */
+  identityId?: string;
 }
 
 /**
@@ -1969,6 +1984,11 @@ export interface TransactionQuoteResponse {
   checked: string[];
   /** What was NOT looked at. */
   not_checked: string[];
+  /**
+   * A kernel payment only: whether the verifiers that the paying kernel account trusts can prove a payment under the rules that Accumulate runs now. `mismatch`: creating it
+   * would be refused with `code`, and `reason` says what to do. `unknown`: something could not be read. Absent where the gateway cannot judge it.
+   */
+  kernel_rules?: { state: 'fits' | 'mismatch' | 'unknown'; chain?: string; kernel?: string; code?: 'KERNEL_RULES_MISMATCH' | (string & {}); reason?: string };
   /** `{ state: 'disabled' }` or `{ state: 'not_gated' }` where nothing is priced; otherwise `state: 'priced'` with `enforcing`, `price` and `funds`. */
   billing: {
     state?: 'disabled' | 'not_gated' | 'priced';
@@ -2035,10 +2055,15 @@ export interface ChainDripParams {
    * left out, the SDK generates one for this call.
    */
   idempotencyKey?: string;
+  /**
+   * `kernel`: to the identity's kernel account on the chain. With several there, the data account that the kernel obeys (`acc://…/kernel`). Never a chain address.
+   * Left out: its deployed account, or its kernel account where it has no other.
+   */
+  account?: string;
 }
 
 /**
- * `POST /v1/identity/{id}/chain-accounts/{chain}/drip`: a testnet gas drip to the identity's own deployed account, paid by the platform.
+ * `POST /v1/identity/{id}/chain-accounts/{chain}/drip`: a testnet gas drip to the identity's own account (deployed or kernel), paid by the platform.
  * The amount and the destination are the operator's and the gateway's record; neither is the caller's. Answered 200 (sent, or skipped)
  * or 202 (`unconfirmed`: it may have been sent).
  */
@@ -2050,6 +2075,10 @@ export interface ChainDripResponse {
   chain_id: number;
   /** The account the gateway recorded for this identity on this chain: the only place the drip can go. */
   address: string;
+  /** Present when the drip went to a kernel account. */
+  kind?: 'kernel';
+  /** With `kind: 'kernel'`: the data account that the kernel account obeys. */
+  account?: string;
   /** `sent`: mined. `skipped`: the account already held enough, nothing sent. `unconfirmed`: it may have been sent. */
   status: 'sent' | 'skipped' | 'unconfirmed';
   tx_hash: string | null;
@@ -2082,6 +2111,8 @@ export type StatedApprovers =
   | { state: 'stated'; reason: string; authorities: ({ authority: string } & ApprovingPage)[] }
   | { state: 'not_shown'; reason: string };
 
+/** `GET /v1/retired-payments/{hash}`: a payment in the format before kernel accounts that certainly nobody executed. */
+export interface RetiredPayment { tx_hash: string; status: 'not_executed'; reason_code: 'generation_retired'; block_time: string; message: string }
 /** A file of a kernel payment's evidence: its SHA-256 and where it is served. */
 export interface EvidenceFileRef { sha256: string; url: string }
 /** `GET /v1/transaction/{id}/evidence`: for each leg with evidence, the files its check needs. `verifyPaymentEvidence` (`@certen.io/sdk/verify`) checks them. */
@@ -2109,6 +2140,8 @@ export interface KernelOrderCheck {
   light_client_head: number | null;
   /** It must stay younger than this, or the order is refused. */
   light_client_max_age_s: number;
+  /** What does not stop the order and has to be done all the same, by the names of `KERNEL_ACCOUNT_RULES`: `accumulate_update`, the verifiers to add before the next update of Accumulate. Absent when there is nothing. */
+  notices?: { rule: KernelAccountRule | (string & {}); message: string }[];
 }
 
 /** A kernel account of an identity on one chain. */

@@ -1,0 +1,418 @@
+{
+ "format": "kourou-patches/1",
+ "source": "Accumulate main 521343ff3 with !1347 (8616e1227)",
+ "vectors": [
+  {
+   "name": "a vote of before the patch",
+   "class": "AuthoritySignature",
+   "union": "Signature",
+   "hex": "010d02196163633a2f2f76722d743234392e61636d652f626f6f6b2f3103176163633a2f2f76722d743234392e61636d652f626f6f6b05586163633a2f2f303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730374076722d743234392e61636d652f64617461065a6163633a2f2f303830383038303830383038303830383038303830383038303830383038303830383038303830383038303830383038303830383038303830383038303830384076722d743234392e61636d652f626f6f6b2f3107196163633a2f2f76722d743234392e61636d652f626f6f6b2f3108016d",
+   "json": {
+    "type": "authority",
+    "origin": "acc://vr-t249.acme/book/1",
+    "authority": "acc://vr-t249.acme/book",
+    "txID": "acc://0707070707070707070707070707070707070707070707070707070707070707@vr-t249.acme/data",
+    "cause": "acc://0808080808080808080808080808080808080808080808080808080808080808@vr-t249.acme/book/1",
+    "delegator": [
+     "acc://vr-t249.acme/book/1"
+    ],
+    "memo": "m"
+   }
+  },
+  {
+   "name": "a vote with what decided it",
+   "class": "AuthoritySignature",
+   "union": "Signature",
+   "hex": "010d02196163633a2f2f76722d743234392e61636d652f626f6f6b2f3103176163633a2f2f76722d743234392e61636d652f626f6f6b05586163633a2f2f303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730374076722d743234392e61636d652f64617461065a6163633a2f2f303830383038303830383038303830383038303830383038303830383038303830383038303830383038303830383038303830383038303830383038303830384076722d743234392e61636d652f626f6f6b2f3107196163633a2f2f76722d743234392e61636d652f626f6f6b2f3108016d094c01030204030204010502060101010101010101010101010101010101010101010101010101010101010101060202020202020202020202020202020202020202020202020202020202020202",
+   "json": {
+    "type": "authority",
+    "origin": "acc://vr-t249.acme/book/1",
+    "authority": "acc://vr-t249.acme/book",
+    "txID": "acc://0707070707070707070707070707070707070707070707070707070707070707@vr-t249.acme/data",
+    "cause": "acc://0808080808080808080808080808080808080808080808080808080808080808@vr-t249.acme/book/1",
+    "delegator": [
+     "acc://vr-t249.acme/book/1"
+    ],
+    "memo": "m",
+    "decision": {
+     "signerVersion": 3,
+     "keyCount": 4,
+     "acceptThreshold": 2,
+     "rejectThreshold": 1,
+     "responseThreshold": 2,
+     "signatures": [
+      "0101010101010101010101010101010101010101010101010101010101010101",
+      "0202020202020202020202020202020202020202020202020202020202020202"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a vote with the least that decides",
+   "class": "AuthoritySignature",
+   "union": "Signature",
+   "hex": "010d02196163633a2f2f76722d743234392e61636d652f626f6f6b2f3103176163633a2f2f76722d743234392e61636d652f626f6f6b05586163633a2f2f303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730374076722d743234392e61636d652f64617461065a6163633a2f2f303830383038303830383038303830383038303830383038303830383038303830383038303830383038303830383038303830383038303830383038303830384076722d743234392e61636d652f626f6f6b2f3107196163633a2f2f76722d743234392e61636d652f626f6f6b2f3108016d0927010102010301060101010101010101010101010101010101010101010101010101010101010101",
+   "json": {
+    "type": "authority",
+    "origin": "acc://vr-t249.acme/book/1",
+    "authority": "acc://vr-t249.acme/book",
+    "txID": "acc://0707070707070707070707070707070707070707070707070707070707070707@vr-t249.acme/data",
+    "cause": "acc://0808080808080808080808080808080808080808080808080808080808080808@vr-t249.acme/book/1",
+    "delegator": [
+     "acc://vr-t249.acme/book/1"
+    ],
+    "memo": "m",
+    "decision": {
+     "signerVersion": 1,
+     "keyCount": 1,
+     "acceptThreshold": 1,
+     "signatures": [
+      "0101010101010101010101010101010101010101010101010101010101010101"
+     ]
+    }
+   }
+  },
+  {
+   "name": "a vote with an empty decision",
+   "class": "AuthoritySignature",
+   "union": "Signature",
+   "hex": "010d02196163633a2f2f76722d743234392e61636d652f626f6f6b2f3103176163633a2f2f76722d743234392e61636d652f626f6f6b05586163633a2f2f303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730373037303730374076722d743234392e61636d652f64617461065a6163633a2f2f303830383038303830383038303830383038303830383038303830383038303830383038303830383038303830383038303830383038303830383038303830384076722d743234392e61636d652f626f6f6b2f3107196163633a2f2f76722d743234392e61636d652f626f6f6b2f3108016d090180",
+   "json": {
+    "type": "authority",
+    "origin": "acc://vr-t249.acme/book/1",
+    "authority": "acc://vr-t249.acme/book",
+    "txID": "acc://0707070707070707070707070707070707070707070707070707070707070707@vr-t249.acme/data",
+    "cause": "acc://0808080808080808080808080808080808080808080808080808080808080808@vr-t249.acme/book/1",
+    "delegator": [
+     "acc://vr-t249.acme/book/1"
+    ],
+    "memo": "m",
+    "decision": {}
+   }
+  },
+  {
+   "name": "a ledger of before the patch",
+   "class": "SystemLedger",
+   "union": "Account",
+   "hex": "010e021a6163633a2f2f62766e2d42564e312e61636d652f6c656467657203ac020480c49fd50c0501050809",
+   "json": {
+    "type": "systemLedger",
+    "url": "acc://bvn-BVN1.acme/ledger",
+    "index": 300,
+    "timestamp": "2023-11-14T22:13:20Z",
+    "acmeBurnt": "5",
+    "executorVersion": "v2-kourou"
+   }
+  },
+  {
+   "name": "a ledger with one activation",
+   "class": "SystemLedger",
+   "union": "Account",
+   "hex": "010e021a6163633a2f2f62766e2d42564e312e61636d652f6c656467657203ac020480c49fd50c05010508090a070109020203c801",
+   "json": {
+    "type": "systemLedger",
+    "url": "acc://bvn-BVN1.acme/ledger",
+    "index": 300,
+    "timestamp": "2023-11-14T22:13:20Z",
+    "acmeBurnt": "5",
+    "executorVersion": "v2-kourou",
+    "activations": [
+     {
+      "version": "v2-kourou",
+      "kourouPatch": 2,
+      "blockIndex": 200
+     }
+    ]
+   }
+  },
+  {
+   "name": "a ledger with two",
+   "class": "SystemLedger",
+   "union": "Account",
+   "hex": "010e021a6163633a2f2f62766e2d42564e312e61636d652f6c656467657203ac020480c49fd50c05010508090a070109020103c8010a07010a020103fa01",
+   "json": {
+    "type": "systemLedger",
+    "url": "acc://bvn-BVN1.acme/ledger",
+    "index": 300,
+    "timestamp": "2023-11-14T22:13:20Z",
+    "acmeBurnt": "5",
+    "executorVersion": "v2-kourou",
+    "activations": [
+     {
+      "version": "v2-kourou",
+      "kourouPatch": 1,
+      "blockIndex": 200
+     },
+     {
+      "version": "vnext",
+      "kourouPatch": 1,
+      "blockIndex": 250
+     }
+    ]
+   }
+  },
+  {
+   "name": "a partition's anchor of before the patch",
+   "class": "BlockValidatorAnchor",
+   "union": "TransactionBody",
+   "hex": "0162025d01136163633a2f2f62766e2d42564e312e61636d6502010314041e050303030303030303030303030303030303030303030303030303030303030303060404040404040404040404040404040404040404040404040404040404040404030109",
+   "json": {
+    "type": "blockValidatorAnchor",
+    "source": "acc://bvn-BVN1.acme",
+    "majorBlockIndex": 1,
+    "minorBlockIndex": 20,
+    "rootChainIndex": 30,
+    "rootChainAnchor": "0303030303030303030303030303030303030303030303030303030303030303",
+    "stateTreeAnchor": "0404040404040404040404040404040404040404040404040404040404040404",
+    "acmeBurnt": "9"
+   }
+  },
+  {
+   "name": "the directory's anchor of before the patch",
+   "class": "DirectoryAnchor",
+   "union": "TransactionBody",
+   "hex": "0161025d01136163633a2f2f62766e2d42564e312e61636d6502010314041e050303030303030303030303030303030303030303030303030303030303030303060404040404040404040404040404040404040404040404040404040404040404045f015d01136163633a2f2f62766e2d42564e312e61636d6502010314041e05030303030303030303030303030303030303030303030303030303030303030306040404040404040404040404040404040404040404040404040404040404040405020680c49fd50c",
+   "json": {
+    "type": "directoryAnchor",
+    "source": "acc://bvn-BVN1.acme",
+    "majorBlockIndex": 1,
+    "minorBlockIndex": 20,
+    "rootChainIndex": 30,
+    "rootChainAnchor": "0303030303030303030303030303030303030303030303030303030303030303",
+    "stateTreeAnchor": "0404040404040404040404040404040404040404040404040404040404040404",
+    "receipts": [
+     {
+      "anchor": {
+       "source": "acc://bvn-BVN1.acme",
+       "majorBlockIndex": 1,
+       "minorBlockIndex": 20,
+       "rootChainIndex": 30,
+       "rootChainAnchor": "0303030303030303030303030303030303030303030303030303030303030303",
+       "stateTreeAnchor": "0404040404040404040404040404040404040404040404040404040404040404"
+      }
+     }
+    ],
+    "makeMajorBlock": 2,
+    "makeMajorBlockTime": "2023-11-14T22:13:20Z"
+   }
+  },
+  {
+   "name": "a partition's anchor with the version",
+   "class": "BlockValidatorAnchor",
+   "union": "TransactionBody",
+   "hex": "0162025f01136163633a2f2f62766e2d42564e312e61636d6502010314041e0503030303030303030303030303030303030303030303030303030303030303030604040404040404040404040404040404040404040404040404040404040404040709030109",
+   "json": {
+    "type": "blockValidatorAnchor",
+    "source": "acc://bvn-BVN1.acme",
+    "majorBlockIndex": 1,
+    "minorBlockIndex": 20,
+    "rootChainIndex": 30,
+    "rootChainAnchor": "0303030303030303030303030303030303030303030303030303030303030303",
+    "stateTreeAnchor": "0404040404040404040404040404040404040404040404040404040404040404",
+    "executorVersion": "v2-kourou",
+    "acmeBurnt": "9"
+   }
+  },
+  {
+   "name": "the directory's anchor with the version",
+   "class": "DirectoryAnchor",
+   "union": "TransactionBody",
+   "hex": "0161025f01136163633a2f2f62766e2d42564e312e61636d6502010314041e05030303030303030303030303030303030303030303030303030303030303030306040404040404040404040404040404040404040404040404040404040404040407090461015f01136163633a2f2f62766e2d42564e312e61636d6502010314041e050303030303030303030303030303030303030303030303030303030303030303060404040404040404040404040404040404040404040404040404040404040404070905020680c49fd50c",
+   "json": {
+    "type": "directoryAnchor",
+    "source": "acc://bvn-BVN1.acme",
+    "majorBlockIndex": 1,
+    "minorBlockIndex": 20,
+    "rootChainIndex": 30,
+    "rootChainAnchor": "0303030303030303030303030303030303030303030303030303030303030303",
+    "stateTreeAnchor": "0404040404040404040404040404040404040404040404040404040404040404",
+    "executorVersion": "v2-kourou",
+    "receipts": [
+     {
+      "anchor": {
+       "source": "acc://bvn-BVN1.acme",
+       "majorBlockIndex": 1,
+       "minorBlockIndex": 20,
+       "rootChainIndex": 30,
+       "rootChainAnchor": "0303030303030303030303030303030303030303030303030303030303030303",
+       "stateTreeAnchor": "0404040404040404040404040404040404040404040404040404040404040404",
+       "executorVersion": "v2-kourou"
+      }
+     }
+    ],
+    "makeMajorBlock": 2,
+    "makeMajorBlockTime": "2023-11-14T22:13:20Z"
+   }
+  },
+  {
+   "name": "an anchors account",
+   "class": "AnchorLedger",
+   "union": "Account",
+   "hex": "010102156163633a2f2f646e2e61636d652f616e63686f72730304071e01136163633a2f2f62766e2d42564e312e61636d65020103020402068906",
+   "json": {
+    "type": "anchorLedger",
+    "url": "acc://dn.acme/anchors",
+    "minorBlockSequenceNumber": 4,
+    "majorBlockTime": "0001-01-01T00:00:00Z",
+    "sequence": [
+     {
+      "url": "acc://bvn-BVN1.acme",
+      "produced": 1,
+      "received": 2,
+      "delivered": 2,
+      "lastBlockIndex": 777
+     }
+    ]
+   }
+  },
+  {
+   "name": "an entry of the root index of before the patch",
+   "class": "IndexEntry",
+   "hex": "01840703ac020480c49fd50c",
+   "json": {
+    "source": 900,
+    "blockIndex": 300,
+    "blockTime": "2023-11-14T22:13:20Z"
+   }
+  },
+  {
+   "name": "an entry of the root index with the version",
+   "class": "IndexEntry",
+   "hex": "01840703ac020480c49fd50c0609",
+   "json": {
+    "source": 900,
+    "blockIndex": 300,
+    "blockTime": "2023-11-14T22:13:20Z",
+    "executorVersion": "v2-kourou"
+   }
+  },
+  {
+   "name": "globals of before the patch",
+   "class": "NetworkGlobals",
+   "hex": "010401020203020401020203030c30202a2f3132202a202a202a0537018080d461018080ea30018080b5180180c09a0c0180a08d060180d086030180a8c3010180d4610180ea300180b51801c09a0c01a08d06060a01640214031404640564070300",
+   "json": {
+    "operatorAcceptThreshold": {
+     "numerator": 2,
+     "denominator": 3
+    },
+    "validatorAcceptThreshold": {
+     "numerator": 2,
+     "denominator": 3
+    },
+    "majorBlockSchedule": "0 */12 * * *",
+    "feeSchedule": {
+     "createIdentitySliding": [
+      204800000,
+      102400000,
+      51200000,
+      25600000,
+      12800000,
+      6400000,
+      3200000,
+      1600000,
+      800000,
+      400000,
+      200000,
+      100000
+     ]
+    },
+    "limits": {
+     "dataEntryParts": 100,
+     "accountAuthorities": 20,
+     "bookPages": 20,
+     "pageEntries": 100,
+     "identityAccounts": 100
+    },
+    "blockInterval": {
+     "seconds": 3
+    }
+   }
+  },
+  {
+   "name": "globals at level 1",
+   "class": "NetworkGlobals",
+   "hex": "010401020203020401020203030c30202a2f3132202a202a202a0537018080d461018080ea30018080b5180180c09a0c0180a08d060180d086030180a8c3010180d4610180ea300180b51801c09a0c01a08d06060a016402140314046405640703000801",
+   "json": {
+    "operatorAcceptThreshold": {
+     "numerator": 2,
+     "denominator": 3
+    },
+    "validatorAcceptThreshold": {
+     "numerator": 2,
+     "denominator": 3
+    },
+    "majorBlockSchedule": "0 */12 * * *",
+    "feeSchedule": {
+     "createIdentitySliding": [
+      204800000,
+      102400000,
+      51200000,
+      25600000,
+      12800000,
+      6400000,
+      3200000,
+      1600000,
+      800000,
+      400000,
+      200000,
+      100000
+     ]
+    },
+    "limits": {
+     "dataEntryParts": 100,
+     "accountAuthorities": 20,
+     "bookPages": 20,
+     "pageEntries": 100,
+     "identityAccounts": 100
+    },
+    "blockInterval": {
+     "seconds": 3
+    },
+    "kourouPatch": 1
+   }
+  },
+  {
+   "name": "globals at level 2",
+   "class": "NetworkGlobals",
+   "hex": "010401020203020401020203030c30202a2f3132202a202a202a0537018080d461018080ea30018080b5180180c09a0c0180a08d060180d086030180a8c3010180d4610180ea300180b51801c09a0c01a08d06060a016402140314046405640703000802",
+   "json": {
+    "operatorAcceptThreshold": {
+     "numerator": 2,
+     "denominator": 3
+    },
+    "validatorAcceptThreshold": {
+     "numerator": 2,
+     "denominator": 3
+    },
+    "majorBlockSchedule": "0 */12 * * *",
+    "feeSchedule": {
+     "createIdentitySliding": [
+      204800000,
+      102400000,
+      51200000,
+      25600000,
+      12800000,
+      6400000,
+      3200000,
+      1600000,
+      800000,
+      400000,
+      200000,
+      100000
+     ]
+    },
+    "limits": {
+     "dataEntryParts": 100,
+     "accountAuthorities": 20,
+     "bookPages": 20,
+     "pageEntries": 100,
+     "identityAccounts": 100
+    },
+    "blockInterval": {
+     "seconds": 3
+    },
+    "kourouPatch": 2
+   }
+  }
+ ]
+}

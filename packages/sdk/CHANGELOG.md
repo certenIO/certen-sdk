@@ -1,5 +1,31 @@
 # Changelog — @certen.io/sdk
 
+## 0.20.0 — statement version 5, and the partition of a verifier (unreleased; tag sdk-v0.20.0 publishes it)
+
+Requires `@certen.io/proof-verify` `^0.8.0`.
+
+### Security
+- **The partition of a kernel account's verifiers, and pairs of adapters.** A light-client verifier reads one partition of Accumulate, and no contract refuses one for another partition. Now a change of
+  control that adds such a verifier is refused by `reviewKernelIntent`, `writeKernelIntent` and `checkCosigning` when it reads another partition than the account is on (`verifier_partition`), or when
+  that is not known (`verifier_partition_unknown`): the release list names it (`partition`), and `readAccountPartition` reads the account's. `openKernelAccounts` stops with
+  `KERNEL_PARTITION_DIFFERS`, before anything is signed, when the gateway names another partition than Accumulate. **A release list without `partition` for a light-client verifier is refused now.**
+  A row that names a partition is always compared; the only row that needs none is that of the validators, called `V` or `V` and a number. A half that a change leaves behind is refused too.
+  An anchor can have two adapters of one role; `nextAdapterStep` takes `paymentsAdapter` and `controlAdapter` to choose. The partition is read for a removal as well.
+  For the adapters A and C of statement version 5 (`role`, `anchor` in the list): half a pair is refused (`control_pair_incomplete`), and so are adding the new pair and removing the old one in one
+  change (`control_pair_order`) and a fifth verifier (`verifier_set_full`). `nextAdapterStep` and `readKernelVerifiers` say which change comes next.
+
+### Added
+- For the next update of Accumulate: the notice `accumulate_update` in `KERNEL_ACCOUNT_RULES`, `kernel.next_accounts` (`KernelNextAccounts`, with `valid_from`) and `kernel_absent` in the chain registry,
+  `notices` in `KernelOrderCheck`, and the code `KERNEL_RELEASE_OUTDATED`: no kernel account is ordered where Accumulate was updated and the release has no verifier for it. Nothing is held.
+  `KERNEL_RELEASE_EARLY` is the reverse: the release is for an update that is not active yet. `KERNEL_RULES_MISMATCH` refuses a payment that the account's own verifiers could never prove;
+  `kernel_rules` in `TransactionQuoteResponse` says it before.
+- `transaction.quote` takes `identityId`: `kernel_rules` judges the kernel accounts of that identity, and is `unknown` without it.
+- `identity.drip` takes `account` (`kernel`, or the data account that a kernel account obeys), and its answer has `kind` and `account`.
+- `transaction.retired(hash)`: what became of a payment in the format before kernel accounts (`GET /v1/retired-payments/{hash}`). It says `not_executed` or nothing: never pay again because of a 404.
+
+### Changed
+- `VENDORED_ERROR_CODES` has all 150 codes of the gateway, three more than 0.19.0; the gateway marks 23 of its 5xx codes `nothing_done`, two more.
+
 ## 0.19.0 — the control account of a kernel account gets a key book of its own (unreleased; tag sdk-v0.19.0 publishes it)
 
 Requires `@certen.io/proof-verify` `^0.7.0`.

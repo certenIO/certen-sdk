@@ -1,5 +1,5 @@
 {
- "about": "Shared by api-gateway (test/fixtures/webhooks/kernel-account-events.json) and certen-sdk (packages/sdk/test/fixtures/webhooks/kernel-account-events.json), byte for byte: the two events of the daily check of kernel accounts, every rule name a problem can carry, and payloads as the check queued them on Postgres (test/unit/kernel/account-watch-db.test.ts; only checked_at is fixed here).",
+ "about": "Shared by api-gateway (test/fixtures/webhooks/kernel-account-events.json) and certen-sdk (packages/sdk/test/fixtures/webhooks/kernel-account-events.json), byte for byte: the two events of the daily check of kernel accounts, every name a problem can carry (accumulate_update breaks no rule: it is a notice), and payloads as the check queued them on Postgres (test/unit/kernel/account-watch-db.test.ts; only checked_at is fixed here).",
  "events": [
   "kernel_account.at_risk",
   "kernel_account.well"
@@ -10,6 +10,7 @@
   "own_authority",
   "warm_up_write",
   "chains_not_provable",
+  "length_not_provable",
   "shared_key_book",
   "shared_key",
   "too_many_keys",
@@ -20,7 +21,8 @@
   "verifier_missing",
   "light_client_old",
   "release_entry_missing",
-  "unreadable"
+  "unreadable",
+  "accumulate_update"
  ],
  "deliveries": [
   {
@@ -70,6 +72,24 @@
     "account": "acc://zklc-kt-21de1a.acme/kernel",
     "control": "acc://zklc-kt-21de1a.acme/control",
     "problems": [],
+    "checked_at": "2026-12-22T00:00:00.000Z"
+   }
+  },
+  {
+   "case": "only verifiers of statement version 4, before the update of Accumulate (the new verifiers and the time are made up)",
+   "event_type": "kernel_account.at_risk",
+   "payload": {
+    "chain": "base-sepolia",
+    "chain_id": 84532,
+    "kernel": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+    "account": "acc://zklc-kt-21de1a.acme/kernel",
+    "control": "acc://zklc-kt-21de1a.acme/control",
+    "problems": [
+     {
+      "rule": "accumulate_update",
+      "message": "Add the new verifiers before Accumulate's update; afterwards nobody can change this kernel, and none of its payments can run. The update is due 2033-05-18T03:33:19.000Z. Add 0xa5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a502 (code hash 0xa6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a602) and 0xc5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c502 (code hash 0xc6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c602), all in one control entry. That change voids every payment that has not run, so let those run first."
+     }
+    ],
     "checked_at": "2026-12-22T00:00:00.000Z"
    }
   }

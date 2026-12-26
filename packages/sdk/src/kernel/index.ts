@@ -7,6 +7,10 @@ export * from './build.js';
 export * from './review.js';
 export * from './status.js';
 export * from './rpc.js';
+export {
+  KERNEL_NEXT_PAIR, KERNEL_PARTITION_DIFFERS, KERNEL_PARTITION_UNKNOWN, nextAdapterStep, partitionByTable, type NextAdapterParams, type NextAdapterStep,
+} from './partition.js';
+export { readAccountPartition } from './node.js';
 export * from './lightclient.js';
 export * from './midnight.js';
 export * from './midnight-state.js';

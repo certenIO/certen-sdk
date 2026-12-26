@@ -650,6 +650,27 @@ export const ERROR_CODES = [
     fix: 'Choose a chain that GET /v1/chains names for this partition.',
   },
   {
+    code: 'KERNEL_RELEASE_OUTDATED',
+    status: 503,
+    retryable: true,
+    meaning: 'Accumulate was updated, and the release that kernel accounts are made from has no verifier for its new rules yet. Nothing was ordered or held.',
+    fix: 'Wait until GET /v1/chains names the partition of the identity again.',
+  },
+  {
+    code: 'KERNEL_RELEASE_EARLY',
+    status: 503,
+    retryable: true,
+    meaning: 'The release that kernel accounts are made from is for the rules after Accumulate\'s next update, which is not active yet. Nothing was ordered or held.',
+    fix: 'Wait until GET /v1/chains names the partition of the identity again.',
+  },
+  {
+    code: 'KERNEL_RULES_MISMATCH',
+    status: 409,
+    retryable: false,
+    meaning: 'The verifiers that the kernel account trusts can prove no payment under the rules that Accumulate runs now, so the payment could never run. Nothing was prepared.',
+    fix: 'Do what the text says: change the verifiers of the account, wait for the update, or pay from another account.',
+  },
+  {
     code: 'KERNEL_QUOTE_UNSUPPORTED',
     status: 422,
     retryable: false,

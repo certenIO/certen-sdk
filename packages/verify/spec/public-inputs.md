@@ -123,6 +123,6 @@ Cross-check of the coordinate order: both systems use the same gamma, and the SP
 | Input | Contracts | `zkev/1` |
 |---|---|---|
 | Bytes after the last word of `proofBytes` or `seal` | ignored by `abi.decode` | refused, `trailing_bytes`: a proof is exactly 356 bytes (A) or 260 bytes (B) |
-| Public values | any length reaches the verifier; the anchor and light client check the length | 608 or 512 bytes |
+| Public values | any length reaches the verifier; the anchor and light client check the length | 608 or 512 bytes, and 544 bytes for a statement of version 5 |
 
 A transaction that carries such a longer proof is accepted on chain. So it must not be read as a *direct* proof; `ZKEV1.md` section 6 reads it as *wrapped*.

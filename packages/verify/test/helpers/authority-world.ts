@@ -80,25 +80,25 @@ export const keyOf = (url: string): Buffer => sha(sha(Z32, Buffer.from('Account'
 const bit = (k: Uint8Array, h: number): boolean => (k[h >> 3]! & (128 >> (h & 7))) !== 0;
 type Leaf = { key: Buffer; value: Buffer; path: Json[] };
 /** The state tree over these leaves. It leaves the path of each in it, from below. */
-function tree(l: Leaf[], h = 0): Buffer {
-  if (l.length === 1) return l[0]!.value;
+function tree(l: Leaf[], tagged = false, h = 0): Buffer {
+  if (l.length === 1) return tagged ? sha(Buffer.from([0xfe]), l[0]!.key, l[0]!.value) : l[0]!.value;
   const [left, right] = [l.filter((x) => bit(x.key, h)), l.filter((x) => !bit(x.key, h))];
-  if (left.length === 0 || right.length === 0) return tree(l, h + 1);
-  const [a, b] = [tree(left, h + 1), tree(right, h + 1)];
+  if (left.length === 0 || right.length === 0) return tree(l, tagged, h + 1);
+  const [a, b] = [tree(left, tagged, h + 1), tree(right, tagged, h + 1)];
   for (const x of left) x.path.push({ hash: hx(b), right: true });
   for (const x of right) x.path.push({ hash: hx(a), right: false });
-  return sha(a, b);
+  return tagged ? sha(Buffer.from([0xff]), a, b) : sha(a, b);
 }
 export const valueOf = (a: World): Buffer =>
   sha(sha(sha(a.state), a.e1 ?? Z32), sha(root(Object.values(a.chains).map((c) => root(c.map(entryHash)))), a.e3 ?? Z32));
 export const accountOf = (a: World, path: Json[]): Json => ({
   chains: Object.entries(a.chains).map(([name, c]) => ({ name, nodes: nodes(c, a.open?.[name] ?? (() => true)) })), e1: hx(a.e1 ?? Z32), e3: hx(a.e3 ?? Z32), path, root: a.root ?? 0, state: hx(a.state),
 });
-/** One state root over the accounts, among some of strangers. */
-export function stateOf(accounts: readonly World[]): { root: Buffer; accounts: Json[] } {
+/** One state root over the accounts, among some of strangers. tagged: the tree of KourouPatch2. */
+export function stateOf(accounts: readonly World[], tagged = false): { root: Buffer; accounts: Json[] } {
   const leaves = accounts.map((a): Leaf => ({ key: keyOf(a.url), value: valueOf(a), path: [] }));
   const strangers = ['a', 'b', 'c', 'd', 'e'].map((x): Leaf => ({ key: sha(Buffer.from(x)), value: sha(Buffer.from(x + x)), path: [] }));
-  const r = tree([...leaves, ...strangers]);
+  const r = tree([...leaves, ...strangers], tagged);
   const order = accounts.map((a, i) => ({ u: a.url.toLowerCase(), j: accountOf(a, leaves[i]!.path) })).sort((x, y) => (x.u < y.u ? -1 : 1));
   return { root: r, accounts: order.map((x) => x.j) };
 }

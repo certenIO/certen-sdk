@@ -1,6 +1,6 @@
 import { Command } from 'commander';
 import { CertenClient, CertenError, CertenSigningDataError, sendWithVoidsSeen, resolveSignTarget, checkCosigning, inspectSigningData, type SignRequestParams } from '@certen.io/sdk';
-import { ACCEPT_UNLISTED_OPTION, RELEASE_OPTION, controlVoteOptions } from '../control-vote.js';
+import { ACCEPT_UNLISTED_OPTION, CONTEXT_OPTION, PARTITION_OPTION, RELEASE_OPTION, controlVoteOptions } from '../control-vote.js';
 import { getApiKey, getApiUrl } from '../config.js';
 import { printOutput, hint, human, isJsonMode } from '../output.js';
 import { resolveSignature, resolveSigner } from '../signer.js';
@@ -94,6 +94,9 @@ export function registerPendingCommands(program: Command): void {
     .option('--sign-with <key>', 'Local key (the one for --public-key): rebuild the transaction, check it, show it, then sign and submit in one step. Transaction hashes only')
     .option(...RELEASE_OPTION)
     .option(...ACCEPT_UNLISTED_OPTION)
+    .option(...PARTITION_OPTION)
+    .option(...CONTEXT_OPTION)
+    .option('--accumulate-rpc <url>', 'The Accumulate node that says which partition a kernel account is on, when --partition does not. Default: the public Kermit node')
     .option(...ACCEPT_VOIDS_OPTION)
     .option('--yes', 'Say yes to the confirmation in advance (it is only asked at a terminal, with --sign-with). The check of what is signed is never skipped')
     .action(async (rawTarget: string, opts) => {
@@ -183,10 +186,10 @@ export function registerPendingCommands(program: Command): void {
             signerPublicKey: opts.publicKey,
             signerKeyPage: opts.signerUrl,
             vote: (opts.vote ?? 'approve') as 'approve' | 'reject' | 'abstain',
-            ...controlVoteOptions(opts),
+            ...controlVoteOptions(opts, true),
           });
         } else if (sd && (sd as { transaction?: unknown }).transaction) {
-          summary = await inspectSigningData(sd, { existing: true, ...controlVoteOptions(opts) });
+          summary = await inspectSigningData(sd, { existing: true, ...controlVoteOptions(opts, true) });
         }
       } catch (err) {
         if (signer || !(err instanceof CertenSigningDataError)) throw err;

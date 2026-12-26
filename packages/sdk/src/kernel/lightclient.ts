@@ -1,5 +1,7 @@
 /**
- * Kernel intents for verifier A, the ZK light client (accumulate-zk-lightclient `docs/INTEGRATION.md` sections 2, 4.1, 6 and 7 question 9;
+ * Kernel intents for verifier A, the ZK light client. The rules are those of statement version 4; adapters A and C of version 5 keep them, except that an account whose
+ * state has 64 bytes is provable there (`kernelStateLengthProblem` still refuses it: which version proves a payment is not known when an account is made).
+ * (accumulate-zk-lightclient `docs/INTEGRATION.md` sections 2, 4.1, 6 and 7 question 9;
  * `spec/STATEMENTS.md` 14.1a, 14.2 and 14.2a).
  *
  * A says yes to a kernel leaf only when its proof carries both flags OWN_AUTHORITY (4) and KERNEL_URL (8) and the entry passes the
@@ -96,6 +98,25 @@ export function kernelOwnAuthorityProblem(authorities: readonly KernelAccountAut
   const enabled = authorities.filter((a) => a && typeof a.url === 'string' && a.url.trim() !== '' && a.disabled !== true);
   if (enabled.length === 0) return 'every authority of the account\'s own list is disabled or has no URL, so A never sets OWN_AUTHORITY: keep at least one enabled';
   return null;
+}
+
+/**
+ * How many bytes the state of a data account takes with these authorities, as Accumulate writes it: two for its type, then its URL and its list,
+ * each with its field number and length. An empty list is three bytes. An entry kept in the state itself (WriteToState) is not counted: a kernel's entries are not.
+ */
+export function kernelStateLength(url: string, authorities: readonly { url: string; disabled?: boolean }[]): number {
+  const size = (n: number) => 1 + (n < 128 ? 1 : n < 16_384 ? 2 : 3) + n;
+  const list = authorities.reduce((n, a) => n + size(size(new TextEncoder().encode(a.url).length) + (a.disabled ? 2 : 0)), 0);
+  return 2 + size(new TextEncoder().encode(url).length) + (authorities.length === 0 ? 3 : size(list));
+}
+
+/**
+ * The light client refuses an account whose state is exactly 64 bytes long, which could pass for a node of the state tree: nothing written to it
+ * is ever proven. With one authority that is 54 bytes of URLs, the account's and its book's together.
+ */
+export function kernelStateLengthProblem(url: string, authorities: readonly { url: string; disabled?: boolean }[]): string | null {
+  return kernelStateLength(url, authorities) !== 64 ? null
+    : `what Accumulate keeps of ${url} is exactly 64 bytes with this name and the names of its key books, and the light client accepts no account of that length, so nothing written to it could ever be proven. Use an account name one letter longer or shorter`;
 }
 
 /** Every rule of A this intent breaks (empty: none). Judges the bytes: the intent is re-derived from its items first. */

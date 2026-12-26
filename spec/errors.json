@@ -691,11 +691,37 @@
       "action": "Ask for a new challenge and sign its text with a key that is on a page of a key book of the principal."
     },
     {
+      "code": "KERNEL_RELEASE_EARLY",
+      "status": 503,
+      "nothing_done": true,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "The release that kernel accounts are made from is for the rules after Accumulate's next update, which is not active yet. An account made now could not pay before it, so nothing was ordered or held.",
+      "action": "Wait until GET /v1/chains names the partition of the identity again."
+    },
+    {
+      "code": "KERNEL_RELEASE_OUTDATED",
+      "status": 503,
+      "nothing_done": true,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "Accumulate was updated, and the release that kernel accounts are made from has no verifier for its new rules yet. An account made now could never pay, so nothing was ordered or held.",
+      "action": "Wait until GET /v1/chains names the partition of the identity again."
+    },
+    {
       "code": "KERNEL_REPORT_INVALID",
       "status": 422,
       "retryable": false,
       "audience": "platform",
       "meaning": "The report of a deployment names an address where there is none to name, or lacks it on a Midnight network."
+    },
+    {
+      "code": "KERNEL_RULES_MISMATCH",
+      "status": 409,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The verifiers that the kernel account trusts can prove no payment under the rules that Accumulate runs now, so the payment could never run. The text says whether they are for the rules before or after Accumulate's update. Nothing was prepared or sent.",
+      "action": "Do what the text says: change the verifiers of the account, wait for the update, or pay from another account."
     },
     {
       "code": "KERNEL_STATUS_CONFLICT",

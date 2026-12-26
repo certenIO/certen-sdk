@@ -3,7 +3,7 @@ import { ascii, big, hex, join, keccak, plus, unhex, word, words, ZERO, type Hex
 import type { Call } from '../kernel/abi.js';
 import type { AdditionOf, Inclusion } from '../format.js';
 import { form, Malformed, need, Refusal } from '../refusal.js';
-import type { Row } from '../release.js';
+import { isV5, type Row } from '../release.js';
 import type { BlockName, Session } from '../session.js';
 import type { Head, Records } from '../statement/steps.js';
 import { items, MissingNode, Nodes, rlp, rlpList, str, uint, type Rlp } from './trie.js';
@@ -96,6 +96,8 @@ const topic = (signature: string): Hex => keccak(ascii(signature));
 export const EVENT = {
   proven: topic('IntentProven(bytes32,bytes32,bytes32,uint64,uint64,uint32,uint32)'),
   ledger: topic('IntentLedgerHeaders(bytes32,uint64,bytes32,uint64,bytes32)'),
+  /** version 5: directly after every IntentProven, of which a hash can have several. Its last word says whether that one was the first */
+  ledgerV5: topic('IntentLedgerHeader(bytes32,uint64,bytes32,bool)'),
   executed: topic('Executed(bytes32,bytes32,address)'),
   control: topic('ControlApplied(bytes32,bytes32,address,bytes32)'),
   created: topic('KernelCreated(string,string,bytes32,bytes32)'),
@@ -103,17 +105,26 @@ export const EVENT = {
   removed: topic('VerifierRemoved(address)'),
 };
 
-/** The first IntentProven of this anchor for this hash, and the IntentLedgerHeaders that follows only the first one. */
-export function firstProof(event: Inclusion, anchor: Hex, txHash: Hex, chain: bigint, reason: string, S: Session): Found & { account: Hex; proven: Hex[]; ledger: Hex[] } {
-  const f = included(event, 'the first proof');
+/**
+ * An IntentProven of this row's anchor for this hash, and the event of the ledger headers that follows it: in version 4 only the first one has that. In version 5 every proof that
+ * made or changed the record has it, and it says which one made it (`first`).
+ */
+export function firstProof(event: Inclusion, row: Row, txHash: Hex, chain: bigint, reason: string, S: Session): Found & { account: Hex; proven: Hex[]; ledger: Hex[]; first: boolean } {
+  const what = isV5(row) ? 'the proof' : 'the first proof';
+  const f = included(event, what);
   const { log } = f;
+  const { anchor } = row;
+  const [ledger, size] = isV5(row) ? [EVENT.ledgerV5, 96] : [EVENT.ledger, 128];
   need(log.address === anchor && log.topics.length === 3 && log.topics[0] === EVENT.proven && log.data.length === 160, reason, 'another event');
   need(log.topics[1] === txHash, reason, 'of another transaction hash');
   const next = f.logs[event.logIndex + 1];
-  need(next !== undefined && next.address === anchor && next.topics.length === 2 && next.topics[0] === EVENT.ledger && next.topics[1] === txHash && next.data.length === 128, reason, 'not the first proof');
-  ofChain(f.transaction, chain, 'the first proof');
-  S.restsOn('the first proof', f.block);
-  return { ...f, account: log.topics[2]!, proven: words(log.data), ledger: words(next.data) };
+  need(next !== undefined && next.address === anchor && next.topics.length === 2 && next.topics[0] === ledger && next.topics[1] === txHash && next.data.length === size, reason, isV5(row) ? 'without the event of its ledger header' : 'not the first proof');
+  const said = words(next.data);
+  const first = !isV5(row) || said[2] === word(1);
+  need(first || said[2] === ZERO, reason, 'neither the first proof nor a later one');
+  ofChain(f.transaction, chain, what);
+  S.restsOn(what, f.block);
+  return { ...f, account: log.topics[2]!, proven: words(log.data), ledger: said, first };
 }
 
 /** h is D or a block before it, if its number is true. */

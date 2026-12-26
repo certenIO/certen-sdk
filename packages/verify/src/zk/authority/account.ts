@@ -1,5 +1,5 @@
 /** Accounts with all their chains, under a state root (ZKEV1 9.6: Chain, Account, Closing). */
-import { sha256, unhex, ZERO, type Hex } from '../bytes.js';
+import { concat, sha256, unhex, ZERO, type Hex } from '../bytes.js';
 import type { AuthorityAccount, AuthorityNode } from '../format.js';
 import { Malformed, need, Refusal } from '../refusal.js';
 import { ACCOUNTS, count, inTransaction, isPlainUrl, keyOf, object, pair, signed, text, texts, typeOf, union, type WireNode } from './wire.js';
@@ -47,7 +47,7 @@ class Tree {
   }
 }
 
-/** The narrow reading of an entry of an index chain (SB B-5.32), or for the root index of a ledger: with a time, and without an anchor. */
+/** The narrow reading of an entry of an index chain (SB B-5.32), or for the root index of a ledger: with a time, without an anchor, and from KourouPatch1 on with the executor's version. */
 export function indexEntry(h: Hex, root: boolean): { source: bigint; block: bigint } | null {
   const b = unhex(h);
   const f = new Map<number, bigint>();
@@ -55,7 +55,7 @@ export function indexEntry(h: Hex, root: boolean): { source: bigint; block: bigi
   let last = 0;
   while (b[i] !== 0x20) {
     const n = b[i++]!;
-    if (n <= last || !(root ? [1, 3, 4] : [1, 2, 3]).includes(n)) return null;
+    if (n <= last || !(root ? [1, 3, 4, 6] : [1, 2, 3]).includes(n)) return null;
     last = n;
     let v = 0n;
     for (let shift = 0n; ; shift += 7n) {
@@ -68,7 +68,7 @@ export function indexEntry(h: Hex, root: boolean): { source: bigint; block: bigi
       }
     }
     f.set(n, v);
-    if (i > 18) return null;
+    if (i > (n === 6 ? 20 : 18)) return null;
   }
   if (!f.has(3) || f.has(4) !== root || b.subarray(i + 1).some((x) => x !== 0)) return null;
   return { source: f.get(1) ?? 0n, block: f.get(3)! };
@@ -142,7 +142,12 @@ const SCRATCH = ['main', 'main-index', 'scratch', 'scratch-index', 'signature', 
 /** Whether an account of this kind has these chains. Their names are not under the root, so the list is a rule. */
 export function known(state: WireNode, url: string, names: readonly string[]): boolean {
   const is = (l: readonly string[]): boolean => l.join() === names.join();
-  if (state.cls === 'SystemLedger') return is(['bpt', 'bpt-index', 'main', 'root', 'root-index']);
+  if (state.cls === 'SystemLedger') {
+    // KourouPatch1 adds the hash of every block, and the outcomes from the first transaction on
+    const [bpt, end] = [['bpt', 'bpt-index', 'main'], ['root', 'root-index']];
+    const blocks = ['block-hash', 'block-hash-index', ...bpt];
+    return is([...bpt, ...end]) || is([...blocks, ...end]) || is([...blocks, 'outcome', 'outcome-index', ...end]);
+  }
   if (state.cls !== 'AnchorLedger') return is(USER) || is(SCRATCH);
   const block = partitionsOf(state).map((x) => /^acc:\/\/bvn-([a-z0-9]+)\.acme$/.exec(x)?.[1]).filter((x) => x !== undefined);
   const parts = url === 'acc://dn.acme/anchors' ? [...new Set([...block, 'directory'])].sort() : ['directory'];
@@ -150,6 +155,16 @@ export function known(state: WireNode, url: string, names: readonly string[]): b
 }
 /** The partitions that an anchors account knows, in lower case. */
 const partitionsOf = (state: WireNode): string[] => ((state.fields.get('sequence') as WireNode[] | undefined) ?? []).map((x) => text(x, 'url').toLowerCase());
+
+/**
+ * Whether the way leads from an account's value to this root. From KourouPatch2 on the state tree hashes a tag first: a leaf is sha256(0xFE, key, value), a branch
+ * sha256(0xFF, left, right). The way has the branches only, in both. Which of the two trees it is needs no statement about when the patch came: a node of the
+ * tagged tree has 65 bytes and one of the other 64, so a root that one of them reaches is reached by the other only with a collision of SHA-256.
+ */
+export function underRoot(value: Hex, key: Hex, path: readonly { hash: Hex; right: boolean }[], root: Hex): boolean {
+  const up = (from: Hex, tag: Uint8Array): Hex => path.reduce((v, s) => sha256(concat(tag, unhex(s.right ? v : s.hash), unhex(s.right ? s.hash : v))), from);
+  return up(sha256(concat(new Uint8Array([0xfe]), unhex(key), unhex(value))), new Uint8Array([0xff])) === root || up(value, new Uint8Array()) === root;
+}
 
 export interface Account { /** as the state writes it */ url: string; key: string; root: number; state: WireNode; chains: ReadonlyMap<string, Chain> }
 
@@ -183,7 +198,7 @@ export function openAccount(a: AuthorityAccount, root: Hex, before: string | nul
     while (h < 255 && ((bits[h >> 3]! & (0x80 >> (h & 7))) !== 0) !== right);
     need(h < 255, 'authority_state', `the directions do not fit ${url}`);
   }
-  need(a.path.reduce((v, s) => (s.right ? pair(v, s.hash) : pair(s.hash, v)), value) === root, 'authority_state', `${url} is not under its root`);
+  need(underRoot(value, keyOf(key), a.path, root), 'authority_state', `${url} is not under its root`);
   return { url, key, root: a.root, state, chains };
 }
 

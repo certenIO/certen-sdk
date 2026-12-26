@@ -52,7 +52,7 @@ describe('the gateway\'s catalogue', () => {
     expect(createHash('sha256').update(JSON.stringify(pinned.codes)).digest('hex')).toBe(pinned.sha256);
     const ours = Object.fromEntries(CATALOGUE.map((e) => [e.code, { status: e.status, retryable: e.retryable, audience: e.audience, ...(e.nothing_done ? { nothing_done: true } : {}) }]));
     expect(ours).toEqual(pinned.codes);
-    expect(Object.keys(ours)).toHaveLength(147);
+    expect(Object.keys(ours)).toHaveLength(150);
   });
 
   it('is what isRetryable follows, code by code, whatever the status says', () => {
@@ -172,7 +172,7 @@ describe('from the moment a write may have left', () => {
 
   it('a 5xx that the gateway marks nothing_done: nothing left, on any route; after a lost send it stays open', async () => {
     expect([...NOTHING_DONE_ERROR_CODES]).toEqual(CATALOGUE.filter((e) => e.nothing_done).map((e) => e.code).sort());
-    expect(NOTHING_DONE_ERROR_CODES).toHaveLength(21);
+    expect(NOTHING_DONE_ERROR_CODES).toHaveLength(23);
     for (const { code, status, retryable } of CATALOGUE.filter((e) => e.nothing_done)) {
       const c = client((await gateway({ status, code })).baseUrl, { maxRetries: 0 }) as unknown as { http: Record<string, (path: string, body: object) => Promise<unknown>> };
       const told: unknown[] = [];

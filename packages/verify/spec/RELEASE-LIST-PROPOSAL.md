@@ -51,6 +51,8 @@ Whoever builds a list from the account names the entries that do not count, each
 Positions ascend and times do not go back, else the file is refused (`list_order`). A reader works out `void` himself, and refuses a file that says something else (`list_void`).
 The embedded `release-list.json` is then the valid releases of such a file, in its order, with its `readAt`.
 
+A release can hold deployments for version 5 of the statement beside those for version 4 (ZKEV1 5.1): they have the keys `statementVersion`, `role` and `rules`. The format names stay: no list with either kind stands on Accumulate yet, and a reader that does not know a key takes the release for none. A release with a deployment that no anchor can be is `malformed`.
+
 ## 3. Which release judges a block
 
 As in ZKEV1 section 5: the latest begun, or else the first of the list. Only a reading with `readAt` at or after the block's time counts, and two operators must have one: else `release_list_old`. If they give different releases: `providers_disagree`.

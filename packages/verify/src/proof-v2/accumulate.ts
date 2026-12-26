@@ -5,7 +5,7 @@
  */
 import { createPublicKey, verify as nodeVerify } from 'node:crypto';
 import { core, messaging } from 'accumulate-sdk-opendlt';
-import { encode } from 'accumulate-sdk-opendlt/encoding';
+import { encode, Encoding, Uint } from 'accumulate-sdk-opendlt/encoding';
 import { keccak256 as sdkKeccak256 } from 'accumulate-sdk-opendlt/common';
 import { equal, fail, hexBytes, MerkleState, sha256, uvarint, VerifyError } from './bytes.js';
 import { encodeNode, WireError } from '../sigtypes/wire.js';
@@ -142,8 +142,26 @@ export function networkDefinition(j: unknown): Rendered {
   return build('network definition', j, (x) => new sdk.NetworkDefinition(x));
 }
 
+/** protocol.NetworkGlobals with field 8, the level of the patches after v2-kourou that the network has turned on, which the SDK's class does not have. */
+class PatchedGlobals extends sdk.NetworkGlobals {
+  readonly kourouPatch: number | undefined;
+  constructor(j: { kourouPatch?: unknown }) {
+    super(j);
+    const level = j.kourouPatch ?? undefined;
+    if (level !== undefined && !(typeof level === 'number' && Number.isSafeInteger(level) && level >= 0)) throw new Error('kourouPatch is not a whole number');
+    this.kourouPatch = level;
+  }
+  override asObject(): Record<string, unknown> {
+    return { ...super.asObject(), ...(this.kourouPatch && { kourouPatch: this.kourouPatch }) };
+  }
+}
+Encoding.set(PatchedGlobals.prototype).fields.push(
+  ...Encoding.forClass(sdk.NetworkGlobals as never)!.fields.filter((d) => d.number !== 8),
+  { number: 8, name: 'kourouPatch', type: new Uint(), repeatable: false, keepEmpty: false },
+);
+
 export function networkGlobals(j: unknown): Rendered {
-  return build('network globals', j, (x) => new sdk.NetworkGlobals(x));
+  return build('network globals', j, (x) => new PatchedGlobals(x as { kourouPatch?: unknown }));
 }
 
 /** URL equality as Go's url.URL.Equal: case-insensitive. */

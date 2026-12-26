@@ -27,6 +27,21 @@ describe('kernel payments in the SDK', () => {
     expect(await c.transaction.getByKernelTx(`0x${'ab'.repeat(32)}`)).toMatchObject({ intent_id: ID });
     expect(seen).toEqual([`/v1/kernel-intents/0x${'ab'.repeat(32)}`]);
   });
+  it('says what became of a payment in the old format, and a 404 stays one that says nothing', async () => {
+    const said = { tx_hash: 'ab'.repeat(32), status: 'not_executed', reason_code: 'generation_retired', block_time: '2026-12-30T00:00:00.000Z', message: 'm' };
+    let known = true, body: object = said;
+    const c = await client(() => (known ? [200, 'application/json', body] : [404, 'application/json', { error: 'CERTEN cannot say that this payment was not executed.', code: 'NOT_FOUND' }]));
+    expect(await c.transaction.retired('ab'.repeat(32))).toEqual(said);
+    expect(seen).toEqual([`/v1/retired-payments/${'ab'.repeat(32)}`]);
+    expect(await c.transaction.retired(`0x${'AB'.repeat(32)}`)).toEqual(said);
+    for (body of [{ ...said, tx_hash: 'cd'.repeat(32) }, { ...said, status: 'unknown' }, { ...said, reason_code: 'x' }, {}]) {
+      await expect(c.transaction.retired('ab'.repeat(32))).rejects.toMatchObject({ code: 'INVALID_RESPONSE', message: expect.stringContaining('do not make it again') });
+    }
+    known = false;
+    await expect(c.transaction.retired(`0x${'ab'.repeat(32)}`)).rejects.toMatchObject({ status: 404, message: expect.stringContaining('cannot say') });
+    await expect(c.transaction.retired('ab')).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    expect(seen).toHaveLength(7);
+  });
   it('lists the evidence files and gives each as the bytes with its hash, or refuses', async () => {
     const list = { intent_id: ID, legs: [{ leg_index: 0, chain_id: 6436001, entry: { sha256: SHA, url: `/v1/transaction/${ID}/evidence/${SHA}` }, release: { sha256: SHA, url: 'x' }, bundles: [] }] };
     let body = FILE;

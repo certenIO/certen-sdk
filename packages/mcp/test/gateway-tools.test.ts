@@ -261,6 +261,11 @@ describe('certen_intent_quote', () => {
     // proof_class is sent only when given
     await h.call('certen_intent_quote', { intent: INTENT_BODY }, {});
     expect(JSON.parse(h.seen[1]!.raw)).toEqual({ intent: INTENT_BODY });
+    // the identity whose kernel accounts kernel_rules judges
+    await h.call('certen_intent_quote', { intent: INTENT_BODY, execution: 'kernel', identity_id: IDENTITY }, {});
+    expect(JSON.parse(h.seen[2]!.raw)).toEqual({ intent: INTENT_BODY, execution: 'kernel', identity_id: IDENTITY });
+    expect((await h.call('certen_intent_quote', { intent: INTENT_BODY, identity_id: 'acc://a.acme' }, {})).body.error.code).toBe('INVALID_IDENTITY_ID');
+    expect(h.seen).toHaveLength(3);
   });
 
   it('refuses a chain this server does not enable, a bad proof_class and an intent that is not an object, before any request', async () => {
@@ -441,6 +446,18 @@ describe('certen_gas_drip', () => {
     expect(r.body.next_step).toContain(DRIP.explorer_url);
     expect(r.body.next_step).toContain(`certen_chain_balance { chain: "base-sepolia", address: "${ADDRESS}" }`);
     expect(r.structured).toEqual(r.body);
+  });
+
+  it('sends it to a kernel account when asked, named by its data account and never by a chain address', async () => {
+    const h = await harness(() => ({ status: 200, body: { ...DRIP, kind: 'kernel', account: 'acc://a.acme/kernel' } }));
+    const r = await h.call('certen_gas_drip', { ...REQUEST_DRIP, kernel_account: 'acc://a.acme/kernel' });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.structured).toMatchObject({ kind: 'kernel', account: 'acc://a.acme/kernel' });
+    expect(h.seen).toHaveLength(1);
+    for (const kernel_account of [ADDRESS, 'acc://a.acme', 7]) {
+      expect((await h.call('certen_gas_drip', { ...REQUEST_DRIP, kernel_account })).body.error.code, String(kernel_account)).toBe('INVALID_KERNEL_ACCOUNT');
+    }
+    expect(h.seen).toHaveLength(1);
   });
 
   it('reports skipped as nothing sent, and unconfirmed (202) as not confirmed: the drip MAY have been sent, so do not drip again with a new key', async () => {

@@ -87,9 +87,9 @@ export function estimateClient(apiKey: string, baseUrl: string): CertenClient {
 }
 
 /** Ask for the estimate. Never throws: whatever goes wrong is "unavailable", with a reason a person can read. */
-export async function fetchEstimate(client: CertenClient, intent: TransactionIntent, proofClass?: 'on_demand' | 'on_cadence', execution?: 'kernel'): Promise<Estimate> {
+export async function fetchEstimate(client: CertenClient, intent: TransactionIntent, proofClass?: 'on_demand' | 'on_cadence', execution?: 'kernel', identityId?: string): Promise<Estimate> {
   try {
-    const quote = await client.transaction.quote({ intent, ...(proofClass ? { proofClass } : {}), ...(execution ? { execution } : {}) });
+    const quote = await client.transaction.quote({ intent, ...(proofClass ? { proofClass } : {}), ...(execution ? { execution } : {}), ...(execution && identityId ? { identityId } : {}) });
     // Only the gateway's own statement that this is an estimate is taken as one: a body that does not say so is not shown as a figure.
     if (!quote || typeof quote !== 'object' || quote.estimate !== true) {
       return { state: 'unavailable', code: 'ESTIMATE_UNREADABLE', reason: 'the gateway answered, but not with an estimate' };
@@ -138,7 +138,10 @@ function priceLines(q: TransactionQuoteResponse): string[] {
 export function estimateLines(estimate: Estimate): string[] {
   if (estimate.state === 'unavailable') return [`unavailable: ${estimate.reason}. Sending is not affected.`];
   const q = estimate.quote;
+  const rules = q.kernel_rules;
   return [
+    ...(rules?.state === 'mismatch' ? [`THIS PAYMENT WOULD BE REFUSED (${printable(rules.code, 40) || 'KERNEL_RULES_MISMATCH'}): ${printable(rules.reason, 400) || 'the verifiers of the kernel account can prove no payment now'}`] : []),
+    ...(rules?.state === 'unknown' ? [`not known: whether the kernel account's verifiers fit the rules that Accumulate runs now${rules.reason ? ` (${printable(rules.reason, 200)})` : ''}`] : []),
     ...priceLines(q),
     `AN ESTIMATE as of ${printable(q.evaluated_at, 40) || 'an unstated time'}: it creates, charges and signs nothing, and promises nothing`,
     `checked: ${list(q.checked)}`,

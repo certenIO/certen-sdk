@@ -21,6 +21,7 @@ import { canonicalAccTxId, canonicalAccUrl, binaryString } from '../sigtypes/gou
 import {
   encodeNode,
   flatFields,
+  DurationValue,
   hasClass,
   registryType,
   TimeValue,
@@ -61,6 +62,7 @@ const POINTER_STRUCTS: ReadonlySet<string> = new Set([
   'AnnotatedReceipt.receipt',
   'AnnotatedReceipt.anchor',
   'AnnotatedReceipt.receiptList',
+  'AuthoritySignature.decision',
   'CreateTokenAccount.proof',
   'KeyBookProof.keyBook',
   'KeyBookProof.receipt',
@@ -122,6 +124,11 @@ function enumOf(cls: string, field: string): string | undefined {
     case 'ActivateProtocolVersion.version':
     case 'SystemLedger.executorVersion':
     case 'PartitionExecutorVersion.version':
+    case 'ExecutorActivation.version':
+    case 'IndexEntry.executorVersion':
+    case 'PartitionAnchor.executorVersion':
+    case 'DirectoryAnchor.executorVersion':
+    case 'BlockValidatorAnchor.executorVersion':
       return 'ExecutorVersion';
     case 'HashLockOptions.hashAlgorithm':
       return 'HashAlgorithm';
@@ -203,6 +210,19 @@ function scalar(cls: string, d: FieldDesc, v: unknown, label: string): Value {
     case 'time':
       if (typeof v !== 'string') return bad(`json: cannot unmarshal ${describe(v)} into Go struct field ${label} of type time.Time`);
       return parseTime(v);
+    case 'duration': {
+      // encoding.DurationToJSON writes {"seconds": n, "nanoseconds": n} without a zero. The other forms that DurationFromJSON takes (a number, "3s") are none that
+      // Accumulate writes, and are refused.
+      const parts = mergedPairs(v);
+      if (parts === undefined) return bad(`${label}: cannot parse ${describe(v)} as a duration`);
+      const part = (name: string, below: bigint): bigint => {
+        const n = wholeNumber(parts.find(([k]) => k === name)?.[1] ?? 0);
+        if (n === undefined || n < 0n || n >= below) return bad(`${label}: ${name} of a duration`);
+        return n;
+      };
+      if (parts.some(([k]) => k !== 'seconds' && k !== 'nanoseconds') || new Set(parts.map(([k]) => k)).size !== parts.length) return bad(`${label}: a duration has seconds and nanoseconds, each once`);
+      return new DurationValue(part('seconds', 9_223_372_036n), part('nanoseconds', 1_000_000_000n));
+    }
     case 'bigint': {
       if (typeof v !== 'string' || !/^[+-]?[0-9]+$/.test(v)) return bad(`error decoding ${d.name}: invalid big integer string`);
       return BigInt(v);
@@ -282,6 +302,7 @@ function lastScalar(cls: string, d: FieldDesc, vals: unknown[], label: string): 
   let pending: unknown;
   for (const x of vals) {
     if (x === null) {
+      if (d.kind === 'duration') return bad(`${label}: cannot parse null as a duration`);
       // an enum held by value: its UnmarshalJSON is called with null and refuses it
       if (d.kind === 'enum' && !d.repeatable && enumOf(cls, d.name) !== undefined) return bad(`invalid ${enumOf(cls, d.name)} ""`);
       if (pointer) {
@@ -316,6 +337,7 @@ export const JSON_IGNORES_EPILOGUE: ReadonlySet<string> = new Set([
   'BlockEntry',
   'ChainMetadata',
   'CreditRecipient',
+  'ExecutorActivation',
   'ExpireOptions',
   'HoldUntilOptions',
   'IndexEntry',
