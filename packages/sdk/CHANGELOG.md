@@ -16,6 +16,8 @@ Requires `@certen.io/proof-verify` `^0.8.0`.
 
 - **The two data accounts of a kernel account have to be on one partition.** `kernelContext`, `kernelNext` and `openKernelAccounts` refuse two (`KERNEL_TWO_PARTITIONS`) before anything is signed, and the review refuses to add a
   light-client verifier to such a kernel (`kernel_two_partitions`), or says that nobody checked it (`payment_partition_unknown`, a warning). `KernelReviewContext` and `ControlVoteOptions` take `paymentPartition`.
+- `buildKernelIntent` refuses `checkReturn: false` for a token's transfer or approval (`KERNEL_BUILD_INVALID`, rule `token_check_return`). Without it the kernel does not read the token's answer,
+  and a refusal of false leaves the payment spent and nothing moved. Any other call can still turn it off.
 
 ### Added
 - `kernelNext` waits only for an entry that a page of the account has accepted, whatever is in it; the others are in `notYours` and hold up nothing. An accepted change that is not exactly this one is in `differing`, with what
