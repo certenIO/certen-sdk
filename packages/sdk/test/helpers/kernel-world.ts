@@ -226,13 +226,13 @@ export class World {
           recordType: 'message', id: `acc://${hash}@${lower(scope).slice(6)}`, message: { type: 'transaction', transaction: this.hidesHeader ? { ...t.transaction, header: { principal: t.transaction.header.principal, initiator: t.transaction.header.initiator } } : t.transaction }, status: 'pending',
           signatures: { recordType: 'range', records: this.signaturesOf(hash, t) },
         }));
-        return { status: 200, body: { result: { recordType: 'range', records, start: query.range.start, total: all.length } } };
+        return { status: 200, body: { result: { recordType: 'range', records, start: query.range.start, total: all.length, lastBlockTime: new Date().toISOString() } } };
       }
       if (query) return { status: 200, body: { result: { recordType: 'range', start: 0, total: this.entries[lower(scope)] ?? 0 } } };
       // The ledger of its partition says that Accumulate runs KourouPatch2, unless the test wrote another one.
       const ledger = `acc://bvn-${lower(this.partition).replace(/^bvn-/, '')}.acme/ledger`;
       const a = this.accounts[lower(scope)] ?? (lower(scope) === ledger ? { type: 'systemLedger', url: ledger, activations: [{ block: 5, version: 'v2-kourou', kourouPatch: 2 }] } : undefined);
-      return { status: 200, body: a ? { result: { recordType: 'account', account: a } } : { error: { code: -33404, message: `account ${scope} not found` } } };
+      return { status: 200, body: a ? { result: { recordType: 'account', account: a, lastBlockTime: new Date().toISOString() } } : { error: { code: -33404, message: `account ${scope} not found` } } };
     }
     if (path === '/node-of-the-gateway') { this.gatewayNodeAsked++; return no(500, 'NOT_THE_CALLERS_NODE'); }
     if (path === '/v1/chains') return { status: 200, body: { accumulate: { api: `${this.url}/node-of-the-gateway`, ...(this.sponsors ? { sponsor_key_hashes: this.sponsors } : {}) }, chains: [] } };

@@ -22,6 +22,9 @@ Requires `@certen.io/proof-verify` `^0.8.0`.
   is different. It reads the level of Accumulate on the partition (`updateLevel`): statement version 4 proves nothing from KourouPatch1 on (`KERNEL_V4_ENDS_AT_LEVEL`), version 5 nothing before KourouPatch2
   (`KERNEL_V5_BEGINS_AT_LEVEL`). Coming from version 4 the first change has to run before the one and the second waits for the other (`update`); a level that cannot be read is a wait of its own (`update_unknown`). An account that
   nothing can change any more is refused by name (`KERNEL_UPDATE_PASSED`), and only two nodes that agree (`secondAccumulateRpc`) say to give it up.
+  An account that holds an adapter for changes of control of version 5 is not given up: at KourouPatch2 it waits as `special_proof`, and `update_level` warns there and does not refuse.
+  What it reads is known or it stops with `KERNEL_ACCOUNT_UNREADABLE`: signatures of every kind of key count for the page that gave them, and a list that is cut or not found, a signature of the account that is not understood, or a
+  node whose last block is older than ten minutes is never taken for "nothing there". What is not understood in the entry of a stranger is named and holds up nothing.
   `others` names what else the account trusts. `readKernelChangeFacts` reads the facts for a change again just before it is signed.
 - The review refuses to add a verifier that is there or to remove one that is not (`verifier_there`, `verifier_not_there`), a change made for an earlier epoch (`epoch_passed`, with `currentEpochs`), one that
   runs only after a payment (`control_after_payment`), and one that nothing can prove at the level of Accumulate (`update_level`, `update_level_unknown`, with `updateLevel`).

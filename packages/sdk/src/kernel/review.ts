@@ -47,7 +47,7 @@ import {
 import { KERNEL_MIDNIGHT_MAX_SHIELDED, type KernelMidnightPayload } from './midnight.js';
 import { decodeKernelIntent, type KernelIntent, type KernelIntentCall } from './build.js';
 import { kernelOwnAuthorityProblem } from './lightclient.js';
-import { KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, isPaired, isValidatorVerifier, patchName, provingAt, verifierProblems } from './partition.js';
+import { KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, isPaired, isValidatorVerifier, changeProof, patchName, verifierProblems } from './partition.js';
 import { describeKernelOrder, kernelOrderOf, kernelOrderProblem, type KernelLegOrder } from './order.js';
 import { chainInfo } from '../chains.js';
 import { keccak256 } from '../execution-proof.js';
@@ -408,10 +408,13 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
         const stay = current?.map((a) => a.toLowerCase()).filter((a) => a !== '0x' + '00'.repeat(20) && !gone.has(a));
         const level = context.updateLevel, on = context.partition === undefined ? '' : ` on partition ${context.partition}`;
         // Those that prove at every level: what the validators sign for, and what is not on the list.
-        const always = stay && [KERNEL_V4_ENDS_AT_LEVEL - 1, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL].map((n) => provingAt(rows, stay, n)).reduce((x, y) => x.filter((a) => y.includes(a)));
-        if (level === null && !always?.length) {
+        const always = stay?.some((a) => [KERNEL_V4_ENDS_AT_LEVEL - 1, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL].every((n) => changeProof(rows, [a], n) === 'proves'));
+        const can = level !== null && stay ? changeProof(rows, stay, level) : null;
+        if (level === null && !always) {
           out.push({ rule: 'update_level_unknown', level: stay ? 'refuse' : 'warn', leg: i, message: `it could not be read which level of Accumulate runs${on}, and on that hangs whether anything can prove this change. Ask again` });
-        } else if (level !== null && stay && provingAt(rows, stay, level).length === 0) {
+        } else if (level !== null && can === 'special') {
+          out.push({ rule: 'update_level', level: 'warn', leg: i, message: `Accumulate runs ${patchName(level)}${on}, and of the verifiers that stay only the one for changes of control can prove this change: by a proof that gives no results, or in the usual way from the next level on. An ordinary proof is refused on the chain. Sign it only when such a proof is made for it` });
+        } else if (level !== null && (can === 'later' || can === 'never')) {
           out.push({ rule: 'update_level', level: 'refuse', leg: i, message: `Accumulate runs ${level === 0 ? 'without a patch' : patchName(level)}${on}, and no verifier that stays after this change can prove it at that level: one of statement version 4 proves nothing from ${patchName(KERNEL_V4_ENDS_AT_LEVEL)} on, one of version 5 nothing before ${patchName(KERNEL_V5_BEGINS_AT_LEVEL)}. Ask what comes next (kernelNext, \`certen kernel next\`)` });
         }
       }

@@ -52,8 +52,18 @@ export class Moving {
   absent: string[] = [];
   /** The kind of question about entries (`pending`, `chain`) that is answered with no list. */
   empty = '';
+  /** The key books that both data accounts name. */
+  books = ['acc://harbor.acme/control-book'];
+  /** Books that the pages take as delegates. */
+  delegates: string[] = [];
+  /** What is known of a transaction elsewhere: by `acc://<hash>@<account>`. */
+  there: Record<string, object> = {};
   /** The accounts name no key book. */
   noBooks = false;
+  /** How old the last block of the node is, in seconds; null: it does not say. */
+  age: number | null = 5;
+  /** Puts another answer in the place of one about Accumulate; `undefined`: `not found`. */
+  alter?: (answer: any, params: any) => any;
   /** The next so many answers are lost. */
   silent = 0;
   private server?: http.Server;
@@ -67,7 +77,7 @@ export class Moving {
         this.asked.push(q.method === 'query' ? `${q.method} ${q.params.query?.queryType} ${q.params.scope}` : q.method);
         if (this.silent > 0 && q.method === 'network-status') { this.silent--; return void res.writeHead(200, { 'content-type': 'application/json' }).end('{}'); }
         if (q.method === 'query' && this.absent.includes(q.params.scope)) return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: q.id, error: { code: -33404, message: 'not found' } }));
-        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: q.id, result: this.answer(q.method, q.params) }));
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: q.id, ...this.result(q.method, q.params) }));
       });
     });
     await new Promise<void>((r) => { this.server!.listen(0, '127.0.0.1', r); });
@@ -76,6 +86,17 @@ export class Moving {
   }
   stop(): void { this.server?.close(); }
 
+  private result(method: string, params: any): object {
+    let r = this.answer(method, params) as any;
+    if (method === 'query') {
+      // As Accumulate gives it (internal/api/v3/querier.go): each answer has the time of the last block.
+      if (r === undefined) return { error: { code: -33404, message: 'not found' } };
+      if (this.age !== null) r = { ...r, lastBlockTime: new Date(Date.now() - this.age * 1000).toISOString() };
+      if (this.alter) r = this.alter(r, params);
+      if (r === undefined) return { error: { code: -33404, message: 'not found' } };
+    }
+    return { result: r };
+  }
   private answer(method: string, params: any): unknown {
     if (method === 'eth_chainId') return `0x${MOVING.chainId.toString(16)}`;
     if (method === 'eth_getCode') return '0x6080';
@@ -105,10 +126,11 @@ export class Moving {
       return { recordType: 'range', start, total: all.length, records: all.slice(start, start + range.count).map((t) => ({ recordType: 'chainEntry', name: 'main', ...(t.index ? { index: t.index } : {}), entry: t.hash, value: message(t) })) };
     }
     const url = String(params.scope);
+    if (/^acc:\/\/[0-9a-f]{64}@/.test(url)) return this.there[url];
     if (url.endsWith('/ledger')) return { account: this.level === null ? { type: 'unknown', url } : { type: 'systemLedger', url, activations: this.activations ?? [{ block: 3, version: 'v2-jiuquan' }, ...Array.from({ length: this.level }, (_, i) => ({ block: 5 + i, version: 'v2-kourou', kourouPatch: i + 1 }))] } };
     if (url.endsWith('-book')) return { account: { type: 'keyBook', url, pageCount: 1, authorities: [{ url }, ...(url.endsWith('/control-book') ? this.governs.map((x) => ({ url: x })) : [])] } };
-    if (url.endsWith('-book/1')) return { account: { type: 'keyPage', url, version: 3, acceptThreshold: 2, creditBalance: 1000, keys: [{ publicKeyHash: createHash('sha256').update(Buffer.from(OURS.publicKey, 'hex')).digest('hex') }] } };
-    return { account: { type: 'dataAccount', url, authorities: this.noBooks ? [] : [{ url: 'acc://harbor.acme/control-book' }] } };
+    if (url.endsWith('-book/1')) return { account: { type: 'keyPage', url, version: 3, acceptThreshold: 2, creditBalance: 1000, keys: [{ publicKeyHash: createHash('sha256').update(Buffer.from(OURS.publicKey, 'hex')).digest('hex') }, ...this.delegates.map((delegate) => ({ delegate }))] } };
+    return { account: { type: 'dataAccount', url, authorities: this.noBooks ? [] : this.books.map((x) => ({ url: x })) } };
   }
 
   private get evm() { return { getCode: async () => '0x6080' as const, call: async () => `0x${word(this.epoch.toString(16))}` as `0x${string}` }; }
@@ -121,7 +143,7 @@ export class Moving {
     return { now: now + (ends > 6 * 86_400 ? ends - 3600 : Math.min(0, ends) - 60), notAfter: now + ends }; }
   /** The entry with a signature: `vote` as Accumulate writes it, nothing for accept. */
   signed(e: Entry, by: { page: string; publicKey: string } = OURS, vote?: string, signerVersion = 3): Entry {
-    return { ...e, signatures: { recordType: 'range', records: [{ recordType: 'signatureSet', account: { type: 'keyPage', url: by.page }, signatures: { recordType: 'range',
+    return { ...e, signatures: { recordType: 'range', start: 0, total: 1, records: [{ recordType: 'signatureSet', account: { type: 'keyPage', url: by.page }, signatures: { recordType: 'range', start: 0, total: 1,
       records: [{ recordType: 'message', message: { type: 'signature', signature: { type: 'ed25519', publicKey: by.publicKey, signer: by.page, signerVersion, ...(vote ? { vote } : {}) } } }] } }] } };
   }
   /** What a stranger puts on the list of our account: the vote is `suggest`, and Accumulate takes it from any page with credits. */

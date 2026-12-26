@@ -177,11 +177,11 @@ describe('kernelNext and the entries of strangers', () => {
     w.governs = ['acc://harbor.acme/above-book'];
     w.waiting = [w.signed(await w.change(add(A2, C2)), above)];
     expect(await next()).toMatchObject({ ready: true, notYours: [{}] });
-    expect(w.asked).toContain('query undefined acc://harbor.acme/above-book');
+    expect(w.asked).not.toContain('query undefined acc://harbor.acme/above-book');
   });
   it('what the node leaves out is not taken for nothing', async () => {
     w.waiting = [await w.change(add(A2, C2))];
-    await expect(next()).rejects.toMatchObject({ code: 'KERNEL_ACCOUNT_UNREADABLE', message: expect.stringMatching(/did not say who has signed/) });
+    await expect(next()).rejects.toMatchObject({ code: 'KERNEL_ACCOUNT_UNREADABLE', message: expect.stringMatching(/it cannot be told who has signed/) });
     w.waiting = [];
     for (const kind of ['pending', 'chain']) { w.empty = kind; await expect(next(), kind).rejects.toMatchObject({ code: 'KERNEL_ACCOUNT_UNREADABLE' }); }
     w.empty = '';
@@ -231,6 +231,9 @@ describe('kernelNext and the entries of strangers', () => {
   it('an accepted entry that cannot be read is named, and one that may be a payment is not lost without a word', async () => {
     const e = await w.change(add(A2, C2)), torn = w.with(e, { data: [`${e.transaction.body.entry.data[0].slice(0, -2)}`, e.transaction.body.entry.data[1]] });
     w.waiting = [w.signed(torn)];
+    // Waiting, it can be voted down. Written, it stays for good, and only one change can run in an epoch whatever is in it.
+    expect(await next()).toMatchObject({ ready: false, waits: [{ why: 'different', txHash: torn.hash }], say: expect.arrayContaining([expect.stringMatching(new RegExp(`^Not yet: ${torn.hash}.*cannot be read as one.*or vote no`))]) });
+    w.waiting = []; w.written = [torn];
     expect(await next()).toMatchObject({ ready: true, say: expect.arrayContaining([expect.stringMatching(new RegExp(`${torn.hash}.*cannot be read as one`))]) });
     const p = await w.payment(), lost = w.with(p, { data: [p.transaction.body.entry.data[0].slice(0, -2), p.transaction.body.entry.data[1]] });
     w.waiting = []; w.written = [lost];
@@ -307,7 +310,15 @@ describe('kernelNext and the levels of Accumulate', () => {
   it('version 4 beside an adapter for changes of control alone: nothing is given that nobody can prove', async () => {
     w.has = [OLD, C2]; w.level = 0;
     expect(await next()).toMatchObject({ state: 'add', ready: true, say: expect.arrayContaining([expect.stringMatching(/has to have RUN/)]) });
-    for (const level of [1, 2]) { w.level = level; await expect(next()).rejects.toMatchObject({ code: 'KERNEL_UPDATE_PASSED', message: expect.stringMatching(/C2 .*takes a change only under rules/) }); }
+    for (const has of [[OLD, C2], [C2], [C]]) {
+      w.has = has; w.level = 1;
+      expect(await next()).toMatchObject({ ready: false, waits: [{ why: 'update' }], say: expect.arrayContaining([expect.stringMatching(/^Not yet: .*The account is not lost: C2? .*by a proof that gives no results/)]) });
+      w.level = 2;
+      const saved = await next();
+      expect(saved).toMatchObject({ state: 'add', ready: false, spec: null, waits: [{ why: 'special_proof' }] });
+      expect(saved.say[0]).toMatch(/only C2? .*can prove this change now, by a proof that gives no results.*do not give it up.*two ways.*add 0xa2.*or ask again when the level after KourouPatch2 is on/);
+    }
+    w.has = [OLD, C2];
     // Rules that A2 does not know are what C2 is for.
     w.level = 3;
     expect((await next()).ready).toBe(true);
@@ -411,8 +422,8 @@ describe('the change just before it is signed', () => {
       return reviewKernelIntent(intent, { release: RELEASE, ...await readKernelChangeFacts({ intent, accumulateRpc: w.url, evm: evm() }) }).filter((f) => f.rule.startsWith('update')).map((f) => `${f.rule}:${f.level}`);
     };
     const gone = [{ kind: 'remove', addr: OLD.address }];
-    for (const [ops, has, by] of [[add(A2, C2), [OLD], [true, false, false, false]], [add(A2, C2), [A, C], [false, false, true, true]], [gone, [OLD, A2, C2], [false, false, true, true]], [add(A2, C2), [V1], [true, true, true, true]], [add(A2), [C2], [false, false, false, true]]] as const) {
-      for (const [level, fine] of by.entries()) expect(await at([...ops], [...has], level), `${level}`).toEqual(fine ? [] : ['update_level:refuse']);
+    for (const [ops, has, by] of [[add(A2, C2), [OLD], [true, false, false, false]], [add(A2, C2), [A, C], [false, false, true, true]], [gone, [OLD, A2, C2], [false, false, true, true]], [add(A2, C2), [V1], [true, true, true, true]], [add(A2), [C2], [false, false, 'warn', true]], [add(A2, C2), [OLD, C], [true, false, 'warn', true]]] as const) {
+      for (const [level, fine] of by.entries()) expect(await at([...ops], [...has], level), `${level}`).toEqual(fine === true ? [] : [`update_level:${fine || 'refuse'}`]);
     }
     expect(await at(add(A2, C2), [OLD], null)).toEqual(['update_level_unknown:refuse']);
     expect(await at(add(A2, C2), [V1], null)).toEqual([]);

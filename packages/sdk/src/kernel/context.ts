@@ -3,12 +3,11 @@
  * Accumulate that both are on, the verifiers it has; and, for the way to the next pair of adapters, what is under way already.
  */
 import type { KernelEvmReader, KernelIntent, KernelIntentLeg } from './build.js';
-import type { Signers } from './control.js';
-import { KERNEL_ACCOUNT_UNREADABLE, accumulateNode, extraOf, votesOn, type AccumulateNode, type PendingTransaction } from './node.js';
+import { accumulateNode, extraOf, type AccumulateNode } from './node.js';
+import { WRITTEN, known, readEntries, readLevel, type AccountEntries, type Entry, type KernelEntry } from './reading.js';
 import { nextAdapterStep, refuseTwoPartitions, samePartition, type NextAdapterParams, type NextAdapterStep } from './partition.js';
 import type { KernelReleaseList } from './review.js';
 import { readKernelVerifiers } from './rpc.js';
-import { readKernelEntry } from './signing.js';
 import { KERNEL_ERROR_CODES, KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_MEMO, KERNEL_OP_ADD, KERNEL_OP_REMOVE, address20, checkKernelUrl, encodeKernelControl, encodeKernelIndex, isZero32, kernelAccountId, kernelFail, kernelKeccak, type Hex } from './wire.js';
 import { bytesToHex, utf8 } from '../bytes.js';
 
@@ -84,6 +83,7 @@ export async function kernelContext(p: KernelContextParams): Promise<KernelConte
 }
 
 const outside = (p: { chainId: bigint | number | string; kernel: string }): string => `the kernel ${p.kernel} on chain ${p.chainId}`;
+const clock = (): number => Math.floor(Date.now() / 1000);
 const usualAccount = (control: string): string => `${/^acc:\/\/[^/]+/i.exec(control)![0]}/kernel`;
 
 export interface KernelChangeFactsParams {
@@ -96,6 +96,8 @@ export interface KernelChangeFactsParams {
   evm?: KernelEvmReader | undefined;
   hasNode?: (chainId: bigint) => boolean;
   fetch?: typeof fetch;
+  /** Unix seconds; default the local clock. */
+  now?: number;
 }
 
 /**
@@ -121,27 +123,23 @@ export async function readKernelChangeFacts(p: KernelChangeFactsParams): Promise
   return {
     partition, paymentAccount, ...(sure || !samePartition(partition, pays) ? { paymentPartition: pays } : {}),
     ...(Object.keys(currentVerifiers).length ? { currentVerifiers, currentEpochs } : {}),
-    updateLevel: (await node.updateLevel(partition)).level,
+    updateLevel: await readLevel(node, partition, p.now ?? clock()).then((r) => (r.known ? r.value : null)),
   };
 }
 
 // ── from one pair of adapters to the next ──────────────────────────────────────────────────────────────────────
 
-/** How many of the entries that wait on an account are looked at, and of those written to it. Anybody can add to the first list, only the account's own books to the second. */
-const WAITING = 1000, WRITTEN = 1000, WRITTEN_FIRST = 100;
 /** An entry whose window begins later than this many seconds from now is not the change that comes now. */
 const EARLY = 900;
-/** The verifiers take no entry whose window ends more than this after it was written (kernel-spec DERIVATION_V1, D-8). */
-const LONGEST = 7 * 86_400;
-
 /** Something that has to end first. */
 export interface KernelNextWait {
   /**
    * `signatures`: exactly this change, which a page of the account has accepted, waits for more signatures on Accumulate. `execution`: it is signed and has not run on the chain. `different`: the account has
    * accepted another change of verifiers (`differing` says which); after it, another change may come next. `payment`: a payment that the change would void, or an entry that may be one.
-   * `update`: the change can be proven only from a later level of Accumulate on. `update_unknown`: that level could not be read. The last two have no transaction and no end.
+   * `update`: the change can be proven only from a later level of Accumulate on. `update_unknown`: that level could not be read. `special_proof`: at this level only the verifier for changes of control is
+   * left to prove the change, and only by a proof that gives no results; `say` has the two ways out. The last three have no transaction and no end.
    */
-  why: 'signatures' | 'execution' | 'different' | 'payment' | 'update' | 'update_unknown';
+  why: 'signatures' | 'execution' | 'different' | 'payment' | 'update' | 'update_unknown' | 'special_proof';
   txHash?: string;
   account: string;
   /** Unix seconds: after this it cannot run any more. */
@@ -173,7 +171,8 @@ export interface KernelNext extends NextAdapterStep {
   /** Whether the change can be made now. False while something has to end first, and when nothing is left to do. */
   ready: boolean;
   waits: KernelNextWait[];
-  /** Entries that wait on one of the two accounts and that no page of the account has accepted, whatever is in them: anybody can put one there. They hold up nothing. */
+  /** Entries that wait on one of the two accounts and that no page of the account, as it is now, has accepted, whatever is in them: anybody can put one there. They hold up nothing. Said only when every
+   * signature that the account could have given was understood; otherwise `kernelNext` fails with `KERNEL_ACCOUNT_UNREADABLE`. */
   notYours: { txHash: string; account: string }[];
   /** Changes that the account has accepted and that are not exactly this one. */
   differing: KernelDifferingChange[];
@@ -200,9 +199,9 @@ export async function kernelNext(p: KernelNextParams): Promise<KernelNext> {
 
 async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext> {
   const context = await kernelContext(p);
-  const chainId = BigInt(p.chainId), kernel = p.kernel.toLowerCase(), now = p.now ?? Math.floor(Date.now() / 1000);
+  const chainId = BigInt(p.chainId), kernel = p.kernel.toLowerCase(), now = p.now ?? clock();
   const node = accumulateNode(p.accumulateRpc, p.fetch ? { fetch: p.fetch } : {});
-  const reading = await levelOf(p, node, context.partition);
+  const reading = await levelOf(p, node, context.partition, now);
   const step = nextAdapterStep({
     chainId, kernel, current: Object.values(context.currentVerifiers)[0]!, release: p.release, partition: context.partition, updateLevel: reading.level, levelFrom: reading.from,
     ...(p.anchor ? { anchor: p.anchor } : {}), ...(p.paymentsAdapter ? { paymentsAdapter: p.paymentsAdapter } : {}), ...(p.controlAdapter ? { controlAdapter: p.controlAdapter } : {}),
@@ -212,45 +211,23 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
   const notYours: KernelNext['notYours'] = [];
   const differing: KernelDifferingChange[] = [];
   const at = (s: number): string => new Date(s * 1000).toISOString().replace(/\.000Z$/, 'Z');
-  const fits = (l: KernelIntentLeg): boolean => l.chainId === chainId && l.kernel === kernel && l.epoch === epoch;
-  const legsOf = (t: Written, kind: number): KernelIntentLeg[] => (readKernelEntry({ transaction: t.transaction })?.intent?.legs ?? []).filter((l) => l.kind === kind && fits(l));
-  const illegible = (t: Written): boolean => readKernelEntry({ transaction: t.transaction })?.unreadable !== undefined;
-  const hasRun = async (hash: string): Promise<boolean> => BigInt(await wordOf(p, 'isUsed(uint8,bytes32)', `${KERNEL_KIND_EXECUTE.toString(16).padStart(64, '0')}${hash.replace(/^0x/, '')}`)) !== 0n;
-
-  /** The entries of an account that its own pages have accepted: those that wait for more signatures, and those that are written. */
-  const accepted = async (account: string): Promise<Written[]> => {
-    // An account that the node does not have would seem to have no entries.
-    if (await node.account(account) === null) return kernelFail(KERNEL_ACCOUNT_UNREADABLE, `the Accumulate node ${node.host} does not have ${account}, which the kernel obeys, so what is under way there cannot be told`);
-    const pending = await node.pendingUpTo(account, WAITING);
-    if (pending.total > pending.list.length) notes.push(`${pending.total} entries wait on ${account}, and only the first ${pending.list.length} were looked at. If somebody of the account has signed one of the others, let that one finish first.`);
-    const waiting: Written[] = [];
-    // Anybody with a key page of their own can put an entry on the list of another's account, also one that looks like this change. So whatever is in it, it counts only when a page of the account has said yes to
-    // it. To make the same change a second time beside it does no harm: the first that runs begins another epoch (CertenKernel.sol, control: `epoch = next`), and _enter refuses the other one (`WrongEpoch`).
-    let ours: Ours | undefined;
-    for (const t of pending.list) {
-      const entry: Written = { hash: t.hash, transaction: { header: { ...Object.fromEntries(t.extra.map((x) => [x.name, x.value])), principal: t.principal }, body: t.body }, signed: false };
-      const legs = readKernelEntry({ transaction: entry.transaction });
-      if (!legs || legs.warmUp || (legs.intent && !legs.intent.legs.some(fits))) continue;
-      if (t.unsaid) return kernelFail(KERNEL_ACCOUNT_UNREADABLE, `the Accumulate node ${node.host} did not say who has signed ${t.hash}, which waits on ${account}`);
-      ours ??= await signersOf(node, account);
-      if (ours.accepted(t)) waiting.push(entry);
-      else notYours.push({ txHash: t.hash, account });
-    }
-    // Of the written ones, those of before another epoch of this kernel are over, and so is what is older than the longest window. Until one of the two is reached, or the first entry, more are read.
-    let written: Written[] = [], whole = false;
-    for (const most of [WRITTEN_FIRST, WRITTEN]) {
-      const newest = await node.newest(account, most);
-      written = newest.list.map((t) => ({ ...t, signed: true }));
-      const past = written.reduce((last, t, i) => ((readKernelEntry({ transaction: t.transaction })?.intent?.legs ?? []).some((l) => l.chainId === chainId && l.kernel === kernel && l.epoch !== epoch) ? i : last), -1);
-      if (past >= 0) written = written.slice(past + 1);
-      const oldest = readKernelEntry({ transaction: newest.list[0]?.transaction })?.intent?.legs ?? [];
-      whole = past >= 0 || newest.total <= newest.list.length || (oldest.length > 0 && oldest.every((l) => Number(l.notAfter) + LONGEST <= now));
-      if (whole) break;
-    }
-    if (!whole) unread.push(account);
-    return [...waiting, ...written];
+  const legsOf = (t: KernelEntry, kind: number): KernelIntentLeg[] => (t.content.is === 'kernel' ? t.content.legs : []).filter((l) => l.kind === kind && l.chainId === chainId && l.kernel === kernel && l.epoch === epoch);
+  const hasRun = async (hash: string): Promise<boolean> => {
+    const said = BigInt(await wordOf(p, 'isUsed(uint8,bytes32)', `${KERNEL_KIND_EXECUTE.toString(16).padStart(64, '0')}${hash.replace(/^0x/, '')}`));
+    return said <= 1n ? said === 1n : kernelFail(KERNEL_ERROR_CODES.epoch, `${kernel} on chain ${chainId} does not say whether ${hash} has run`);
   };
-  const unread: string[] = [];
+
+  // What cannot be told about one of the two accounts ends here, by name (KERNEL_ACCOUNT_UNREADABLE): from here on everything is known.
+  const entriesOf = async (account: string): Promise<AccountEntries> => {
+    const e = known(await readEntries(node, account, { chainId, kernel, epoch, now }));
+    if (e.waitingInAll !== undefined) notes.push(`${e.waitingInAll} entries wait on ${account}, and only the first 1000 were looked at. If somebody of the account has signed one of the others, let that one finish first.`);
+    for (const x of e.strangers) {
+      notYours.push({ txHash: x.hash, account });
+      if (x.outdated.length) notes.push(`About ${x.hash} on ${account}: ${x.outdated.join('; ')}.`);
+      if (x.unread.length) notes.push(`Of ${x.hash} on ${account}, which nobody of the account has accepted, not everything could be read: ${x.unread.slice(0, 3).join('; ')}. It holds up nothing.`);
+    }
+    return e;
+  };
   const waits: KernelNextWait[] = [], told: string[] = [], late: string[] = [], other: string[] = [];
   // What is not known goes before everything else: of `waits`, `say` has one sentence each, in the same order.
   const say = step.waitsFor ? step.say.slice(1) : step.say;
@@ -259,8 +236,14 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
     told.push(`${step.say[0]!}${reading.why ? ` (${reading.why})` : ''}`);
   }
 
-  for (const t of await accepted(context.controlAccount)) {
-    if (illegible(t)) {
+  const control = await entriesOf(context.controlAccount);
+  for (const t of control.accepted) {
+    if (t.content.is === 'torn' && !t.signed && step.state !== 'done') {
+      waits.push({ why: 'different', txHash: t.hash, account: context.controlAccount });
+      told.push(`Not yet: ${t.hash}, which the account has accepted, waits on ${context.controlAccount} for more signatures, looks like an entry for a kernel and cannot be read as one, so what it does is not known. Find out what it is. If you do not want it, let nobody sign it further, or vote no.`);
+      continue;
+    }
+    if (t.content.is === 'torn') {
       other.push(`${t.hash} on ${context.controlAccount}, which the account has accepted, looks like an entry for a kernel and cannot be read as one, so what it does is not known. It holds up nothing: at most one change can run in this epoch of the kernel.`);
       continue;
     }
@@ -286,8 +269,9 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
     }
   }
   if (step.state !== 'done' && !p.voidPayments) {
-    for (const t of await accepted(context.paymentAccount)) {
-      if (illegible(t)) {
+    const payments = await entriesOf(context.paymentAccount);
+    for (const t of payments.accepted) {
+      if (t.content.is === 'torn') {
         if (t.signed && await hasRun(t.hash)) continue;
         waits.push({ why: 'payment', txHash: t.hash, account: context.paymentAccount });
         told.push(`Not yet: ${t.hash} on ${context.paymentAccount}, which the account has accepted, looks like an entry for a kernel and cannot be read as one. If it is a payment, this change would void it. Find out what it is, or say that it may be lost.`);
@@ -300,17 +284,16 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
         told.push(`Not yet: the payment ${t.hash} from ${context.paymentAccount} has not run, and this change would void it. Wait until it has run (it can until ${at(until)}), or say that it may be lost.`);
       }
     }
+    if (payments.writtenCut) {
+      waits.push({ why: 'payment', account: context.paymentAccount });
+      told.push(`Not yet: ${context.paymentAccount} has more than ${WRITTEN} entries since the last change of this kernel, and only the newest ${WRITTEN} were looked at. An older payment that can still run would be void. Say that such a one may be lost, or ask again later.`);
+    }
   }
-  for (const account of unread) {
-    if (account === context.paymentAccount && step.state !== 'done') {
-      waits.push({ why: 'payment', account });
-      told.push(`Not yet: ${account} has more than ${WRITTEN} entries since the last change of this kernel, and only the newest ${WRITTEN} were looked at. An older payment that can still run would be void. Say that such a one may be lost, or ask again later.`);
-    } else other.push(`${account} has more than ${WRITTEN} entries, and only the newest ${WRITTEN} were looked at. An older change that can still run would not be seen; only one change can run in this epoch of the kernel.`);
-  }
+  if (control.writtenCut) other.push(`${context.controlAccount} has more than ${WRITTEN} entries, and only the newest ${WRITTEN} were looked at. An older change that can still run would not be seen; only one change can run in this epoch of the kernel.`);
 
   const strange = [context.controlAccount, context.paymentAccount].flatMap((account) => {
     const them = notYours.filter((x) => x.account === account).map((x) => x.txHash);
-    return them.length ? [`${them.slice(0, 5).join(', ')}${them.length > 5 ? ` and ${them.length - 5} more` : ''} on ${account} ${them.length > 1 ? 'are' : 'is'} not yours: nobody of the account has accepted ${them.length > 1 ? 'them' : 'it'}, and anybody can put an entry there, also one that looks like this change. Nobody has to sign ${them.length > 1 ? 'them' : 'it'}, and it holds up nothing.`] : [];
+    return them.length ? [`${them.slice(0, 5).join(', ')}${them.length > 5 ? ` and ${them.length - 5} more` : ''} on ${account} ${them.length > 1 ? 'are' : 'is'} not yours: no page of the account, as it is now, has accepted ${them.length > 1 ? 'them' : 'it'}, and anybody can put an entry there, also one that looks like this change. Nobody has to sign ${them.length > 1 ? 'them' : 'it'}, and it holds up nothing.`] : [];
   });
   const ready = step.state !== 'done' && waits.length === 0;
   return {
@@ -320,33 +303,17 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
   };
 }
 
-/** An entry of an account, as its transaction is; `signed`: it is written, and does not wait for signatures. */
-interface Written { hash: string; transaction: Record<string, unknown>; signed: boolean }
-
 /** The level of Accumulate on the partition, by one node, or by two that say the same. */
-async function levelOf(p: KernelNextParams, node: AccumulateNode, partition: string): Promise<{ level: number | null; from: string[]; why?: string; notes: string[] }> {
-  const one = await node.updateLevel(partition);
+async function levelOf(p: KernelNextParams, node: AccumulateNode, partition: string, now: number): Promise<{ level: number | null; from: string[]; why?: string; notes: string[] }> {
+  const read = async (n: AccumulateNode): Promise<{ level: number | null; why?: string }> => { const r = await readLevel(n, partition, now); return r.known ? { level: r.value } : { level: null, why: `${n.host}: ${r.why}` }; };
+  const one = await read(node);
   const second = p.secondAccumulateRpc ? accumulateNode(p.secondAccumulateRpc, p.fetch ? { fetch: p.fetch } : {}) : undefined;
   if (!second || one.level === null) return { level: one.level, from: [node.host], ...(one.why ? { why: one.why } : {}), notes: [] };
   if (second.host === node.host) return { level: one.level, from: [node.host], notes: [`Both Accumulate nodes are ${node.host}, so there is one answer and not two.`] };
-  const two = await second.updateLevel(partition);
+  const two = await read(second);
   if (two.level === null) return { level: one.level, from: [node.host], notes: [`The second Accumulate node did not say which level runs: ${two.why}. The level is that of ${node.host} alone.`] };
   if (two.level !== one.level) return { level: null, from: [], why: `${node.host} says level ${one.level}, ${second.host} says level ${two.level}`, notes: [] };
   return { level: one.level, from: [node.host, second.host], notes: [] };
-}
-
-interface Ours { accepted(t: PendingTransaction): boolean }
-/** Who can say yes for an account: the books that it obeys, and the books that their pages take as delegates. A book that only governs one of those does not sign for the account. */
-async function signersOf(node: AccumulateNode, account: string): Promise<Ours> {
-  const books = await booksOf(node, account);
-  // With no book, everything would be a stranger's.
-  if (books.length === 0) return kernelFail(KERNEL_ACCOUNT_UNREADABLE, `the node names no key book that signs for ${account}, so whose the entries are that wait on it cannot be told`);
-  const all: Signers = await node.signers(books);
-  const mine = new Set(books);
-  // A set takes what is added to it while it is gone through.
-  for (const book of mine) for (const page of all.pages) if (page.url.slice(0, page.url.lastIndexOf('/')) === book) page.delegates.forEach((d) => mine.add(d));
-  const pages = all.pages.filter((page) => mine.has(page.url.slice(0, page.url.lastIndexOf('/'))));
-  return { accepted: (t) => [...t.voted].some((b) => books.includes(b)) || pages.some((page) => { const v = votesOn(t, page); return v.count + v.unsure > 0; }) };
 }
 
 const opsText = (ops: readonly { kind: number | string; addr: string; codeHash?: string }[]): string[] => ops
@@ -356,7 +323,7 @@ const opsText = (ops: readonly { kind: number | string; addr: string; codeHash?:
  * How an accepted change differs from the one that comes now: in what it does (`ops`), and in its form (`form`). The whole transaction is compared with the one that this SDK would write for the same
  * operations, salt and window, so what nobody knows yet is a difference too.
  */
-async function differences(t: Written, l: KernelIntentLeg, step: NextAdapterStep, now: number, hasRun: (hash: string) => Promise<boolean>): Promise<{ ops: string | null; form: string[] }> {
+async function differences(t: Entry, l: KernelIntentLeg, step: NextAdapterStep, now: number, hasRun: (hash: string) => Promise<boolean>): Promise<{ ops: string | null; form: string[] }> {
   const show = (v: unknown): string => String(JSON.stringify(v)).slice(0, 120);
   const does = opsText(l.ops ?? []), comes = opsText(step.ops);
   const ops = step.state === 'done' || does.join('\n') !== comes.join('\n') ? `it does ${does.join(', ')}${step.state === 'done' ? ', and nothing is left to change' : `, and what comes now is ${comes.join(', ')}`}` : null;
@@ -378,13 +345,4 @@ async function differences(t: Written, l: KernelIntentLeg, step: NextAdapterStep
   };
   compare(body, want, 'body');
   return { ops, form };
-}
-
-/** The key books that an account obeys: its own, or, when it names none, those of the nearest account above it that does. */
-async function booksOf(node: AccumulateNode, account: string): Promise<string[]> {
-  for (let at = account; at.length > 'acc://'.length; at = at.slice(0, at.lastIndexOf('/'))) {
-    const own = ((await node.account(at))?.authorities ?? []).filter((x) => x.disabled !== true).map((x) => String(x.url ?? '').toLowerCase()).filter((u) => u !== '');
-    if (own.length) return own;
-  }
-  return [];
 }
