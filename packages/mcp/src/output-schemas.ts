@@ -335,7 +335,7 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
       waits: {
         type: 'array',
         items: {
-          type: 'object', properties: { why: { type: 'string', enum: ['signatures', 'execution', 'different', 'payment', 'update', 'update_unknown'] }, tx_hash: str, account: str, until: { type: 'integer' } },
+          type: 'object', properties: { why: { type: 'string', enum: ['signatures', 'execution', 'different', 'payment', 'update', 'update_unknown', 'special_proof'] }, tx_hash: str, account: str, until: { type: 'integer' } },
           required: ['why', 'account'], additionalProperties: false,
         },
       },

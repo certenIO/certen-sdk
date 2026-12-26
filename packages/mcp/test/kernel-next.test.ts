@@ -66,6 +66,10 @@ describe('certen_kernel_next', () => {
     expect(text).toContain(`version 4 proves nothing from KourouPatch${KERNEL_V4_ENDS_AT_LEVEL} of Accumulate on, one of version 5 nothing before KourouPatch${KERNEL_V5_BEGINS_AT_LEVEL}. `);
     expect(text).toContain(`must have RUN before KourouPatch${KERNEL_V4_ENDS_AT_LEVEL};`);
   });
+  it('an account that only the adapter for changes can save is not given up', async () => {
+    w.has = [PAIRS.OLD, C2];
+    expect(await next()).toMatchObject({ state: 'not_yet', change: 'add', intent: null, waits: [{ why: 'special_proof' }], say: expect.arrayContaining([expect.stringMatching(/do not give it up/)]) });
+  });
   it('says what an accepted change has that this one has not, and goes on', async () => {
     const e = await w.changeAfter([{ kind: 'add', addr: A2.address, codeHash: A2.codeHash }, { kind: 'add', addr: C2.address, codeHash: C2.codeHash }], '99'.repeat(32));
     w.written = [e];
