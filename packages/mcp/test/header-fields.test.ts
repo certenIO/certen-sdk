@@ -103,6 +103,19 @@ describe('certen_transaction_open execution: kernel', () => {
     expect(body).toMatchObject({ execution: 'kernel' });
     expect(out.signing).toMatchObject({ kind: 'kernel payment', legs: [{ valueWei: '500000000000000000' }] });
   });
+  it('a call that names no event is refused before anything is opened, and the tool says that it needs one', async () => {
+    const g = await gateway();
+    const call = { target: `0x${'22'.repeat(20)}`, functionSignature: 'poke()', args: [], value: '0' };
+    const go = (contractCall: object) => open.run(g.client, { identityId: 'id', intent: { adiUrl: ADI, legs: [{ chainId: 84532, contractCall }] }, execution: 'kernel', confirm: true });
+    try {
+      await expect(go(call)).rejects.toMatchObject({ code: 'EFFECT_REQUIRED' });
+      expect(g.bodies).toEqual([]);
+      const expectedEvents = [{ contract: call.target, topic0: `0x${'01'.repeat(32)}` }];
+      await go({ ...call, expectedEvents }).catch(() => undefined);
+      expect(g.bodies).toMatchObject([{ intent: { legs: [{ contractCall: { expectedEvents } }] } }]);
+      expect((open.inputSchema as any).properties.intent.description).toMatch(/expectedEvents.*EFFECT_REQUIRED/s);
+    } finally { await g.close(); }
+  });
   it('a payment that is not the one asked for comes back as a failed check', async () => {
     const { out } = await run({ change: (p) => { p.legs[0]!.calls![0]!.value = 1n; } });
     expect(out.signing).toBeUndefined();

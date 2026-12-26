@@ -9,6 +9,7 @@ Requires `@certen.io/sdk` `^0.20.0`.
   that is added while the old one is removed. The release list names the `partition` of such a verifier. `certen_sign_create` takes `context`: the verifiers the account has now.
 
 ### Added
+- `certen_transaction_open` says how a contract call names its `expectedEvents`, and refuses one from a kernel account that names none before anything is sent.
 - `certen_intent_quote` takes `identity_id`: `kernel_rules` says whether that identity's kernel accounts could run the payment now.
 - `certen_gas_drip` takes `kernel_account`: the drip goes to a kernel account of the identity.
 

@@ -68,7 +68,7 @@ const QUICKSTART = `
     certen send 0.0001 ETH --to 0xRecipient     # preview, confirm, sign, wait, verify, receipt
     certen receipt                              # the record again: what happened, and what was checked
 
-  Calling a contract instead: certen call --to 0xContract --fn 'confirm(bytes32)' --arg 0x... --wait
+  Calling a contract instead: certen call --to 0xContract --fn 'confirm(bytes32)' --arg 0x... --expect-event 'Confirmed(bytes32)' --wait
   Something in the way? \`certen status\` names the first thing and the command that fixes it.
   Every error ends with \`next:\` and the one command to run.
 `;

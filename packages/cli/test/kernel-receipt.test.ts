@@ -88,9 +88,9 @@ describe('certen receipt binds a kernel payment to the transaction that was sign
   }, 120_000);
   it.each([
     ['send', ['send', '0.001', 'ETH', '--to', `0x${'11'.repeat(20)}`, '--chain', 'base-sepolia']],
-    ['call', ['call', '--to', `0x${'11'.repeat(20)}`, '--fn', 'poke()', '--chain', 'base-sepolia']],
+    ['call', ['call', '--to', `0x${'11'.repeat(20)}`, '--fn', 'poke()', '--expect-event', 'Poked()', '--chain', 'base-sepolia']],
     // These answer with the transaction and save no receipt.
-    ['call --json', ['--json', 'call', '--to', `0x${'11'.repeat(20)}`, '--fn', 'poke()', '--chain', 'base-sepolia', '--wait']],
+    ['call --json', ['--json', 'call', '--to', `0x${'11'.repeat(20)}`, '--fn', 'poke()', '--expect-event', 'Poked()', '--chain', 'base-sepolia', '--wait']],
     ['tx create', ['--json', 'tx', 'create', '--from-chain', 'base-sepolia', '--to-chain', 'base-sepolia', '--execution', 'kernel', '--to', `0x${'11'.repeat(20)}`, '--amount', '0.001', '--wait']],
   ])('what %s signed is what its end is held to, when the gateway names another transaction', async (_n, args) => {
     const w = await signing();
@@ -187,7 +187,7 @@ describe('certen receipt binds a kernel payment to the transaction that was sign
   }, 120_000);
 });
 
-const CALL = ['call', '--to', `0x${'11'.repeat(20)}`, '--fn', 'poke()', '--chain', 'base-sepolia'];
+const CALL = ['call', '--to', `0x${'11'.repeat(20)}`, '--fn', 'poke()', '--expect-event', 'Poked()', '--chain', 'base-sepolia'];
 const SEND = ['send', '0.001', 'ETH', '--to', `0x${'11'.repeat(20)}`, '--chain', 'base-sepolia'];
 const CREATE = ['tx', 'create', '--from-chain', 'base-sepolia', '--to-chain', 'base-sepolia', '--execution', 'kernel', '--to', `0x${'11'.repeat(20)}`, '--amount', '0.001'];
 
@@ -206,6 +206,7 @@ async function signing() {
     if (path.includes('kernel')) return send(200, { data: [kernel] });
     if (path === '/v1/transaction' && q.method === 'POST') {
       const a = await honestKernel(JSON.parse(raw));
+      if (!a.body.signing_data) return send(a.status, a.body);
       now.signed = a.body.signing_data.transaction_hash;
       return send(a.status, { ...a.body, intent_id: ID });
     }

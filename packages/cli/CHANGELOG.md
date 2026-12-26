@@ -5,6 +5,8 @@
 Requires `@certen.io/sdk` `^0.20.0`.
 
 ### Added
+- **`certen call --expect-event <signature>`** names an event that the call will emit. From a kernel account at least one is needed; without it `certen call` always ended in 422 `EFFECT_REQUIRED`, and is now
+  refused before anything is signed, with an example. `--expect` counts as one. A call from an account of before is unchanged.
 - `certen send` names the identity in its estimate, so the card says before you sign that a kernel payment would be refused (`kernel_rules`).
 - **`certen kernel next`** leads a kernel account to the next pair of adapters: it reads the verifiers and the partition, says which of the two changes comes now, and writes its spec and context.
   `kernel build`, `kernel review`, `pending sign` and `keys sign` take `--partition`, and the last two `--context`. A verifier for another partition than the account's is refused, and a release list has to
