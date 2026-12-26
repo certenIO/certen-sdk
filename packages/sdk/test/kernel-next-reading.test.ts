@@ -78,6 +78,13 @@ describe('a signature that waits with a payment', () => {
     w.delegates = ['acc://friend.acme/their-book'];
     expect(await judge(setOf(OURS.page, [word()]))).toBe('accepted');
     expect(await judge(setOf(OURS.page, [word({ vote: 'reject' })]))).toBe('nobody');
+    // Before their book has said its word, one key on their page has signed: that is under way for the account too.
+    const page = 'acc://friend.acme/their-book/1', one = setOf(page, [said({ type: 'delegated', delegator: OURS.page, signature: byKey(page) })]);
+    expect(await judge(one)).toBe('accepted');
+    expect(await judge(setOf(page, [said(byKey(page, { type: 'falcon' }))]))).toBe('unknown');
+    w.delegates = [];
+    expect(await judge(one)).toBe('nobody');
+    w.delegates = ['acc://friend.acme/their-book'];
     expect(await judge(setOf(OURS.page, [word({ delegator: 'x' })]))).toBe('unknown');
     expect(await judge(setOf(OURS.page, [word({ delegator: undefined })]))).toBe('unknown');
   });
