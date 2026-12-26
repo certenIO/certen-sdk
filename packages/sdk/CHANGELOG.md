@@ -14,6 +14,9 @@ Requires `@certen.io/proof-verify` `^0.8.0`.
   For the adapters A and C of statement version 5 (`role`, `anchor` in the list): half a pair is refused (`control_pair_incomplete`), and so are adding the new pair and removing the old one in one
   change (`control_pair_order`) and a fifth verifier (`verifier_set_full`). `nextAdapterStep` and `readKernelVerifiers` say which change comes next.
 
+- `buildKernelIntent` refuses `checkReturn: false` for a token's transfer or approval (`KERNEL_BUILD_INVALID`, rule `token_check_return`). Without it the kernel does not read the token's answer,
+  and a refusal of false leaves the payment spent and nothing moved. Any other call can still turn it off.
+
 ### Added
 - For the next update of Accumulate: the notice `accumulate_update` in `KERNEL_ACCOUNT_RULES`, `kernel.next_accounts` (`KernelNextAccounts`, with `valid_from`) and `kernel_absent` in the chain registry,
   `notices` in `KernelOrderCheck`, and the code `KERNEL_RELEASE_OUTDATED`: no kernel account is ordered where Accumulate was updated and the release has no verifier for it. Nothing is held.
