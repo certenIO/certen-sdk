@@ -461,6 +461,17 @@ describe('certen kernel next', () => {
     for (let i = 0; i < 2; i++) expect((await next(...to, ...files)).code).toBe(0);
     expect(JSON.parse(readFileSync(context, 'utf8'))).toMatchObject({ partition: 'BVN1', paymentPartition: 'BVN1' });
   }, 90_000);
+  it('while a change waits, the context that its other signers check it with stays; the spec goes', async () => {
+    const context = join(home, 'context.json'), spec = join(home, 'spec.json');
+    expect((await next(...to, ...files)).code).toBe(0);
+    const was = readFileSync(context, 'utf8');
+    w.waiting = [w.signed(await w.change([{ kind: 'add', addr: A2.address, codeHash: A2.codeHash }, { kind: 'add', addr: C2.address, codeHash: C2.codeHash }]))];
+    const r = await next(...to, ...files);
+    expect([r.code, envelope(r).error!.code, existsSync(spec), readFileSync(context, 'utf8')]).toEqual([1, 'KERNEL_NEXT_NOT_YET', false, was]);
+    w.waiting = []; ran(w, [A, C, A2, C2]);
+    expect((await next(...to, ...files)).code).toBe(0);
+    expect(JSON.parse(readFileSync(context, 'utf8'))).not.toEqual(JSON.parse(was));
+  }, 90_000);
   it('a payment signed by a key of another kind, or a node that stands still: no spec', async () => {
     const paid = w.signed(await w.payment());
     paid.signatures.records[0].signatures.records[0].message.signature.type = 'ecdsaSha256';

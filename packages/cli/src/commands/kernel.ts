@@ -60,18 +60,19 @@ function writeOwn(path: string, option: string, what: object): void {
     throw (e as { code?: string }).code === 'EEXIST' ? taken(path, option) : e;
   }
 }
-/** A spec of the change before must not be built once more, nor judged by what was read then, so both go before anything is asked. A file that this command did not write is left as it is. */
-function dropOwn(path: string, option: string): void {
+/** Is there a file that this command wrote before? One that it did not write is left as it is, and ends the command. */
+function isOwn(path: string, option: string): boolean {
   let text: string;
   try { text = readFileSync(path, 'utf8'); } catch (e) {
-    if ((e as { code?: string }).code === 'ENOENT') return;
+    if ((e as { code?: string }).code === 'ENOENT') return false;
     throw new UsageError(`cannot read ${JSON.stringify(path)}, which ${option} names`, 'KERNEL_FILE_UNREADABLE');
   }
   let own = false;
   try { own = (JSON.parse(text) as { writtenBy?: unknown } | null)?.writtenBy === SPEC_BY; } catch { /* not a file of this command */ }
   if (!own) throw taken(path, option);
-  rmSync(path);
+  return true;
 }
+function dropOwn(path: string, option: string): void { if (isOwn(path, option)) rmSync(path); }
 /** A node that did not answer now, or changed while it was read. */
 const MAY_ANSWER_LATER = new Set(['KERNEL_ACCOUNT_UNREADABLE', 'EVM_RPC_UNREADABLE', 'EVM_RPC_ERROR', KERNEL_ERROR_CODES.epoch]);
 
@@ -301,8 +302,9 @@ export function registerKernelCommands(program: Command): void {
         accumulateRpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC, ...(opts.anchor ? { anchor: opts.anchor } : {}), voidPayments: opts.voidPayments === true, ...(second ? { secondAccumulateRpc: second } : {}),
         ...(opts.paymentsAdapter ? { paymentsAdapter: opts.paymentsAdapter } : {}), ...(opts.controlAdapter ? { controlAdapter: opts.controlAdapter } : {}),
       });
+      // A spec of the change before must not be built once more, so it goes before anything is asked. The context stays until there is a new one: while a change waits, its other signers check it with this file.
+      if (opts.contextOut) isOwn(opts.contextOut, '--context-out');
       if (opts.specOut) dropOwn(opts.specOut, '--spec-out');
-      if (opts.contextOut) dropOwn(opts.contextOut, '--context-out');
       let step = await ask();
       const tell = (now: string): void => { if (now !== told && !isJsonMode()) human(now.split('\n').map((l) => `  ${l}`).join('\n')); told = now; };
       let told = '';
@@ -323,7 +325,7 @@ export function registerKernelCommands(program: Command): void {
         throw new CliError(`${state === 'done' ? 'it cannot be said yet that all is done' : `the ${state === 'add' ? 'first' : 'second'} change cannot be made yet`}. ${step.say.slice(0, step.waits.length).join(' ')} No spec was written.`, 'KERNEL_NEXT_NOT_YET', EXIT.FAILED, true, { state, waits: step.waits, notYours: step.notYours, differing: step.differing, updateLevel: step.updateLevel, current, partition });
       }
       if (spec && opts.specOut) writeOwn(opts.specOut, '--spec-out', spec);
-      if (opts.contextOut) writeOwn(opts.contextOut, '--context-out', context);
+      if (opts.contextOut) { dropOwn(opts.contextOut, '--context-out'); writeOwn(opts.contextOut, '--context-out', context); }
       if (!isJsonMode()) { human(`  ${state === 'add' ? 'First change: add' : step.state === 'remove' ? 'Second change: remove' : 'Done'}`); step.say.forEach((l, i) => human(`  ${i + 1}. ${l}`)); human(''); }
       printOutput({ ...step, current, partition } as unknown as Record<string, unknown>, { forceJson: true });
     });

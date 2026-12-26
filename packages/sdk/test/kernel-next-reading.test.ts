@@ -130,6 +130,13 @@ describe('a list of the node', () => {
     asked = 0; often = 1000; w.waiting = all;
     await expect(next()).rejects.toMatchObject({ code: UNREADABLE, message: expect.stringMatching(/changed each time/) });
   });
+  it('has the transaction that made the account in it, and no entry written by another one', async () => {
+    w.written = [await w.payment()];
+    expect((await next()).waits).toMatchObject([{ why: 'payment' }]);
+    // The node says of the written entry that it is of another account.
+    w.alter = (r, q) => { if (q.query?.queryType === 'chain') for (const x of r.records) { const t = x.value.message.transaction; if (t.body.type === 'writeData') t.header = { ...t.header, principal: 'acc://else.acme/kernel' }; } return r; };
+    await expect(next()).rejects.toMatchObject({ code: UNREADABLE, message: expect.stringMatching(/is of acc:\/\/else\.acme\/kernel/) });
+  });
   it('from a node that stands still is not of now', async () => {
     for (const [age, fine] of [[5, true], [590, true], [620, false], [-620, false], [null, false]] as const) {
       w.age = age;

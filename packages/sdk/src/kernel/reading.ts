@@ -205,11 +205,13 @@ function hashOf(message: unknown, account: string): string {
 function entryOf(message: unknown, account: string, signed: boolean): Entry {
   const hash = hashOf(message, account), m = message as Rec, t = rec(m.message) && m.message.type === 'transaction' ? m.message.transaction : undefined;
   if (!rec(t) || !rec(t.header) || !rec(t.body) || typeof t.header.principal !== 'string') return unknown(`${hash} on ${account} cannot be read`);
-  return lower(t.header.principal) === account ? { hash, transaction: { header: t.header, body: t.body }, signed } : unknown(`${hash} stands on ${account} and is of ${t.header.principal}`);
+  // On the main chain of an account stands also what another account did to it: the first entry of all is the transaction of the identity that made it.
+  return signed || lower(t.header.principal) === account ? { hash, transaction: { header: t.header, body: t.body }, signed } : unknown(`${hash} stands on ${account} and is of ${t.header.principal}`);
 }
 function contentOf(e: Entry, account: string): Content {
-  const body = e.transaction.body as Rec, kind = String(body.type).toLowerCase();
+  const body = e.transaction.body as Rec, kind = String(body.type).toLowerCase(), principal = String((e.transaction.header as Rec).principal);
   if (kind === 'writedata') {
+    if (lower(principal) !== account) return unknown(`${e.hash} is written on ${account} and is of ${principal}`);
     const data = rec(body.entry) ? body.entry.data : undefined;
     if (!Array.isArray(data) || data.length === 0 || data.some((x) => typeof x !== 'string' || !/^([0-9a-f]{2})*$/i.test(x))) return unknown(`what ${e.hash} writes to ${account} cannot be read`);
     const k = readKernelEntry({ transaction: e.transaction });

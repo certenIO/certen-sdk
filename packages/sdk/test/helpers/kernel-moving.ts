@@ -121,7 +121,9 @@ export class Moving {
     const { queryType, range } = params.query ?? {};
     if (queryType === 'pending') { const all = at(this.waiting); return { recordType: 'range', start: range.start, total: all.length, records: all.slice(range.start, range.start + range.count).map(message) }; }
     if (queryType === 'chain') {
-      const all = at(this.written);
+      // First of all stands the transaction that made the account, and its principal is the identity, not the account.
+      const made = { hash: createHash('sha256').update(`made ${params.scope}`).digest('hex'), transaction: { header: { principal: /^acc:\/\/[^/]+/.exec(params.scope)![0] }, body: { type: 'createDataAccount', url: params.scope } }, signatures: undefined };
+      const all = [made, ...at(this.written)].map((t, index) => ({ ...t, index }));
       const start = range.fromEnd ? Math.max(0, all.length - range.count) : range.start;
       return { recordType: 'range', start, total: all.length, records: all.slice(start, start + range.count).map((t) => ({ recordType: 'chainEntry', name: 'main', ...(t.index ? { index: t.index } : {}), entry: t.hash, value: message(t) })) };
     }
