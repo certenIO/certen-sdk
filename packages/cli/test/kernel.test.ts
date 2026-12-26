@@ -192,7 +192,7 @@ describe('certen kernel create and separate-control', () => {
       'Who holds each account afterwards:',
       `  ${ADI}/kernel`, `    ${ADI}/book`, `      page 1, 1 of 1 must sign: key hash ${me}`,
       `  ${ADI}/control`, `    ${ADI}/control-book`, `      page 1, 1 of 2 must sign: key hash ${h1}, key hash ${h2}`,
-      "None of these keys is one of CERTEN's sponsor, by the list that the gateway gives.", expect.stringMatching(/^A kernel account cannot be recovered\. Once the light clients of all its verifiers have closed/),
+      "None of these keys is one of CERTEN's sponsor, by the list that the gateway gives.", expect.stringMatching(/^A kernel account cannot be recovered; there is no administrator, .*after an update of Accumulate that none of them reads\. If too many control keys are lost, .*move the funds to a new account while payments still run\. If too many payment keys/),
     ];
     const keys = [`  ${ADI}/book/1: ${key.me}`, `  ${ADI}/control-book/1: ${key.c1}`];
     expect((await shown()).slice(0, 28)).toEqual(text([`     signed by ${ADI}/book/1`], keys));

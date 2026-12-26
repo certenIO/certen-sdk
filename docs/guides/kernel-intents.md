@@ -304,8 +304,12 @@ or `openKernelAccounts(client, { identityId, chains, signer, controlKeys, contro
 verifiers, under the control key book), write the first entry into each, order the contract on each chain, and register your organization as
 the payer. After a stop, run the same thing again: it goes on from where it is.
 
-**A kernel account cannot be recovered.** Once the light clients of all its verifiers have closed (21 days without an update), nobody can move what it holds: not CERTEN,
-not Accumulate, and no administrator exists. The same is true when too many of its control keys are lost. The command says so before you sign.
+**A kernel account cannot be recovered.** There is no administrator, and CERTEN has no way in. The command says so before you sign.
+
+- Nobody can move what it holds once none of its verifiers can check a proof any more: when their light clients have closed (21 days without an update), or after an
+  update of Accumulate that none of them reads. On a Midnight network the account has attestors in the place of verifiers, and the same is true when too few of them sign.
+- If too many control keys are lost, the verifiers can never be changed. Payments still run while one verifier works: move the funds to a new account then.
+- If too many payment keys are lost, nobody can pay from it.
 
 Before anything is signed, each chain's order is asked of the gateway (`client.identity.checkKernel`, `POST /v1/identity/{id}/kernels/check`): an
 unknown chain, a partition the chain does not serve, a light client older than 7 days, contracts of the release that are not on the chain, the daily
