@@ -176,7 +176,7 @@ cannot change it, and the result says so). Each is also limited per request and 
   (300 is $3.00), never an amount of ACME; anything but a whole number of at least 1 is refused before any request. The answer is never "applied": `submitted` means the bridge accepted a
   transaction and the network has not confirmed it, and `unconfirmed` means the outcome is **unknown** and the credits **may** have been applied (`next_step` says to read them back with
   `certen_identity_readiness` and compare with `credits_before`, not to ask again).
-- **`certen_gas_drip { identity_id, chain, idempotency_key? }`** sends the identity's own deployed account on a **testnet** a small, fixed amount of native token. There is no destination
+- **`certen_gas_drip { identity_id, chain, kernel_account?, idempotency_key? }`** sends the identity's own account (deployed, or its kernel account) on a **testnet** a small, fixed amount of native token. There is no destination
   and no amount to choose (an argument naming either is refused by name); the account is the gateway's record and the amount is the operator's setting. `sent` carries `tx_hash` and
   `explorer_url`; `skipped` means the account already held enough and nothing was sent; `unconfirmed` means it may have been sent (read the balance with `certen_chain_balance`).
 
