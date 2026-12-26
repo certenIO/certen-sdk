@@ -1,0 +1,217 @@
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it } from 'vitest';
+import { routePartition } from '@certen.io/proof-verify';
+import { AccUrl } from '../../verify/src/s3/acc.js';
+import {
+  buildKernelIntent, checkCosigning, describeKernelControl, kernelKeccak, nextAdapterStep, openKernelAccounts, partitionByTable, readAccountPartition, readKernelVerifiers, reviewKernelIntent,
+  type KernelReleaseList, type KernelReviewContext,
+} from '../src/index.js';
+import { CONTROL, SECOND, cosignData, pending } from './helpers/kernel-pending.js';
+import { World, payer, c1, c2 } from './helpers/kernel-world.js';
+
+/** T-252: an account is on one partition, and moves on to the next pair of adapters by two changes. The rows are invented: nothing of version 5 is deployed. */
+const ADI = 'acc://harbor.acme';
+const K = `0x${'ab'.repeat(20)}`, CHAIN = 84532;
+const at = (n: string) => `0x${n.repeat(20)}`, code = (n: string) => `0x${n.repeat(32)}`;
+const half = (name: string, n: string, role: 'payments' | 'control', anchor: string, partition = 'BVN1') => ({ address: at(n), codeHash: code(n), name, role, anchor: at(anchor), partition });
+const A = half('A', 'a1', 'payments', 'e1'), C = half('C', 'c1', 'control', 'e1');
+const A2 = half('A2', 'a2', 'payments', 'e2'), C2 = half('C2', 'c2', 'control', 'e2');
+const A9 = half('A9', 'a9', 'payments', 'e9', 'BVN2'), C9 = half('C9', 'c9', 'control', 'e9', 'BVN2');
+const OLD = { address: at('d4'), codeHash: code('d4'), name: 'A', partition: 'BVN1' };
+const V1 = { address: at('b1'), codeHash: code('b1'), name: 'V1' };
+const list = (...verifiers: KernelReleaseList['chains'][string]['verifiers']): KernelReleaseList => ({ kernelCreationHash: code('aa'), chains: { [CHAIN]: { verifiers } } });
+const ALL = list(A, C, A2, C2, A9, C9, OLD, V1);
+const evm = { getCode: async () => '0x6080' as const, call: async () => code('07') as `0x${string}` };
+type Row = { address: string; codeHash: string };
+const add = (...v: Row[]) => v.map((x) => ({ kind: 'add' as const, addr: x.address, codeHash: x.codeHash as `0x${string}` }));
+const remove = (...v: Row[]) => v.map((x) => ({ kind: 'remove' as const, addr: x.address }));
+const change = (ops: (ReturnType<typeof add>[number] | ReturnType<typeof remove>[number])[]) => buildKernelIntent({ principalOrControlUrl: CONTROL, evm, legs: [{ chainId: CHAIN, kernel: K, ops }] });
+const has = (...v: Row[]) => ({ currentVerifiers: { [`${CHAIN}:${K}`]: v.map((x) => x.address) } });
+async function review(ops: Parameters<typeof change>[0], context: KernelReviewContext = {}): Promise<string[]> {
+  return reviewKernelIntent(await change(ops), { release: ALL, partition: 'BVN1', ...context }).filter((f) => f.rule !== 'control_change').map((f) => `${f.rule}:${f.level}`);
+}
+
+describe('the partition of an account', () => {
+  const kermit = JSON.parse(readFileSync(new URL('./fixtures/kermit-routing.json', import.meta.url), 'utf8')).routing;
+  const table = { routes: kermit.routes.map((r: any) => ({ ...r, value: BigInt(r.value ?? 0) })), overrides: kermit.overrides.map((o: any) => ({ ...o, account: AccUrl.parse(o.account)! })) };
+
+  it('is what proof-verify, which proves the table, gets from the same table of Kermit', () => {
+    const seen = new Set<string>();
+    for (const u of ['acc://ACME/x', 'dn.acme', 'acc://bvn-BVN2.acme/ledger', 'acc://Harbor.ACME/kernel', ...Array.from({ length: 60 }, (_, i) => `acc://org-${i}.acme/kernel`)]) {
+      const p = partitionByTable(kermit, u);
+      expect(p, u).toBe(routePartition(table, u));
+      seen.add(p);
+    }
+    expect([...seen].sort()).toEqual(['BVN1', 'BVN2', 'BVN3', 'Directory']);
+    // One identity, one partition: the kernel's two data accounts cannot be apart.
+    expect(partitionByTable(kermit, 'acc://org-7.acme/kernel')).toBe(partitionByTable(kermit, 'ACC://ORG-7.acme/control'));
+  });
+
+  it.each([
+    ['no table', undefined], ['no routes', { routes: [] }], ['a gap', { routes: [{ length: 60, value: 1, partition: 'BVN1' }] }], ['two that fit', { routes: [{ length: 1, partition: 'X' }, { length: 1, value: 1, partition: 'X' }, { length: 2, partition: 'Y' }, { length: 2, value: 1, partition: 'Y' }, { length: 2, value: 2, partition: 'Y' }, { length: 2, value: 3, partition: 'Y' }] }],
+    ['a route without a length', { routes: [{ partition: 'BVN1' }] }], ['a value that is no number', { routes: [{ length: 1, value: 'x', partition: 'BVN1' }] }], ['no name', { overrides: [{ account: ADI }], routes: kermit.routes }],
+  ])('is not guessed: %s', (_what, t) => {
+    expect(() => partitionByTable(t, ADI)).toThrow(expect.objectContaining({ code: 'KERNEL_PARTITION_UNKNOWN' }));
+  });
+
+  it('is read from the node by network-status, and an error is no answer', async () => {
+    const asked: any[] = [];
+    const node = (result: unknown) => (async (_u: string, init: RequestInit) => { asked.push(JSON.parse(String(init.body))); return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, ...(result as object) })); }) as unknown as typeof fetch;
+    expect(await readAccountPartition(CONTROL, { rpc: 'https://node.example/v3', fetch: node({ result: { routing: kermit } }) })).toBe(partitionByTable(kermit, ADI));
+    expect(asked[0]).toMatchObject({ method: 'network-status', params: { partition: 'Directory' } });
+    await expect(readAccountPartition(CONTROL, { rpc: 'https://node.example/v3', fetch: node({ error: { code: -32601, message: 'no such method' } }) })).rejects.toMatchObject({ code: 'KERNEL_ACCOUNT_UNREADABLE' });
+    await expect(readAccountPartition(CONTROL, { rpc: 'https://node.example/v3', fetch: node({ result: {} }) })).rejects.toMatchObject({ code: 'KERNEL_PARTITION_UNKNOWN' });
+  });
+});
+
+describe('a verifier of another partition', () => {
+  it('is refused, by the account or by the verifiers it has; the right one is not', async () => {
+    expect(await review(add(A9, C9))).toEqual(['verifier_partition:refuse', 'verifier_partition:refuse']);
+    expect(await review(add(A9, C9), { partition: 'bvn2' })).toEqual([]);
+    expect(await review(add(A9, C9), { partition: undefined, ...has(A, C) })).toEqual(['verifier_partition:refuse', 'verifier_partition:refuse']);
+    expect(await review(add(A2, C2), { partition: undefined, ...has(A, C) })).toEqual([]);
+    // Where the account is counts more than what it has.
+    expect(await review(add(A9, C9), { partition: 'BVN2', ...has(A, C) })).toEqual([]);
+  });
+  it('is refused when nobody says which it is', async () => {
+    expect(await review(add(A, C), { partition: undefined })).toEqual(['verifier_partition_unknown:refuse', 'verifier_partition_unknown:refuse']);
+    const { partition: _p, ...silent } = OLD;
+    expect(await review(add(OLD), { release: list(silent) })).toEqual(['verifier_partition_unknown:refuse']);
+    expect(await review(add(OLD), { release: list(OLD) })).toEqual([]);
+    // The verifier that the validators sign for is of no partition.
+    expect(await review(add(V1), { partition: undefined })).toEqual([]);
+  });
+});
+
+describe('the pair of adapters', () => {
+  it.each<[string, Parameters<typeof change>[0], KernelReviewContext, string[]]>([
+    ['A alone', add(A), {}, ['control_pair_incomplete:refuse']],
+    ['C alone', add(C), {}, ['control_pair_incomplete:refuse']],
+    ['A and the C of another pair', add(A, C2), {}, ['control_pair_incomplete:refuse', 'control_pair_incomplete:refuse']],
+    ['both', add(A, C), {}, []],
+    ['the missing half', add(C), has(A), []],
+    ['the missing half, when that is not known', add(C), {}, ['control_pair_incomplete:refuse']],
+    ['the next pair beside the old one', add(A2, C2), has(A, C), []],
+    ['the next pair in the place of the old one', [...add(A2, C2), ...remove(A, C)], has(A, C), ['control_pair_order:refuse']],
+    ['the next pair in the place of an old adapter', [...add(A2, C2), ...remove(OLD)], has(OLD), ['control_pair_order:refuse']],
+    ['the old pair, with the new one there', remove(A, C), has(A, C, A2, C2), []],
+    ['the old pair, with nothing left', remove(A, C), has(A, C), ['control_pair_order:refuse']],
+    ['the old pair, when it is not known what is left', remove(A, C), {}, ['control_pair_order:warn']],
+    ['A of the old pair', remove(A), has(A, C, A2, C2), ['control_pair_incomplete:refuse']],
+    ['C of the old pair', remove(C), has(A, C, A2, C2), ['control_pair_incomplete:refuse']],
+    ['A, when it is not known whether C stays', remove(A), {}, ['control_pair_incomplete:refuse', 'control_pair_order:warn']],
+    ['a half that is alone', remove(A), has(A, A2, C2), []],
+    ['an old adapter, with a pair there', remove(OLD), has(OLD, A, C), []],
+    ['a fifth', add(V1), has(A, C, A2, C2), ['verifier_set_full:refuse']],
+    ['a pair, with three there', add(A2, C2), has(A, C, V1), ['verifier_set_full:refuse']],
+    ['a fourth', add(V1), has(A, C, OLD), []],
+  ])('%s', async (_what, ops, context, want) => { expect(await review(ops, context)).toEqual(want); });
+
+  it('a list that names no partner, or two, names no pair', async () => {
+    expect(await review(add(A), { release: list(A) })).toEqual(['control_pair_incomplete:refuse']);
+    expect(await review(add(A, C), { release: list(A, { ...C, partition: 'BVN2' }) })).toEqual(['verifier_partition:refuse', 'control_pair_incomplete:refuse', 'control_pair_incomplete:refuse']);
+    expect(await review(add(A, C), { release: list(A, C, { ...C, address: at('c3') }) })).toEqual(['control_pair_incomplete:refuse']);
+    const { role: _r, ...bare } = A;
+    expect(await review(add(bare, C), { release: list(bare, C) })).toEqual(['control_pair_incomplete:refuse', 'control_pair_incomplete:refuse']);
+  });
+
+  it('is a row of its own in what the reader is told', async () => {
+    const said = async (ops: Parameters<typeof change>[0], ...now: Row[]) => reviewKernelIntent(await change(ops), { release: ALL, partition: 'BVN1', ...has(...now) }).find((f) => f.rule === 'control_change')!.message;
+    expect(await said(add(A2, C2), A, C)).toContain('Resulting set: {A, C, A2, C2}; this is row "A + C"');
+    expect(await said(remove(OLD), OLD, A, C)).toContain('{A, C}; this is row "A + C"');
+    expect(await said(add(A, C), V1)).toContain('this is row "A + V"');
+    expect(await said(remove(V1), OLD, V1)).toContain('this is row "A" of');
+    expect(describeKernelControl(await change(add(A, C)), ALL).join('\n')).toContain(`${C.address} (C)`);
+  });
+});
+
+describe('nextAdapterStep', () => {
+  const step = (current: Row[], more: Partial<Parameters<typeof nextAdapterStep>[0]> = {}) => nextAdapterStep({ chainId: CHAIN, kernel: K, current: current.map((v) => v.address), release: ALL, partition: 'bvn1', anchor: at('e2'), ...more });
+
+  it('adds the new pair, then removes the old one, then is done, and the review takes each of the two', async () => {
+    const first = step([A, C]);
+    expect([first.state, first.ops, first.pair]).toEqual(['add', add(A2, C2), { payments: 'A2', control: 'C2' }]);
+    expect(first.say.join(' ')).toMatch(/payments that are signed and have not run finish first.*adds A2 and C2.*Remove nothing/);
+    expect(await review(first.ops as any, has(A, C))).toEqual([]);
+    const second = step([A, C, A2, C2]);
+    expect([second.state, second.ops]).toEqual(['remove', remove(A, C)]);
+    expect(second.say.join(' ')).toMatch(/finish first.*removes A and C together.*proven through A2/);
+    expect(await review(second.ops as any, has(A, C, A2, C2))).toEqual([]);
+    expect(step([A2, C2])).toMatchObject({ state: 'done', ops: [] });
+  });
+  it('from the adapter of today, which has no partner; what the validators sign for stays; a half is made whole first', () => {
+    expect(step([OLD]).state).toBe('add');
+    expect(step([OLD, V1, A2, C2]).ops).toEqual(remove(OLD));
+    expect(step([V1, A2, C2]).state).toBe('done');
+    expect(step([A, C, A2])).toMatchObject({ state: 'add', ops: add(C2) });
+  });
+  it('names a verifier that the list does not know, and leaves it to the reader', () => {
+    const said = step([{ address: at('f7'), codeHash: '' }, A2, C2]);
+    expect([said.state, said.say.join(' ')]).toEqual(['done', expect.stringContaining(at('f7'))]);
+  });
+  it.each<[string, Row[], Partial<Parameters<typeof nextAdapterStep>[0]>, RegExp]>([
+    ['two pairs and no choice', [A, C], { anchor: undefined }, /2 pairs.*name the anchor/],
+    ['a pair of another partition', [A, C], { anchor: at('e9') }, /no pair.*bvn1/],
+    ['no place for two', [OLD, V1, A], {}, /room for four/],
+    ['a chain without a pair', [A], { chainId: 1 }, /no pair/],
+  ])('refuses %s', (_what, now, more, text) => {
+    expect(() => step(now, more)).toThrow(expect.objectContaining({ code: 'KERNEL_NEXT_PAIR', message: expect.stringMatching(text) }));
+  });
+  it('one pair on the list needs no choice', () => { expect(step([OLD], { release: list(OLD, A, C), anchor: undefined }).ops).toEqual(add(A, C)); });
+});
+
+describe('readKernelVerifiers', () => {
+  const word = (a: string) => a.slice(2).padStart(64, '0');
+  const answers = (raw: string) => { const asked: string[] = []; return { asked, evm: { getCode: async () => '0x' as const, call: async (_c: bigint, to: string, data: string) => { asked.push(`${to} ${data}`); return raw as `0x${string}`; } } }; };
+  it('reads the four places of the kernel', async () => {
+    const e = answers(`0x${word(A.address)}${word('0x0')}${word(C.address)}${word('0x0')}${'11'.repeat(128)}`);
+    expect(await readKernelVerifiers(e.evm, CHAIN, K)).toEqual([A.address, C.address]);
+    expect(e.asked).toEqual([`${K} ${kernelKeccak(new TextEncoder().encode('verifiers()')).slice(0, 10)}`]);
+  });
+  it.each(['0x', `0x${'00'.repeat(32)}`, `0x${'ff'.repeat(256)}`])('refuses another answer (%#)', async (raw) => { await expect(readKernelVerifiers(answers(raw).evm, CHAIN, K)).rejects.toThrow(/verifiers\(\)/); });
+});
+
+describe('a further signer', () => {
+  const vote = async (ops: Parameters<typeof change>[0], more: object, v: 'approve' | 'reject' = 'approve') => {
+    const intent = await change(ops);
+    const tx = pending(intent.account, intent.items);
+    return checkCosigning(cosignData(tx, v), { transactionHash: tx.txid, signerPublicKey: SECOND.publicKey, signerKeyPage: SECOND.page, vote: v, release: ALL, ...more }).then((s) => s.text.join('\n'), (e) => String(e.details?.rule ?? e.code));
+  };
+  it('says no yes to another partition or to a half, and reads the partition only for a yes to an added verifier', async () => {
+    const asked: string[] = [];
+    const partitionOf = async (a: string) => { asked.push(a); return 'BVN1'; };
+    expect(await vote(add(A, C), { partitionOf })).toMatch(/You are about to sign/);
+    expect(asked).toEqual([CONTROL]);
+    expect(await vote(add(A9, C9), { partitionOf })).toBe('kernel_verifier_partition');
+    expect(await vote(add(A), { partitionOf })).toBe('kernel_control_pair_incomplete');
+    expect(await vote(add(C), { partitionOf, ...has(A) })).toMatch(/You are about to sign/);
+    expect(await vote(add(A, C), {})).toBe('kernel_verifier_partition_unknown');
+    expect(await vote(add(A, C), { partition: 'BVN2' })).toBe('kernel_verifier_partition');
+    asked.length = 0;
+    expect(await vote(remove(A, C), { partitionOf })).toMatch(/next pair is there already/);
+    expect(await vote(add(A9, C9), { partitionOf }, 'reject')).toMatch(/a no to/);
+    expect(asked).toEqual([]);
+  });
+  it('a node that does not answer is no yes, and keeps nobody from a no', async () => {
+    const down = async () => { throw Object.assign(new Error('x'), { code: 'KERNEL_ACCOUNT_UNREADABLE' }); };
+    expect(await vote(add(A, C), { partitionOf: down })).toBe('KERNEL_ACCOUNT_UNREADABLE');
+    expect(await vote(add(A, C), { partitionOf: down }, 'reject')).toMatch(/a no to/);
+  });
+});
+
+describe('a new kernel account', () => {
+  let world: World | undefined;
+  afterEach(() => { world?.stop(); world = undefined; });
+  it('is not opened, and nothing is signed, when the verifiers are for another partition than the identity', async () => {
+    const w = world = new World();
+    const client = await w.start();
+    const open = () => openKernelAccounts(client, {
+      identityId: 'i1', chains: ['base-sepolia'], signer: payer, controlKeys: [c1.publicKey, c2.publicKey], controlSigners: [c1], pollMs: 5,
+    });
+    w.partition = 'BVN2';
+    await expect(open()).rejects.toMatchObject({ code: 'KERNEL_PARTITION_DIFFERS', message: expect.stringMatching(/bvn1.*BVN2.*Nothing was signed/) });
+    expect([w.signatures, w.log]).toEqual([0, []]);
+    w.partition = 'BVN1';
+    expect(await open()).toMatchObject([{ chain: 'base-sepolia', state: 'deployed' }]);
+  });
+});

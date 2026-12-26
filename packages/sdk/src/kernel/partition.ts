@@ -1,0 +1,200 @@
+/**
+ * Which partition of Accumulate an account is on, and what follows for the verifiers of a kernel account.
+ *
+ * A light-client verifier (adapters A and C) reads the blocks of ONE partition. A kernel account whose data accounts are on another one can be paid into
+ * and never pays out through it, and no contract refuses such a verifier when it is added. So it is refused here.
+ *
+ * Accumulate's rule (internal/api/routing RouteTree): a route for the identity itself comes first; else the first bits of sha256(identity) name the partition.
+ * All accounts of an identity are therefore on one partition. A node that is asked for the table can lie about it; the kernel is then no safer than that node.
+ */
+import { sha256 } from '../sha256.js';
+import { utf8 } from '../bytes.js';
+import { KERNEL_OP_ADD, KERNEL_OP_REMOVE, kernelFail, type KernelOp } from './wire.js';
+import type { KernelReleaseList, KernelReleaseVerifier, KernelReviewRule } from './review.js';
+
+export const KERNEL_PARTITION_UNKNOWN = 'KERNEL_PARTITION_UNKNOWN';
+/** The gateway names another partition for the identity than Accumulate does. */
+export const KERNEL_PARTITION_DIFFERS = 'KERNEL_PARTITION_DIFFERS';
+
+/** Two names of one partition: Accumulate says `BVN1`, a gateway `bvn1`. */
+export const samePartition = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+const identityOf = (url: unknown): string => {
+  const m = /^(?:acc:\/\/)?([^/?#@]+)/i.exec(String(url ?? '').trim());
+  return m ? m[1]!.toLowerCase() : '';
+};
+
+/** The partition that a routing table (`routing` of the answer to `network-status`) sends an account to. Refused, never guessed, when not exactly one route fits. */
+export function partitionByTable(table: unknown, account: string): string {
+  const bad = (m: string): never => kernelFail(KERNEL_PARTITION_UNKNOWN, `the partition of ${account} cannot be told: ${m}`);
+  const t = table as { overrides?: unknown; routes?: unknown } | null | undefined;
+  const id = identityOf(account);
+  if (!id) return bad('this is no account URL');
+  if (!Array.isArray(t?.routes) || t.routes.length === 0 || (t.overrides !== undefined && t.overrides !== null && !Array.isArray(t.overrides))) return bad('the node gave no routing table');
+  const named = (p: unknown): string => (typeof p === 'string' && p.trim() !== '' ? p : bad('a route names no partition'));
+  const own = ((t.overrides ?? []) as { account?: unknown; partition?: unknown }[]).find((o) => identityOf(o?.account) === id);
+  if (own) return named(own.partition);
+  let n = 0n;
+  for (const b of sha256(utf8(id)).subarray(0, 8)) n = (n << 8n) | BigInt(b);
+  const fits = (t.routes as { length?: unknown; value?: unknown; partition?: unknown }[]).filter((r) => {
+    const [length, value] = [Number(r?.length), Number(r?.value ?? 0)];
+    if (!Number.isInteger(length) || length < 1 || length > 53 || !Number.isSafeInteger(value) || value < 0) return bad('a route cannot be read');
+    return n >> BigInt(64 - length) === BigInt(value);
+  });
+  return fits.length === 1 ? named(fits[0]!.partition) : bad(`${fits.length} routes fit it`);
+}
+
+// ── the pair {A, C} ────────────────────────────────────────────────────────────────────────────────────────────
+
+const low = (a: string): string => String(a).toLowerCase();
+const NOBODY = `0x${'00'.repeat(20)}`;
+/** One of a pair: adapter A (`payments`) or adapter C (`control`), which name one anchor. */
+export const isPaired = (v: KernelReleaseVerifier): boolean => v.role !== undefined || v.anchor !== undefined;
+/** Reads the blocks of one partition. The validators' own verifier does not: it is told what every partition did. */
+const readsOnePartition = (v: KernelReleaseVerifier): boolean => isPaired(v) || !/^v/i.test(v.name);
+
+/** Whether these operations add a verifier that reads one partition, so that the account's own has to be known. */
+export function addsOnePartition(release: KernelReleaseList | null | undefined, chainId: bigint, ops: readonly KernelOp[]): boolean {
+  const rows: unknown = release?.chains?.[chainId.toString()]?.verifiers;
+  return Array.isArray(rows) && ops.some((o) => o.kind === KERNEL_OP_ADD && rows.some((r: KernelReleaseVerifier) => low(r?.address) === low(o.addr) && readsOnePartition(r)));
+}
+
+/** The other half of `v` in the list, by the anchor, the partition and the role. */
+function partnerOf(rows: readonly KernelReleaseVerifier[], v: KernelReleaseVerifier): KernelReleaseVerifier | undefined {
+  if (!v.anchor || !v.partition || (v.role !== 'payments' && v.role !== 'control')) return undefined;
+  const all = rows.filter((x) => x.role === (v.role === 'payments' ? 'control' : 'payments') && x.anchor && low(x.anchor) === low(v.anchor!) && x.partition && samePartition(x.partition, v.partition!));
+  return all.length === 1 ? all[0] : undefined;
+}
+
+export interface VerifierChange {
+  ops: readonly KernelOp[];
+  /** The verifiers that the release list has for this chain. */
+  rows: readonly KernelReleaseVerifier[];
+  /** Those the kernel has now, when it is known. */
+  current?: readonly string[] | undefined;
+  /** Where the kernel's data accounts are, when it is known. */
+  partition?: string | undefined;
+}
+export interface VerifierProblem { rule: KernelReviewRule; level: 'refuse' | 'warn'; message: string }
+
+const HOW = 'Two changes move an account on: the first adds the new pair, the second, proven through the new pair, removes the old one';
+
+/** What is wrong with a change of the verifiers of an EVM kernel: another partition, half of a pair, or the two changes made in one. */
+export function verifierProblems(c: VerifierChange): VerifierProblem[] {
+  const out: VerifierProblem[] = [];
+  const refuse = (rule: KernelReviewRule, message: string): void => { out.push({ rule, level: 'refuse', message }); };
+  const now = c.current && new Set(c.current.map(low).filter((a) => a !== NOBODY));
+  const byAddress = (a: string): KernelReleaseVerifier | undefined => c.rows.find((r) => low(r.address) === a);
+  const word = (a: string): string => { const n = byAddress(a)?.name; return n ? `${n} (${a})` : a; };
+
+  const added = c.ops.filter((o) => o.kind === KERNEL_OP_ADD).map((o) => low(o.addr));
+  const removed = c.ops.filter((o) => o.kind === KERNEL_OP_REMOVE).map((o) => low(o.addr));
+
+  // One partition. That of the data accounts, or, when nobody says it, that of the verifiers the kernel has.
+  const others = [...(now ?? [])].flatMap((a) => { const r = byAddress(a); return r?.partition && readsOnePartition(r) ? [{ is: r.partition, why: `${word(a)}, which the account has,` }] : []; });
+  const home = c.partition ? { is: c.partition, why: 'the data accounts of the kernel account' } : others[0];
+  for (const a of added) {
+    const row = byAddress(a);
+    // One that is not on the list is refused as such.
+    if (!row || !readsOnePartition(row)) continue;
+    if (!row.partition) refuse('verifier_partition_unknown', `the release list does not say which partition of Accumulate ${word(a)} reads; with another one than the account's own the account could never pay through it`);
+    else if (!home) refuse('verifier_partition_unknown', `${word(a)} reads partition ${row.partition}, and it is not known whether the account is on it; read it from Accumulate (readAccountPartition) and give it as partition`);
+    else if (!samePartition(row.partition, home.is)) refuse('verifier_partition', `${word(a)} reads partition ${row.partition}, but ${c.partition ? 'the data accounts of the kernel account are' : `${home.why} is`} on ${home.is}: it can prove nothing that the account writes`);
+  }
+
+  // Four places. The kernel does the operations one after the other.
+  if (now) {
+    const set = new Set(now);
+    for (const o of c.ops) {
+      if (o.kind === KERNEL_OP_REMOVE) set.delete(low(o.addr));
+      if (o.kind === KERNEL_OP_ADD && set.add(low(o.addr)).size > 4) { refuse('verifier_set_full', `an account has at most four verifiers, and this change makes it ${set.size}; remove one in a change of its own first`); break; }
+    }
+  }
+
+  /** After the change: there, not there, or not known. */
+  const last = new Map(c.ops.filter((o) => o.kind === KERNEL_OP_ADD || o.kind === KERNEL_OP_REMOVE).map((o) => [low(o.addr), o.kind === KERNEL_OP_ADD]));
+  const has = (a: string): boolean | undefined => last.get(a) ?? now?.has(a);
+  const paired = [...new Set([...added, ...removed])].filter((a) => { const r = byAddress(a); return r !== undefined && isPaired(r); });
+  for (const a of paired) {
+    const row = byAddress(a)!;
+    const other = partnerOf(c.rows, row);
+    if (!other) { if (has(a)) refuse('control_pair_incomplete', `the release list names no partner for ${word(a)}: one adapter for payments and one for changes of control, with one anchor and one partition`); continue; }
+    const b = low(other.address);
+    const [mine, theirs] = [has(a), has(b)];
+    if (mine === true && theirs !== true) {
+      refuse('control_pair_incomplete', `${word(a)} is added without ${word(b)}${theirs === undefined ? ', and it is not known whether the account has that one (currentVerifiers)' : ''}: ${row.role === 'payments'
+        ? 'when Accumulate changes its rules, the one for payments stops, and nothing is left to change the verifiers with' : 'the one for changes of control never lets a payment through'}. Add both in one change`);
+    }
+    if (mine !== true && theirs !== false && now?.has(a) !== false && !(theirs === true && added.includes(b))) {
+      refuse('control_pair_incomplete', `${word(a)} is removed and ${word(b)} stays${theirs === undefined ? ', unless the account does not have it (currentVerifiers)' : ''}: ${row.role === 'payments' ? 'no payment gets through that one'
+        : 'when Accumulate changes its rules, nothing is left to change the verifiers with'}. Remove both in one change`);
+    }
+  }
+  if (added.some((a) => paired.includes(a)) && removed.length) {
+    refuse('control_pair_order', `this change adds a new pair and removes verifiers at once. The verifier that proves a change cannot be removed by it, and the new pair has proven nothing yet. ${HOW}`);
+  } else if (removed.some((a) => paired.includes(a))) {
+    if (now && ![...now, ...added].some((a) => has(a))) refuse('control_pair_order', `this change removes every verifier of the account, and the kernel refuses to remove the one that proves the change. ${HOW}`);
+    else if (!now) out.push({ rule: 'control_pair_order', level: 'warn', message: `this works only when the next pair is there already, because the pair that is removed cannot prove it; the kernel refuses it otherwise. ${HOW}` });
+  }
+  return out;
+}
+
+// ── the next change ────────────────────────────────────────────────────────────────────────────────────────────
+
+export const KERNEL_NEXT_PAIR = 'KERNEL_NEXT_PAIR';
+
+export interface NextAdapterParams {
+  chainId: bigint | number | string;
+  kernel: string;
+  /** `verifiers()` of the kernel (`readKernelVerifiers`). */
+  current: readonly string[];
+  release: KernelReleaseList;
+  /** Where the account's data accounts are (`readAccountPartition`). */
+  partition: string;
+  /** The anchor of the pair to move to. Needed when the list has more than one pair for this partition. */
+  anchor?: string;
+}
+export interface NextAdapterStep {
+  /** `add`: the first change, `remove`: the second, `done`: nothing is left to do. */
+  state: 'add' | 'remove' | 'done';
+  /** The change, as `buildKernelIntent` takes it for this leg. */
+  ops: { kind: 'add' | 'remove'; addr: string; codeHash?: string }[];
+  /** The two verifiers it is about, by name. */
+  pair: { payments: string; control: string };
+  /** What to do now, in plain words, in this order. */
+  say: string[];
+}
+
+/** Moving a kernel account on to the next pair of adapters: which of the two changes comes now, and what to do before and after it. Nothing is read or sent. */
+export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
+  const stop = (m: string): never => kernelFail(KERNEL_NEXT_PAIR, m);
+  const rows = p.release?.chains?.[BigInt(p.chainId).toString()]?.verifiers ?? [];
+  const pairs = rows.filter((r) => r.role === 'payments' && r.partition && samePartition(r.partition, p.partition)).flatMap((a) => { const c = partnerOf(rows, a); return c ? [{ a, c }] : []; });
+  const wanted = pairs.filter((x) => !p.anchor || low(x.a.anchor!) === low(p.anchor));
+  if (wanted.length === 0) return stop(`the release list has no pair of adapters for partition ${p.partition} on chain ${p.chainId}${p.anchor ? ` with the anchor ${p.anchor}` : ''}`);
+  if (wanted.length > 1) return stop(`the release list has ${wanted.length} pairs for partition ${p.partition}; name the anchor of the one to move to: ${wanted.map((x) => `${x.a.anchor} (${x.a.name}, ${x.c.name})`).join(', ')}`);
+  const { a, c } = wanted[0]!;
+  const held = p.current.map(low).filter((x) => x !== NOBODY);
+  const pair = { payments: a.name, control: c.name };
+  const missing = [a, c].filter((v) => !held.includes(low(v.address)));
+  const old = held.filter((x) => { const r = rows.find((y) => low(y.address) === x); return x !== low(a.address) && x !== low(c.address) && r !== undefined && readsOnePartition(r); });
+  const strangers = held.filter((x) => !rows.some((r) => low(r.address) === x));
+  const known = strangers.length ? [`The account has ${strangers.join(' and ')} too, which the release list does not name. Find out what it is: whoever stands behind it can move what the account holds.`] : [];
+  const first = 'Let the payments that are signed and have not run finish first: every change of control voids them.';
+  if (missing.length) {
+    if (held.length + missing.length > 4) return stop(`the account has ${held.length} verifiers and room for four; remove one that is not part of a pair in a change of its own first`);
+    return {
+      state: 'add', pair, ops: missing.map((v) => ({ kind: 'add', addr: v.address, codeHash: v.codeHash })),
+      say: [first, `This change adds ${missing.map((v) => v.name).join(' and ')}. The adapters that the account has now prove it.`,
+        ...(old.length ? ['Remove nothing in this change. When it has run, ask again: the second change removes the old pair.'] : []), ...known],
+    };
+  }
+  if (old.length) {
+    const names = old.map((x) => rows.find((r) => low(r.address) === x)!.name);
+    return {
+      state: 'remove', pair, ops: old.map((addr) => ({ kind: 'remove', addr })),
+      say: [first, `This change removes ${names.join(' and ')} together. It has to be proven through ${a.name}: a verifier cannot prove its own removal, and ${c.name} takes only changes under rules that ${a.name} does not know.`, ...known],
+    };
+  }
+  return { state: 'done', pair, ops: [], say: [`The account has ${a.name} and ${c.name}, and no older adapter.`, ...known] };
+}

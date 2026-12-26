@@ -210,11 +210,15 @@ export class World {
   }
   private fund(book: string): void { if (this.noCredits > 0) this.noCredits--; else if (this.accounts[`${book}/1`]) this.accounts[`${book}/1`].creditBalance = 2500; }
 
+  /** The partition that the node names for every identity. */
+  partition = 'BVN1';
   answer(method: string, path: string, q: any): { status: number; body: any } {
     const no = (status: number, code: string) => ({ status, body: { error: code, code } });
     // A whole request (`POST /v1/identity/i1/kernels`) or a whole path: the order is not its check (`.../kernels/check`).
     if (this.stopAt && (`${method} ${path}` === this.stopAt || path === this.stopAt)) return no(503, 'DOWN');
     if (path === '/acc') {
+      // Accumulate's own answer has more; every identity of this world is on one partition.
+      if (q.method === 'network-status') return { status: 200, body: { result: { routing: { overrides: [], routes: [{ length: 1, partition: this.partition }, { length: 1, value: 1, partition: this.partition }] } } } };
       const { scope, query } = q.params;
       if (query?.queryType === 'pending') {
         const all = [...this.pending].filter(([, t]) => lower(t.transaction.header.principal) === lower(scope));

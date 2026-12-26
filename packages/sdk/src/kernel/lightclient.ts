@@ -1,5 +1,7 @@
 /**
- * Kernel intents for verifier A, the ZK light client (accumulate-zk-lightclient `docs/INTEGRATION.md` sections 2, 4.1, 6 and 7 question 9;
+ * Kernel intents for verifier A, the ZK light client. The rules are those of statement version 4; adapters A and C of version 5 keep them, except that an account whose
+ * state has 64 bytes is provable there (`kernelStateLengthProblem` still refuses it: which version proves a payment is not known when an account is made).
+ * (accumulate-zk-lightclient `docs/INTEGRATION.md` sections 2, 4.1, 6 and 7 question 9;
  * `spec/STATEMENTS.md` 14.1a, 14.2 and 14.2a).
  *
  * A says yes to a kernel leaf only when its proof carries both flags OWN_AUTHORITY (4) and KERNEL_URL (8) and the entry passes the

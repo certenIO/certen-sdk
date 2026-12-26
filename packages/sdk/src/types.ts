@@ -1696,6 +1696,9 @@ export interface KernelNewAccounts {
   kernel_build?: string;
   adapter?: string;
   adapter_code_hash?: string;
+  /** The second adapter of a pair (statement version 5): it takes the changes of control that `adapter` does not, when Accumulate has new rules. */
+  control_adapter?: string;
+  control_adapter_code_hash?: string;
   anchor?: string | null;
   light_client?: string;
   /** Id of the attestors' record (Midnight). */

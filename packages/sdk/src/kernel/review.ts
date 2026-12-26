@@ -7,6 +7,11 @@
  * | `control_change` | any CONTROL leg: what changes, and table 3.4 for the resulting set | warn |
  * | `verifier_not_released` | a verifier being added is not on the release list for that chain (address and code hash) | refuse |
  * | `helper_not_released` | a helper being set is not on that list (`helpers`): it can say yes to any signature question in the account's name | refuse |
+ * | `verifier_partition` | a light-client verifier being added reads another partition of Accumulate than the account is on (partition.ts) | refuse |
+ * | `verifier_partition_unknown` | the list does not say which partition it reads, or the account's is not known | refuse |
+ * | `control_pair_incomplete` | adapter A without adapter C or C without A is what the account would have | refuse |
+ * | `control_pair_order` | a new pair is added and verifiers are removed in one change; or the old pair is removed, and whether the new one is there is not known | refuse / warn |
+ * | `verifier_set_full` | more than four verifiers | refuse |
  * | `release_list_missing` | no release list supplied | refuse for CONTROL, warn for EXECUTE |
  * | `call_defaults` | a call with minGas 0 or checkReturn false that the building tool did not set explicitly | warn |
  * | `control_pending` | another CONTROL intent for the same kernel is pending | warn |
@@ -35,6 +40,7 @@ import {
 import { KERNEL_MIDNIGHT_MAX_SHIELDED, type KernelMidnightPayload } from './midnight.js';
 import { decodeKernelIntent, type KernelIntent, type KernelIntentCall } from './build.js';
 import { kernelOwnAuthorityProblem } from './lightclient.js';
+import { isPaired, verifierProblems } from './partition.js';
 import { describeKernelOrder, kernelOrderOf, kernelOrderProblem, type KernelLegOrder } from './order.js';
 import { chainInfo } from '../chains.js';
 import { keccak256 } from '../execution-proof.js';
@@ -44,7 +50,7 @@ import { CertenError } from '../errors.js';
 export type KernelReviewRule =
   | 'control_change' | 'verifier_not_released' | 'helper_not_released' | 'release_list_missing' | 'call_defaults' | 'control_pending' | 'moment_sensitive'
   | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules' | 'account_busy' | 'own_authority' | 'shielded_amount'
-  | 'leg_order' | 'zero_target';
+  | 'leg_order' | 'zero_target' | 'verifier_partition' | 'verifier_partition_unknown' | 'control_pair_incomplete' | 'control_pair_order' | 'verifier_set_full';
 
 export interface KernelReviewFinding {
   rule: KernelReviewRule;
@@ -62,6 +68,12 @@ export interface KernelReleaseVerifier {
   codeHash: string;
   /** e.g. `V1`, `A`. A name starting with V is read as a validator-quorum verifier, A as a light-client verifier (table 3.4). */
   name: string;
+  /** The partition of Accumulate whose blocks it reads, e.g. `BVN1`. Every light-client verifier has one. */
+  partition?: string;
+  /** For a pair of adapters (statement version 5): `payments` is adapter A, `control` adapter C, which changes the verifiers when Accumulate's rules are new. */
+  role?: 'payments' | 'control';
+  /** The anchor that both adapters of the pair read. */
+  anchor?: string;
 }
 
 /** One release (LAUNCH_SETS.md rule 1): the kernel creation code hash and, per chain, the verifiers offered. */
@@ -79,6 +91,8 @@ export interface KernelReviewContext {
   release?: KernelReleaseList | null;
   /** The kernel's current verifier set (`verifiers()`), keyed `${chainId}:${kernel}` (lowercase): lets `control_change` name the resulting set. */
   currentVerifiers?: Record<string, string[]>;
+  /** The partition of Accumulate that this data account is on (`readAccountPartition`). A light-client verifier for another one is refused, and one that cannot be compared too. */
+  partition?: string;
   /** Whether each kernel holds code, keyed `${chainId}:${kernel}` (lowercase). Unknown kernels are not judged. */
   kernelHasCode?: Record<string, boolean>;
   /** CONTROL intents already pending (signed by some but not executed) for any kernel. */
@@ -102,6 +116,8 @@ export const KERNEL_SET_TABLE: readonly { set: string; controls: string; freezes
   { set: 'A', controls: 'Nobody, once owners can prove without CERTEN', freezes: 'Any row of 3.2, for good' },
   { set: 'A + V', controls: 'The validator set and its governance', freezes: 'Both stopping' },
   { set: 'A + W', controls: 'Not offered (3.3)', freezes: '' },
+  // The pair of statement version 5. C proves a change of control under rules of Accumulate that A does not know, so new rules stop payments and lock nobody out.
+  { set: 'A + C', controls: 'Nobody, once owners can prove without CERTEN', freezes: 'Any row of 3.2, for good, but new rules of Accumulate stop payments only until the next pair is added' },
 ];
 
 const sel = (signature: string): Hex => '0x' + bytesToHex(keccak256(utf8(signature)).subarray(0, 4));
@@ -147,11 +163,13 @@ function nameOf(release: KernelReleaseList | null | undefined, chainId: bigint, 
   return v ? v.name : addr;
 }
 
-function setRow(names: string[]): string {
-  const hasV = names.some((n) => /^v/i.test(n));
-  const hasA = names.some((n) => /^a/i.test(n));
-  const other = names.filter((n) => !/^[va]/i.test(n));
-  const row = other.length ? undefined : hasA && hasV ? KERNEL_SET_TABLE[2] : hasA ? KERNEL_SET_TABLE[1] : hasV ? KERNEL_SET_TABLE[0] : undefined;
+function setRow(release: KernelReleaseList | null | undefined, chainId: bigint, set: string[]): string {
+  const rows = set.map((a) => release?.chains?.[chainId.toString()]?.verifiers?.find((x) => String(x.address).toLowerCase() === a) ?? { address: a, codeHash: '', name: a });
+  const pair = (['payments', 'control'] as const).every((role) => rows.some((r) => r.role === role));
+  const hasV = rows.some((r) => !isPaired(r) && /^v/i.test(r.name));
+  const hasA = rows.some((r) => isPaired(r) || /^a/i.test(r.name));
+  const other = rows.filter((r) => !isPaired(r) && !/^[va]/i.test(r.name));
+  const row = other.length ? undefined : hasA && hasV ? KERNEL_SET_TABLE[2] : pair ? KERNEL_SET_TABLE[4] : hasA ? KERNEL_SET_TABLE[1] : hasV ? KERNEL_SET_TABLE[0] : undefined;
   return row ? `this is row "${row.set}" of table 3.4: controls the account besides the ADI: ${row.controls}; freezes it: ${row.freezes}` : 'table 3.4 has no row for this set';
 }
 
@@ -358,7 +376,7 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
           if (o.kind === KERNEL_OP_REMOVE && set.includes(o.addr)) set.splice(set.indexOf(o.addr), 1);
         }
         const names = set.map((a) => nameOf(release, leg.chainId, a));
-        resulting = ` Resulting set: {${names.join(', ')}}; ${setRow(names)}.`;
+        resulting = ` Resulting set: {${names.join(', ')}}; ${setRow(release, leg.chainId, set)}.`;
       } else {
         resulting = ' The current set was not supplied, so the resulting set is not named.';
       }
@@ -373,6 +391,9 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
         if (!released(release, leg.chainId, o)) {
           out.push({ rule: 'verifier_not_released', level: 'refuse', leg: i, message: `verifier ${o.addr} with code ${o.codeHash} is not on the release list for chain ${leg.chainId}` });
         }
+      }
+      if (!leg.midnight && release) {
+        for (const p of verifierProblems({ ops, rows: release.chains?.[leg.chainId.toString()]?.verifiers ?? [], current, partition: context.partition })) out.push({ ...p, leg: i });
       }
       const pending = (context.pendingControlIntents ?? []).filter((p) => legKey(p.chainId, p.kernel) === key);
       if (pending.length) {
