@@ -1744,8 +1744,8 @@ export interface ChainEntry {
   blockSeconds?: number;
   /** Kernel accounts on this chain: for identities on which partitions, whether a new payment must come from one, and what a new one is made of (one entry for each partition). */
   kernel?: { partitions: string[]; required?: boolean; new_accounts?: KernelNewAccounts[]; /** Absent when no later release is known. */ next_accounts?: KernelNextAccounts[] };
-  /** In the place of `kernel` where no kernel account can be made. `release_outdated`: Accumulate was updated and the release has no verifier for its new rules yet. */
-  kernel_absent?: { reason: 'network_not_supported' | 'chain_not_in_release' | 'not_set_up' | 'release_unreadable' | 'release_outdated' | (string & {}); message: string };
+  /** In the place of `kernel` where no kernel account can be made. `release_outdated`: Accumulate was updated and the release has no verifier for its new rules yet; `release_early`: the release is for the rules after an update that is not active yet. */
+  kernel_absent?: { reason: 'network_not_supported' | 'chain_not_in_release' | 'not_set_up' | 'release_unreadable' | 'release_outdated' | 'release_early' | (string & {}); message: string };
   [key: string]: unknown;
 }
 
@@ -1982,6 +1982,11 @@ export interface TransactionQuoteResponse {
   checked: string[];
   /** What was NOT looked at. */
   not_checked: string[];
+  /**
+   * A kernel payment only: whether the verifiers that the paying kernel account trusts can prove a payment under the rules that Accumulate runs now. `mismatch`: creating it
+   * would be refused with `code`, and `reason` says what to do. `unknown`: something could not be read. Absent where the gateway cannot judge it.
+   */
+  kernel_rules?: { state: 'fits' | 'mismatch' | 'unknown'; chain?: string; kernel?: string; code?: 'KERNEL_RULES_MISMATCH' | (string & {}); reason?: string };
   /** `{ state: 'disabled' }` or `{ state: 'not_gated' }` where nothing is priced; otherwise `state: 'priced'` with `enforcing`, `price` and `funds`. */
   billing: {
     state?: 'disabled' | 'not_gated' | 'priced';
