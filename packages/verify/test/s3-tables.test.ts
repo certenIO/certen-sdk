@@ -76,6 +76,19 @@ function tableOf(i: number): RoutingTable {
 /** The class of a route refusal: the wording of a URL parser's error is the parser's. */
 const klass = (m: string): string => (m.startsWith('account "') && !m.includes(' is unknown') ? 'account' : m);
 
+// Accumulate's own rule (internal/api/routing: BuildSimpleTable gives one partition length 0 and value 0, and NewRouteTree takes that for the whole
+// space). The Go code of the validators refuses it still, so no file of its cases can hold this one.
+describe('a network with one partition', () => {
+  const lone = (value: bigint, length = 0) => ({ length, value, partition: 'BVN1' });
+  it('sends every account there, but for an override', () => {
+    const table: RoutingTable = { routes: [lone(0n)], overrides: [{ account: AccUrl.parse('acc://dn.acme')!, partition: 'Directory' }] };
+    expect(['acc://a.acme', 'acc://zz-9.acme/book/1', 'acc://dn.acme/ledger'].map((u) => routePartition(table, u))).toEqual(['BVN1', 'BVN1', 'Directory']);
+  });
+  it('is refused beside another route, or with a value that no account has', () => {
+    for (const routes of [[lone(0n), lone(1n, 1)], [lone(0n), lone(0n)], [lone(1n)]]) expect(() => routePartition({ routes, overrides: [] }, 'acc://a.acme')).toThrow(/has length 0/);
+  });
+});
+
 describe('RoutePartition, against Go', () => {
   const tables = file.tables.map((_, i) => tableOf(i));
   defineChunks(

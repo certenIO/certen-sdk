@@ -11,6 +11,7 @@
   The release list for `zkev/1` is held to the same, and a row for version 5 needs a lowest height and an anchor that is not its light client.
 
 ### Changed
+- The routing table of a network with one partition (one route of length 0) is read as Accumulate reads it: every account is there. It was refused.
 - Ready for Accumulate's KourouPatch1: `updateKey` raises the version of its page, the ledger of a partition has chains for block hashes and outcomes, and its root index names the executor's version. Histories from before the patch read as before. The state tree of KourouPatch2, whose hashes carry a tag, is read in `zkev/1` files. In proof v2 documents it is not, and they are refused there.
 
 ## 0.7.0 — evidence files of kernel accounts (`zkev/1`), and the program `certen-verify` (unreleased; tag verify-v0.7.0 publishes it)
