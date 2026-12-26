@@ -5,13 +5,13 @@
  */
 import { sha256 } from '@noble/hashes/sha2';
 import { JsonError, parseJson } from './canon.js';
-import { decode, GoDecodeError, INT, S, slice, struct, U32, type Schema } from './gojson.js';
+import { decode, GoDecodeError, INT, ptr, S, slice, struct, U32, type Schema } from './gojson.js';
 import type { PartitionConfig } from './headers.js';
 import { FIELD, inSubgroup, isIdentity, onCurve, type Point } from './jubjub.js';
-import { checkRecord, emptyRecord, eq, recordIdOf, type Record8 } from './leaf.js';
+import { checkRecord, emptyRecord, eq, isZeroBytes, recordIdOf, type Record8 } from './leaf.js';
 import { refuse } from './refusal.js';
 import { decodeGoUtf8 } from '../s3/jsonx.js';
-import { bindingAddress, STATEMENT_ID, validateStatementRelease, type StatementRelease } from './statement.js';
+import { bindingAddress, STATEMENT_ID, STATEMENT_ID_V5, validateStatementRelease, type StatementRelease } from './statement.js';
 import { readDec, readHex } from './wire.js';
 
 export const RELEASE_FORMAT = 'certen-mn-release/1';
@@ -31,6 +31,8 @@ const FILE = e({
   network: S,
   binding: e({ id: S, address: S, source: S }),
   statement: e({ statementId: S, guestVersion: INT, length: INT, knownFlags: INT, requiredFlags: INT, executorVersions: slice(U32), programIds: e({ intentA: S, intentB: S }), source: S }),
+  // Blocks from KourouPatch2 on. A release without it serves version 4 only, as every release before it did.
+  statementV5: ptr(e({ statementId: S, guestVersion: INT, length: INT, knownFlags: INT, requiredFlags: INT, rules: slice(U32), programIds: e({ intentA: S, intentB: S }), source: S })),
   midnight: e({ genesisHash: S, source: S, nodes: slice(e({ slot: INT, operator: S, endpoint: S })), independentNodes: S }),
   proofLengths: e({ sp1: INT, risc0: INT, source: S }),
   verifiers: e({ sp1: VERIFIER, risc0: VERIFIER }),
@@ -53,6 +55,8 @@ interface File {
   format: string; network: string;
   binding: { id: string; address: string; source: string };
   statement: { statementId: string; guestVersion: bigint; length: bigint; knownFlags: bigint; requiredFlags: bigint; executorVersions: bigint[] | null; programIds: { intentA: string; intentB: string }; source: string };
+  /** `rules`: executor version + 65536 * patch level, the examined ones. */
+  statementV5: { statementId: string; guestVersion: bigint; length: bigint; knownFlags: bigint; requiredFlags: bigint; rules: bigint[] | null; programIds: { intentA: string; intentB: string }; source: string } | null;
   midnight: { genesisHash: string; source: string; nodes: { slot: bigint; operator: string; endpoint: string }[] | null; independentNodes: string };
   proofLengths: { sp1: bigint; risc0: bigint; source: string };
   verifiers: { sp1: Verifier; risc0: Verifier };
@@ -71,11 +75,13 @@ interface File {
 
 export interface MemberKeys { slot: number; power: number; kernel: Point; outcome: Point }
 
+export interface ProgramPair { a: Uint8Array; b: Uint8Array }
+
 export interface MnRelease {
   sha256: Uint8Array;
   statement: StatementRelease;
-  intentA: Uint8Array;
-  intentB: Uint8Array;
+  /** The program ids of the statement, by its version; those of version 5 are null where it is not served. */
+  intent: { v4: ProgramPair; v5: ProgramPair | null };
   partition: PartitionConfig;
   sharedNode: boolean;
   proofLenSP1: number;
@@ -195,6 +201,18 @@ function check(b: Uint8Array, errs: ReleaseErrors): MnRelease | null {
   const intentA = h32(errs, 'statement.programIds.intentA', s.programIds.intentA);
   const intentB = h32(errs, 'statement.programIds.intentB', s.programIds.intentB);
   errs.add(needSource('statement', s.source));
+  const s5 = f.statementV5;
+  let v5: ProgramPair | null = null;
+  if (s5 !== null) {
+    if (s5.guestVersion !== 5n || s5.length !== 544n || s5.knownFlags !== 45n || s5.requiredFlags !== 13n) errs.add('release: statementV5 must be P_intent v5, 544 bytes, flags 45/13');
+    const id = readHex(s5.statementId, 32);
+    if (typeof id === 'string') errs.add('statementV5.statementId: ' + id);
+    else if (!eq(id, STATEMENT_ID_V5)) errs.add('release: statementV5.statementId is not sha256("ZKLC/P_intent/v5")');
+    v5 = { a: h32(errs, 'statementV5.programIds.intentA', s5.programIds.intentA), b: h32(errs, 'statementV5.programIds.intentB', s5.programIds.intentB) };
+    if (isZeroBytes(v5.a) || isZeroBytes(v5.b) || eq(v5.a, intentA) || eq(v5.b, intentB)) errs.add('release: statementV5.programIds must be set, and are never those of version 4');
+    if ((s5.rules ?? []).length === 0) errs.add('release: statementV5 names no rules');
+    errs.add(needSource('statementV5', s5.source));
+  }
   const m = f.midnight;
   h32(errs, 'midnight.genesisHash', m.genesisHash);
   errs.add(needSource('midnight', m.source));
@@ -257,7 +275,7 @@ function check(b: Uint8Array, errs: ReleaseErrors): MnRelease | null {
   for (const a of p.anchored ?? []) {
     if (typeof readDec(a.chainId) === 'string' || typeof readHex(a.lightClient, 20) === 'string') errs.add('anchored');
   }
-  const statement: StatementRelease = { network: net, bindingId: bid, bindingAddress: want, chainIdHash: chain, executorVersions: s.executorVersions ?? [] };
+  const statement: StatementRelease = { network: net, bindingId: bid, bindingAddress: want, chainIdHash: chain, executorVersions: s.executorVersions ?? [], rules: s5?.rules ?? [] };
   errs.add(validateStatementRelease(statement));
   const ops = f.kernel.opsSha256;
   for (const h of [ops.execute, ops.control, ops.deposit, ops.depositShielded]) h32(errs, 'kernel.opsSha256', h);
@@ -318,7 +336,7 @@ function check(b: Uint8Array, errs: ReleaseErrors): MnRelease | null {
   for (const k of f.servedKernels ?? []) h32(errs, 'servedKernels', k);
   if (f.writeBack.principal === '' || f.writeBack.signer === '') errs.add('release: writeBack principal and signer required');
   return {
-    sha256: sha256(b), statement, intentA, intentB, partition: cfg, sharedNode,
+    sha256: sha256(b), statement, intent: { v4: { a: intentA, b: intentB }, v5 }, partition: cfg, sharedNode,
     proofLenSP1: Number(pl.sp1), proofLenRISC0: Number(pl.risc0),
     codeSha256SP1: f.verifiers.sp1.codeSha256, codeKeccakSP1: f.verifiers.sp1.codeKeccak,
     codeSha256Risc0: f.verifiers.risc0.codeSha256, codeKeccakRisc0: f.verifiers.risc0.codeKeccak,
