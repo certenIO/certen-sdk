@@ -11,14 +11,18 @@ async function call(name: string, args: Record<string, unknown>, tx: Pending) {
   const srv = http.createServer(async (req, res) => {
     let raw = '';
     for await (const c of req) raw += c;
-    const v = JSON.parse(raw).vote;
+    const q = JSON.parse(raw);
+    // The operator's Accumulate node: no test asks the public one.
+    if (q.method === 'network-status') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: q.id, result: { routing: { routes: [{ length: 1, partition: 'BVN1' }, { length: 1, value: 1, partition: 'BVN1' }] } } }));
+    const v = q.vote;
     const out = honestCosign(tx, { publicKey: SECOND.publicKey, signer: SECOND.page, vote: v === 'approve' ? 'accept' : v });
     res.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify(out.body));
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   try {
-    const client = new CertenClient({ apiKey: 'k', baseUrl: `http://127.0.0.1:${(srv.address() as { port: number }).port}`, maxRetries: 0 });
-    const env = { CERTEN_API_KEY: 'k', CERTEN_MCP_ALLOW_WRITES: '1' } as NodeJS.ProcessEnv;
+    const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+    const client = new CertenClient({ apiKey: 'k', baseUrl: url, maxRetries: 0 });
+    const env = { CERTEN_API_KEY: 'k', CERTEN_MCP_ALLOW_WRITES: '1', CERTEN_ACCUMULATE_RPC: url } as NodeJS.ProcessEnv;
     const res = await dispatch({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { identity: 'acc://bank.acme', signerUrl: SECOND.page, publicKey: SECOND.publicKey, confirm: true, ...args } } }, createHandlers({ env, client }));
     return JSON.parse((res?.result as { content: { text: string }[] }).content[0]!.text);
   } finally { srv.closeAllConnections?.(); srv.close(); }

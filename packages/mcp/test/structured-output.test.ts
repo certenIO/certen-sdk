@@ -13,6 +13,7 @@ import { GENERATED_OUTPUT_SCHEMAS } from '../src/output-schemas.generated.js';
 import { CUSTOM_TOOLS, INTENT_OUTCOME_SCHEMA, toolEndpoints } from '../../../tools/agentgen/emit/mcp-output-schemas.mjs';
 import { startSpecGateway, type SpecGateway } from './spec-gateway.js';
 import { World } from '../../sdk/test/helpers/kernel-world.js';
+import { MOVING, Moving, PAIRS, RELEASE } from '../../sdk/test/helpers/kernel-moving.js';
 
 /**
  * Every tool declares an `outputSchema` and returns `structuredContent` that conforms to it (MCP: "Servers MUST provide structured
@@ -33,6 +34,8 @@ let gateway: SpecGateway;
 let baseUrl = '';
 /** The Accumulate node of the operator, for the tool that reads key books. */
 const world = new World();
+/** The operator's node of a chain, for the tool that says what comes next on the way to other verifiers. */
+const moving = new Moving();
 /** A change of who controls an account of `world`, for the tool that shows it. */
 const STEER = 'acc://harbor.acme/steer';
 let control: Record<string, unknown> = {};
@@ -43,8 +46,8 @@ const controlArgs = async () => ({
   } as never)),
   release: { kernelCreationHash: `0x${'aa'.repeat(32)}`, chains: { 84532: { verifiers: [] } } },
 });
-beforeAll(async () => { gateway = await startSpecGateway(); baseUrl = gateway.url; await world.start(); world.accounts[STEER] = { type: 'dataAccount', url: STEER, authorities: [{ url: 'acc://harbor.acme/book' }] }; control = await controlArgs(); });
-afterAll(async () => { world.stop(); await gateway.close(); });
+beforeAll(async () => { gateway = await startSpecGateway(); baseUrl = gateway.url; await world.start(); await moving.start(); world.accounts[STEER] = { type: 'dataAccount', url: STEER, authorities: [{ url: 'acc://harbor.acme/book' }] }; control = await controlArgs(); });
+afterAll(async () => { world.stop(); moving.stop(); await gateway.close(); });
 
 // ── arguments for each tool ────────────────────────────────────────────────────────────────────────
 const UUID = '396f863c-879c-4046-8591-3f0405c5f6bd';
@@ -53,6 +56,7 @@ function argsFor(tool: ToolDef): Record<string, unknown> {
   const props = (tool.inputSchema.properties ?? {}) as Record<string, any>;
   const out: Record<string, unknown> = {};
   if (tool.name === 'certen_kernel_setup_plan') return { identity: 'acc://harbor.acme', keyPage: 'acc://harbor.acme/book/1', controlKeys: ['21'.repeat(32), '22'.repeat(32)] };
+  if (tool.name === 'certen_kernel_next') return { chain: 'base-sepolia', kernel: MOVING.kernel, control: MOVING.control, release: RELEASE, anchor: PAIRS.A2.anchor };
   if (tool.name === 'certen_kernel_control_open') return { ...control, keyPage: 'acc://harbor.acme/book/1', signerPublicKey: HEX64, confirm: true };
   if (tool.name === 'certen_payment_evidence_verify') return { target: HEX64 };
   for (const name of (tool.inputSchema.required ?? []) as string[]) {
@@ -82,11 +86,11 @@ function argsFor(tool: ToolDef): Record<string, unknown> {
 const modernMeta = { [PV]: '2026-07-28', [CAPS]: {} };
 const rpc = async (handlers: ReturnType<typeof createHandlers>, method: string, params: Record<string, unknown>) =>
   (await dispatch({ jsonrpc: '2.0', id: 1, method, params }, handlers))?.result as any;
-const handlersFor = () => createHandlers({ env: { CERTEN_API_KEY: 'k', CERTEN_API_URL: baseUrl, CERTEN_MCP_ALLOW_WRITES: '1', CERTEN_ACCUMULATE_RPC: `${world.url}/acc` } as NodeJS.ProcessEnv });
+const handlersFor = () => createHandlers({ env: { CERTEN_API_KEY: 'k', CERTEN_API_URL: baseUrl, CERTEN_MCP_ALLOW_WRITES: '1', CERTEN_ACCUMULATE_RPC: `${world.url}/acc`, CERTEN_RPC_URL_BASE_SEPOLIA: moving.url } as NodeJS.ProcessEnv });
 
 describe('every tool declares an outputSchema', () => {
   it('has one for each of the tools, generated for most and written for the rest', () => {
-    expect(ALL_TOOLS.length).toBe(59);
+    expect(ALL_TOOLS.length).toBe(60);
     for (const t of ALL_TOOLS) expect(outputSchemaFor(t.name), t.name).toBeDefined();
     expect(Object.keys(GENERATED_OUTPUT_SCHEMAS).length + Object.keys(CUSTOM_OUTPUT_SCHEMAS).length).toBe(ALL_TOOLS.length);
     expect(Object.keys(CUSTOM_OUTPUT_SCHEMAS).sort()).toEqual([...CUSTOM_TOOLS].sort());

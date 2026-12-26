@@ -184,6 +184,8 @@ A kernel account is set up by the holder of its keys, not by this server. `certe
 and refuses by name what no kernel account may have: control keys nobody named, too few of them, or a key or key book that can also pay. Public keys only.
 Pay and call from one with `certen_transaction_open { ..., execution: "kernel" }`. `certen_kernel_control_open` changes WHO CONTROLS it: the first call returns the change in plain words; show it to the person,
 and only after their yes call again with `acceptedText`. Never say yes for them, and never make up a `release` list.
+`certen_kernel_next { chain, kernel, control, release, anchor? }` leads a kernel account to the next pair of adapters, which takes two such changes: it says `add`, `remove`, `not_yet` (with what it waits for) or `done`, and gives
+`intent` and `context` for `certen_kernel_control_open`. Ask it again after each change, and whenever somebody stopped halfway. The operator sets the chain's node (`CERTEN_RPC_URL_<CHAIN>`).
 
 Three more read tools look before you act, and two write tools spend the **platform's** funds (CERTEN's sponsor account, never the organization's balance):
 - `certen_chain_balance { chain, address }` — the native balance of ANY EVM address on a chain the server enables. `balance` is a decimal string and `"0"` is a real read; a balance that could not be read is the

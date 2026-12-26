@@ -327,6 +327,28 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
     required: ['state', 'account', 'how', 'text', 'text_hash', 'changes', 'findings'],
     additionalProperties: false,
   },
+  // runKernelNext() in agent-tools.ts, over the SDK's kernelNext(). `intent` is what kernelIntentToJson() writes.
+  certen_kernel_next: {
+    type: 'object',
+    properties: {
+      state: { type: 'string', enum: ['add', 'remove', 'not_yet', 'done'] }, change: { type: 'string', enum: ['add', 'remove', 'done'] }, how: str, say: { type: 'array', items: str },
+      waits: {
+        type: 'array',
+        items: {
+          type: 'object', properties: { why: { type: 'string', enum: ['signatures', 'execution', 'payment'] }, tx_hash: str, account: str, until: { type: 'integer' } },
+          required: ['why', 'tx_hash', 'account', 'until'], additionalProperties: false,
+        },
+      },
+      pair: { type: 'object', additionalProperties: true },
+      context: {
+        type: 'object', properties: { currentVerifiers: { type: 'object', additionalProperties: { type: 'array', items: str } }, partition: str, paymentPartition: str, controlAccount: str, paymentAccount: str },
+        required: ['currentVerifiers', 'partition', 'paymentPartition', 'controlAccount', 'paymentAccount'], additionalProperties: false,
+      },
+      intent: { type: ['object', 'null'], additionalProperties: true },
+    },
+    required: ['state', 'change', 'how', 'say', 'waits', 'pair', 'context', 'intent'],
+    additionalProperties: false,
+  },
   // runKernelSetupPlan() in agent-tools.ts, over the SDK's kernelSetupSteps().
   certen_kernel_setup_plan: {
     type: 'object',

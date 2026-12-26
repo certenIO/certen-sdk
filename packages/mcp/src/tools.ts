@@ -3,7 +3,7 @@ import { EXPOSURE_WINDOW_STATEMENT, openRejectVote } from '@certen.io/sdk';
 import { CertenError, CertenSigningDataError, describeKernelEnd, intentOutcome, kernelEffectsOpen, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
 import { DEFAULT_ACCUMULATE_RPC, readAccountPartition, type CertenClient, type KernelReleaseList, type KernelReviewContext, type WebhookDeliveryStatus } from '@certen.io/sdk';
 import { assertChainUsable, assertIntentChains, enabledChainReport } from './chains.js';
-import { ACCUMULATE_RPC_ENV_VAR, voidsSeenOf, runKernelControlOpen, runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
+import { ACCUMULATE_RPC_ENV_VAR, voidsSeenOf, runKernelControlOpen, runKernelNext, runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
 import { withDestinationNote, withDestinationNotes } from './destination.js';
 import {
   runChainBalanceTool, runCreditsTopupTool, runGasDripTool, runIdentityReadinessTool, runIntentQuoteTool,
@@ -1016,6 +1016,35 @@ const READ_TOOLS: ToolDef[] = [
     run: (c, a, env = process.env) => runKernelSetupPlan(c, a, env),
   },
   {
+    name: 'certen_kernel_next',
+    tier: 'read',
+    mutates: false,
+    endpoint: 'GET /v1/chains',
+    description:
+      'Moving a kernel account on to the next pair of adapters takes TWO changes of control: add the new pair, and when that has run, remove the old one. This says where the account is on that way, from the chain and '
+      + 'from Accumulate: `add` or `remove` (make this change now; `intent` and `context` are ready for certen_kernel_control_open), `not_yet` (`waits` says for what: signatures, the run of a signed change, or a payment '
+      + 'that the change would void), or `done` (the old pair is gone). Ask it again after each change, and whenever somebody stopped halfway: everything is read anew. Sends and signs nothing. Refused by name: the payment and the control account on two '
+      + 'partitions of Accumulate (`KERNEL_TWO_PARTITIONS`), a kernel that obeys other accounts than the ones named (`KERNEL_ACCOUNT_DIFFERS`), no node of the operator for the chain (`KERNEL_NODE_NOT_CONFIGURED`), '
+      + 'and a pair that is not clear from the list (`KERNEL_NEXT_PAIR`: ask the person for the anchor).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        chain: str('The chain the kernel account is on, e.g. base-sepolia'),
+        kernel: str('The address of the kernel account'),
+        control: str('Its data account for changes of verifiers, e.g. acc://harbor.acme/control'),
+        account: str('Its data account for payments, when that is not `kernel` under the same identity'),
+        release: { type: 'object', description: 'The release list that the person trusts, as for certen_kernel_control_open. Never make one up' },
+        anchor: str('The anchor of the pair to move to; needed when the list has more than one pair for the partition'),
+        paymentsAdapter: str('Its adapter for payments, when the anchor has more than one'),
+        controlAdapter: str('Its adapter for changes of control, when the anchor has more than one'),
+        voidPayments: { type: 'boolean', description: 'true: go on although payments that have not run are lost. Only when the PERSON said so' },
+      },
+      required: ['chain', 'kernel', 'control', 'release'],
+      additionalProperties: false,
+    },
+    run: (c, a, env = process.env) => runKernelNext(c, a, env),
+  },
+  {
     name: 'certen_receipt',
     tier: 'read',
     mutates: false,
@@ -1602,7 +1631,7 @@ const WRITE_TOOLS: ToolDef[] = [
       const seen = voidsSeenOf(a);
       const known = a.context as KernelReviewContext | undefined;
       const list = a.releaseList ? {
-        release: a.releaseList as KernelReleaseList, ...(known?.currentVerifiers ? { currentVerifiers: known.currentVerifiers } : {}),
+        release: a.releaseList as KernelReleaseList, ...(known?.currentVerifiers ? { currentVerifiers: known.currentVerifiers } : {}), ...(known?.paymentPartition ? { paymentPartition: known.paymentPartition } : {}),
         partitionOf: (account: string) => readAccountPartition(account, { rpc: env[ACCUMULATE_RPC_ENV_VAR]?.trim() || DEFAULT_ACCUMULATE_RPC }),
       } : {};
       if (target.type === 'pending_action') {
@@ -1748,7 +1777,7 @@ const WRITE_TOOLS: ToolDef[] = [
         release: { type: 'object', description: 'The release list that the person trusts: { kernelCreationHash, chains: { "<chain id>": { verifiers: [{ address, codeHash, name, partition, role, anchor }] } } }. Required' },
         keyPage: str('The key page that signs, of a key book that holds the control account, e.g. acc://harbor.acme/control-book/1'),
         signerPublicKey: str('The PUBLIC key that will sign, 64-char hex'),
-        context: { type: 'object', description: 'OPTIONAL facts for the review: { currentVerifiers, pendingControlIntents, authorities }' },
+        context: { type: 'object', description: 'OPTIONAL facts for the review: `context` of certen_kernel_next, or { currentVerifiers, paymentAccount, pendingControlIntents, authorities }' },
         acceptedText: str('`text_hash` of the text that the person said yes to. Leave it out the first time'),
         controlVoidsSeen: { type: 'array', items: { type: 'string' }, maxItems: 10000, description: 'Only where CERTEN keeps the key: the transaction hash of every payment that the PERSON was shown as void with this change of control, [] when none was listed. Leave it out the first time; never fill it in without their yes.' },
         confirm: CONFIRM,

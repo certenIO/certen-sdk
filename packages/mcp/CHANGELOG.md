@@ -9,6 +9,8 @@ Requires `@certen.io/sdk` `^0.20.0`.
   that is added while the old one is removed. The release list names the `partition` of such a verifier. `certen_sign_create` takes `context`: the verifiers the account has now.
 
 ### Added
+- `certen_kernel_next`: which of the two changes to the next pair of adapters comes now, or what has to end first, with `intent` and `context` for `certen_kernel_control_open`. It reads the operator's node of the chain (`CERTEN_RPC_URL_<CHAIN>`).
+- A kernel account whose two data accounts are on two partitions of Accumulate gets no light-client verifier: `kernel_two_partitions`.
 - `certen_intent_quote` takes `identity_id`: `kernel_rules` says whether that identity's kernel accounts could run the payment now.
 - `certen_gas_drip` takes `kernel_account`: the drip goes to a kernel account of the identity.
 

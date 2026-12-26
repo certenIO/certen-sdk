@@ -51,8 +51,8 @@ every tool is `openWorldHint: true`. Annotations are hints, not enforcement: the
 are what enforce.
 
 Every tool also declares an **`outputSchema`** and returns **`structuredContent`** that conforms to it, alongside the JSON text. Most
-schemas are generated from the gateway's own response schemas (`npm run agentgen`; CI fails if they are stale); the 14 tools that
-build their own result have schemas written beside the server code, and a test runs all 59 tools and validates what each returns. A
+schemas are generated from the gateway's own response schemas (`npm run agentgen`; CI fails if they are stale); the 15 tools that
+build their own result have schemas written beside the server code, and a test runs all 60 tools and validates what each returns. A
 `confirmation_required` stop and any failure are returned with `isError: true` and no `structuredContent`.
 
 ## It also serves the documentation
@@ -78,8 +78,8 @@ registered cannot be called by a confused model, a prompt injection, or a bug. A
 with "please don't call this" in its description can be called by all three.
 
 ```bash
-certen-mcp                              # 40 read tools
-CERTEN_MCP_ALLOW_WRITES=1 certen-mcp    # 59 tools
+certen-mcp                              # 41 read tools
+CERTEN_MCP_ALLOW_WRITES=1 certen-mcp    # 60 tools
 ```
 
 Every tool that changes something additionally requires `confirm: true`. Called without it, the tool
@@ -120,6 +120,7 @@ answer for an opt-in chain is told apart: not listed at all is `unknown_chain`, 
 | `certen_proof_get` | The proof for a completed intent. |
 | `certen_execute_wait` | Poll to a terminal state — **takes minutes**. |
 | `certen_readiness` | **Can this identity, on this chain, act right now?** One call: ordered checks, a `fix` in words for each, never `ready` over an `unknown`. |
+| `certen_kernel_next` | **Moving a kernel account on to the next pair of adapters**: which of the two changes comes now, or what it waits for. Needs the operator's node of the chain. |
 | `certen_kernel_setup_plan` | **What a kernel account's set-up will have signed**, by which key page, and whether its two key books keep the rules. Public keys only. |
 | `certen_payment_evidence_verify` | **Whether the evidence of a payment from a kernel account holds**, checked here, leg by leg, and whether each leg ran. With `file`, one downloaded evidence file, offline. |
 | `certen_receipt` | **What happened to this intent?** One call: the ids to keep, the proof verified here layer by layer, and what of the effect is established. |
