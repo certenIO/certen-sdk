@@ -277,7 +277,8 @@ describe('pending sign --sign-with', () => {
       } finally { await g.close(); }
     };
     expect(await vote(tx, [])).toMatchObject({ code: 1, signed: 0, error: { code: 'SIGNING_DATA_MISMATCH' } });
-    expect((await vote(tx, ['--release', list])).signed).toBe(1);
+    // With the partition named, nobody asks an Accumulate node for it: no test asks the public one.
+    expect((await vote(tx, ['--release', list, '--partition', 'BVN1'])).signed).toBe(1);
     const known = await vote(tx, ['--accept-unlisted-verifiers']);
     expect(known).toMatchObject({ code: 0, signed: 1 });
     expect(known.said).toContain(`WARNING: ${VERIFIER}`);
