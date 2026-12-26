@@ -349,10 +349,48 @@ class Version5(unittest.TestCase):
     """the files that the TypeScript makes of payments of P_intent version 5 (test/helpers/zkev-v5-cases.ts), with the same answers"""
     DATA = json.load(open(os.path.join(HERE, "..", "..", "test", "fixtures", "zk-v5", "files.json")))
 
-    def full(self, v):
+    WORKER = json.load(open(os.path.join(HERE, "..", "..", "test", "fixtures", "zk-v5", "worker.json")))
+
+    def full(self, v, data=DATA):
         if isinstance(v, str):
-            return self.DATA["texts"][int(v[1:])] if v[:1] == "@" else v
-        return [self.full(x) for x in v] if isinstance(v, list) else {k: self.full(x) for k, x in v.items()} if isinstance(v, dict) else v
+            return data["texts"][int(v[1:])] if v[:1] == "@" else v
+        return [self.full(x, data) for x in v] if isinstance(v, list) else {k: self.full(x, data) for k, x in v.items()} if isinstance(v, dict) else v
+
+    def test_the_workers_files(self):
+        """the evidence that the outcome worker wrote on a simulated chain (test/zkev-v5-worker.test.ts)"""
+        real, slot = ref.both_stacks, State.slot
+
+        def stand_in(a, b, pv, proof_a, proof_b, where):
+            if where != "intent":
+                return real(a, b, pv, proof_a, proof_b, where)
+            need(good and (a, b, len(proof_a), len(proof_b)) == (b"\xa5" * 32, b"\xb5" * 32, 356, 260), "proof_invalid")
+
+        def read_zero(st, acc, key):  # anvil keeps a slot that was cleared, with the value 0; no real chain does
+            try:
+                return slot(st, acc, key)
+            except ValueError:
+                if key != 5 and key != word(5):
+                    raise
+                return bytes(32)
+        ref.both_stacks = stand_in
+        try:
+            for x in self.WORKER["files"]:
+                raw, lst = canonical(self.full(x["file"], self.WORKER)), self.full(self.WORKER["lists"][x["list"]], self.WORKER)
+                plist.check_list(lst)
+                blocks = [(int(self.full(x["file"], self.WORKER)["core"]["leg"]["chainId"]), unhex(h)) for h in x["trusted"]]
+                with self.subTest(x["name"]):
+                    good = True
+                    if x["zeroSlot"]:
+                        self.assertEqual(ref.verify(raw, lst, blocks)["reason"], "state_form")
+                        State.slot = read_zero
+                    r = ref.verify(raw, lst, blocks)
+                    self.assertEqual((r["verdict"], r["trust"], r["evidenceHash"]), (x["want"], x["trust"], x["evidenceHash"]), r["detail"])
+                    good = False
+                    self.assertEqual(ref.verify(raw, lst, blocks)["reason"], None if "proof_systems" not in x["trust"] else "proof_invalid")
+                State.slot = slot
+        finally:
+            ref.both_stacks, State.slot = real, slot
+        self.assertEqual(len(self.WORKER["files"]), 9)
 
     def test_every_file(self):
         real = ref.both_stacks
