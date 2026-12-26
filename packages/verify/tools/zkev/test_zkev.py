@@ -102,7 +102,7 @@ class Release(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             for f in os.listdir(os.path.join(SPEC, "records")):
                 shutil.copy(os.path.join(SPEC, "records", f), d)
-            plan = json.load(open(os.path.join(d, "plan.json")))
+            self.folder, plan = d, json.load(open(os.path.join(d, "plan.json")))
 
             def change(name, f, resign=True):
                 p = os.path.join(d, name)
@@ -153,9 +153,18 @@ class Release(unittest.TestCase):
             def edit(change, plan):
                 plan.append(dict(copy.deepcopy(plan[0]), **second))
             return edit
-        self.refused(two({"id": "another"}), "one validFrom")
-        self.assertEqual([r["id"] for r in self.run_with(two({"id": "earlier", "validFrom": "1796774400"}))["releases"]], [LIST["releases"][0]["id"], "earlier"])  # the order of the account
-        self.refused(two({"validFrom": "1"}), "twice")
+        earlier = {"id": "testnet-2026-12-09", "validFrom": "1796774400"}
+        self.assertEqual([r["id"] for r in self.run_with(two(earlier))["releases"]], [LIST["releases"][0]["id"], earlier["id"]])  # the order of the account
+        self.refused(two({}), "a second release on 2026-12-19")
+        self.refused(two({"validFrom": str(int(LIST["releases"][0]["validFrom"]) + 3600)}), "a second release on 2026-12-19")  # another time of the day changes nothing
+
+    def test_the_id_is_the_day_of_valid_from(self):
+        def at(i, t):
+            return lambda change, plan: plan.append(dict(copy.deepcopy(plan[0]), id=i, validFrom=t))
+        got = self.run_with(at("testnet-2026-12-30", "1798653601"))["releases"][1]  # 18:00:01: the id is the day, validFrom has the second
+        self.assertEqual((got["id"], got["validFrom"]), ("testnet-2026-12-30", "1798653601"))
+        for i in ("testnet-v5", "testnet-2026-12-31", "testnet-2026-12-30-2", "testnet-2026-12-30T180001Z"):
+            self.refused(at(i, "1798653601"), "its id has to be testnet-2026-12-30")
 
     def test_code_that_could_rewrite_its_records_is_refused(self):
         for key in ("lightClient", "anchor"):
@@ -169,13 +178,133 @@ class Release(unittest.TestCase):
             for end in ("", "a164736f6c63430008140009", "a164736f6c6343000814000a"):  # no metadata; metadata; another length, so it is code
                 self.assertEqual(gen_release.risky(unhex("0x" + code + end)), want, (code, end))
 
+    def version_5(self, change, plan, edit=lambda v: None, beside=True):
+        """What a launch of statement version 5 leaves: a record for each partition as prod/v5 writes it, the snapshot of its contracts, and a second release with the
+        rows of the first one beside the new ones. Every address of version 5 is made up"""
+        for n in "123":
+            name = "testnet-v5-bvn" + n + ".json"
+            old = json.load(open(os.path.join(SPEC, "records", "testnet-v4.json" if n == "1" else "testnet-v4-bvn%s.json" % n)))
+            at = {"CertenAnchorZKV5": "0x" + "5A" * 19 + "0" + n, "KernelAdapterV9": "0x" + "a5" * 19 + "0" + n, "KernelAdapterV9Control": "0x" + "c5" * 19 + "0" + n}
+            v = {"version": "ZKLC/testnet/v5", "name": name[:-5], "partition": "DevNet.BVN" + n, "statementVersion": 5, "stepStatementVersion": 3, "rules": [131081, 196617], "minHeaderHeight": "7",
+                 "programIds": {"intentA": "0x" + "a0" * 32, "intentB": "0x" + "b0" * 32}, "addresses": {"AccumulateLightClient": old["addresses"]["AccumulateLightClient"], **at},
+                 "chains": {c: {"deployTx": {k: None for k in at}} for c in old["chains"]}}
+            edit(v)
+
+            def codes(x):
+                for c in old["chains"]:
+                    for i, a in enumerate(at.values()):
+                        x["chains"][c][a.lower()] = {"codeHash": "0x" + (n + str(i)) * 32, "providers": ["a", "b"], "risky": []}
+
+            def marks(x):
+                for c in old["chains"]:
+                    for a in ("KernelAdapterV9", "KernelAdapterV9Control"):
+                        x["chains"][c][at[a].lower()] = {"minHeaderHeight": "7"}
+            change("SOURCES.json", lambda x: x.update({name: {}}))
+            with open(os.path.join(self.folder, name), "w") as f:
+                json.dump(v, f)
+            change(name, lambda x: None)
+            change("code-hashes.json", codes)
+            change("checkpoints.json", marks)
+        new = [{"record": "testnet-v5-bvn%s.json" % n, "partition": "DevNet.BVN" + n} for n in "123"]
+        plan.append(dict(copy.deepcopy(plan[0]), id="testnet-2026-12-30", validFrom="1798588800", deployments=(plan[0]["deployments"] if beside else []) + new))
+
+    def test_records_of_version_5_stand_beside_those_of_version_4(self):
+        got = self.run_with(self.version_5)
+        plist.check_list(got)
+        self.assertEqual(canonical(got["releases"][0]), canonical(LIST["releases"][0]))
+        old, new = LIST["releases"][0]["deployments"], got["releases"][1]["deployments"]
+        self.assertEqual((canonical(new[:12]), len(new)), (canonical(old), 36))
+        shared = ("chainId", "partition", "chainIdHash", "lightClient", "lightClientCodeHash", "verifierA", "verifierB", "verifierACodeHash", "verifierBCodeHash", "stepProgramA", "stepProgramB",
+                  "aggProgramA", "aggProgramB", "checkpoint")                          # the light client is the one of version 4
+        for i, r in enumerate(old):
+            n, both = r["partition"][-1], {k: r[k] for k in shared}
+            both.update(anchor="0x" + "5a" * 19 + "0" + n, anchorCodeHash="0x" + (n + "0") * 32, intentProgramA="0x" + "a0" * 32, intentProgramB="0x" + "b0" * 32, statementVersion=5, minHeaderHeight="7",
+                        rules=[{"version": 9, "level": 2}, {"version": 9, "level": 3}])
+            self.assertEqual(new[12 + 2 * i:14 + 2 * i], [dict(both, role="payments", adapter="0x" + "a5" * 19 + "0" + n, adapterCodeHash="0x" + (n + "1") * 32),
+                                                          dict(both, role="control", adapter="0x" + "c5" * 19 + "0" + n, adapterCodeHash="0x" + (n + "2") * 32)])
+
+    def test_a_release_of_version_5_alone_takes_the_verifiers_from_the_record_of_version_4(self):
+        got = self.run_with(lambda change, plan: self.version_5(change, plan, beside=False))
+        plist.check_list(got)
+        self.assertEqual({r["statementVersion"] for r in got["releases"][1]["deployments"]}, {5})
+
+    def test_a_record_of_version_5_that_is_wrong_is_refused(self):
+        at = lambda **x: lambda v: v["addresses"].update(x)
+        for edit, text in ((lambda v: v.update(statementVersion=6), "statement versions"), (lambda v: v.update(stepStatementVersion=2), "statement versions"), (lambda v: v.update(partition="DevNet.BVN9"), "partition"),
+                           (lambda v: v.pop("partition"), "partition"), (lambda v: v.update(minHeaderHeight="8"), "minHeaderHeight"), (lambda v: v.pop("minHeaderHeight"), "minHeaderHeight"),
+                           (lambda v: v.update(requiredFlags=17), "fields of version 4"), (lambda v: v.update(allowedExecutorVersions=[9]), "fields of version 4"),
+                           (lambda v: v.update(rules=[]), "rules"), (lambda v: v.update(rules=[196617, 131081]), "rules"), (lambda v: v.update(rules=[65545]), "rules"), (lambda v: v.update(rules=[9 + 65535 * 65536]), "rules"),
+                           (lambda v: v.update(rules=[131081, 131081]), "rules"), (lambda v: v.update(rules=[True]), "rules"), (lambda v: v.update(rules=["131081"]), "rules"), (lambda v: v.update(rules=[131081 + i * 65536 for i in range(5)]), "rules"),
+                           (at(KernelAdapterV9Control="0x" + "11" * 20), "no code hash"), (at(CertenAnchorZKV5="0x" + "11" * 20), "no code hash"),
+                           (lambda v: v["addresses"].update(KernelAdapterV9Control=v["addresses"]["KernelAdapterV9"]), "listed twice")):
+            with self.subTest(text=text):
+                self.refused(lambda change, plan: self.version_5(change, plan, edit), text)
+
+    def test_version_5_with_a_light_client_that_no_record_of_version_4_has_is_refused(self):
+        def edit(change, plan):
+            self.version_5(change, plan, beside=False)
+            plan.pop(0)
+        self.refused(edit, "names the proof systems' verifiers")
+
+    def test_an_anchor_of_version_5_that_could_rewrite_its_records_is_refused(self):
+        def edit(change, plan):
+            self.version_5(change, plan)
+            change("code-hashes.json", lambda v: v["chains"]["84532"]["0x" + "5a" * 19 + "02"].update(risky=["DELEGATECALL"]))
+        self.refused(edit, "replace its records")
+
     def test_a_kernel_build_listed_twice_is_refused(self):
         """7.2 finds the build by its creation hash, so the hash is unique in a release"""
         self.refused(lambda change, plan: plan[0]["kernels"].append(plan[0]["kernels"][0]), "kernel build is listed twice")
 
     def test_the_id_names_the_day_of_valid_from(self):
         for r in LIST["releases"]:
-            self.assertEqual((r["id"], int(r["validFrom"]) % 86400), (time.strftime("testnet-%Y-%m-%d", time.gmtime(int(r["validFrom"]))), 0))
+            self.assertEqual(r["id"], time.strftime("testnet-%Y-%m-%d", time.gmtime(int(r["validFrom"]))))
+
+    def test_a_record_is_copied_from_its_commit(self):
+        """import_records.py: a record of version 5 as prod/v5 writes it, beside one of version 4, and what gen_release.py makes of the copies"""
+        rows = {}
+        with tempfile.TemporaryDirectory() as d:
+            repo, made = os.path.join(d, "repo"), {}
+            os.makedirs(os.path.join(repo, "deployments"))
+            self.run_with(lambda change, plan: self.version_5(change, plan, lambda v: made.update({v["name"]: copy.deepcopy(v)})))
+            for name, v in made.items():
+                v.update(contracts={"CertenAnchorZKV5": "CertenAnchorZKV5"}, script="contracts/script-testnet/DeployTestnetV5.s.sol", note="more than is needed", create2Proxy="0x" + "4e" * 20)
+            old = json.load(open(os.path.join(SPEC, "records", "testnet-v4.json")))
+            made["testnet-v4"] = dict(old, note="more than is needed")
+            bad = copy.deepcopy(made["testnet-v5-bvn1"])
+            del bad["minHeaderHeight"]
+            made.update({"without-a-floor": bad, "of-version-6": dict(old, statementVersion=6)})
+            for name, v in made.items():
+                with open(os.path.join(repo, "deployments", name + ".json"), "w", newline="\n") as f:
+                    f.write(json.dumps(v, indent=1) + "\n")
+            git = lambda *a: subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "core.autocrlf=false", *a], check=True, capture_output=True, stdin=subprocess.DEVNULL)
+            for a in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "x"]):
+                git(*a)
+            to = os.path.join(d, "records")
+            os.makedirs(to)
+            take = lambda *names: subprocess.run([sys.executable, os.path.join(HERE, "import_records.py"), to, repo] + [n + ".json=HEAD" for n in names], capture_output=True, stdin=subprocess.DEVNULL, text=True)
+            p = take("testnet-v4", "testnet-v5-bvn1", "testnet-v5-bvn2", "testnet-v5-bvn3")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertEqual(json.load(open(os.path.join(to, "testnet-v4.json"))), old)
+            for n in "123":
+                v, was = json.load(open(os.path.join(to, "testnet-v5-bvn%s.json" % n))), made["testnet-v5-bvn" + n]
+                self.assertEqual(v, {k: was[k] for k in ("name", "partition", "statementVersion", "stepStatementVersion", "create2Proxy", "addresses", "rules", "minHeaderHeight", "programIds", "chains")})
+                rows["testnet-v5-bvn%s.json" % n] = v
+            self.assertEqual({n for n, x in json.load(open(os.path.join(to, "SOURCES.json"))).items() if len(x["commit"]) == 40 and x["sha256"] == tohex(sha256(open(os.path.join(to, n), "rb").read()))},
+                             {"testnet-v4.json", *rows})
+            for name, text in (("without-a-floor", "minHeaderHeight"), ("of-version-6", "statementVersion 6")):
+                p = take(name)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn("import_records: %s.json" % name, p.stderr)
+                self.assertIn(text, p.stderr)
+                self.assertNotIn("Traceback", p.stderr)
+                self.assertFalse(os.path.exists(os.path.join(to, name + ".json")))
+
+        def copies(change, plan):
+            self.version_5(change, plan)
+            for name, v in rows.items():
+                change(name, lambda x: (x.clear(), x.update(v)))
+        self.assertEqual(canonical(self.run_with(copies)), canonical(self.run_with(self.version_5)))
 
     def test_a_kernel_build_with_other_code_is_refused(self):
         self.refused(lambda change, plan: change("kernel-build.json", lambda v: v.update(creationCode=v["creationCode"] + "00")), "creation hash")
