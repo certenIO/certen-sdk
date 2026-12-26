@@ -323,10 +323,10 @@ export interface HeaderFields {
    * Key books (`acc://…`, at most 8) added to the Accumulate transaction header as authorities that
    * must also sign. Lowercased and de-duplicated before sending.
    *
-   * Accumulate holds the transaction until every named book has signed, so it executes only after all have. A gateway
-   * whose operator has opted out (`INTENT_HEADER_AUTHORITIES=reject`) refuses this with HTTP 422
-   * `HEADER_AUTHORITY_NOT_EXECUTABLE` (`CertenHeaderAuthorityNotExecutableError`); there, make a party
-   * that must co-sign an authority on the ACCOUNT instead.
+   * Not for a payment from a kernel account, which refuses it (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`): there,
+   * add the key book to the payment account (`<adi>/kernel`), and every payment waits for it. A gateway whose
+   * operator has opted out (`INTENT_HEADER_AUTHORITIES=reject`) refuses it for every payment with HTTP 422
+   * `HEADER_AUTHORITY_NOT_EXECUTABLE` (`CertenHeaderAuthorityNotExecutableError`).
    */
   additionalAuthorities?: string[];
   /**

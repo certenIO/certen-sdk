@@ -345,8 +345,8 @@ export const ERROR_CODES = [
     code: 'HEADER_AUTHORITY_NOT_EXECUTABLE',
     status: 422,
     retryable: false,
-    meaning: 'The intent names `additional_authorities` on a gateway whose operator has opted out of them (`INTENT_HEADER_AUTHORITIES=reject`). Validators count and prove header authorities; this deployment does not accept them.',
-    fix: 'Ask the operator to set `INTENT_HEADER_AUTHORITIES=allow`, or remove `additional_authorities` and make a required co-signer an authority on the ACCOUNT instead (governance `add_authority`), or have it accept in a separate transaction first.',
+    meaning: 'The intent names `additional_authorities` on a gateway whose operator has opted out of them (`INTENT_HEADER_AUTHORITIES=reject`). A payment from a kernel account refuses them on every gateway (`KERNEL_AUTHORITIES_ON_ACCOUNT`).',
+    fix: 'Remove `additional_authorities` and add the key book of the required co-signer to the account that pays (`<adi>/kernel`, governance `add_authority`): every payment then waits for it.',
   },
   {
     code: 'ADDITIONAL_AUTHORITIES_INVALID',

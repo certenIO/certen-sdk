@@ -145,9 +145,10 @@ export interface ProvisionParams {
 /** Common knobs on every proof-gated action. */
 interface ActionOpts {
   /**
-   * Extra header authorities (`acc://` key books, at most 8); Accumulate holds the transaction until they have signed. A
-   * gateway whose operator has opted out refuses them (`HEADER_AUTHORITY_NOT_EXECUTABLE`); there, use
-   * `governance.requireSigner` to make a book an account authority instead. See `HeaderFields`.
+   * Extra header authorities (`acc://` key books, at most 8). Not for a payment from a kernel account, which refuses it
+   * (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`): there,
+   * add the key book to the payment account (`<adi>/kernel`),
+   * and every payment waits for it. See `HeaderFields`.
    */
   additionalAuthorities?: string[];
   /** Deadline: a Date or RFC 3339 string. Unsigned past it, the intent ends `failed/expired`. */

@@ -276,19 +276,17 @@ so request latency cannot push a deadline below the gateway minimum. If a requir
 passes, the intent ends `failed` with `reason_code: expired`: nothing executes, no fee or gas.
 `certen tx status <id>` shows `expires_at`, and the reason once it has ended. Also on `tx create`.
 
-### Extra header authorities: `--authority` (refused by default)
+### Extra header authorities: `--authority` (not from a kernel account)
 
 ```bash
-certen call … --authority acc://fictional-firm.acme/book --authority acc://fictional-bank.acme/book
+certen governance add-authority --identity acc://you.acme --account acc://you.acme/kernel \
+    --authority acc://fictional-firm.acme/book --sign-with dev      # every payment then waits for that book too
 ```
 
-Repeatable, up to 8 `acc://` key books, added to the Accumulate transaction header as authorities
-that must also sign. Accumulate holds the transaction until each one has signed, so the intent executes
-only after all have.
-A gateway whose operator has opted out (`INTENT_HEADER_AUTHORITIES=reject`) refuses it with
-`HEADER_AUTHORITY_NOT_EXECUTABLE` (HTTP 422, exit 1); there, make the co-signer's key book an authority on
-the **account** (`certen governance add-authority`), or have it accept in a separate transaction before the
-intent is opened.
+`--authority` on `call` and `tx create` is repeatable, up to 8 `acc://` key books, added to the Accumulate transaction header as authorities
+that must also sign. Not for a payment from a kernel account, which refuses it (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`): there, add the key book to the payment account (`<adi>/kernel`), and every payment waits for it.
+`certen governance add-authority --account <adi>/kernel --authority <book>` does that; see [the guide](../../docs/guides/co-authority-approval.md).
+A payment that is not from a kernel account is in the format of before 2026-12-26, which the hosted gateway refuses.
 
 ### Why an intent failed: `reason_code`
 
