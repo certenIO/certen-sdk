@@ -23,6 +23,9 @@ const operation = (o: Record<string, unknown>): string => {
   }
 };
 
+/** What a person must know before they open an account: nobody has a way in when its proofs can no longer be checked (kernel-spec, THREATS). */
+export const NO_RECOVERY = 'A kernel account cannot be recovered. Once the light clients of all its verifiers have closed (21 days without an update), nobody can move what it holds: not CERTEN, and there is no administrator. The same is true when too many of its control keys are lost.';
+
 export function planLines(p: KernelSigningPlan): string[] {
   const out = [`This will be signed for ${p.identity} (read from the Accumulate node ${p.node}):`];
   p.steps.forEach((s, i) => {
@@ -42,6 +45,7 @@ export function planLines(p: KernelSigningPlan): string[] {
     }
   }
   if (p.sponsorKeysFrom) out.push(`None of these keys is one of CERTEN's sponsor, by the list that ${p.sponsorKeysFrom === 'gateway' ? 'the gateway gives' : 'you gave'}.`);
+  if (p.registers?.length || p.steps.some((s) => s.operations.some((o) => (o as { type?: string }).type === 'create_data_account'))) out.push(NO_RECOVERY);
   if (p.waitsFor?.length && !p.steps.some((s) => s.waitsFor?.length)) out.push(`It runs only after the holders of ${p.waitsFor.join(', ')} have signed it too.`);
   return out;
 }

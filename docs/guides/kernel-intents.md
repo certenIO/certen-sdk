@@ -304,6 +304,9 @@ or `openKernelAccounts(client, { identityId, chains, signer, controlKeys, contro
 verifiers, under the control key book), write the first entry into each, order the contract on each chain, and register your organization as
 the payer. After a stop, run the same thing again: it goes on from where it is.
 
+**A kernel account cannot be recovered.** Once the light clients of all its verifiers have closed (21 days without an update), nobody can move what it holds: not CERTEN,
+not Accumulate, and no administrator exists. The same is true when too many of its control keys are lost. The command says so before you sign.
+
 Before anything is signed, each chain's order is asked of the gateway (`client.identity.checkKernel`, `POST /v1/identity/{id}/kernels/check`): an
 unknown chain, a partition the chain does not serve, a light client older than 7 days, contracts of the release that are not on the chain, the daily
 limit and a balance that does not cover the price are refused by their codes, and nothing is held. The order checks it all again: a light client that
