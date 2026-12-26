@@ -5,6 +5,9 @@
 Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.
 
 ### Security
+- **`certen kernel next`** leads a kernel account to the next pair of adapters: it reads the verifiers and the partition, says which of the two changes comes now, and writes its spec and context.
+  `kernel build`, `kernel review`, `pending sign` and `keys sign` take `--partition`, and the last two `--context`. A verifier for another partition than the account's is refused, and a release list has to
+  name the partition of a light-client verifier.
 - `certen pending sign --sign-with` signed the field `data_for_signature` of the gateway's answer, while the check read `hash_to_sign` when both were there. It now signs only the hash that was
   recomputed here. Every earlier version is affected.
 - `certen tx create --sign-with` took the hash to sign from `signingData.hashToSign` when `signing_data.hash_to_sign` was missing, unchecked. It now signs only the recomputed hash.

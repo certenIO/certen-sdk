@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { inspectSigningData } from '@certen.io/sdk';
 import { printOutput, human, hint } from '../output.js';
 import { UsageError } from '../errors.js';
-import { ACCEPT_UNLISTED_OPTION, RELEASE_OPTION, controlVoteOptions } from '../control-vote.js';
+import { ACCEPT_UNLISTED_OPTION, CONTEXT_OPTION, PARTITION_OPTION, RELEASE_OPTION, controlVoteOptions } from '../control-vote.js';
 import { resolvePassphrase, resolveNewPassphrase, PASSPHRASE_ENV_VAR } from '../passphrase.js';
 import {
   assertUnlockEnabled, keyUnlockEnabled, lockSessions, sessionSigner, unlockedUntil, unlockSession, unlockSpanMs,
@@ -104,7 +104,9 @@ export function registerKeysCommands(program: Command): void {
     .option('--hash <hex>', 'REFUSED: a bare hash says nothing about what a signature on it authorises')
     .option(...RELEASE_OPTION)
     .option(...ACCEPT_UNLISTED_OPTION)
-    .action(async (opts: { name: string; signingData?: string; existing?: boolean; hash?: string; release?: string; acceptUnlistedVerifiers?: boolean }) => {
+    .option(...PARTITION_OPTION)
+    .option(...CONTEXT_OPTION)
+    .action(async (opts: { name: string; signingData?: string; existing?: boolean; hash?: string; release?: string; acceptUnlistedVerifiers?: boolean; partition?: string; context?: string }) => {
       if (opts.hash) {
         throw new UsageError(
           'Refusing to sign a bare hash: it says nothing about what the signature would authorise. Pass --signing-data (the signing_data the gateway returned): '

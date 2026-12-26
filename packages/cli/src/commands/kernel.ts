@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { Command } from 'commander';
 import {
-  CertenClient, CertenError, DEFAULT_ACCUMULATE_RPC, chainInfo, describeKernelControl, readKernelAccountAuthorities, writeKernelIntent, openKernelAccounts, giveKernelOwnAuthority, separateKernelControl, buildKernelIntent, kernelEvmReaderFromRpc, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
+  CertenClient, CertenError, DEFAULT_ACCUMULATE_RPC, chainInfo, describeKernelControl, readKernelAccountAuthorities, writeKernelIntent, openKernelAccounts, giveKernelOwnAuthority, separateKernelControl, buildKernelIntent, kernelEvmReaderFromRpc, nextAdapterStep, readAccountPartition, readKernelVerifiers, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
   type BuildKernelIntentParams, type KernelReleaseList, type KernelReviewContext, type KernelReviewFinding,
 } from '@certen.io/sdk';
 import { printOutput, hint, human, isJsonMode } from '../output.js';
@@ -13,6 +13,7 @@ import { commandPrompter } from '../prompt.js';
 import { parseRpc } from '../flag-parsers.js';
 import { signingDeclined } from '../card.js';
 import { ACCEPT_VOIDS_OPTION, askBeforeKernelSign, askBeforeVoids, confirmed } from '../kernel-plan.js';
+import { PARTITION_OPTION } from '../control-vote.js';
 import { controlParams, withControlOptions, type ControlFlags } from '../control-keys.js';
 
 /**
@@ -22,6 +23,9 @@ import { controlParams, withControlOptions, type ControlFlags } from '../control
  *   kernel review <intent.json>                            review an intent (as `build` wrote it, or {account, items, header})
  *
  *   kernel send <control.json> --release --key-page --sign-with    sign and send a change of who controls a kernel account, after showing it in words
+ *
+ *   kernel next <kernel> --control --chain-id --rpc --release
+ *                                                          moving an account on to the next pair of adapters: which of the two changes comes now, and its spec file
  *
  *   kernel accounts                                        the kernel accounts this organization pays for
  *   kernel create <identity> --chain --sign-with --control-sign-with --control-key
@@ -47,9 +51,10 @@ function readJson(path: string, what: string): unknown {
   try { return JSON.parse(text); } catch { throw new UsageError(`${what} file ${JSON.stringify(path)} is not JSON`, 'KERNEL_FILE_UNREADABLE'); }
 }
 
-function reviewContext(opts: { release?: string; context?: string; now?: string }): KernelReviewContext {
+function reviewContext(opts: { release?: string; context?: string; now?: string; partition?: string }): KernelReviewContext {
   const ctx = (opts.context ? readJson(opts.context, 'review context') : {}) as KernelReviewContext;
   if (opts.release) ctx.release = readJson(opts.release, 'release list') as KernelReleaseList;
+  if (opts.partition) ctx.partition = opts.partition;
   if (opts.now !== undefined) {
     if (!/^\d+$/.test(opts.now)) throw new UsageError('--now must be Unix seconds', 'INVALID_ARGUMENT');
     ctx.now = Number(opts.now);
@@ -211,8 +216,9 @@ export function registerKernelCommands(program: Command): void {
     .option('--midnight-node <chainId=url>', 'A Midnight node you trust: the indexer must have the node\'s blocks', collect, [])
     .option('--release <file>', 'The release list (per chain: verifiers {address, codeHash, name}; kernelCreationHash)')
     .option('--context <file>', 'Review context JSON (currentVerifiers, pendingControlIntents, authorities, kernelHasCode)')
+    .option(...PARTITION_OPTION)
     .option('--out <file>', 'Also write the intent JSON to this file')
-    .action(async (opts: { spec: string; rpc: string[]; midnightIndexer: string[]; midnightNode: string[]; release?: string; context?: string; out?: string }) => {
+    .action(async (opts: { spec: string; rpc: string[]; midnightIndexer: string[]; midnightNode: string[]; release?: string; context?: string; partition?: string; out?: string }) => {
       const spec = readJson(opts.spec, 'spec') as Omit<BuildKernelIntentParams, 'evm' | 'midnight'>;
       const urls = (given: string[], flag: string): Record<string, string> => Object.fromEntries(given.map((r) => {
         const m = /^(\d+)=(.+)$/.exec(r);
@@ -238,6 +244,33 @@ export function registerKernelCommands(program: Command): void {
       printOutput({ findings, intent: json }, { forceJson: true });
     });
 
+  kernel
+    .command('next')
+    .description('Move a kernel account on to the next pair of adapters: says which of the two changes comes now (add the new pair, then remove the old one) and writes its spec. Reads only, signs nothing')
+    .argument('<kernel>', 'The kernel\'s address on its chain')
+    .requiredOption('--control <url>', 'The data account for changes of verifiers, e.g. acc://org.acme/control')
+    .requiredOption('--chain-id <id>', 'The chain, e.g. 84532')
+    .requiredOption('--rpc <url>', 'A node of that chain that you trust: the verifiers the account has now are read from it')
+    .requiredOption('--release <file>', 'The release list you trust')
+    .option('--anchor <address>', 'The anchor of the pair to move to; needed when the list has more than one pair for the partition')
+    .option('--accumulate-rpc <url>', 'The Accumulate node that says which partition the account is on. Default: the public Kermit node')
+    .option('--spec-out <file>', 'Write the change for `kernel build --spec`')
+    .option('--context-out <file>', 'Write what was read for `--context` of `kernel build`, `kernel send`, `pending sign` and `keys sign`')
+    .action(async (address: string, opts: { control: string; chainId: string; rpc: string; release: string; anchor?: string; accumulateRpc?: string; specOut?: string; contextOut?: string }) => {
+      if (!/^\d+$/.test(opts.chainId)) throw new UsageError('--chain-id takes a number, e.g. 84532', 'INVALID_ARGUMENT');
+      const chainId = String(BigInt(opts.chainId));
+      const release = readJson(opts.release, 'release list') as KernelReleaseList;
+      const partition = await readAccountPartition(opts.control, { rpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC });
+      const current = await readKernelVerifiers(kernelEvmReaderFromRpc({ [chainId]: opts.rpc }), chainId, address);
+      const step = nextAdapterStep({ chainId, kernel: address, current, release, partition, ...(opts.anchor ? { anchor: opts.anchor } : {}) });
+      const context = { currentVerifiers: { [`${chainId}:${address.toLowerCase()}`]: current }, partition };
+      const spec = step.ops.length ? { principalOrControlUrl: opts.control, legs: [{ chainId, kernel: address, ops: step.ops }] } : null;
+      if (spec && opts.specOut) writeFileSync(opts.specOut, JSON.stringify(spec, null, 2) + '\n');
+      if (opts.contextOut) writeFileSync(opts.contextOut, JSON.stringify(context, null, 2) + '\n');
+      if (!isJsonMode()) { human(`  ${step.state === 'add' ? 'First change: add' : step.state === 'remove' ? 'Second change: remove' : 'Done'}`); step.say.forEach((l, i) => human(`  ${i + 1}. ${l}`)); human(''); }
+      printOutput({ ...step, current, partition, spec, context } as unknown as Record<string, unknown>, { forceJson: true });
+    });
+
   signs(kernel
     .command('send')
     .description('Sign and send a change of who controls a kernel account (a CONTROL intent of `kernel build`): reviewed against the release list, shown in plain words, and signed after a yes')
@@ -256,6 +289,8 @@ export function registerKernelCommands(program: Command): void {
       if (intent.kind !== 'control') throw new UsageError('This is a payment. `certen send` and `certen call` sign those; `kernel send` signs a change of who controls a kernel account.', 'INVALID_ARGUMENT');
       const { authorities } = await readKernelAccountAuthorities(intent.account, { rpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC });
       review.accountAuthorities = authorities;
+      // What the node says goes before what a file says.
+      if (intent.legs.some((l) => l.ops?.some((o) => o.kind === 1))) review.partition = await readAccountPartition(intent.account, { rpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC });
       const before = reviewKernelIntent(intent, review);
       if (kernelReviewRefuses(before)) { renderFindings(before); refuse(before); }
 
@@ -286,8 +321,9 @@ export function registerKernelCommands(program: Command): void {
     .argument('<intent>', 'Intent JSON file: as `kernel build` writes it, or { account, items, header?, writeToState? }')
     .option('--release <file>', 'The release list (per chain: verifiers {address, codeHash, name}; kernelCreationHash)')
     .option('--context <file>', 'Review context JSON (currentVerifiers, pendingControlIntents, authorities, kernelHasCode)')
+    .option(...PARTITION_OPTION)
     .option('--now <seconds>', 'Judge the window at this Unix time instead of now')
-    .action(async (file: string, opts: { release?: string; context?: string; now?: string }) => {
+    .action(async (file: string, opts: { release?: string; context?: string; now?: string; partition?: string }) => {
       const raw = readJson(file, 'intent') as Record<string, unknown>;
       let intent;
       try {
