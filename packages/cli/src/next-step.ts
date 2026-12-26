@@ -142,7 +142,9 @@ const USAGE_CODES = [
   // Which payments a change of control takes away is not known: the message names the flag.
   'KERNEL_VOIDS_UNKNOWN',
   // `kernel next`: it is not time yet (the message says what for, the help has --wait), the pair is not clear, or the two data accounts do not fit.
-  'KERNEL_NEXT_NOT_YET', 'KERNEL_NEXT_PAIR', 'KERNEL_TWO_PARTITIONS', 'KERNEL_ACCOUNT_DIFFERS',
+  'KERNEL_NEXT_NOT_YET', 'KERNEL_NEXT_PAIR', 'KERNEL_TWO_PARTITIONS', 'KERNEL_ACCOUNT_DIFFERS', 'KERNEL_SPEC_FILE_TAKEN',
+  // An Accumulate node that did not say what was asked, or is not the one: the help of the command has --accumulate-rpc.
+  'KERNEL_ACCOUNT_UNREADABLE', 'KERNEL_PARTITION_UNKNOWN',
   // The gateway's list of evidence files is not one, or a file is larger than any evidence file.
   'EVIDENCE_LIST_UNREADABLE', 'EVIDENCE_FILE_TOO_LARGE',
 ] as const;
@@ -211,6 +213,9 @@ const STEPS: Record<string, Step> = {
   NOT_READY: 'certen status',
   NOT_CONFIRMED: 'certen status',
   DOCTOR_CHECKS_FAILED: 'certen status',
+  // The account cannot be changed or pay any more, or never could: only a new one helps.
+  KERNEL_UPDATE_PASSED: 'certen kernel create --help',
+  KERNEL_PARTITION_DIFFERS: 'certen kernel create --help',
   KERNEL_CONTROL_KEYS_MISSING: 'certen keys generate --name control-1',
   KERNEL_CONTROL_KEYS_TOO_FEW: 'certen keys generate --name control-2',
   KERNEL_CONTROL_KEY_SHARED: 'certen keys generate --name control-1',

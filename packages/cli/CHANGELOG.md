@@ -11,6 +11,8 @@ Requires `@certen.io/sdk` `^0.20.0`.
   name the partition of a light-client verifier.
 - `kernel next` says why it is not yet time for the next change (`KERNEL_NEXT_NOT_YET`, exit 1, no spec written): it waits for signatures, has not run, or would void a payment (`--void-payments` goes on). `--wait <minutes>` asks again
   until it is time. `--account` names a payment account that is not `kernel`. A kernel whose two data accounts are on two partitions is refused (`KERNEL_TWO_PARTITIONS`), also by `build`, `review` and `send` with its context.
+- `kernel next` removes the spec that it wrote for the change before (another file is left alone, `KERNEL_SPEC_FILE_TAKEN`), names entries of strangers and goes on, and says the deadline of a move from statement version 4;
+  `--wait` goes on when a node does not answer once. `kernel send --rpc <chainId=url>` asks the kernel itself: a change that has run, or that names a wrong payment account, is refused.
 - `kernel next` takes `--payments-adapter` and `--control-adapter` where an anchor has two adapters of one role; `kernel send` reads the partition for a removal too.
 
 ## 0.20.0 — `kernel create` and `setup` make a second key book; `kernel separate-control` (unreleased; tag cli-v0.20.0 publishes it)

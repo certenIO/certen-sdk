@@ -90,6 +90,8 @@ The encoder writes the bytes of the validators' Go code and refuses what that co
 | `control_pair_incomplete` | the account would have adapter A without adapter C, or C without A; a half that the change does not touch counts too, unless a whole pair for the account's partition is there; it is only told when nothing is removed | refuse / warn |
 | `control_pair_order` | a new pair is added and verifiers are removed in one change, or every verifier is removed / the old pair is removed and it is not known whether the new one is there | refuse / warn |
 | `verifier_set_full` | the account would have more than four verifiers | refuse |
+| `verifier_there`, `verifier_not_there` | the change adds a verifier that the kernel has, or removes one that it has not (`currentVerifiers`): it can only fail | refuse |
+| `epoch_passed` | another change of the kernel has run since this one was made (`currentEpochs`), so it can never run | refuse |
 | `release_list_missing` | no release list supplied | refuse for CONTROL, warn for EXECUTE |
 | `call_defaults` | a call with `minGas` 0 or `checkReturn` false that the building tool did not set explicitly | warn |
 | `control_pending` | another CONTROL intent for the same kernel is pending | warn |
@@ -116,35 +118,55 @@ such a one can never pay and be changed through one pair, and `kernelContext`, `
 
 The next pair takes two changes, never one, because a verifier cannot prove its own removal:
 
-1. Let the payments that are signed and have not run finish: every change of control voids them. Then add the new A and the new C, together. The adapters of today prove this.
-2. When it has run, let payments finish again, and remove the old A and the old C, together. The new A proves this; C does not take it.
+1. Let the payments that are signed and have not run finish: every change of control voids them. Then add the new A and the new C, together. The verifiers of today prove this.
+2. When it has run, let payments finish again, and remove the old ones, together. The new A proves this; C does not take it. If the account trusts another verifier besides (`V1`, or one that is not on the
+   list), that one can prove it as well: then let one payment run through the new A first, or nobody has seen it work.
+
+**Coming from a verifier of before the update, there is a deadline.** A verifier without a `role` (statement version 4) reads only blocks of Accumulate from before KourouPatch2 came on for the account's partition; a pair with
+roles (version 5) reads only blocks with it. The two never work at the same time.
+
+- The first change must have **run** before the update; signed is not enough. An account that then has only version 4 can neither pay nor be changed, by anybody, ever. `kernel next` says so (`KERNEL_UPDATE_PASSED`) and
+  gives no change: make a new kernel account and send nothing more to the old one.
+- The second change can be proven only after the update: until then `kernel next` says not yet, `update`. After it there is no hurry; the old verifier proves nothing any more.
+
+Between two pairs that both have roles there is no deadline: both work until the old one is removed.
 
 ```bash
 certen kernel next 0x<kernel> --control acc://harbor.acme/control --chain-id 84532 --rpc <your node> --release release.json \
-  --anchor 0x<anchor of the new pair> --spec-out change.json --context-out context.json --wait 60
-certen kernel build --spec change.json --context context.json --release release.json --rpc 84532=<your node> --out intent.json
-certen kernel send intent.json --context context.json --release release.json --key-page acc://harbor.acme/control-book/1 --sign-with control-1
+  --anchor 0x<anchor of the new pair> --spec-out change.json --context-out context.json --wait 60 &&
+certen kernel build --spec change.json --context context.json --release release.json --rpc 84532=<your node> --out intent.json &&
+certen kernel send intent.json --context context.json --release release.json --rpc 84532=<your node> --key-page acc://harbor.acme/control-book/1 --sign-with control-1
 ```
 
-`kernel next` signs nothing. It reads everything anew each time, so the same three commands do both changes. For `harbor.acme`, from the pair A and C to A2 and C2:
+Keep the `&&`: each step runs only when the one before it went well. `kernel next` signs nothing. It reads everything anew each time, so the same three commands do both changes. It first removes the `change.json` that it
+wrote the last time, so an old change is not built again (a file that it did not write is left alone, `KERNEL_SPEC_FILE_TAKEN`). With `--rpc`, `send` asks the kernel itself once more: a change that has run, or that comes too late, is refused. For `harbor.acme`, from the pair A and C to A2 and C2:
 
 | You run `kernel next` | It says | You do |
 |---|---|---|
 | at the start | `add`: A2 and C2 | build, send |
-| before all control keys have signed | not yet, `signatures`: the hash of the change | the others sign: `certen pending sign <hash> --context context.json --release release.json` |
+| before all control keys have signed | not yet, `signatures`: the hash of the change | the others sign, see below |
 | when it is signed and has not run on the chain | not yet, `execution` | wait, or `--wait 60` |
-| when it has run | `remove`: A and C | build, send |
-| when that has run | `done`: "the account has A2 and C2, and no older adapter. The old pair is gone" | nothing |
+| when it has run | `remove`: A and C (from version 4: not yet, `update`, until the update is on) | build, send |
+| when that has run | `done`: "the account has A2 and C2, and no older adapter", and what else it still trusts | nothing |
 
-A payment that has not run and would be void is also a "not yet", `payment`; `--void-payments` goes on all the same. It looks at the newest 100 entries of each of the two accounts. "Not yet" exits 1 with
-`KERNEL_NEXT_NOT_YET` and writes no spec, so a script does not make a change twice.
+Each of the other signers, with their own key:
 
-**Stopping halfway loses nothing.** Between the two changes the account has both pairs, and each works; the old one is trusted until it is removed, so do not leave it so for good. A change that not everybody signs, or that does not run in
-its window, changes nothing: `kernel next` says that it ran out and gives it again.
+```bash
+certen pending sign <hash> --identity acc://harbor.acme --signer-url acc://harbor.acme/control-book/1 --public-key <their public key> \
+  --sign-with <their key> --vote approve --context context.json --release release.json
+```
+
+A payment that has not run and would be void is also a "not yet", `payment`; `--void-payments` goes on all the same. "Not yet" exits 1 with `KERNEL_NEXT_NOT_YET` and writes no spec. With `--wait`, a node that does not
+answer once ends nothing.
+
+**Entries of strangers.** Anybody with a key page can put a transaction on the list of what waits on your account. `kernel next` waits only for one that makes exactly this change, or that a page of your account has said yes to. It
+names the others as not yours: nobody has to sign them, and they hold up nothing. It looks at the first 1000 that wait and at the newest 100 written entries of each of the two accounts, and says so when there are more that matter.
+
+A change that not everybody signs, or that does not run in its window, changes nothing: `kernel next` says that it ran out and gives it again.
 
 The payment account is taken to be `kernel` under the same identity; name another one with `--account`. The kernel itself is asked whether it obeys the two accounts (`KERNEL_ACCOUNT_DIFFERS`).
-For an agent, `certen_kernel_next` says the same and gives the `intent` and the `context` that `certen_kernel_control_open` takes. Two adapters of one role on one anchor are allowed: name the one to use with `--payments-adapter` or `--control-adapter`. In code: `kernelNext`, `kernelContext`. A further signer gives the same context
-(`certen pending sign --context context.json`); without it a change to one half of a pair is refused.
+For an agent, `certen_kernel_next` says the same and gives the `intent` and the `context` that `certen_kernel_control_open` takes. Two adapters of one role on one anchor are allowed: name the one to use with `--payments-adapter` or `--control-adapter`. In code: `kernelNext`, `kernelContext`, `readKernelChangeFacts`. A further signer without
+the context is refused a change to one half of a pair.
 
 ## Verifier A, the ZK light client
 
