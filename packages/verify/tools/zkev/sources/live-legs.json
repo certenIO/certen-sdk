@@ -1,0 +1,1010 @@
+[
+ {
+  "chainId": "2017",
+  "txHash": "0x7c69d584b7598011b67c08617cce132b3d1a228e9b280332a604bb00f4df4aaf",
+  "legIndex": 3,
+  "kind": 1,
+  "evmTx": "0x7a668b34ea014285b01fe9aa1dcbbff004179f959eb9f143d991ddff95f82ee3",
+  "block": "554399",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN3",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-ca10a6.acme/control",
+   "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+   "launchCodeHashes": [
+    "0xf89ea5d925c4bf68b350b04839f571fa338a56732f06676270af1c8d389723b5"
+   ],
+   "launchVerifiers": [
+    "0xebdb5f8c3b3796046deb4ce4aaea76867aecd0fb"
+   ],
+   "principalUrl": "acc://zklc-kt-ca10a6.acme/kernel",
+   "salt": "0x1dc27943962dc7e749827faa8be17f6cb34509b56285024b96ac46929f70134c"
+  },
+  "sha256": "0xa3d2b4bd791029d671927e5c5eb79f907b8b9dc0a29657162d16e1883e83101f",
+  "size": 39833
+ },
+ {
+  "chainId": "2017",
+  "txHash": "0x5b6926450c1bee2aa9447590f08d802ad9dd6e8e46e97cd012845b0a3c1ec7b7",
+  "legIndex": 3,
+  "kind": 1,
+  "evmTx": "0x3d4feb48a3c3b968cdc0019cd76dc5f3e45577952fa8883ef3d4a8d6c072ed8f",
+  "block": "554835",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN2",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-21de1a.acme/control",
+   "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+   "launchCodeHashes": [
+    "0x3866166d86656482f28893eb340c950a09d579f1417694cc0591b05cdd944c9f"
+   ],
+   "launchVerifiers": [
+    "0x19422a523fc37d5e95bfdec21909959981414a7f"
+   ],
+   "principalUrl": "acc://zklc-kt-21de1a.acme/kernel",
+   "salt": "0x693df210ce4d86f50cbb0947246994887f2dd96ce58e9a059d43ca3dceeeaebb"
+  },
+  "sha256": "0xe58fedb37de06fe637bdaf7617c92c64ab7889c2c2cd785239cb66db325054ee",
+  "size": 39829
+ },
+ {
+  "chainId": "2017",
+  "txHash": "0x90d202fe8b26c6272cfac6b7f927a896123fe785aca284b7262650ba6a14c113",
+  "legIndex": 3,
+  "kind": 1,
+  "evmTx": "0xb16920f8d175de68c6f6480eb2b94167d867e18caa44abc0f2916d0c240e375a",
+  "block": "554905",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN2",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-21de1a.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0x3866166d86656482f28893eb340c950a09d579f1417694cc0591b05cdd944c9f"
+   ],
+   "launchVerifiers": [
+    "0x19422a523fc37d5e95bfdec21909959981414a7f"
+   ],
+   "principalUrl": "acc://zklc-kt-21de1a.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0x931f43086d341b0e22829a0c08bd86b48f537c998717acfe7149116c0b557d44",
+  "size": 45313
+ },
+ {
+  "chainId": "2017",
+  "txHash": "0xde5843c2005a9e042da6de019ce2ce0a392c1a35f88cd7ff408e9a81a204175f",
+  "legIndex": 0,
+  "kind": 1,
+  "evmTx": "0x7d248e1710c263c558b0e82c98662838fd3437241b7df0a057fc6851ae207ed9",
+  "block": "555714",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN1",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-79009d.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0x1da991965e2ca4d6c871aabe9129559730fb9caf5ceada52cf0d530cec2b61e6"
+   ],
+   "launchVerifiers": [
+    "0x27794060f9d36aa5f1850e4a3f1ebf6fb3d516eb"
+   ],
+   "principalUrl": "acc://zklc-kt-79009d.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0xa4f15334f422f0fc9c74a8a3547ad0b1cd7ed7db3c72f2c2256042d9b9e57547",
+  "size": 133593
+ },
+ {
+  "chainId": "2017",
+  "txHash": "0xa9e91a75e2bb13d3ad8796d94b75c34beeca8871e32f38ed43a30dfc64dc1662",
+  "legIndex": 0,
+  "kind": 2,
+  "evmTx": "0xe73118128fba604a550594078bc057e516acac4036e0256390afe2b4f7a4eef4",
+  "block": "571463",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN2",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-21de1a.acme/control",
+   "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+   "launchCodeHashes": [
+    "0x3866166d86656482f28893eb340c950a09d579f1417694cc0591b05cdd944c9f"
+   ],
+   "launchVerifiers": [
+    "0x19422a523fc37d5e95bfdec21909959981414a7f"
+   ],
+   "principalUrl": "acc://zklc-kt-21de1a.acme/kernel",
+   "salt": "0x693df210ce4d86f50cbb0947246994887f2dd96ce58e9a059d43ca3dceeeaebb"
+  },
+  "sha256": "0xb46d3e838d51580ac50d67290a8d6461d880bfa0724f6f2a02e2d2e19bed4423",
+  "size": 61226
+ },
+ {
+  "chainId": "2017",
+  "txHash": "0xf9db0e25552820e9d8d9ceda4e19076a4f5d24f0c3816babfa782806d2673053",
+  "legIndex": 6,
+  "kind": 1,
+  "evmTx": "0x38d5583375305b5ac9bca129b8d14f5107bf5a5bb3b71f99b452c5ff23c48033",
+  "block": "572908",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN2",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-21de1a.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0x3866166d86656482f28893eb340c950a09d579f1417694cc0591b05cdd944c9f"
+   ],
+   "launchVerifiers": [
+    "0x19422a523fc37d5e95bfdec21909959981414a7f"
+   ],
+   "principalUrl": "acc://zklc-kt-21de1a.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0x49c8006b43666e537c9644e3422eed9e4c54998881208c2eafe47125a482066b",
+  "size": 94078
+ },
+ {
+  "chainId": "2017",
+  "txHash": "0xf9db0e25552820e9d8d9ceda4e19076a4f5d24f0c3816babfa782806d2673053",
+  "legIndex": 7,
+  "kind": 1,
+  "evmTx": "0x0b61ed5059006287680fa2c5aa80681285fb96d191876d12f942e0e0fde5773b",
+  "block": "573200",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN2",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-21de1a.acme/control",
+   "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+   "launchCodeHashes": [
+    "0x3866166d86656482f28893eb340c950a09d579f1417694cc0591b05cdd944c9f"
+   ],
+   "launchVerifiers": [
+    "0x19422a523fc37d5e95bfdec21909959981414a7f"
+   ],
+   "principalUrl": "acc://zklc-kt-21de1a.acme/kernel",
+   "salt": "0x693df210ce4d86f50cbb0947246994887f2dd96ce58e9a059d43ca3dceeeaebb"
+  },
+  "sha256": "0x7649ec956905e9177e3b3317f59a29b98cad6857150dac27c2aa00bf908e6af8",
+  "size": 91462
+ },
+ {
+  "chainId": "2017",
+  "txHash": "0xbe214a8f332e549f4659e8637de456624f80d7d7ee2489feb33592d695844155",
+  "legIndex": 0,
+  "kind": 2,
+  "evmTx": "0xcec50173a28ea20a2ac57580a23dd61a95378159ff4076635c3184c781f6ef79",
+  "block": "573482",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN1",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-79009d.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0x1da991965e2ca4d6c871aabe9129559730fb9caf5ceada52cf0d530cec2b61e6"
+   ],
+   "launchVerifiers": [
+    "0x27794060f9d36aa5f1850e4a3f1ebf6fb3d516eb"
+   ],
+   "principalUrl": "acc://zklc-kt-79009d.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0x8b53ca979a1a6223e2f9511416c4de2838569c6e075e48c782b6cfffc01808a5",
+  "size": 143321
+ },
+ {
+  "chainId": "2017",
+  "txHash": "0x655ac78e11f6d7fc37c4b521f5c494356fcdb3ddf34937a0d120e1879ac7ad05",
+  "legIndex": 0,
+  "kind": 1,
+  "evmTx": "0x143c1e2ecd1dd3eabcc340c5e2797f9ae3e7011afc1cf2c58b367c27ac13fad3",
+  "block": "573730",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN1",
+  "construction": {
+   "controlUrl": "acc://vr-own-auth.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0x1da991965e2ca4d6c871aabe9129559730fb9caf5ceada52cf0d530cec2b61e6"
+   ],
+   "launchVerifiers": [
+    "0x27794060f9d36aa5f1850e4a3f1ebf6fb3d516eb"
+   ],
+   "principalUrl": "acc://vr-own-auth.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0xfe7013efb60697a5f836991978b60b0cd7752b26ba1f57f459382c2ba0d533fa",
+  "size": 153631
+ },
+ {
+  "chainId": "2017",
+  "txHash": "0xc6ea0c9df33478d307b610d98d8dd2912b05af289afc5137c8411a95cfe4c676",
+  "legIndex": 0,
+  "kind": 2,
+  "evmTx": "0x69ce4426c6b9b94db476ab4a09b2020c7a3d6a0b9f8089c447ed2b5db4c515c3",
+  "block": "573754",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN3",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-ca10a6.acme/control",
+   "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+   "launchCodeHashes": [
+    "0xf89ea5d925c4bf68b350b04839f571fa338a56732f06676270af1c8d389723b5"
+   ],
+   "launchVerifiers": [
+    "0xebdb5f8c3b3796046deb4ce4aaea76867aecd0fb"
+   ],
+   "principalUrl": "acc://zklc-kt-ca10a6.acme/kernel",
+   "salt": "0x1dc27943962dc7e749827faa8be17f6cb34509b56285024b96ac46929f70134c"
+  },
+  "sha256": "0x27a3ad2391b5502c79fb274c26552c9514e1718d7653a44f29dbcf3c8ed4fce9",
+  "size": 61222
+ },
+ {
+  "chainId": "2017",
+  "txHash": "0x2498081733e433dd900e7eb07cd502f01facc758a73f788e2adbcfa29a26c212",
+  "legIndex": 3,
+  "kind": 1,
+  "evmTx": "0xf8b8ac926e1cb3508a2b72fd2c5bf5c098a9bbaf1da863d307651caa6acff5d6",
+  "block": "575010",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN3",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-ca10a6.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0xf89ea5d925c4bf68b350b04839f571fa338a56732f06676270af1c8d389723b5"
+   ],
+   "launchVerifiers": [
+    "0xebdb5f8c3b3796046deb4ce4aaea76867aecd0fb"
+   ],
+   "principalUrl": "acc://zklc-kt-ca10a6.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0xf8d334db0e503d2f51fe46e4071631b138ce3d5bd9f609f24e500b64075c5b9f",
+  "size": 52349
+ },
+ {
+  "chainId": "84532",
+  "txHash": "0x7c69d584b7598011b67c08617cce132b3d1a228e9b280332a604bb00f4df4aaf",
+  "legIndex": 0,
+  "kind": 1,
+  "evmTx": "0xac7f9e1e2a3538dddddb99ded50b620661bbce63e7f248840d2dbcdb3495b9cb",
+  "block": "74046825",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN3",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-ca10a6.acme/control",
+   "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+   "launchCodeHashes": [
+    "0xf89ea5d925c4bf68b350b04839f571fa338a56732f06676270af1c8d389723b5"
+   ],
+   "launchVerifiers": [
+    "0xebdb5f8c3b3796046deb4ce4aaea76867aecd0fb"
+   ],
+   "principalUrl": "acc://zklc-kt-ca10a6.acme/kernel",
+   "salt": "0x1dc27943962dc7e749827faa8be17f6cb34509b56285024b96ac46929f70134c"
+  },
+  "sha256": "0x6a0293eaf4e62a7bbd3f41ce647aa541fa5bbb61deb1e642e836789745f5f7a8",
+  "size": 42252
+ },
+ {
+  "chainId": "84532",
+  "txHash": "0x7ff0610580a91503b9bbb43f606f549ec90b818929f4d2e8a54c346f326f80b5",
+  "legIndex": 0,
+  "kind": 1,
+  "evmTx": "0x427f74da0e34a6035d8bcb8cdf45f91442002441a8f920c5f2e066131978cf42",
+  "block": "74366391",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN3",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-ca10a6.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0xf89ea5d925c4bf68b350b04839f571fa338a56732f06676270af1c8d389723b5"
+   ],
+   "launchVerifiers": [
+    "0xebdb5f8c3b3796046deb4ce4aaea76867aecd0fb"
+   ],
+   "principalUrl": "acc://zklc-kt-ca10a6.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0xd17edbb7ef09c97f403b577cd5f0e15c308a285c8f6190f03cdb4bcdfce764ac",
+  "size": 40476
+ },
+ {
+  "chainId": "84532",
+  "txHash": "0x5b6926450c1bee2aa9447590f08d802ad9dd6e8e46e97cd012845b0a3c1ec7b7",
+  "legIndex": 0,
+  "kind": 1,
+  "evmTx": "0x4d1d4bad33bcf7e88eed0d1707079178793b05a45a1ced73867551ae7d264c01",
+  "block": "74406282",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN2",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-21de1a.acme/control",
+   "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+   "launchCodeHashes": [
+    "0x3866166d86656482f28893eb340c950a09d579f1417694cc0591b05cdd944c9f"
+   ],
+   "launchVerifiers": [
+    "0x19422a523fc37d5e95bfdec21909959981414a7f"
+   ],
+   "principalUrl": "acc://zklc-kt-21de1a.acme/kernel",
+   "salt": "0x693df210ce4d86f50cbb0947246994887f2dd96ce58e9a059d43ca3dceeeaebb"
+  },
+  "sha256": "0x7cc1e65bd34d097411c0036795d7bb378462ea308cf13cbd315a952bd8eff7e0",
+  "size": 41866
+ },
+ {
+  "chainId": "84532",
+  "txHash": "0x90d202fe8b26c6272cfac6b7f927a896123fe785aca284b7262650ba6a14c113",
+  "legIndex": 1,
+  "kind": 1,
+  "evmTx": "0xae704a58794ce5e6d4ea7fe27d17054982dc78a6f27482bbeac3cef8da23bff2",
+  "block": "74502099",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN2",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-21de1a.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0x3866166d86656482f28893eb340c950a09d579f1417694cc0591b05cdd944c9f"
+   ],
+   "launchVerifiers": [
+    "0x19422a523fc37d5e95bfdec21909959981414a7f"
+   ],
+   "principalUrl": "acc://zklc-kt-21de1a.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0x10750eadb4c43ae33a2b8d4bdd0b8cdc7163e739f4afd6f0b0c2b138a2451055",
+  "size": 49270
+ },
+ {
+  "chainId": "84532",
+  "txHash": "0x5ab74de879cc08bdb637413f6d1737f2bf3706f46f50e12ef2d7218c55dde049",
+  "legIndex": 0,
+  "kind": 2,
+  "evmTx": "0x55bd8127fe80726eb4b64f8272d3ee3420b722d4de5c694620addf1823b3402e",
+  "block": "76101175",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN2",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-21de1a.acme/control",
+   "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+   "launchCodeHashes": [
+    "0x3866166d86656482f28893eb340c950a09d579f1417694cc0591b05cdd944c9f"
+   ],
+   "launchVerifiers": [
+    "0x19422a523fc37d5e95bfdec21909959981414a7f"
+   ],
+   "principalUrl": "acc://zklc-kt-21de1a.acme/kernel",
+   "salt": "0x693df210ce4d86f50cbb0947246994887f2dd96ce58e9a059d43ca3dceeeaebb"
+  },
+  "sha256": "0xee77b3d534fc7379e58d74052756f3274bc68916ad78b70ca8c850f1635b9f98",
+  "size": 53452
+ },
+ {
+  "chainId": "84532",
+  "txHash": "0xf9db0e25552820e9d8d9ceda4e19076a4f5d24f0c3816babfa782806d2673053",
+  "legIndex": 0,
+  "kind": 1,
+  "evmTx": "0x32b8155fbe4c314c5340cb390ea5352e0a2325b67b7554e5271c8e19e99130a4",
+  "block": "76269496",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN2",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-21de1a.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0x3866166d86656482f28893eb340c950a09d579f1417694cc0591b05cdd944c9f"
+   ],
+   "launchVerifiers": [
+    "0x19422a523fc37d5e95bfdec21909959981414a7f"
+   ],
+   "principalUrl": "acc://zklc-kt-21de1a.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0x45234d5e9088aa1718fda7c6c9cb82e9473e6217f19e9b81f3835896b6ca0188",
+  "size": 96759
+ },
+ {
+  "chainId": "84532",
+  "txHash": "0xf9db0e25552820e9d8d9ceda4e19076a4f5d24f0c3816babfa782806d2673053",
+  "legIndex": 1,
+  "kind": 1,
+  "evmTx": "0x7969f8b6883b1758fbb187fc3ffd8c864d33857cc27359e57c69da47c988cf4d",
+  "block": "76289236",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN2",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-21de1a.acme/control",
+   "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+   "launchCodeHashes": [
+    "0x3866166d86656482f28893eb340c950a09d579f1417694cc0591b05cdd944c9f"
+   ],
+   "launchVerifiers": [
+    "0x19422a523fc37d5e95bfdec21909959981414a7f"
+   ],
+   "principalUrl": "acc://zklc-kt-21de1a.acme/kernel",
+   "salt": "0x693df210ce4d86f50cbb0947246994887f2dd96ce58e9a059d43ca3dceeeaebb"
+  },
+  "sha256": "0x90fdce5c29f613b2337ec2778cd794a0642a954b42eee04f334e3583505efb63",
+  "size": 94527
+ },
+ {
+  "chainId": "84532",
+  "txHash": "0xfddc2693bc2049603ad6395e301843930cad9c948d1da9f373d837ef902a3a5b",
+  "legIndex": 0,
+  "kind": 1,
+  "evmTx": "0xc2fb47161cc18312ff0994ef2d143f3f7757667fe4e6e01d4a7472692038dced",
+  "block": "76307535",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN1",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-79009d.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0x1da991965e2ca4d6c871aabe9129559730fb9caf5ceada52cf0d530cec2b61e6"
+   ],
+   "launchVerifiers": [
+    "0x27794060f9d36aa5f1850e4a3f1ebf6fb3d516eb"
+   ],
+   "principalUrl": "acc://zklc-kt-79009d.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0x9f0bcd8832a746f6a6af3b863374ef214f1086d0d2c03f58c0581eb20d051dc8",
+  "size": 155652
+ },
+ {
+  "chainId": "84532",
+  "txHash": "0xb7305492c08ef793cc21f7a67ed11e44a4c7bc0f80768ad6d49dd8769757e442",
+  "legIndex": 0,
+  "kind": 2,
+  "evmTx": "0xc10070c174a06e5da9e88943bd12c87d8fe1741115809abc5d2dba33be1864dc",
+  "block": "76342860",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN3",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-ca10a6.acme/control",
+   "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+   "launchCodeHashes": [
+    "0xf89ea5d925c4bf68b350b04839f571fa338a56732f06676270af1c8d389723b5"
+   ],
+   "launchVerifiers": [
+    "0xebdb5f8c3b3796046deb4ce4aaea76867aecd0fb"
+   ],
+   "principalUrl": "acc://zklc-kt-ca10a6.acme/kernel",
+   "salt": "0x1dc27943962dc7e749827faa8be17f6cb34509b56285024b96ac46929f70134c"
+  },
+  "sha256": "0x9abde925d5beb17713c08a4f2e5abb9747d3cb738d8a50008116c01ca61ed74c",
+  "size": 53323
+ },
+ {
+  "chainId": "84532",
+  "txHash": "0xaaa084e3bbe00d3e2233819ea10cb6c5e3e1e8f4f7ef39484d36b21f430d043e",
+  "legIndex": 0,
+  "kind": 2,
+  "evmTx": "0x26910758a17046f7edd2a028ad61f2f7a9818e3ceed98fcc1c6b3e8f35555444",
+  "block": "76378667",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN1",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-79009d.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0x1da991965e2ca4d6c871aabe9129559730fb9caf5ceada52cf0d530cec2b61e6"
+   ],
+   "launchVerifiers": [
+    "0x27794060f9d36aa5f1850e4a3f1ebf6fb3d516eb"
+   ],
+   "principalUrl": "acc://zklc-kt-79009d.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0x51bebeecc8ba64b4643ebafae99015992742a53ec75f2ad316299893dea9a50c",
+  "size": 160070
+ },
+ {
+  "chainId": "84532",
+  "txHash": "0x2498081733e433dd900e7eb07cd502f01facc758a73f788e2adbcfa29a26c212",
+  "legIndex": 1,
+  "kind": 1,
+  "evmTx": "0x4c1abed9b36ee6fbdddeb90393fc047991a123bec701dca5b593420ce39796c6",
+  "block": "76828571",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN3",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-ca10a6.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0xf89ea5d925c4bf68b350b04839f571fa338a56732f06676270af1c8d389723b5"
+   ],
+   "launchVerifiers": [
+    "0xebdb5f8c3b3796046deb4ce4aaea76867aecd0fb"
+   ],
+   "principalUrl": "acc://zklc-kt-ca10a6.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0x8320f37656edc8924553b9e725c8d9fc3f49f584dd7005198a4469fb4d4e0c17",
+  "size": 55158
+ },
+ {
+  "chainId": "421614",
+  "txHash": "0x7c69d584b7598011b67c08617cce132b3d1a228e9b280332a604bb00f4df4aaf",
+  "legIndex": 1,
+  "kind": 1,
+  "evmTx": "0x3190c6b16c92522aac83492a4b0723fb847702da6972dac584c4240565328cd8",
+  "block": "339222477",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN3",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-ca10a6.acme/control",
+   "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+   "launchCodeHashes": [
+    "0xf89ea5d925c4bf68b350b04839f571fa338a56732f06676270af1c8d389723b5"
+   ],
+   "launchVerifiers": [
+    "0xebdb5f8c3b3796046deb4ce4aaea76867aecd0fb"
+   ],
+   "principalUrl": "acc://zklc-kt-ca10a6.acme/kernel",
+   "salt": "0x1dc27943962dc7e749827faa8be17f6cb34509b56285024b96ac46929f70134c"
+  },
+  "sha256": "0xcad36b48015391f95533b1945fdf71dcd4332de7c0962314d7a3f9292b57cdf4",
+  "size": 40969
+ },
+ {
+  "chainId": "421614",
+  "txHash": "0x5b6926450c1bee2aa9447590f08d802ad9dd6e8e46e97cd012845b0a3c1ec7b7",
+  "legIndex": 1,
+  "kind": 1,
+  "evmTx": "0xe34f493ddc7c3c6b7ebb349cf46d03e181f8e026bdcf23459918f76f72943275",
+  "block": "339424111",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN2",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-21de1a.acme/control",
+   "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+   "launchCodeHashes": [
+    "0x3866166d86656482f28893eb340c950a09d579f1417694cc0591b05cdd944c9f"
+   ],
+   "launchVerifiers": [
+    "0x19422a523fc37d5e95bfdec21909959981414a7f"
+   ],
+   "principalUrl": "acc://zklc-kt-21de1a.acme/kernel",
+   "salt": "0x693df210ce4d86f50cbb0947246994887f2dd96ce58e9a059d43ca3dceeeaebb"
+  },
+  "sha256": "0xbdc4cf637b9c42069857aa5b44607b70c0fb9c0b36f706d36c02bd02705b098d",
+  "size": 41347
+ },
+ {
+  "chainId": "421614",
+  "txHash": "0x90d202fe8b26c6272cfac6b7f927a896123fe785aca284b7262650ba6a14c113",
+  "legIndex": 2,
+  "kind": 1,
+  "evmTx": "0xc3596ac0fa49a177da52d93151f5a000833528f4caf46aefdf753434f565e91b",
+  "block": "339489892",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN2",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-21de1a.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0x3866166d86656482f28893eb340c950a09d579f1417694cc0591b05cdd944c9f"
+   ],
+   "launchVerifiers": [
+    "0x19422a523fc37d5e95bfdec21909959981414a7f"
+   ],
+   "principalUrl": "acc://zklc-kt-21de1a.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0x04ae4cea381c44d24c42323494072341f53bd712eeb540b15ca76a8816a58b04",
+  "size": 47213
+ },
+ {
+  "chainId": "421614",
+  "txHash": "0x8d7878fee404d92a8d3f6009e2380cb9b3c3bc46eff8a82ad57446aab5f2ecf5",
+  "legIndex": 0,
+  "kind": 2,
+  "evmTx": "0xedd60acf3f601367c7b82e2460b40e8d5d825aa4abae9b6902b964f63aef5d64",
+  "block": "340685536",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN2",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-21de1a.acme/control",
+   "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+   "launchCodeHashes": [
+    "0x3866166d86656482f28893eb340c950a09d579f1417694cc0591b05cdd944c9f"
+   ],
+   "launchVerifiers": [
+    "0x19422a523fc37d5e95bfdec21909959981414a7f"
+   ],
+   "principalUrl": "acc://zklc-kt-21de1a.acme/kernel",
+   "salt": "0x693df210ce4d86f50cbb0947246994887f2dd96ce58e9a059d43ca3dceeeaebb"
+  },
+  "sha256": "0xd465ee4439db77b143f07c4661a10eab2b40c18011e60887a23451c02a6cf956",
+  "size": 73706
+ },
+ {
+  "chainId": "421614",
+  "txHash": "0xf9db0e25552820e9d8d9ceda4e19076a4f5d24f0c3816babfa782806d2673053",
+  "legIndex": 2,
+  "kind": 1,
+  "evmTx": "0x7e1cd6e8f1668c70afaee22178820bb5a37aa41c3493452f66fcda10ce9f53f0",
+  "block": "340785223",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN2",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-21de1a.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0x3866166d86656482f28893eb340c950a09d579f1417694cc0591b05cdd944c9f"
+   ],
+   "launchVerifiers": [
+    "0x19422a523fc37d5e95bfdec21909959981414a7f"
+   ],
+   "principalUrl": "acc://zklc-kt-21de1a.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0xecca5be61313b3350272aa91566ef697395691939838cd2f529a6e52992a157b",
+  "size": 96110
+ },
+ {
+  "chainId": "421614",
+  "txHash": "0xf9db0e25552820e9d8d9ceda4e19076a4f5d24f0c3816babfa782806d2673053",
+  "legIndex": 3,
+  "kind": 1,
+  "evmTx": "0xf0ce6569b19dd6881a93ae59fc8d8ca90ce2f885c7d47225cf59502181933dbe",
+  "block": "340804191",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN2",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-21de1a.acme/control",
+   "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+   "launchCodeHashes": [
+    "0x3866166d86656482f28893eb340c950a09d579f1417694cc0591b05cdd944c9f"
+   ],
+   "launchVerifiers": [
+    "0x19422a523fc37d5e95bfdec21909959981414a7f"
+   ],
+   "principalUrl": "acc://zklc-kt-21de1a.acme/kernel",
+   "salt": "0x693df210ce4d86f50cbb0947246994887f2dd96ce58e9a059d43ca3dceeeaebb"
+  },
+  "sha256": "0x962287e22c2b6a4500264ca3c01e18c720829f79f2977e85d620a478ad46a049",
+  "size": 92854
+ },
+ {
+  "chainId": "421614",
+  "txHash": "0xfddc2693bc2049603ad6395e301843930cad9c948d1da9f373d837ef902a3a5b",
+  "legIndex": 1,
+  "kind": 1,
+  "evmTx": "0x978469b3f149d41f263a694d4e60b580228f1219e8ff31cff2cf1e0098b96e1b",
+  "block": "340818293",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN1",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-79009d.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0x1da991965e2ca4d6c871aabe9129559730fb9caf5ceada52cf0d530cec2b61e6"
+   ],
+   "launchVerifiers": [
+    "0x27794060f9d36aa5f1850e4a3f1ebf6fb3d516eb"
+   ],
+   "principalUrl": "acc://zklc-kt-79009d.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0x7af32419dd92e5703a9435a5c2ec42d037c46f044c50f3861d14e530d3bda08a",
+  "size": 143961
+ },
+ {
+  "chainId": "421614",
+  "txHash": "0x0b007c0cd0c7a23194f8607144840845c9c4286862671074aac2ebbe9a320ba0",
+  "legIndex": 0,
+  "kind": 2,
+  "evmTx": "0x6fd27f012db6575703bb69f215df0fefa908dee19a2f406f2c9480463a616a7e",
+  "block": "340860103",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN3",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-ca10a6.acme/control",
+   "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+   "launchCodeHashes": [
+    "0xf89ea5d925c4bf68b350b04839f571fa338a56732f06676270af1c8d389723b5"
+   ],
+   "launchVerifiers": [
+    "0xebdb5f8c3b3796046deb4ce4aaea76867aecd0fb"
+   ],
+   "principalUrl": "acc://zklc-kt-ca10a6.acme/kernel",
+   "salt": "0x1dc27943962dc7e749827faa8be17f6cb34509b56285024b96ac46929f70134c"
+  },
+  "sha256": "0x59be36aa39441bf68eab391171b746535258ea9e9b7098a8f7bd1e1ea790e168",
+  "size": 63510
+ },
+ {
+  "chainId": "421614",
+  "txHash": "0x134ee1307776f9a9917b264f4c7c425bf88e3424fac4f155cbd06d35d7a0428d",
+  "legIndex": 0,
+  "kind": 2,
+  "evmTx": "0xe816adfeaaca3af284fb6e5d354a2a480d0903dd07f571edab2bc17bd57f53fe",
+  "block": "340928070",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN1",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-79009d.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0x1da991965e2ca4d6c871aabe9129559730fb9caf5ceada52cf0d530cec2b61e6"
+   ],
+   "launchVerifiers": [
+    "0x27794060f9d36aa5f1850e4a3f1ebf6fb3d516eb"
+   ],
+   "principalUrl": "acc://zklc-kt-79009d.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0x8e2b5e83862dc64dc97a0012a35bcf470db99fc9c1536a450b5406c8d96f12d5",
+  "size": 157162
+ },
+ {
+  "chainId": "421614",
+  "txHash": "0x2498081733e433dd900e7eb07cd502f01facc758a73f788e2adbcfa29a26c212",
+  "legIndex": 2,
+  "kind": 1,
+  "evmTx": "0x3ea3669da6c17b654e56903d2517f6cd81b450ab9ae7425fb458b5221f47e9d7",
+  "block": "341203499",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN3",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-ca10a6.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0xf89ea5d925c4bf68b350b04839f571fa338a56732f06676270af1c8d389723b5"
+   ],
+   "launchVerifiers": [
+    "0xebdb5f8c3b3796046deb4ce4aaea76867aecd0fb"
+   ],
+   "principalUrl": "acc://zklc-kt-ca10a6.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0xf633b0f2815f2d5257e9656bd046a6a25d3542d7edd2b29b9424be918b3c9cb8",
+  "size": 53485
+ },
+ {
+  "chainId": "11155111",
+  "txHash": "0x7c69d584b7598011b67c08617cce132b3d1a228e9b280332a604bb00f4df4aaf",
+  "legIndex": 2,
+  "kind": 1,
+  "evmTx": "0x6f29ab48e72fc3242f421a446a81a007769f8ad79f58e975e80e8e0d0bb14887",
+  "block": "12375086",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN3",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-ca10a6.acme/control",
+   "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+   "launchCodeHashes": [
+    "0xf89ea5d925c4bf68b350b04839f571fa338a56732f06676270af1c8d389723b5"
+   ],
+   "launchVerifiers": [
+    "0xebdb5f8c3b3796046deb4ce4aaea76867aecd0fb"
+   ],
+   "principalUrl": "acc://zklc-kt-ca10a6.acme/kernel",
+   "salt": "0x1dc27943962dc7e749827faa8be17f6cb34509b56285024b96ac46929f70134c"
+  },
+  "sha256": "0xefc9cfa1ec335fffabd6e84dec8481fecd736722444464d298c58af8e9140d33",
+  "size": 49935
+ },
+ {
+  "chainId": "11155111",
+  "txHash": "0x5b6926450c1bee2aa9447590f08d802ad9dd6e8e46e97cd012845b0a3c1ec7b7",
+  "legIndex": 2,
+  "kind": 1,
+  "evmTx": "0x3e60981fa4f07c3cd0104521fe918c7a1f6259bf9dd44c681923f78069a4399a",
+  "block": "12378367",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN2",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-21de1a.acme/control",
+   "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+   "launchCodeHashes": [
+    "0x3866166d86656482f28893eb340c950a09d579f1417694cc0591b05cdd944c9f"
+   ],
+   "launchVerifiers": [
+    "0x19422a523fc37d5e95bfdec21909959981414a7f"
+   ],
+   "principalUrl": "acc://zklc-kt-21de1a.acme/kernel",
+   "salt": "0x693df210ce4d86f50cbb0947246994887f2dd96ce58e9a059d43ca3dceeeaebb"
+  },
+  "sha256": "0x4a129ed8787b1e4732f4af890e113899f05087fc2bfe6305870e53b2276782fc",
+  "size": 49285
+ },
+ {
+  "chainId": "11155111",
+  "txHash": "0x90d202fe8b26c6272cfac6b7f927a896123fe785aca284b7262650ba6a14c113",
+  "legIndex": 0,
+  "kind": 1,
+  "evmTx": "0xd1ad1aae8df136f8844fd39f1cb7ecb10cf17ceaeb8a69008afc82a7cef0b395",
+  "block": "12379262",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN2",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-21de1a.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0x3866166d86656482f28893eb340c950a09d579f1417694cc0591b05cdd944c9f"
+   ],
+   "launchVerifiers": [
+    "0x19422a523fc37d5e95bfdec21909959981414a7f"
+   ],
+   "principalUrl": "acc://zklc-kt-21de1a.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0x42a472b26ea300aa6d484f2bd4101aff7767abaefc5d2ad0f3f0666234a84b99",
+  "size": 52759
+ },
+ {
+  "chainId": "11155111",
+  "txHash": "0x6c34da2267438aaa36aa886f0db61366398089938fe266721dd9cb0e497d23b6",
+  "legIndex": 0,
+  "kind": 2,
+  "evmTx": "0x6d4ffe4a6489d9ffab614cbb0fbef7159d11d9e4acfe80e07c30c2dbbe98ca32",
+  "block": "12403312",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN2",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-21de1a.acme/control",
+   "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+   "launchCodeHashes": [
+    "0x3866166d86656482f28893eb340c950a09d579f1417694cc0591b05cdd944c9f"
+   ],
+   "launchVerifiers": [
+    "0x19422a523fc37d5e95bfdec21909959981414a7f"
+   ],
+   "principalUrl": "acc://zklc-kt-21de1a.acme/kernel",
+   "salt": "0x693df210ce4d86f50cbb0947246994887f2dd96ce58e9a059d43ca3dceeeaebb"
+  },
+  "sha256": "0x2cb1cf77e0612b48cbe0aff838c6d177b2dc3efb50259d6f745f39f3fa6fffa3",
+  "size": 49488
+ },
+ {
+  "chainId": "11155111",
+  "txHash": "0xc4085bfb661ff99f0697fc2d1e44c4670c430566e26de0cfe054319de229793b",
+  "legIndex": 0,
+  "kind": 2,
+  "evmTx": "0x6bba77c194cbe3a1a4b7c222c4b4a6c10627c15998ad8ede3fbc11b2936e3749",
+  "block": "12404891",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN3",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-ca10a6.acme/control",
+   "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+   "launchCodeHashes": [
+    "0xf89ea5d925c4bf68b350b04839f571fa338a56732f06676270af1c8d389723b5"
+   ],
+   "launchVerifiers": [
+    "0xebdb5f8c3b3796046deb4ce4aaea76867aecd0fb"
+   ],
+   "principalUrl": "acc://zklc-kt-ca10a6.acme/kernel",
+   "salt": "0x1dc27943962dc7e749827faa8be17f6cb34509b56285024b96ac46929f70134c"
+  },
+  "sha256": "0x2b60bd98f734a7827cdbfdd52c6e89f2ec63d928229c597e1c65ba920f8ed3e0",
+  "size": 51044
+ },
+ {
+  "chainId": "11155111",
+  "txHash": "0xf9db0e25552820e9d8d9ceda4e19076a4f5d24f0c3816babfa782806d2673053",
+  "legIndex": 4,
+  "kind": 1,
+  "evmTx": "0xaa7a8b72583de42b478606670623d85433ea449fbef11d6ed747f35fdb8081b1",
+  "block": "12406945",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN2",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-21de1a.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0x3866166d86656482f28893eb340c950a09d579f1417694cc0591b05cdd944c9f"
+   ],
+   "launchVerifiers": [
+    "0x19422a523fc37d5e95bfdec21909959981414a7f"
+   ],
+   "principalUrl": "acc://zklc-kt-21de1a.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0x90c0edd5d3b460143bf4e16a9a67f0d93d0b814e806b5c415591c1b82e269c02",
+  "size": 102734
+ },
+ {
+  "chainId": "11155111",
+  "txHash": "0xf9db0e25552820e9d8d9ceda4e19076a4f5d24f0c3816babfa782806d2673053",
+  "legIndex": 5,
+  "kind": 1,
+  "evmTx": "0xc4594d79d106a83a3bef6174a5b62944d12a6b5b9491495c3bb6e64d4a53f90d",
+  "block": "12407434",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN2",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-21de1a.acme/control",
+   "creationHash": "0x8a0b7b02b9b21ff353a243a45761de8822b0097a693221a18fac4ca865361a25",
+   "launchCodeHashes": [
+    "0x3866166d86656482f28893eb340c950a09d579f1417694cc0591b05cdd944c9f"
+   ],
+   "launchVerifiers": [
+    "0x19422a523fc37d5e95bfdec21909959981414a7f"
+   ],
+   "principalUrl": "acc://zklc-kt-21de1a.acme/kernel",
+   "salt": "0x693df210ce4d86f50cbb0947246994887f2dd96ce58e9a059d43ca3dceeeaebb"
+  },
+  "sha256": "0xcd1d4bb9e31fb05f42c0d4ea14735b2b8f1e3d229c4a0b46fd656365d0967fbd",
+  "size": 100692
+ },
+ {
+  "chainId": "11155111",
+  "txHash": "0xfddc2693bc2049603ad6395e301843930cad9c948d1da9f373d837ef902a3a5b",
+  "legIndex": 2,
+  "kind": 1,
+  "evmTx": "0xa11a094c0b900812dc5f22f1fb1f2deb37e08ddabc4fed0d0b2037ae5f3da063",
+  "block": "12407936",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN1",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-79009d.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0x1da991965e2ca4d6c871aabe9129559730fb9caf5ceada52cf0d530cec2b61e6"
+   ],
+   "launchVerifiers": [
+    "0x27794060f9d36aa5f1850e4a3f1ebf6fb3d516eb"
+   ],
+   "principalUrl": "acc://zklc-kt-79009d.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0xfe2b88e62ad23f8b3bef8ecda62ad842b3e32c0b929a5fd058e0c06467256de1",
+  "size": 151329
+ },
+ {
+  "chainId": "11155111",
+  "txHash": "0x8c52fd816d038136b3b135b610514f72e1d548ae9505375063a2099f5b013989",
+  "legIndex": 0,
+  "kind": 2,
+  "evmTx": "0xb0a12713152f271352b415e38f61cd235e8a86e3d3a664cb2d9f9e1e6bf94157",
+  "block": "12410756",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN1",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-79009d.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0x1da991965e2ca4d6c871aabe9129559730fb9caf5ceada52cf0d530cec2b61e6"
+   ],
+   "launchVerifiers": [
+    "0x27794060f9d36aa5f1850e4a3f1ebf6fb3d516eb"
+   ],
+   "principalUrl": "acc://zklc-kt-79009d.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0x1720de64b8529739cc197e69832653175a1caedc8604c508e433366da52a1ee2",
+  "size": 175994
+ },
+ {
+  "chainId": "11155111",
+  "txHash": "0x2498081733e433dd900e7eb07cd502f01facc758a73f788e2adbcfa29a26c212",
+  "legIndex": 0,
+  "kind": 1,
+  "evmTx": "0xace15c141fedf10afb5e5ced1ce5082611eebfe354790b53dd9c57959687df36",
+  "block": "12415886",
+  "release": "testnet-2026-12-19",
+  "partition": "DevNet.BVN3",
+  "construction": {
+   "controlUrl": "acc://zklc-kt-ca10a6.acme/control",
+   "creationHash": "0xa0b2b5d503289ec52a13cea5a74a5a5b086f49fe07385df9ebce493dd4d9da33",
+   "launchCodeHashes": [
+    "0xf89ea5d925c4bf68b350b04839f571fa338a56732f06676270af1c8d389723b5"
+   ],
+   "launchVerifiers": [
+    "0xebdb5f8c3b3796046deb4ce4aaea76867aecd0fb"
+   ],
+   "principalUrl": "acc://zklc-kt-ca10a6.acme/kernel",
+   "salt": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "sha256": "0x59c040c51f3cd0c0b1d1c891891171b73f115034136378809440b6548aece260",
+  "size": 60807
+ }
+]
