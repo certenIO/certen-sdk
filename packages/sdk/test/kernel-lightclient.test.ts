@@ -260,7 +260,8 @@ describe('setupKernelAccounts: created with their own authority, never inherited
   });
   it('an existing account is read when a node is given: own authority accepted, inherited refused with the remedy', async () => {
     const gw = await gateway(honest([`${ADI}/kernel`]));
-    const node = (account: unknown) => (async () => new Response(JSON.stringify({ result: { account } }), { status: 200 })) as unknown as typeof fetch;
+    // A list is asked for with a query, and has the shape of one; no entry waits.
+    const node = (account: unknown) => (async (_url: unknown, init: { body: string }) => new Response(JSON.stringify({ result: JSON.parse(init.body).params?.query ? { recordType: 'range', start: 0, total: 0 } : { recordType: 'account', account } }), { status: 200 })) as unknown as typeof fetch;
     try {
       expect(await setupKernelAccounts(clientFor(gw.url), { identity: ADI, page: PAGE, signer: ed25519Signer() })).toEqual([{ role: 'principal', url: `${ADI}/kernel`, state: 'exists', ownAuthority: 'unchecked' }]);
       expect(await setupKernelAccounts(clientFor(gw.url), { identity: ADI, page: PAGE, signer: ed25519Signer(), accumulateRpc: 'https://n.example/v3', fetch: node({ type: 'dataAccount', url: `${ADI}/kernel`, authorities: [{ url: `${ADI}/book` }] }) }))
