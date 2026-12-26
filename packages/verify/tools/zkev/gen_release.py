@@ -9,12 +9,13 @@ Records (packages/verify/spec/records/, copies of files of other repositories, n
   code-hashes.json     runtime code hash of each deployed contract, read from two providers per chain by snapshot.mjs
   kernel-build*.json   creation code and runtime code of CertenKernel, one file per compiler setting, written by kernel_build.py
 plan.json: [{"id", "validFrom", "deployments": [{"record", "partition"}], "kernels": ["kernel-build.json"]}]
+The id is testnet-<day of validFrom, UTC>; the second stands in validFrom alone. So there is one release a day at the most, and another one on that day is refused.
 readAt is the start of the day (UTC) on which the first of the two files read from the chains was made: never later than the reading
 
 The output is a function of these files only. It needs no network.
 """
 import json, os, sys
-from datetime import datetime
+from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from zkev_lib import canonical, keccak, sha256, tohex, unhex  # noqa: E402
@@ -87,13 +88,13 @@ def generate(folder, plan):
             two = a["SP1Verifier"], a["RiscZeroGroth16Verifier"]
             check(systems.setdefault(a["AccumulateLightClient"], two) == two, "two records name other verifiers for the light client " + a["AccumulateLightClient"])
 
-    releases, times, seen = [], set(), set()
+    releases, seen = [], set()
     for p in plan:
-        check(p["id"] not in seen, "release id used twice")
-        seen.add(p["id"])
         t = int(p["validFrom"])
-        check(t not in times, "two releases with one validFrom")
-        times.add(t)
+        day = datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d")
+        check(p["id"] == "testnet-" + day, "the release %s begins on %s, so its id has to be testnet-%s" % (p["id"], day, day))
+        check(day not in seen, "a second release on %s: the id is the day, so a day has one release; take a validFrom on another day" % day)
+        seen.add(day)
         rows = []
         for d in p["deployments"]:
             r = rd(d["record"])
