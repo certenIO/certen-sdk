@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { EXPOSURE_WINDOW_STATEMENT, openRejectVote } from '@certen.io/sdk';
 import { CertenError, CertenSigningDataError, describeKernelEnd, intentOutcome, kernelEffectsOpen, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
-import { DEFAULT_ACCUMULATE_RPC, readAccountPartition, type CertenClient, type KernelReleaseList, type KernelReviewContext, type WebhookDeliveryStatus } from '@certen.io/sdk';
+import { DEFAULT_ACCUMULATE_RPC, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, readAccountPartition, type CertenClient, type KernelReleaseList, type KernelReviewContext, type WebhookDeliveryStatus } from '@certen.io/sdk';
 import { assertChainUsable, assertIntentChains, enabledChainReport } from './chains.js';
 import { ACCUMULATE_RPC_ENV_VAR, voidsSeenOf, runKernelControlOpen, runKernelNext, runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
 import { withDestinationNote, withDestinationNotes } from './destination.js';
@@ -1023,8 +1023,8 @@ const READ_TOOLS: ToolDef[] = [
     description:
       'Moving a kernel account on to the next pair of adapters takes TWO changes of control: add the new pair, and when that has run, remove the old one. This says where the account is on that way, from the chain and '
       + 'from Accumulate: `add` or `remove` (make this change now; `intent` and `context` are ready for certen_kernel_control_open), `not_yet` (`waits` says for what: signatures, the run of a signed change, a payment '
-      + 'that the change would void, or Accumulate\'s update), or `done` (the old pair is gone; `others` is what the account still trusts besides the new one). Coming from a verifier of before Accumulate\'s update there is a DEADLINE: the first change must have RUN before '
-      + 'the update; after it nobody can change the account any more (`KERNEL_UPDATE_PASSED`). `not_yours` are entries of strangers: nobody has to sign them. Ask it again after each change, and whenever somebody stopped halfway: everything is read anew. Sends and signs nothing. Refused by name: the payment and the control account on two '
+      + 'that the change would void, another change that the account has accepted, a later level of Accumulate, or `update_unknown`: that level could not be read), or `done` (the old pair is gone; `others` is what the account still trusts besides the new one). A verifier of statement version 4 proves nothing from ' + `KourouPatch${KERNEL_V4_ENDS_AT_LEVEL} of Accumulate on, one of version 5 nothing before KourouPatch${KERNEL_V5_BEGINS_AT_LEVEL}` + '. So coming from version 4 there is a DEADLINE: the first change must have RUN before '
+      + `KourouPatch${KERNEL_V4_ENDS_AT_LEVEL}` + '; after it nobody can change the account any more (`KERNEL_UPDATE_PASSED`; when it says that it rests on one node, do not tell the person to give the account up). `not_yours` are entries that nobody of the account has accepted: nobody has to sign them. `differing` are accepted changes that are not this one, with what differs. Ask it again after each change, and whenever somebody stopped halfway: everything is read anew. Sends and signs nothing. Refused by name: the payment and the control account on two '
       + 'partitions of Accumulate (`KERNEL_TWO_PARTITIONS`), a kernel that obeys other accounts than the ones named (`KERNEL_ACCOUNT_DIFFERS`), no node of the operator for the chain (`KERNEL_NODE_NOT_CONFIGURED`), '
       + 'and a pair that is not clear from the list (`KERNEL_NEXT_PAIR`: ask the person for the anchor).',
     inputSchema: {

@@ -86,7 +86,8 @@ function argsFor(tool: ToolDef): Record<string, unknown> {
 const modernMeta = { [PV]: '2026-07-28', [CAPS]: {} };
 const rpc = async (handlers: ReturnType<typeof createHandlers>, method: string, params: Record<string, unknown>) =>
   (await dispatch({ jsonrpc: '2.0', id: 1, method, params }, handlers))?.result as any;
-const handlersFor = () => createHandlers({ env: { CERTEN_API_KEY: 'k', CERTEN_API_URL: baseUrl, CERTEN_MCP_ALLOW_WRITES: '1', CERTEN_ACCUMULATE_RPC: `${world.url}/acc`, CERTEN_RPC_URL_BASE_SEPOLIA: moving.url } as NodeJS.ProcessEnv });
+/** `moving` is a node of Accumulate as well, the only one here that has the accounts of its kernel. */
+const handlersFor = (tool = '') => createHandlers({ env: { CERTEN_API_KEY: 'k', CERTEN_API_URL: baseUrl, CERTEN_MCP_ALLOW_WRITES: '1', CERTEN_ACCUMULATE_RPC: tool === 'certen_kernel_next' ? moving.url : `${world.url}/acc`, CERTEN_RPC_URL_BASE_SEPOLIA: moving.url } as NodeJS.ProcessEnv });
 
 describe('every tool declares an outputSchema', () => {
   it('has one for each of the tools, generated for most and written for the rest', () => {

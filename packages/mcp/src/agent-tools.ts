@@ -26,6 +26,8 @@ type Env = Record<string, string | undefined>;
 
 /** The Accumulate JSON-RPC endpoint for the independent key page read, set by whoever runs the server. Never an argument. */
 export const ACCUMULATE_RPC_ENV_VAR = 'CERTEN_ACCUMULATE_RPC';
+/** A second node, of somebody else, for what must not rest on one: that an account can never be changed any more. */
+export const SECOND_ACCUMULATE_RPC_ENV_VAR = 'CERTEN_ACCUMULATE_RPC_SECOND';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX_KEY_HASH = /^(0x)?[0-9a-f]{64}$/i;
@@ -159,19 +161,22 @@ export async function runKernelNext(client: CertenClient, args: Record<string, u
   if (!url) throw refuse(`The operator of this server set no node for ${chain} (${receiptNodeVar(chain)}), so the verifiers of the account cannot be read. The person can run \`certen kernel next\` with a node of their own.`, 'KERNEL_NODE_NOT_CONFIGURED');
   const evm = kernelEvmReaderFromRpc({ [String(info.chainId)]: url });
   const [account, anchor, paymentsAdapter, controlAdapter] = [text('account'), text('anchor'), text('paymentsAdapter'), text('controlAdapter')];
+  const second = env[SECOND_ACCUMULATE_RPC_ENV_VAR]?.trim();
   const next = await kernelNext({
+    ...(second ? { secondAccumulateRpc: second } : {}),
     chainId: info.chainId, kernel: text('kernel') ?? '', control: text('control') ?? '', evm, release: release as unknown as KernelReleaseList, accumulateRpc: env[ACCUMULATE_RPC_ENV_VAR]?.trim() || DEFAULT_ACCUMULATE_RPC,
     ...(account ? { account } : {}), ...(anchor ? { anchor } : {}), ...(paymentsAdapter ? { paymentsAdapter } : {}), ...(controlAdapter ? { controlAdapter } : {}), voidPayments: args.voidPayments === true,
   });
   const intent = next.spec ? kernelIntentToJson(await buildKernelIntent({ ...next.spec, evm })) : null;
   return {
-    state: next.state === 'done' ? 'done' : next.ready ? next.state : 'not_yet', change: next.state, say: next.say,
+    state: next.waits.length ? 'not_yet' : next.state === 'done' ? 'done' : next.ready ? next.state : 'not_yet', change: next.state, say: next.say,
     waits: next.waits.map((w) => ({ why: w.why, account: w.account, ...(w.txHash === undefined ? {} : { tx_hash: w.txHash }), ...(w.until === undefined ? {} : { until: w.until }) })),
-    not_yours: next.notYours.slice(0, 20).map((x) => ({ tx_hash: x.txHash, account: x.account })), not_yours_count: next.notYours.length, update_active: next.updated, others: next.others,
+    not_yours: next.notYours.slice(0, 20).map((x) => ({ tx_hash: x.txHash, account: x.account })), not_yours_count: next.notYours.length, update_level: next.updateLevel, others: next.others,
+    differing: next.differing.map((d) => ({ tx_hash: d.txHash, account: d.account, signed: d.signed, until: d.until, differs: d.differs })),
     pair: next.pair, context: next.context, intent,
-    how: next.state === 'done' ? `Nothing is left to do. Say to the person that the account has moved on and the old pair is gone${next.others.length ? `, and that it still trusts ${next.others.join(' and ')}` : ''}.`
+    how: next.state === 'done' && !next.waits.length ? `Nothing is left to do. Say to the person that the account has moved on and the old pair is gone${next.others.length ? `, and that it still trusts ${next.others.join(' and ')}` : ''}.`
       : next.ready ? 'Nothing was sent or signed. Give `intent`, `context` and the same release to certen_kernel_control_open, which shows the change in words for the person to say yes to. Say all of `say` too: it has the deadline, when there is one. After it has run, call this again.'
-        : 'Nothing to sign now. Tell the person what it waits for (`waits`), and call this again later. Make no second change meanwhile. Entries in `not_yours` are not part of this: nobody has to sign them. voidPayments: true only when the PERSON says that the payments named may be lost.',
+        : 'Nothing to sign now. Tell the person what it waits for (`waits`), and call this again later. Make no second change meanwhile. Entries in `not_yours` are not part of this: nobody has to sign them, also when one looks like this change. For one in `differing` say what differs, and ask nobody to sign it. voidPayments: true only when the PERSON says that the payments named may be lost.',
   };
 }
 

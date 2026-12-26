@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Ajv2020 from 'ajv/dist/2020.js';
-import { CertenClient } from '@certen.io/sdk';
+import { CertenClient, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL } from '@certen.io/sdk';
 import { ALL_TOOLS } from '../src/tools.js';
 import { outputSchemaFor } from '../src/output-schemas.js';
 import { MOVING, Moving, PAIRS, RELEASE, ran } from '../../sdk/test/helpers/kernel-moving.js';
@@ -34,7 +34,7 @@ describe('certen_kernel_next', () => {
     expect(first).toMatchObject({ state: 'add', waits: [] });
     const shown = await open(first);
     expect([shown.state, shown.findings.map((f: any) => f.rule)]).toEqual(['to_confirm', ['control_change']]);
-    const change = await w.change([{ kind: 'add', addr: A2.address, codeHash: A2.codeHash }, { kind: 'add', addr: C2.address, codeHash: C2.codeHash }]);
+    const change = w.signed(await w.change([{ kind: 'add', addr: A2.address, codeHash: A2.codeHash }, { kind: 'add', addr: C2.address, codeHash: C2.codeHash }]));
     w.waiting = [change];
     expect(await next()).toMatchObject({ state: 'not_yet', change: 'add', intent: null, waits: [{ why: 'signatures', tx_hash: change.hash }], how: expect.stringMatching(/Make no second change/) });
     w.waiting = []; ran(w, [A, C, A2, C2]);
@@ -48,14 +48,28 @@ describe('certen_kernel_next', () => {
     const evil = await w.suggested([{ kind: 'add', addr: `0x${'66'.repeat(20)}`, codeHash: `0x${'66'.repeat(32)}` }], 3650 * 86_400);
     w.waiting = Array.from({ length: 25 }, () => evil);
     const r = await next();
-    expect(r).toMatchObject({ state: 'add', waits: [], not_yours_count: 25, update_active: true, others: [] });
+    expect(r).toMatchObject({ state: 'add', waits: [], not_yours_count: 25, update_level: 2, others: [], differing: [] });
     expect(r.not_yours).toHaveLength(20);
-    w.waiting = []; w.has = [PAIRS.V1, PAIRS.OLD, A2, C2]; w.updated = false;
-    expect(await next()).toMatchObject({ state: 'not_yet', change: 'remove', waits: [{ why: 'update', account: MOVING.control }], update_active: false });
-    w.has = [PAIRS.V1, A2, C2]; w.updated = true;
+    w.waiting = []; w.has = [PAIRS.V1, PAIRS.OLD, A2, C2]; w.level = 0;
+    expect(await next()).toMatchObject({ state: 'not_yet', change: 'remove', waits: [{ why: 'update', account: MOVING.control }], update_level: 0 });
+    w.level = null;
+    expect(await next()).toMatchObject({ state: 'not_yet', intent: null, waits: [{ why: 'update_unknown' }], update_level: null });
+    w.has = [PAIRS.V1, A2, C2];
+    expect(await next()).toMatchObject({ state: 'not_yet', change: 'done', intent: null, how: expect.stringMatching(/Nothing to sign now/) });
+    w.level = 2;
     expect(await next()).toMatchObject({ state: 'done', others: [expect.stringContaining('V1')], how: expect.stringMatching(/still trusts V1/) });
     w.has = [PAIRS.OLD];
-    await expect(next()).rejects.toMatchObject({ code: 'KERNEL_UPDATE_PASSED' });
+    await expect(next()).rejects.toMatchObject({ code: 'KERNEL_UPDATE_PASSED', message: expect.stringMatching(/do not give the account up on it/) });
+    const other = await new Moving().start();
+    try { await expect(next({}, env({ CERTEN_ACCUMULATE_RPC_SECOND: other.url }))).rejects.toMatchObject({ message: expect.stringMatching(/both say so/) }); } finally { other.stop(); }
+    const text = tool('certen_kernel_next').description;
+    expect(text).toContain(`version 4 proves nothing from KourouPatch${KERNEL_V4_ENDS_AT_LEVEL} of Accumulate on, one of version 5 nothing before KourouPatch${KERNEL_V5_BEGINS_AT_LEVEL}. `);
+    expect(text).toContain(`must have RUN before KourouPatch${KERNEL_V4_ENDS_AT_LEVEL};`);
+  });
+  it('says what an accepted change has that this one has not, and goes on', async () => {
+    const e = await w.changeAfter([{ kind: 'add', addr: A2.address, codeHash: A2.codeHash }, { kind: 'add', addr: C2.address, codeHash: C2.codeHash }], '99'.repeat(32));
+    w.written = [e];
+    expect(await next()).toMatchObject({ state: 'add', differing: [{ tx_hash: e.hash, signed: true, differs: [expect.stringMatching(/afterTx/)] }] });
   });
   it('control_open believes no partition and no payment account that it is given, and refuses a change that has run', async () => {
     const made = await next();
@@ -63,6 +77,15 @@ describe('certen_kernel_next', () => {
     for (const context of [{ paymentPartition: 'BVN1' }, { paymentPartition: 'BVN1', paymentAccount: MOVING.account }]) await expect(open({ ...made, context }), JSON.stringify(context)).rejects.toMatchObject({ code: 'KERNEL_ACCOUNT_DIFFERS' });
     w.account = MOVING.account; ran(w, [A, C, A2, C2]);
     await expect(open(made)).rejects.toMatchObject({ code: 'KERNEL_REVIEW_REFUSED', message: expect.stringContaining('epoch_passed') });
+  });
+  it('control_open opens no change that nothing can prove, and none when the level is not known', async () => {
+    w.has = [PAIRS.OLD]; w.level = 0;
+    const made = await next();
+    expect((await open(made)).state).toBe('to_confirm');
+    for (const [level, rule] of [[1, 'update_level:'], [null, 'update_level_unknown:']] as const) {
+      w.level = level;
+      await expect(open(made)).rejects.toMatchObject({ code: 'KERNEL_REVIEW_REFUSED', message: expect.stringContaining(rule) });
+    }
   });
   it('does not lose a payment without a word from the person', async () => {
     w.written = [await w.payment()];
