@@ -76,6 +76,11 @@ describe('next-step: the ladder', () => {
     expect(nextStepFor({ code: 'KEY_STORAGE_FAILED' }, ['auth', 'login'])).toBe('certen auth login --no-keyring');
   });
 
+  it('what is wrong with a kernel account or an Accumulate node is nothing that doctor looks at', () => {
+    expect(['KERNEL_PARTITION_UNKNOWN', 'KERNEL_ACCOUNT_UNREADABLE'].map((code) => nextStepFor({ code }, ['kernel', 'next']))).toEqual(['certen kernel next --help', 'certen kernel next --help']);
+    expect(['KERNEL_PARTITION_DIFFERS', 'KERNEL_UPDATE_PASSED'].map((code) => nextStepFor({ code }, ['kernel', 'next']))).toEqual(['certen kernel create --help', 'certen kernel create --help']);
+  });
+
   it('an unreachable gateway sends you to doctor, unless doctor is what could not reach it', () => {
     expect(nextStepFor({ code: 'NETWORK_ERROR', status: 0 }, ['send'])).toBe('certen doctor');
     expect(nextStepFor({ code: 'NETWORK_ERROR', status: 0 }, ['doctor'])).toBe('certen context');
