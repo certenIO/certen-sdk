@@ -50,8 +50,8 @@ export class Moving {
   governs: string[] = [];
   /** Accounts that the node does not have. */
   absent: string[] = [];
-  /** In the place of an answer about entries. */
-  empty = false;
+  /** The kind of question about entries (`pending`, `chain`) that is answered with no list. */
+  empty = '';
   /** The accounts name no key book. */
   noBooks = false;
   /** The next so many answers are lost. */
@@ -93,7 +93,7 @@ export class Moving {
     if (method === 'network-status') {
       return { routing: { routes: [{ length: 1, partition: 'BVN1' }, { length: 1, value: 1, partition: 'BVN1' }], overrides: Object.entries(this.partitions).map(([account, partition]) => ({ account, partition })) } };
     }
-    if (this.empty && params.query) return {};
+    if (this.empty && params.query && (params.query.queryType === 'pending') === (this.empty === 'pending')) return {};
     const at = (list: Entry[]) => list.filter((t) => t.transaction.header.principal === params.scope)
       .map((t, index) => ({ hash: t.hash, index, transaction: t.transaction, signatures: t.signatures }));
     const message = (t: Entry) => ({ ...(t.signatures ? { signatures: t.signatures } : {}), recordType: 'message', id: `acc://${t.hash}@${String(params.scope).slice(6)}`, message: { type: 'transaction', transaction: t.transaction } });

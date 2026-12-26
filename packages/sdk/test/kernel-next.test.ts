@@ -182,9 +182,9 @@ describe('kernelNext and the entries of strangers', () => {
   it('what the node leaves out is not taken for nothing', async () => {
     w.waiting = [await w.change(add(A2, C2))];
     await expect(next()).rejects.toMatchObject({ code: 'KERNEL_ACCOUNT_UNREADABLE', message: expect.stringMatching(/did not say who has signed/) });
-    w.waiting = []; w.empty = true;
-    await expect(next()).rejects.toMatchObject({ code: 'KERNEL_ACCOUNT_UNREADABLE' });
-    w.empty = false;
+    w.waiting = [];
+    for (const kind of ['pending', 'chain']) { w.empty = kind; await expect(next(), kind).rejects.toMatchObject({ code: 'KERNEL_ACCOUNT_UNREADABLE' }); }
+    w.empty = '';
     for (const account of [MOVING.control, MOVING.account]) {
       w.absent = [account];
       await expect(next(), account).rejects.toMatchObject({ code: 'KERNEL_ACCOUNT_UNREADABLE', message: expect.stringMatching(/does not have/) });
