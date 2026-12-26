@@ -1,3 +1,5 @@
+import type { KernelAccountRule } from './webhook-events.js';
+
 // ---- Client Options ----
 
 /**
@@ -1706,6 +1708,12 @@ export interface KernelNewAccounts {
   [key: string]: unknown;
 }
 
+/** The same for a release that has not begun (EVM). */
+export interface KernelNextAccounts extends KernelNewAccounts {
+  /** Unix seconds: from then on new accounts are made from it. An account that exists adds its two adapters with one control entry before then: after the update of Accumulate that comes with it nobody can change the account. */
+  valid_from: number;
+}
+
 /**
  * A network in the registry.
  *
@@ -1735,7 +1743,9 @@ export interface ChainEntry {
   /** Typical seconds per block, when the gateway publishes it. */
   blockSeconds?: number;
   /** Kernel accounts on this chain: for identities on which partitions, whether a new payment must come from one, and what a new one is made of (one entry for each partition). */
-  kernel?: { partitions: string[]; required?: boolean; new_accounts?: KernelNewAccounts[] };
+  kernel?: { partitions: string[]; required?: boolean; new_accounts?: KernelNewAccounts[]; /** Absent when no later release is known. */ next_accounts?: KernelNextAccounts[] };
+  /** In the place of `kernel` where no kernel account can be made. `release_outdated`: Accumulate was updated and the release has no verifier for its new rules yet. */
+  kernel_absent?: { reason: 'network_not_supported' | 'chain_not_in_release' | 'not_set_up' | 'release_unreadable' | 'release_outdated' | (string & {}); message: string };
   [key: string]: unknown;
 }
 
@@ -2112,6 +2122,8 @@ export interface KernelOrderCheck {
   light_client_head: number | null;
   /** It must stay younger than this, or the order is refused. */
   light_client_max_age_s: number;
+  /** What does not stop the order and has to be done all the same, by the names of `KERNEL_ACCOUNT_RULES`: `accumulate_update`, the verifiers to add before the next update of Accumulate. Absent when there is nothing. */
+  notices?: { rule: KernelAccountRule | (string & {}); message: string }[];
 }
 
 /** A kernel account of an identity on one chain. */

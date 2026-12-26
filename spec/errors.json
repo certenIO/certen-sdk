@@ -691,6 +691,15 @@
       "action": "Ask for a new challenge and sign its text with a key that is on a page of a key book of the principal."
     },
     {
+      "code": "KERNEL_RELEASE_OUTDATED",
+      "status": 503,
+      "nothing_done": true,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "Accumulate was updated, and the release that kernel accounts are made from has no verifier for its new rules yet. An account made now could never pay, so nothing was ordered or held.",
+      "action": "Wait until GET /v1/chains names the partition of the identity again."
+    },
+    {
       "code": "KERNEL_REPORT_INVALID",
       "status": 422,
       "retryable": false,

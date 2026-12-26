@@ -267,6 +267,7 @@ Both carry `chain`, `chain_id`, `kernel`, `account` (the payment account), `cont
 | `light_client_old` | the light client of its verifier is older than 7 days |
 | `release_entry_missing` | CERTEN does not know the release the kernel was made from |
 | `unreadable` | the account could not be read completely for a day |
+| `accumulate_update` | nothing is broken: the account trusts only verifiers from before the next update of Accumulate. Add the ones that `message` names, in one control entry, before that time; afterwards nobody can change the account. It comes again when the time has passed and when it is too late |
 
 These types are transcribed from the gateway's event registry, since events are pushed rather than served and
 are not in the OpenAPI document. A gateway newer than your SDK may send an event or a field this SDK has no

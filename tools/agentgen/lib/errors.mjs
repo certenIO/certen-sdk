@@ -650,6 +650,13 @@ export const ERROR_CODES = [
     fix: 'Choose a chain that GET /v1/chains names for this partition.',
   },
   {
+    code: 'KERNEL_RELEASE_OUTDATED',
+    status: 503,
+    retryable: true,
+    meaning: 'Accumulate was updated, and the release that kernel accounts are made from has no verifier for its new rules yet. Nothing was ordered or held.',
+    fix: 'Wait until GET /v1/chains names the partition of the identity again.',
+  },
+  {
     code: 'KERNEL_QUOTE_UNSUPPORTED',
     status: 422,
     retryable: false,

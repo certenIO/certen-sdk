@@ -140,6 +140,7 @@ backoff — a second retry loop wrapped around it is wrong.
 | `KERNEL_ORDER_CHANGED` | 409 | yes | The order for this kernel account ended while it was asked for again. Send the request again. |
 | `KERNEL_ORDERED_ELSEWHERE` | 409 | no | The kernel of these data accounts was ordered by another organisation. Use the organisation that ordered it, or other data accounts. |
 | `KERNEL_PARTITION_UNSUPPORTED` | 422 | no | CERTEN has no verifier on this chain for the part of Accumulate that the identity is on. Choose a chain that GET /v1/chains names for this partition. |
+| `KERNEL_RELEASE_OUTDATED` | 503 | yes | Accumulate was updated, and the release that kernel accounts are made from has no verifier for its new rules yet. Nothing was ordered or held. Wait until GET /v1/chains names the partition of the identity again. |
 | `KERNEL_QUOTE_UNSUPPORTED` | 422 | no | A kernel payment is priced when it is admitted and takes no quote. Leave quote_id out. |
 | `KERNEL_REGISTRATION_REFUSED` | 403 | no | The challenge, its signature, or the authority of the signing key over the kernel's principal does not hold. Ask for a new challenge and sign its text with a key that is on a page of a key book of the principal. |
 | `KEY_BOOK_EXISTS` | 409 | no | create_key_book names an account that already exists; it is not created again. Use the book as it is, or name another one. |
