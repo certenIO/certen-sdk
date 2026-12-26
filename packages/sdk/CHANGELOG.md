@@ -15,6 +15,7 @@ Requires `@certen.io/proof-verify` `^0.8.0`.
   change (`control_pair_order`) and a fifth verifier (`verifier_set_full`). `nextAdapterStep` and `readKernelVerifiers` say which change comes next.
 
 ### Added
+- `eventTopic(signature)` gives the `topic0` of an event. A contract call from a kernel account that names no `expectedEvents` is refused before anything is sent (`EFFECT_REQUIRED`), as the gateway refuses it.
 - For the next update of Accumulate: the notice `accumulate_update` in `KERNEL_ACCOUNT_RULES`, `kernel.next_accounts` (`KernelNextAccounts`, with `valid_from`) and `kernel_absent` in the chain registry,
   `notices` in `KernelOrderCheck`, and the code `KERNEL_RELEASE_OUTDATED`: no kernel account is ordered where Accumulate was updated and the release has no verifier for it. Nothing is held.
   `KERNEL_RELEASE_EARLY` is the reverse: the release is for an update that is not active yet. `KERNEL_RULES_MISMATCH` refuses a payment that the account's own verifiers could never prove;

@@ -254,7 +254,10 @@ export interface ContractCall {
   /** Native wei forwarded with the call. Default "0". A string, because wei past 2^53 loses precision. */
   value?: string;
   args?: unknown[];
-  /** Events the call MUST emit for validators to attest success — proof of effect, not just non-revert. */
+  /**
+   * Events the call must emit. A call from a kernel account needs at least one (`EFFECT_REQUIRED` without it): it is `executed` when it ran, and `effects` of the
+   * leg says afterwards whether the events were there. `eventTopic('Paid(bytes32,address)')` makes the `topic0`.
+   */
   expectedEvents?: Array<{ contract: string; topic0: string; dataHash?: string }>;
   /**
    * Storage slots that must hold a value after the block in which the call ran (20, 32 and 32 bytes as hex). In a kernel payment: beside at least one event, at most 16 on

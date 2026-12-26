@@ -6,6 +6,7 @@ import { CertenError, CertenIntentFailedError, CertenProofNotAvailableError, Cer
 import { classifyIntentStatus, describeKernelEnd, intentOutcome, type IntentStatusClass } from '../intent-states.js';
 import { assertOwnOrigin } from '../origin.js';
 import { headerFieldsBody } from '../header-fields.js';
+import { assertCallEffects } from '../call-effects.js';
 import { assertFundedForValue } from '../funding.js';
 import { chainInfo, chainSlug } from '../chains.js';
 import { recipientAddress } from '../address.js';
@@ -660,6 +661,7 @@ export class ExecuteResource {
   /** One leg from a kernel account. The funds of the account are not looked at here: they are not among what the gateway reports for an identity. */
   private openKernel(p: ProofGatedCallParams | TransferParams, leg: Record<string, unknown>, header: Record<string, unknown>): Promise<OpenedIntent> {
     const publicKey = p.signerPublicKey ?? p.publicKey;
+    assertCallEffects({ legs: [leg] });
     return this.open({
       identity_id: p.identityId, execution: 'kernel', intent: { adiUrl: p.adiUrl, ...(p.account ? { account: p.account } : {}), legs: [omitUndefined(leg)] },
       signer_public_key: publicKey, signer_key_page: p.signerKeyPage, proof_class: p.proofClass, ...header,
