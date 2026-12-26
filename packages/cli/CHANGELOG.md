@@ -5,6 +5,7 @@
 Requires `@certen.io/sdk` `^0.20.0`.
 
 ### Added
+- `certen send` names the identity in its estimate, so the card says before you sign that a kernel payment would be refused (`kernel_rules`).
 - **`certen kernel next`** leads a kernel account to the next pair of adapters: it reads the verifiers and the partition, says which of the two changes comes now, and writes its spec and context.
   `kernel build`, `kernel review`, `pending sign` and `keys sign` take `--partition`, and the last two `--context`. A verifier for another partition than the account's is refused, and a release list has to
   name the partition of a light-client verifier.

@@ -1131,7 +1131,7 @@ Response 202 — The top-up was recorded and the bridge was asked once. See `sta
 
 #### certen.identity.drip()
 
-Ask the platform to send this identity's deployed account on `chain` a small amount of native token for gas, **on testnets only**.
+Ask the platform to send this identity's own account on `chain` (deployed, or kernel: `account`) a small amount of native token for gas, **on testnets only**.
 
 POST /v1/identity/{id}/chain-accounts/{chain}/drip — Send an identity's chain account a testnet gas drip, paid by the platform
 

@@ -231,6 +231,18 @@ describe('identity.drip', () => {
     expect(seen[0]!.path).toBe('/v1/identity/id-1/chain-accounts/84532/drip');
   });
 
+  it('names a kernel account by its data account, and says that the drip went to one', async () => {
+    const urls: string[] = [];
+    const server = http.createServer((q, r) => { urls.push(q.url!); r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ...sent, kind: 'kernel', account: 'acc://a.acme/kernel' })); });
+    await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done); });
+    try {
+      const client = new CertenClient({ apiKey: 'ck_live_x', baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}`, maxRetries: 0 });
+      const r = await client.identity.drip('id-1', 'base-sepolia', { account: 'acc://a.acme/kernel' });
+      expect([r.kind, r.account]).toEqual(['kernel', 'acc://a.acme/kernel']);
+      expect(new URL(urls[0]!, 'http://x').searchParams.get('account')).toBe('acc://a.acme/kernel');
+    } finally { server.close(); }
+  });
+
   it('always carries an Idempotency-Key: the caller\'s when given, otherwise a generated one, even with automatic stamping off', async () => {
     const { client, seen } = await gateway([{ status: 200, body: sent }], { autoIdempotencyKey: false });
     await client.identity.drip('id-1', 'base-sepolia', { idempotencyKey: 'drip-77' });
@@ -279,6 +291,12 @@ describe('transaction.quote', () => {
     expect(seen.map((s) => s.path)).toEqual(['/v1/transaction/quote', '/v1/transaction/quote']);
     expect(seen[0]!.body).toEqual({ intent });
     expect(seen[1]!.body).toEqual({ intent, proof_class: 'on_demand' });
+  });
+
+  it('names the identity whose kernel accounts are judged: without it kernel_rules can only be unknown', async () => {
+    const { client, seen } = await gateway([{ status: 200, body: priced }]);
+    await client.transaction.quote({ intent, execution: 'kernel', identityId: 'id-1' });
+    expect(seen[0]!.body).toEqual({ intent, execution: 'kernel', identity_id: 'id-1' });
   });
 
   it('returns the estimate whole, including a shortfall reported as a fact (200) and what was not checked', async () => {

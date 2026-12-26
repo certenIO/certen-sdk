@@ -280,11 +280,12 @@ describe('the tools for the gateway\'s newer operations', () => {
   });
 
   it('neither spending tool can be pointed anywhere: no address, amount, recipient or node among the parameters', () => {
+    // kernel_account chooses among the identity's OWN accounts, by the data account that it obeys. The gateway looks the address up; one is never taken (gateway-tools.test.ts).
     for (const name of ['certen_credits_topup', 'certen_gas_drip']) {
       const params = Object.keys(tool(name).inputSchema.properties);
       expect(params.sort(), name).toEqual(name === 'certen_credits_topup'
         ? ['confirm', 'credits', 'idempotency_key', 'identity_id']
-        : ['chain', 'confirm', 'idempotency_key', 'identity_id']);
+        : ['chain', 'confirm', 'idempotency_key', 'identity_id', 'kernel_account']);
     }
   });
 

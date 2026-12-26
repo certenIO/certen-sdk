@@ -1959,6 +1959,8 @@ export interface TransactionQuoteParams {
   proofClass?: 'on_demand' | 'on_cadence';
   /** `kernel`: the price of a kernel payment, one charge for each chain. */
   execution?: TransactionExecution;
+  /** Of a kernel payment: whose kernel accounts `kernel_rules` judges. Without it `kernel_rules` is `unknown`. */
+  identityId?: string;
 }
 
 /**
@@ -2053,10 +2055,15 @@ export interface ChainDripParams {
    * left out, the SDK generates one for this call.
    */
   idempotencyKey?: string;
+  /**
+   * `kernel`: to the identity's kernel account on the chain. With several there, the data account that the kernel obeys (`acc://…/kernel`). Never a chain address.
+   * Left out: its deployed account, or its kernel account where it has no other.
+   */
+  account?: string;
 }
 
 /**
- * `POST /v1/identity/{id}/chain-accounts/{chain}/drip`: a testnet gas drip to the identity's own deployed account, paid by the platform.
+ * `POST /v1/identity/{id}/chain-accounts/{chain}/drip`: a testnet gas drip to the identity's own account (deployed or kernel), paid by the platform.
  * The amount and the destination are the operator's and the gateway's record; neither is the caller's. Answered 200 (sent, or skipped)
  * or 202 (`unconfirmed`: it may have been sent).
  */
@@ -2068,6 +2075,10 @@ export interface ChainDripResponse {
   chain_id: number;
   /** The account the gateway recorded for this identity on this chain: the only place the drip can go. */
   address: string;
+  /** Present when the drip went to a kernel account. */
+  kind?: 'kernel';
+  /** With `kind: 'kernel'`: the data account that the kernel account obeys. */
+  account?: string;
   /** `sent`: mined. `skipped`: the account already held enough, nothing sent. `unconfirmed`: it may have been sent. */
   status: 'sent' | 'skipped' | 'unconfirmed';
   tx_hash: string | null;

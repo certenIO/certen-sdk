@@ -19,6 +19,8 @@ Requires `@certen.io/proof-verify` `^0.8.0`.
   `notices` in `KernelOrderCheck`, and the code `KERNEL_RELEASE_OUTDATED`: no kernel account is ordered where Accumulate was updated and the release has no verifier for it. Nothing is held.
   `KERNEL_RELEASE_EARLY` is the reverse: the release is for an update that is not active yet. `KERNEL_RULES_MISMATCH` refuses a payment that the account's own verifiers could never prove;
   `kernel_rules` in `TransactionQuoteResponse` says it before.
+- `transaction.quote` takes `identityId`: `kernel_rules` judges the kernel accounts of that identity, and is `unknown` without it.
+- `identity.drip` takes `account` (`kernel`, or the data account that a kernel account obeys), and its answer has `kind` and `account`.
 - `transaction.retired(hash)`: what became of a payment in the format before kernel accounts (`GET /v1/retired-payments/{hash}`). It says `not_executed` or nothing: never pay again because of a 404.
 
 ### Changed

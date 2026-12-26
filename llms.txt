@@ -267,7 +267,7 @@ not proof**; `destination_note` says so beside it.
   - `certen.identity.get()` — Fetch one identity.
   - `certen.identity.readiness()` — What is needed to act as this identity, in ONE gateway read: the identity and its status, whether its key is on its key page, its credits, optionally one chain's account and native balance, and the organisation's spendable balance.
   - `certen.identity.topUpCredits()` — Top up the Accumulate credits of this identity's key page, **paid by the platform's sponsor account** (the organisation is not charged).
-  - `certen.identity.drip()` — Ask the platform to send this identity's deployed account on `chain` a small amount of native token for gas, **on testnets only**.
+  - `certen.identity.drip()` — Ask the platform to send this identity's own account on `chain` (deployed, or kernel: `account`) a small amount of native token for gas, **on testnets only**.
   - `certen.identity.createKernel()` — Order a kernel account on one chain.
   - `certen.identity.checkKernel()` — Would `createKernel` take this order now?
   - `certen.identity.update()` — Link or unlink chains, set a webhook, or supply a `publicKey` to repair an identity created without one.

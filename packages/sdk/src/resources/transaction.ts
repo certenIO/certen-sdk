@@ -71,7 +71,7 @@ export class TransactionResource {
   async quote(params: TransactionQuoteParams): Promise<TransactionQuoteResponse> {
     const { data } = await this.http.post(
       '/v1/transaction/quote',
-      omitUndefined({ intent: params.intent, proof_class: params.proofClass, execution: params.execution }),
+      omitUndefined({ intent: params.intent, proof_class: params.proofClass, execution: params.execution, identity_id: params.identityId }),
     );
     return data;
   }
@@ -97,11 +97,16 @@ export class TransactionResource {
 
   /**
    * What became of a payment in the format before kernel accounts (`CERTEN_INTENT`), by its Accumulate transaction. CERTEN no longer executes that format.
-   * The one answer is `not_executed`, given only when it is certain. A 404 says neither that it ran nor that it did not: **never pay again because of it.** Public.
+   * The one answer is `not_executed`, given only when it is certain. Every error (a 404, a 503, no answer) says neither that it ran nor
+   * that it did not: **never pay again because of one.** Public.
    */
   async retired(txHash: string): Promise<RetiredPayment> {
     if (!/^(0x)?[0-9a-f]{64}$/i.test(txHash)) throw new CertenError('txHash is the hash of an Accumulate transaction: 64 hexadecimal characters', 0, 'INVALID_ARGUMENT');
     const { data } = await this.http.get(apiPath`/v1/retired-payments/${txHash}`);
+    // Somebody may sign a second payment because of this answer, so only one about this payment, in these words, is one.
+    if (data?.status !== 'not_executed' || data.reason_code !== 'generation_retired' || String(data.tx_hash).toLowerCase() !== txHash.replace(/^0x/i, '').toLowerCase()) {
+      throw new CertenError('The gateway gave no clear answer about this payment. That does not say whether it ran, so do not make it again because of this.', 0, 'INVALID_RESPONSE');
+    }
     return data;
   }
 

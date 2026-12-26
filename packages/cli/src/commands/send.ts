@@ -154,6 +154,7 @@ export function registerSendCommands(program: Command): void {
         transferIntent({ adiUrl, chain, fromAddress, toAddress: opts.to, amount, execution }),
         opts.proofClass,
         execution,
+        who.id,
       );
 
       if (opts.dryRun) {

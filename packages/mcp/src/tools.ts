@@ -1165,6 +1165,7 @@ const READ_TOOLS: ToolDef[] = [
           enum: ['on_demand', 'on_cadence'],
           description: 'How you would ask for the proof cycle, as in certen_transaction_open. Left out, the intent is priced as unclassified, as admission does.',
         },
+        identity_id: str('With `execution: kernel`: the identity that would pay (UUID). Then `kernel_rules` says whether its kernel accounts could run the payment now; `mismatch` means it would be refused. Without it `kernel_rules` is `unknown`.'),
       },
       required: ['intent'],
       additionalProperties: false,
@@ -1391,7 +1392,7 @@ const WRITE_TOOLS: ToolDef[] = [
     idempotent: false,
     endpoint: 'POST /v1/identity/{id}/chain-accounts/{chain}/drip',
     description:
-      'SPENDS THE PLATFORM\'S FUNDS, ON TESTNETS ONLY. Asks the platform\'s sponsor wallet to send the identity\'s own deployed account on `chain` a small, fixed amount of native token (ETH, or TEL on Telcoin Adiri) '
+      'SPENDS THE PLATFORM\'S FUNDS, ON TESTNETS ONLY. Asks the platform\'s sponsor wallet to send the identity\'s own account on `chain` (deployed or kernel) a small, fixed amount of native token (ETH, or TEL on Telcoin Adiri) '
       + 'so it can pay for its first transactions without a faucet. There is nothing to choose: no destination and no amount. The account is the one the gateway recorded for the identity and the amount is the '
       + 'operator\'s setting; an argument naming either is refused. Use it when certen_identity_readiness (with `chain`) or certen_chain_balance shows the account short of gas, and a person has agreed. '
       + 'Result `status`: `sent` (the gateway reports it mined: `tx_hash`, `explorer_url`), `skipped` (the account already held enough; nothing was sent), or `unconfirmed` (the drip MAY have been sent and counts '
@@ -1404,6 +1405,7 @@ const WRITE_TOOLS: ToolDef[] = [
       properties: {
         identity_id: str('The identity whose own account is dripped (UUID); certen_portfolio_get lists them.'),
         chain: str('The testnet the account is on, e.g. base-sepolia. certen_chains_enabled lists what this server accepts.'),
+        kernel_account: str('Optional. `kernel`: to the identity\'s kernel account there. With several on the chain, the data account that the kernel obeys (acc://…/kernel). Never a chain address.'),
         idempotency_key: str('Optional. Your own key for this request (1 to 128 characters: letters, digits, . _ : -). Left out, one is made and returned. Pass the SAME key to repeat the SAME request; never a new one after a timeout or an unconfirmed answer.'),
         confirm: CONFIRM,
       },
