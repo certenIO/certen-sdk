@@ -6,7 +6,7 @@
 ```
 npm install @certen.io/sdk
 ```
-Import: `import { CertenClient } from '@certen.io/sdk'`
+Import: `import { CertenClient, eventTopic } from '@certen.io/sdk'`
 
 ## Canonical usage
 Open a proof-gated intent, sign it, submit the signature — one call. Then wait, then take the proof.
@@ -14,15 +14,18 @@ Open a proof-gated intent, sign it, submit the signature — one call. Then wait
 const certen = new CertenClient({ apiKey: process.env.CERTEN_API_KEY! });
 
 const { intentId } = await certen.execute.contractCall({
-  identityId, adiUrl: 'acc://seller-bot.acme', fromAddress: abstractAccount,
-  chain: 'ethereum-sepolia', chainId: 11155111,
-  contractCall: { target, functionSignature: 'confirm(bytes32)', args: [orderId] },
+  execution: 'kernel', identityId, adiUrl: 'acc://seller-bot.acme',   // from the identity's kernel account
+  chain: 'base-sepolia', chainId: 84532,
+  contractCall: {
+    target, functionSignature: 'confirm(bytes32)', args: [orderId],
+    expectedEvents: [{ contract: target, topic0: eventTopic('Confirmed(bytes32)') }],   // at least one, or 422 EFFECT_REQUIRED
+  },
   publicKey,
   sign: (hashHex) => ed25519Sign(hashHex),   // YOU hold the key
 });
 
-await certen.execute.wait(intentId);                  // minutes: real validator work (budget: 90 min)
-const proof = await certen.execute.proof(intentId);   // hand this to your counterparty
+await certen.execute.wait(intentId);                               // minutes (budget: 90 min)
+const evidence = await certen.transaction.evidence(intentId);      // the files that your counterparty checks
 ```
 
 A native transfer from an identity (the ADI and the abstract account are derived from it), and the receipt it ends in:
@@ -130,7 +133,7 @@ certen gas [--wait]             # the abstract account's gas: address, amount, f
 certen balance <address>        # the native balance of ANY EVM address on --chain, read through the gateway's node (a failed read is an error, never a 0)
 certen quote 0.0001 ETH --to 0x…  # the gateway's ESTIMATE for a send (creates, charges and signs nothing; lists what it did not check)
 certen identity readiness       # the gateway's facts about the identity from one read, section by section; facts only, no "ready" verdict
-certen call --to 0x… --fn 'confirm(bytes32)' --arg 0x… --wait     # a proof-gated contract call (identity, chain and key from context)
+certen call --to 0x… --fn 'confirm(bytes32)' --arg 0x… --expect-event 'Confirmed(bytes32)' --wait     # a proof-gated contract call (identity, chain and key from context)
 certen proof get <intent-id>
 certen doctor                   # names the one thing blocking you
 certen login                    # device authorization — no key is ever copied by hand (setup --existing-account does this)

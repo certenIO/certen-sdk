@@ -5,7 +5,7 @@ import { printOutput, hint, human, isJsonMode } from '../output.js';
 import { confirmBeforeSigning, contextValues } from '../card.js';
 import { commandPrompter } from '../prompt.js';
 import { followIntent, keepSigned } from '../receipt-flow.js';
-import { parseExpectEvent, parseRpc } from '../flag-parsers.js';
+import { EXPECT_EVENT_HELP, effectRequired, parseExpectEvent, parseExpectedEvents, parseRpc } from '../flag-parsers.js';
 import { renderReceipt } from '../receipt-render.js';
 import { printTransaction } from '../destination.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
@@ -74,7 +74,8 @@ export function registerCallCommands(program: Command): void {
     .option('--poll-interval <interval>', `How often to check (2s, 1m; a bare number is seconds. Default ${TX_WAIT.intervalSec}s)`)
     .option('--force', 'Submit even if the abstract account has no gas to execute with')
     .option('--yes', 'Say yes to the confirmation in advance (it is only asked at a terminal). The check of what is signed is never skipped')
-    .option('--expect <address:topic0[:topic1]>', 'An event the execution receipt must contain, checked when the call completes (with --wait): contract address and event topic, optionally the first indexed argument. The exit code is then the receipt\'s')
+    .option('--expect <address:topic0[:topic1]>', 'An event the execution receipt must contain, checked when the call completes (with --wait): contract address and event topic, optionally the first indexed argument. The exit code is then the receipt\'s. From a kernel account it is sent with the call as well, like --expect-event')
+    .option('--expect-event <event>', EXPECT_EVENT_HELP, collect)
     .option('--authority <acc-url>', AUTHORITY_HELP, collect)
     .option('--expires-in <duration>', EXPIRES_IN_HELP)
     .addHelpText('after', HEADER_FIELDS_HELP)
@@ -82,7 +83,7 @@ export function registerCallCommands(program: Command): void {
       identity?: string; chain?: string; to: string; fn: string; arg?: string[]; value: string;
       signWith?: string; signerKeyPage?: string; proofClass?: 'on_demand' | 'on_cadence';
       from?: string; adiUrl?: string; chainId?: number; idempotencyKey?: string;
-      dryRun?: boolean; timeout?: string; pollInterval?: string; force?: boolean; yes?: boolean; expect?: string;
+      dryRun?: boolean; timeout?: string; pollInterval?: string; force?: boolean; yes?: boolean; expect?: string; expectEvent?: string[];
       authority?: string[]; expiresIn?: string; execution?: 'kernel'; accumulateRpc?: string;
     }) => {
       // Everything checkable without the network is checked first, so a typo costs a message
@@ -129,6 +130,15 @@ export function registerCallCommands(program: Command): void {
         );
       }
 
+      // The events the call must emit. `--expect` names one too, when it says both the contract and the event.
+      const named = parseExpectedEvents(opts.expectEvent, opts.to);
+      const events = [...(named ?? [])];
+      if (expectEvent?.address && expectEvent.topic0
+        && !events.some((e) => e.contract.toLowerCase() === expectEvent.address!.toLowerCase() && e.topic0.toLowerCase() === expectEvent.topic0!.toLowerCase())) {
+        events.push({ contract: expectEvent.address, topic0: expectEvent.topic0 });
+      }
+      if (opts.execution === 'kernel' && events.length === 0) throw effectRequired(opts.to);
+
       const client = await getClient();
 
       // The identity as a UUID, whichever way it was named (a UUID, an ADI URL or a name). Recorded or typed spellings need no
@@ -171,6 +181,7 @@ export function registerCallCommands(program: Command): void {
       }), { localChecks: [], env: { chain, identityId: who.id!, portalUrl: getPortalUrl(), keyName: ctx.key?.value } }) : undefined;
       const execution = ready && ready.context.kernel_account !== undefined ? 'kernel' as const : undefined;
       if (ready && execution) {
+        if (events.length === 0) throw effectRequired(opts.to);
         refuseUnlessReady(ready, chain, { force: opts.force, doing: 'calling' });
         const has = ready.context.kernel_account;
         if (opts.from && has?.toLowerCase() !== opts.from.toLowerCase()) {
@@ -199,6 +210,8 @@ export function registerCallCommands(program: Command): void {
         functionSignature: signature.name + `(${signature.types.join(',')})`,
         args,
         value: opts.value,
+        // From an old account the call goes as it always went: only what --expect-event names is sent.
+        ...(execution ? { expectedEvents: events } : named ? { expectedEvents: named } : {}),
       };
 
       if (opts.dryRun) {
@@ -297,6 +310,7 @@ export function registerCallCommands(program: Command): void {
             ['contract', opts.to],
             ['args', args.length > 0 ? args.map(String).join(', ') : '(none)'],
             ['value', `${opts.value} wei`],
+            ...(contractCall.expectedEvents ?? []).map((e) => ['must emit', `${e.topic0} from ${e.contract}${e.dataHash ? `, data ${e.dataHash}` : ''}`] as [string, string]),
             ['from', `${adiUrl}  ->  ${fromAddress} (${account} on ${chain})`],
           ],
           chain, fee, summary, keyName: keyFrom.value,

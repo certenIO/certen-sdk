@@ -4,6 +4,7 @@ import { paginate } from '../client.js';
 import { MAX_EVIDENCE_FILE } from '../defaults.js';
 import { CertenError } from '../errors.js';
 import { headerFieldsBody } from '../header-fields.js';
+import { assertCallEffects } from '../call-effects.js';
 import { sha256 } from '../sha256.js';
 import type {
   CreateTransactionParams,
@@ -37,6 +38,7 @@ export class TransactionResource {
     if (params.execution === 'kernel' && !Array.isArray(params.intent?.legs)) {
       throw new CertenError('certen: a kernel payment states its transfers as `legs` (amounts in whole units). The single-transfer shape means base units there, so it is not sent.', 0, 'KERNEL_INTENT_INVALID');
     }
+    if (params.execution === 'kernel') assertCallEffects(params.intent);
     const headers: Record<string, string> = {};
     if (params.idempotencyKey) {
       headers['Idempotency-Key'] = params.idempotencyKey;

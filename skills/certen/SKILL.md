@@ -132,20 +132,23 @@ certen watch <intent_id> --json                                # pick a wait bac
 
 ## Execute something, proof-gated
 
-Any contract call from the agent's account. The validators execute exactly this target, value and
-calldata, after a quorum has proved it, or nothing.
+Any contract call from the agent's kernel account. The account's contract makes exactly this call (target, value and
+calldata), and only with a proof that the identity signed it, or nothing.
 
 ```bash
 certen call --identity <id> --chain base-sepolia --to <contract> \
   --fn "ship(bytes32,string)" --arg 0x<orderId> --arg "TRACK-1" \
+  --expect-event "Shipped(bytes32)" \
   --sign-with agent --wait --json
 ```
 
 - Once the agent's identity, key and chain are chosen (`certen use identity|key|chain`, shown by `certen context`), `--identity`, `--chain` and
   `--sign-with` can be left out; each value taken from context is echoed on stderr, and an ambiguous or mainnet default is refused, not guessed.
+- `--expect-event` names an event that the contract emits when the call has worked; a call from a kernel account without one is refused (`EFFECT_REQUIRED`). Its signature with the types alone, or
+  `<address>:` before it when another contract emits it. Take the event from the contract's ABI or ask the owner; never invent one: the call would run and `effects` would say `unmet`.
 - `--value <wei>` forwards native value with the call. Wei, as a string.
 - An ERC-20 move is a call on the token contract: `--to <token> --fn "transfer(address,uint256)"
-  --arg <to> --arg <amount in the token's base units>`. USDC has 6 decimals.
+  --arg <to> --arg <amount in the token's base units> --expect-event "Transfer(address,address,uint256)"`. USDC has 6 decimals.
 - `--proof-class on_cadence` batches the proof (cheaper, default in most kits); `on_demand` is
   immediate and costs more on Ethereum.
 

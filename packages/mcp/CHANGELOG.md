@@ -15,6 +15,7 @@ Requires `@certen.io/sdk` `^0.20.0`.
   **New for those who use it already, where the operator has a node of the chain (`CERTEN_RPC_URL_<CHAIN>`):** that node must answer, or the change is not opened; and a payment account that is not called `kernel` must be named in
   the context (`paymentAccount`), or the change is refused with `KERNEL_ACCOUNT_DIFFERS`.
 - A kernel account whose two data accounts are on two partitions of Accumulate gets no light-client verifier: `kernel_two_partitions`.
+- `certen_transaction_open` says how a contract call names its `expectedEvents`, and refuses one from a kernel account that names none before anything is sent.
 - `certen_intent_quote` takes `identity_id`: `kernel_rules` says whether that identity's kernel accounts could run the payment now.
 - `certen_gas_drip` takes `kernel_account`: the drip goes to a kernel account of the identity.
 

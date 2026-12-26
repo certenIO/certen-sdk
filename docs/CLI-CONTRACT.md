@@ -941,6 +941,8 @@ temporary directory.
 | `NO_SAVED_RECEIPT` | 2 | `receipt --offline` with no usable saved receipt |
 | `CONFLICTING_FLAGS` | 2 | `receipt --offline` with `--rpc`, `--share` or `--refresh` |
 | `INVALID_EXPECT` | 2 | `--expect` is not `<address>:<topic>[:<topic>]` with 0x and the right number of hex characters (`call`, `receipt`, `watch`) |
+| `EFFECT_REQUIRED` | 2 | `call` from a kernel account (or `tx create --execution kernel --intent`) names no event that the call will emit: `--expect-event`. Nothing was opened or signed. From the gateway (422) it exits 1 |
+| `INVALID_EXPECT_EVENT` | 2 | `--expect-event` is not `[<address>:]<event signature or topic>[:<hash of its data>]` (`call`) |
 | `EXPECT_NEEDS_WAIT` | 2 | `call --expect` without the wait (`--no-wait`, or `--json` without `--wait`) |
 | `WRONG_PASSPHRASE` | 1 | any signing command: the key could not be decrypted. Raised when the key is opened, **before** any intent exists (it used to surface at signing time as an untyped error) |
 | `NOT_READY` | 1 | `send` pre-flight found a failing check (`details.readiness`) |

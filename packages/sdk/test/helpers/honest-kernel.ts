@@ -1,5 +1,6 @@
 import { buildKernelIntent, kernelChainsFromIntent, kernelOrderFromIntent, type BuildKernelIntentParams, type KernelEvmReader, type KernelLegOrder } from '../../src/index.js';
 import { kernelKeccak } from '../../src/kernel/wire.js';
+import { gatewayEffectRefusal } from './gateway-effect-rule.js';
 import { honestGovernance } from './honest-gateway.js';
 
 export const ADI = 'acc://seller-bot.acme';
@@ -10,11 +11,14 @@ const evm: KernelEvmReader = { getCode: async () => '0x6080', call: async () => 
 export type Params = Pick<BuildKernelIntentParams, 'principalOrControlUrl' | 'legs' | 'notAfter' | 'notBefore' | 'order' | 'metadata'>;
 /**
  * A gateway's answer to a kernel payment: its reading of the request, then what `change` makes of it, then a transaction whose hashes all agree.
+ * A contract call that names no effect is refused, as the gateway refuses it.
  * The legs come from the SDK's own reading, so a test of that reading states its calls itself.
  */
 export async function honestKernel(
   body: any, o: { change?: (p: Params) => void; more?: Record<string, unknown>; publicKey?: string; adi?: string } = {},
 ): Promise<{ status: number; body: any }> {
+  const refused = gatewayEffectRefusal(body.intent);
+  if (refused) return refused;
   const adi = o.adi ?? ADI;
   const chains = await kernelChainsFromIntent(body.intent);
   const p: Params = {

@@ -306,14 +306,20 @@ without `--json` ends with the same receipt):
 
 ```bash
 certen call --identity <id> --chain base-sepolia --to 0xYourContract \
-    --fn 'confirm(bytes32)' --arg 0x… --sign-with dev --wait
+    --fn 'confirm(bytes32)' --arg 0x… --expect-event 'Confirmed(bytes32)' --sign-with dev --wait
 ```
 
 `--fn` takes a Solidity signature; `--arg` repeats positionally and is **type-checked before anything is sent**. On a proof-gated call this
 matters more than usual: a valid proof of the *wrong* call is still a valid proof, so a silently mis-encoded argument is worse than an error.
 
+`--expect-event` names an event that the contract emits when the call has worked. A call from a kernel account needs at least one, and is refused without it
+(`EFFECT_REQUIRED`, exit `2`) before anything is signed; the gateway has the same rule. Write the event's signature with its types alone (`Confirmed(bytes32)`, `uint256` and
+not `uint`, no parameter names), or its topic (`0x` and 64 hex). The contract is `--to`; for an event of another contract write its address before it (`0x…:Transfer(address,address,uint256)`),
+and `:0x…` after it to bind the keccak256 of the event's data. Repeat it for more events. The events are not a condition of the call: it runs, and the leg's `effects` in
+`certen tx status` then says `met`, `unmet` or `unprovable`.
+
 Once `setup` has recorded your identity and you have one key and one chain, `--identity`, `--chain` and `--sign-with` can be left out too:
-`certen call --to 0xYourContract --fn 'confirm(bytes32)' --arg 0x… --wait`. Each value taken from context is echoed on stderr,
+`certen call --to 0xYourContract --fn 'confirm(bytes32)' --arg 0x… --expect-event 'Confirmed(bytes32)' --wait`. Each value taken from context is echoed on stderr,
 `certen context` shows what the next command will use and why, and `certen use identity|key|chain` chooses them when there is more than one.
 `--identity` takes a UUID, an `acc://` ADI URL or the name you gave the identity. `--expect <address:topic0>` additionally checks that an event
 is in the execution receipt.
@@ -378,7 +384,7 @@ curl -s "$ACCUMULATE_API" -H 'Content-Type: application/json' \
 ## Doing the same thing in code
 
 ```ts
-import { CertenClient } from '@certen.io/sdk';
+import { CertenClient, eventTopic, openKernelAccounts } from '@certen.io/sdk';
 
 const certen = new CertenClient({ apiKey: process.env.CERTEN_API_KEY! });
 
@@ -387,21 +393,26 @@ const ready = await certen.readiness({ identityId, chain: 'base-sepolia', keyHas
 if (!report.ok) throw new Error(JSON.stringify(report.checks.filter((c) => c.status === 'fail')));
 
 const identity = await certen.identity.createAndWait(   // waits for can_sign === true
-  { name: 'buyer-bot', publicKey, publicKeyHash, chains: ['base-sepolia'] },
+  { name: 'buyer-bot', publicKey, publicKeyHash },
 );
+// Then its kernel account on the chain, with control keys of its own: see kernel-intents.md, "Kernel accounts for an identity".
+await openKernelAccounts(certen, { identityId: identity.id, chains: ['base-sepolia'], signer, controlKeys, controlSigners });
 
 const { intentId } = await certen.execute.contractCall({
+  execution: 'kernel',
   identityId: identity.id,
   adiUrl: identity.adi_url,
-  fromAddress: identity.chain_accounts[0].address,
   chain: 'base-sepolia',
-  contractCall: { target, functionSignature: 'confirm(bytes32)', args: [orderId] },
+  contractCall: {
+    target, functionSignature: 'confirm(bytes32)', args: [orderId],
+    expectedEvents: [{ contract: target, topic0: eventTopic('Confirmed(bytes32)') }],   // at least one, or it is refused
+  },
   publicKey,
   sign: (hashHex) => ed25519Sign(hashHex),     // YOU hold the key
 });
 
 await certen.execute.wait(intentId);
-const proof = await certen.execute.proof(intentId);
+const evidence = await certen.transaction.evidence(intentId);   // the files a counterparty checks with `certen proof verify <file>`
 ```
 
 Your key never reaches the SDK. You pass a `sign` function; it receives bytes and returns a signature. Sign the **raw bytes** of the hex

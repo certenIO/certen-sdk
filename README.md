@@ -16,21 +16,25 @@ npm install @certen.io/sdk
 ```
 
 ```ts
-import { CertenClient } from '@certen.io/sdk';
+import { CertenClient, eventTopic } from '@certen.io/sdk';
 
 const certen = new CertenClient({ apiKey: process.env.CERTEN_API_KEY! });
 
 // Open a proof-gated contract call, sign it, submit the signature — one call.
 const { intentId } = await certen.execute.contractCall({
-  identityId, adiUrl: 'acc://seller-bot.acme', fromAddress: abstractAccount,
+  execution: 'kernel',   // from the identity's kernel account, see docs/guides/kernel-intents.md
+  identityId, adiUrl: 'acc://seller-bot.acme',
   chain: 'base-sepolia', chainId: 84532,
-  contractCall: { target: escrobot, functionSignature: 'confirm(bytes32)', args: [orderId] },
+  contractCall: {
+    target: escrobot, functionSignature: 'confirm(bytes32)', args: [orderId],
+    expectedEvents: [{ contract: escrobot, topic0: eventTopic('Confirmed(bytes32)') }],   // at least one: how you see that it worked
+  },
   publicKey,
   sign: (hashHex) => ed25519Sign(hashHex),   // YOU hold the key
 });
 
-await certen.execute.wait(intentId);          // minutes: real validator work (budget: 90 min)
-const proof = await certen.execute.proof(intentId);   // hand this to your counterparty
+await certen.execute.wait(intentId);                            // minutes (budget: 90 min)
+const evidence = await certen.transaction.evidence(intentId);   // the files that your counterparty checks
 ```
 
 **Your key never reaches this code.** You pass a `sign` function; the SDK hands it bytes and takes back a

@@ -69,6 +69,9 @@ export {
   normalizeAdditionalAuthorities, normalizeExpiresAt, parseDuration, expiresIn, MAX_ADDITIONAL_AUTHORITIES,
   MAX_AUTHORITY_URL_LENGTH, GATEWAY_EXPIRY_MIN_S, GATEWAY_EXPIRY_MAX_S, LOCAL_EXPIRY_MIN_S, HEADER_FIELD_ERROR_CODES,
 } from './header-fields.js';
+// The event that a contract call from a kernel account must name, and its topic from its signature. See call-effects.ts.
+export { assertCallEffects, eventTopic, CALL_EFFECT_ERROR_CODES } from './call-effects.js';
+export type { ExpectedEvent } from './call-effects.js';
 // Where an intent can be and what each status means: the one table wait(), the CLI and the MCP server share. See intent-states.ts.
 export {
   INTENT_STATUS_CLASS, classifyIntentStatus, isTerminalIntentStatus, intentOutcome, describeKernelEnd, kernelEffectsOpen, EXECUTION_PROOF_UNAVAILABLE,

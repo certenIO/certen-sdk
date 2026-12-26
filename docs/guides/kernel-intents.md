@@ -289,7 +289,8 @@ The command shows the list, asks, and sends exactly what was shown; a list that 
 It demands the release list, reads from Accumulate which key books hold the account, reviews by its own clock, shows the changes in plain words and asks; a script
 needs `--yes`. `writeKernelIntent(client, { ..., beforeSign })` is the same in the SDK. The MCP tool `certen_kernel_control_open` answers first with that text and opens
 the change only for the hash of the text (`acceptedText`), after a person's yes; it holds no key. A key book that needs more signatures waits for them:
-`certen pending sign`. Payments go by `certen send` and `certen call`.
+`certen pending sign`. Payments go by `certen send` and `certen call`; a call names with `--expect-event` at least one event that it will emit, e.g.
+`certen call --execution kernel --chain base-sepolia --to 0x… --fn 'confirm(bytes32)' --arg 0x… --expect-event 'Confirmed(bytes32)' --sign-with me`.
 
 ## Kernel accounts for an identity
 
@@ -427,7 +428,8 @@ certen kernel register --chain base-sepolia --kernel 0x… --key-page acc://org.
 certen tx create --execution kernel --to-chain base-sepolia --to 0x… --amount 0.001 --sign-with dev
 ```
 
-- `execute.contractCall` and `transaction.create` take `execution: 'kernel'` as well. With `create`, state the transfers as `legs`: amounts are in whole units, the
+- `execute.contractCall` and `transaction.create` take `execution: 'kernel'` as well. A contract call names at least one event in `expectedEvents` (`EFFECT_REQUIRED` without it, before anything is
+  sent); `eventTopic('Paid(bytes32,address)')` makes the `topic0`. With `create`, state the transfers as `legs`: amounts are in whole units, the
   value of a contract call is in wei. The single-transfer shape is refused, because it means base units there.
 - The legs of one chain run together or not at all. Each chain runs its part on its own. To run one payment after another on the same chain, put the hash of the
   earlier one in `afterTx` of the leg.

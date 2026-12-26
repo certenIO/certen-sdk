@@ -1467,7 +1467,9 @@ const WRITE_TOOLS: ToolDef[] = [
           type: 'object',
           description:
             'Either a native transfer ({fromChain,toChain,amount,fromAddress,toAddress,tokenSymbol}) '
-            + 'or a multi-leg/contract-call intent ({adiUrl,legs:[...]}). Amounts are base units as STRINGS.',
+            + 'or a multi-leg/contract-call intent ({adiUrl,legs:[...]}). Amounts are base units as STRINGS. A contract call is `contractCall` on a leg: '
+            + '{target,functionSignature,args,value,expectedEvents:[{contract,topic0,dataHash?}]}. With `execution` `kernel` it must name at least one event '
+            + '(topic0 is the keccak256 of e.g. "Paid(bytes32,address)"), or it is refused with EFFECT_REQUIRED before anything is opened; ask the person which event shows that the call worked, never invent one.',
         },
         // An OBJECT keyed by role — not a list, and not the address being called. Declared as a string
         // array, this invited exactly the payload the endpoint rejects with

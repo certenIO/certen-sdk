@@ -1,4 +1,4 @@
-import { CertenError, checkEvmRpcEndpoint } from '@certen.io/sdk';
+import { CertenError, checkEvmRpcEndpoint, eventTopic, type ExpectedEvent } from '@certen.io/sdk';
 import { UsageError } from './errors.js';
 
 /**
@@ -47,6 +47,50 @@ export function parseExpectEvent(value: string | undefined): { address?: string;
   if (topic1 && !/^0x[0-9a-fA-F]{64}$/.test(topic1)) bad('the first indexed argument is not 0x followed by 64 hex characters');
   if (!address && !topic0) bad('it names neither a contract nor an event');
   return { address: address || undefined, topic0: topic0 || undefined, topic1: topic1 || undefined };
+}
+
+export const EXPECT_EVENT_HELP =
+  'An event the call must emit; repeatable, and a call from a kernel account needs at least one. Its signature, e.g. \'Paid(bytes32,address)\', or its topic (0x and 64 hex); '
+  + 'write <address>: before it when another contract than --to emits it, and :<hash> after it to bind the keccak256 of its data. Looked at after the call has run';
+
+/**
+ * `--expect-event [<address>:]<signature|topic0>[:<dataHash>]`: an event the call must emit, sent with the call (`expectedEvents`). The contract is
+ * `to` unless one is named. Checked here, before any request: a wrong topic would be signed for and then never found.
+ */
+export function parseExpectedEvents(values: string[] | undefined, to: string): ExpectedEvent[] | undefined {
+  return values?.map((value) => {
+    const bad = (what: string): never => {
+      throw new UsageError(
+        `--expect-event "${value}": ${what}. Expected [<contract address>:]<event>[:<keccak256 of its data>], with the event as its signature or its topic, `
+        + "e.g. 'Paid(bytes32,address)' or 0x41bc…335e:'Paid(bytes32,address)'",
+        'INVALID_EXPECT_EVENT',
+      );
+    };
+    const parts = value.split(':').map((p) => p.trim());
+    const contract = /^0x[0-9a-fA-F]{40}$/.test(parts[0]!) ? parts.shift()! : to;
+    const [event, dataHash, ...rest] = parts;
+    if (rest.length > 0) bad('too many parts');
+    if (!event) return bad('it names no event');
+    if (/^0x0{40}$/.test(contract)) bad('the zero address emits nothing');
+    if (dataHash !== undefined && !/^0x[0-9a-fA-F]{64}$/.test(dataHash)) bad('the hash of its data is not 0x followed by 64 hex characters');
+    if (dataHash !== undefined && /^0x0{64}$/.test(dataHash)) bad('the hash of its data is all zeros, which is the hash of nothing');
+    let topic0 = event;
+    if (!/^0x[0-9a-fA-F]{64}$/.test(event)) {
+      if (event.startsWith('0x')) bad(`${event} is neither an address (40 hex characters) nor an event topic (64)`);
+      try { topic0 = eventTopic(event); } catch (e) { bad((e as Error).message.replace(/^certen: /, '')); }
+    }
+    return { contract, topic0, ...(dataHash !== undefined ? { dataHash } : {}) };
+  });
+}
+
+/** What is said, before anything is signed, to someone whose call from a kernel account names no effect: how to name it, in a command that fits the call. */
+export function effectRequired(to: string): UsageError {
+  return new UsageError(
+    'A call from a kernel account must name at least one event it will emit, so that its effect can be checked. Nothing was signed. Add the event that '
+    + `${to} emits when the call has worked, e.g. --expect-event 'Paid(bytes32,address)' (or its topic: --expect-event 0x<64 hex>; for an event of another `
+    + "contract: --expect-event 0x<address>:'Transfer(address,address,uint256)').",
+    'EFFECT_REQUIRED',
+  );
 }
 
 export function parseGasReserve(value: string | undefined): string | null | undefined {

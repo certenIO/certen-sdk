@@ -31,6 +31,7 @@ Requires `@certen.io/proof-verify` `^0.8.0`.
 - No message has more of an Accumulate node's address than the host, and one with a user name or a password is refused.
 - `kernelNext` leads a kernel account to the next pair of adapters from start to end: the change to make now, or what has to end first (signatures, the run of a signed change, a payment that would be void), and at the end that the old
   pair is gone. `kernelContext` reads the verifiers, the two data accounts (`KERNEL_ACCOUNT_DIFFERS` when the kernel obeys others) and their partition.
+- `eventTopic(signature)` gives the `topic0` of an event. A contract call from a kernel account that names no `expectedEvents` is refused before anything is sent (`EFFECT_REQUIRED`), as the gateway refuses it.
 - For the next update of Accumulate: the notice `accumulate_update` in `KERNEL_ACCOUNT_RULES`, `kernel.next_accounts` (`KernelNextAccounts`, with `valid_from`) and `kernel_absent` in the chain registry,
   `notices` in `KernelOrderCheck`, and the code `KERNEL_RELEASE_OUTDATED`: no kernel account is ordered where Accumulate was updated and the release has no verifier for it. Nothing is held.
   `KERNEL_RELEASE_EARLY` is the reverse: the release is for an update that is not active yet. `KERNEL_RULES_MISMATCH` refuses a payment that the account's own verifiers could never prove;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CertenAgent, CertenClient, type CertenAgentState } from '../src/index.js';
+import { CertenAgent, CertenClient, eventTopic, type CertenAgentState } from '../src/index.js';
 import { AT, World, c1, c2, hashOf, payer } from './helpers/kernel-world.js';
 import { honestKernel } from './helpers/honest-kernel.js';
 
@@ -117,10 +117,10 @@ describe('an agent pays from its kernel account', () => {
   });
   it('so do a token and a contract call', async () => {
     const agent = await ready();
-    await prepare({ target: USDC, functionSignature: 'transfer(address,uint256)', args: [BEEF, '1000000'], value: '0' });
+    await prepare({ target: USDC, functionSignature: 'transfer(address,uint256)', args: [BEEF, '1000000'], value: '0', expectedEvents: [{ contract: USDC, topic0: eventTopic('Transfer(address,address,uint256)') }] });
     expect(await agent.token({ chain: 'base-sepolia', token: USDC, to: BEEF, amount: '1000000' })).toMatchObject({ execution: 'kernel' });
-    await prepare({ target: USDC, functionSignature: 'poke()', args: [], value: '5' });
-    expect(await agent.call({ chain: 'base-sepolia', call: { target: USDC, functionSignature: 'poke()', args: [], value: '5' } })).toMatchObject({ execution: 'kernel' });
+    await prepare({ target: USDC, functionSignature: 'poke()', args: [], value: '5', expectedEvents: [{ contract: USDC, topic0: eventTopic('Poked()') }] });
+    expect(await agent.call({ chain: 'base-sepolia', call: { target: USDC, functionSignature: 'poke()', args: [], value: '5', expectedEvents: [{ contract: USDC, topic0: eventTopic('Poked()') }] } })).toMatchObject({ execution: 'kernel' });
     expect(world.asked('/v1/transaction').map((b) => b.execution)).toEqual(['kernel', 'kernel']);
   });
   it('one that has both kinds uses the kernel; what the state alone knows decides', async () => {
@@ -169,8 +169,8 @@ describe('an agent pays from its kernel account', () => {
     const agent = await ready();
     for (const [make, pay] of [
       [() => prepare(undefined, { change: (p) => { p.principalOrControlUrl = 'acc://harbor.acme/loose'; } }), () => agent.transfer({ chain: 'base-sepolia', to: BEEF, amount: '0.001' })],
-      [() => prepare({ target: USDC, functionSignature: 'poke()', args: [], value: '0' }, { change: (p) => { p.principalOrControlUrl = 'acc://harbor.acme/loose'; } }),
-        () => agent.call({ chain: 'base-sepolia', call: { target: USDC, functionSignature: 'poke()', args: [], value: '0' } })],
+      [() => prepare({ target: USDC, functionSignature: 'poke()', args: [], value: '0', expectedEvents: [{ contract: USDC, topic0: eventTopic('Poked()') }] }, { change: (p) => { p.principalOrControlUrl = 'acc://harbor.acme/loose'; } }),
+        () => agent.call({ chain: 'base-sepolia', call: { target: USDC, functionSignature: 'poke()', args: [], value: '0', expectedEvents: [{ contract: USDC, topic0: eventTopic('Poked()') }] } })],
     ] as const) {
       await make();
       await expect(pay()).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH', details: { field: 'the account', expected: 'acc://harbor.acme/kernel', actual: 'acc://harbor.acme/loose' } });
