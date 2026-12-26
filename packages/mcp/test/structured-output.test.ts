@@ -36,15 +36,15 @@ let baseUrl = '';
 const world = new World();
 /** The operator's node of a chain, for the tool that says what comes next on the way to other verifiers. */
 const moving = new Moving();
-/** A change of who controls an account of `world`, for the tool that shows it. */
+/** A change of who controls an account of `world`, for the tool that shows it: on a chain of which the operator has no node. */
 const STEER = 'acc://harbor.acme/steer';
 let control: Record<string, unknown> = {};
 const controlArgs = async () => ({
   intent: kernelIntentToJson(await buildKernelIntent({
     principalOrControlUrl: STEER, evm: { getCode: async () => '0x6080', call: async () => `0x${'07'.repeat(32)}` },
-    legs: [{ chainId: 84532, kernel: `0x${'1a'.repeat(20)}`, ops: [{ kind: 'remove', addr: `0x${'5a'.repeat(20)}` }] }],
+    legs: [{ chainId: 11155111, kernel: `0x${'1a'.repeat(20)}`, ops: [{ kind: 'remove', addr: `0x${'5a'.repeat(20)}` }] }],
   } as never)),
-  release: { kernelCreationHash: `0x${'aa'.repeat(32)}`, chains: { 84532: { verifiers: [] } } },
+  release: { kernelCreationHash: `0x${'aa'.repeat(32)}`, chains: { 11155111: { verifiers: [] } } },
 });
 beforeAll(async () => { gateway = await startSpecGateway(); baseUrl = gateway.url; await world.start(); await moving.start(); world.accounts[STEER] = { type: 'dataAccount', url: STEER, authorities: [{ url: 'acc://harbor.acme/book' }] }; control = await controlArgs(); });
 afterAll(async () => { world.stop(); moving.stop(); await gateway.close(); });

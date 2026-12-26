@@ -44,6 +44,26 @@ describe('certen_kernel_next', () => {
     ran(w, [A2, C2]);
     expect(await next()).toMatchObject({ state: 'done', intent: null, how: expect.stringMatching(/old pair is gone/) });
   });
+  it('names entries of strangers apart, what else the account trusts, and the update', async () => {
+    const evil = await w.suggested([{ kind: 'add', addr: `0x${'66'.repeat(20)}`, codeHash: `0x${'66'.repeat(32)}` }], 3650 * 86_400);
+    w.waiting = Array.from({ length: 25 }, () => evil);
+    const r = await next();
+    expect(r).toMatchObject({ state: 'add', waits: [], not_yours_count: 25, update_active: true, others: [] });
+    expect(r.not_yours).toHaveLength(20);
+    w.waiting = []; w.has = [PAIRS.V1, PAIRS.OLD, A2, C2]; w.updated = false;
+    expect(await next()).toMatchObject({ state: 'not_yet', change: 'remove', waits: [{ why: 'update', account: MOVING.control }], update_active: false });
+    w.has = [PAIRS.V1, A2, C2]; w.updated = true;
+    expect(await next()).toMatchObject({ state: 'done', others: [expect.stringContaining('V1')], how: expect.stringMatching(/still trusts V1/) });
+    w.has = [PAIRS.OLD];
+    await expect(next()).rejects.toMatchObject({ code: 'KERNEL_UPDATE_PASSED' });
+  });
+  it('control_open believes no partition and no payment account that it is given, and refuses a change that has run', async () => {
+    const made = await next();
+    w.account = 'acc://elsewhere.acme/kernel'; w.partitions['acc://elsewhere.acme'] = 'BVN2';
+    for (const context of [{ paymentPartition: 'BVN1' }, { paymentPartition: 'BVN1', paymentAccount: MOVING.account }]) await expect(open({ ...made, context }), JSON.stringify(context)).rejects.toMatchObject({ code: 'KERNEL_ACCOUNT_DIFFERS' });
+    w.account = MOVING.account; ran(w, [A, C, A2, C2]);
+    await expect(open(made)).rejects.toMatchObject({ code: 'KERNEL_REVIEW_REFUSED', message: expect.stringContaining('epoch_passed') });
+  });
   it('does not lose a payment without a word from the person', async () => {
     w.written = [await w.payment()];
     expect(await next()).toMatchObject({ state: 'not_yet', waits: [{ why: 'payment', tx_hash: w.written[0]!.hash }] });

@@ -335,10 +335,13 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
       waits: {
         type: 'array',
         items: {
-          type: 'object', properties: { why: { type: 'string', enum: ['signatures', 'execution', 'payment'] }, tx_hash: str, account: str, until: { type: 'integer' } },
-          required: ['why', 'tx_hash', 'account', 'until'], additionalProperties: false,
+          type: 'object', properties: { why: { type: 'string', enum: ['signatures', 'execution', 'payment', 'update'] }, tx_hash: str, account: str, until: { type: 'integer' } },
+          required: ['why', 'account'], additionalProperties: false,
         },
       },
+      // Entries that nobody of the account has signed; the first 20, and how many there are.
+      not_yours: { type: 'array', items: { type: 'object', properties: { tx_hash: str, account: str }, required: ['tx_hash', 'account'], additionalProperties: false } }, not_yours_count: { type: 'integer' },
+      update_active: { type: ['boolean', 'null'] }, others: { type: 'array', items: str },
       pair: { type: 'object', additionalProperties: true },
       context: {
         type: 'object', properties: { currentVerifiers: { type: 'object', additionalProperties: { type: 'array', items: str } }, partition: str, paymentPartition: str, controlAccount: str, paymentAccount: str },
@@ -346,7 +349,7 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       intent: { type: ['object', 'null'], additionalProperties: true },
     },
-    required: ['state', 'change', 'how', 'say', 'waits', 'pair', 'context', 'intent'],
+    required: ['state', 'change', 'how', 'say', 'waits', 'not_yours', 'not_yours_count', 'update_active', 'others', 'pair', 'context', 'intent'],
     additionalProperties: false,
   },
   // runKernelSetupPlan() in agent-tools.ts, over the SDK's kernelSetupSteps().

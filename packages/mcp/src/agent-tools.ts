@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   CertenError, CertenSigningDataError, DEFAULT_ACCUMULATE_RPC, DEFAULT_BASE_URL, buildKernelIntent, chainInfo, describeControlVoids, describeKernelControl, evmAddressProblem, kernelEvmReaderFromRpc, kernelIntentFromJson, kernelIntentToJson, kernelNext, kernelReviewRefuses, kernelSetupSteps, nativeSymbolFor,
-  openKernelIntent, readAccountPartition, readKernelAccountAuthorities, reviewKernelIntent, wholeUnitAmountProblem,
+  openKernelIntent, readKernelAccountAuthorities, readKernelChangeFacts, reviewKernelIntent, wholeUnitAmountProblem,
 } from '@certen.io/sdk';
 import type { CertenClient, KernelReleaseList, KernelReviewContext, Readiness, Receipt, ReceiptRequest } from '@certen.io/sdk';
 import { ALLOW_ANY_CHAIN_ENV_VAR, assertChainUsable, configuredChains, receiptNodeFor, receiptNodeVar, RPC_URL_ENV_PREFIX } from './chains.js';
@@ -166,11 +166,12 @@ export async function runKernelNext(client: CertenClient, args: Record<string, u
   const intent = next.spec ? kernelIntentToJson(await buildKernelIntent({ ...next.spec, evm })) : null;
   return {
     state: next.state === 'done' ? 'done' : next.ready ? next.state : 'not_yet', change: next.state, say: next.say,
-    waits: next.waits.map((w) => ({ why: w.why, tx_hash: w.txHash, account: w.account, until: w.until })),
+    waits: next.waits.map((w) => ({ why: w.why, account: w.account, ...(w.txHash === undefined ? {} : { tx_hash: w.txHash }), ...(w.until === undefined ? {} : { until: w.until }) })),
+    not_yours: next.notYours.slice(0, 20).map((x) => ({ tx_hash: x.txHash, account: x.account })), not_yours_count: next.notYours.length, update_active: next.updated, others: next.others,
     pair: next.pair, context: next.context, intent,
-    how: next.state === 'done' ? 'Nothing is left to do. Say to the person that the account has moved on and the old pair is gone.'
-      : next.ready ? 'Nothing was sent or signed. Give `intent`, `context` and the same release to certen_kernel_control_open, which shows the change in words for the person to say yes to. After it has run, call this again.'
-        : 'Nothing to sign now. Tell the person what it waits for (`waits`), and call this again later. Make no second change meanwhile. voidPayments: true only when the PERSON says that the payments named may be lost.',
+    how: next.state === 'done' ? `Nothing is left to do. Say to the person that the account has moved on and the old pair is gone${next.others.length ? `, and that it still trusts ${next.others.join(' and ')}` : ''}.`
+      : next.ready ? 'Nothing was sent or signed. Give `intent`, `context` and the same release to certen_kernel_control_open, which shows the change in words for the person to say yes to. Say all of `say` too: it has the deadline, when there is one. After it has run, call this again.'
+        : 'Nothing to sign now. Tell the person what it waits for (`waits`), and call this again later. Make no second change meanwhile. Entries in `not_yours` are not part of this: nobody has to sign them. voidPayments: true only when the PERSON says that the payments named may be lost.',
   };
 }
 
@@ -193,11 +194,17 @@ export async function runKernelControlOpen(client: CertenClient, args: Record<st
   const { authorities } = await readKernelAccountAuthorities(intent.account, { rpc });
   // Read here, whatever the context says: an added verifier must read the partition that the account is on, and so must what stays after a removal.
   const changesVerifiers = intent.legs.some((l) => l.ops?.some((o) => o.kind === 1 || o.kind === 2));
-  const partition = changesVerifiers ? { partition: await readAccountPartition(intent.account, { rpc }) } : {};
   // The clock is this server's: a window that is over stays over, whatever the context says.
   const { now: _now, ...context } = (plain(args.context) ?? {}) as KernelReviewContext;
-  if (changesVerifiers && typeof context.paymentAccount === 'string') context.paymentPartition = await readAccountPartition(context.paymentAccount, { rpc });
-  const review: KernelReviewContext = { ...context, release: release as unknown as KernelReleaseList, accountAuthorities: authorities, ...partition };
+  // Where the operator has a node of the chain, the kernel itself says which accounts it obeys, which verifiers it has and whether the change can still run.
+  const nodes = Object.fromEntries(intent.legs.flatMap((l) => { const url = receiptNodeFor(chainInfo(Number(l.chainId))?.slug, env); return url ? [[l.chainId.toString(), url]] : []; }));
+  if (changesVerifiers) {
+    delete context.paymentPartition;
+    Object.assign(context, await readKernelChangeFacts({
+      intent, paymentAccount: typeof context.paymentAccount === 'string' ? context.paymentAccount : undefined, accumulateRpc: rpc, evm: kernelEvmReaderFromRpc(nodes), hasNode: (id) => nodes[id.toString()] !== undefined,
+    }));
+  }
+  const review: KernelReviewContext = { ...context, release: release as unknown as KernelReleaseList, accountAuthorities: authorities };
   const findings = reviewKernelIntent(intent, review);
   if (kernelReviewRefuses(findings)) {
     throw new CertenError(`the review refuses this change, and nothing was sent: ${findings.filter((f) => f.level === 'refuse').map((f) => `${f.rule}: ${f.message}`).join(' | ')}`, 0, 'KERNEL_REVIEW_REFUSED', { details: { findings } });

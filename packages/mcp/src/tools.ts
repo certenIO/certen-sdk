@@ -1022,8 +1022,9 @@ const READ_TOOLS: ToolDef[] = [
     endpoint: 'GET /v1/chains',
     description:
       'Moving a kernel account on to the next pair of adapters takes TWO changes of control: add the new pair, and when that has run, remove the old one. This says where the account is on that way, from the chain and '
-      + 'from Accumulate: `add` or `remove` (make this change now; `intent` and `context` are ready for certen_kernel_control_open), `not_yet` (`waits` says for what: signatures, the run of a signed change, or a payment '
-      + 'that the change would void), or `done` (the old pair is gone). Ask it again after each change, and whenever somebody stopped halfway: everything is read anew. Sends and signs nothing. Refused by name: the payment and the control account on two '
+      + 'from Accumulate: `add` or `remove` (make this change now; `intent` and `context` are ready for certen_kernel_control_open), `not_yet` (`waits` says for what: signatures, the run of a signed change, a payment '
+      + 'that the change would void, or Accumulate\'s update), or `done` (the old pair is gone; `others` is what the account still trusts besides the new one). Coming from a verifier of before Accumulate\'s update there is a DEADLINE: the first change must have RUN before '
+      + 'the update; after it nobody can change the account any more (`KERNEL_UPDATE_PASSED`). `not_yours` are entries of strangers: nobody has to sign them. Ask it again after each change, and whenever somebody stopped halfway: everything is read anew. Sends and signs nothing. Refused by name: the payment and the control account on two '
       + 'partitions of Accumulate (`KERNEL_TWO_PARTITIONS`), a kernel that obeys other accounts than the ones named (`KERNEL_ACCOUNT_DIFFERS`), no node of the operator for the chain (`KERNEL_NODE_NOT_CONFIGURED`), '
       + 'and a pair that is not clear from the list (`KERNEL_NEXT_PAIR`: ask the person for the anchor).',
     inputSchema: {

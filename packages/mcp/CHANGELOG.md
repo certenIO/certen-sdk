@@ -10,6 +10,8 @@ Requires `@certen.io/sdk` `^0.20.0`.
 
 ### Added
 - `certen_kernel_next`: which of the two changes to the next pair of adapters comes now, or what has to end first, with `intent` and `context` for `certen_kernel_control_open`. It reads the operator's node of the chain (`CERTEN_RPC_URL_<CHAIN>`).
+  It names entries of strangers (`not_yours`), what else the account trusts (`others`) and whether Accumulate's update is on (`update_active`, and `update` as a reason to wait).
+- `certen_kernel_control_open` reads both partitions of a change of verifiers again, always; with the operator's node of the chain the kernel itself says its accounts, verifiers and epoch.
 - A kernel account whose two data accounts are on two partitions of Accumulate gets no light-client verifier: `kernel_two_partitions`.
 - `certen_intent_quote` takes `identity_id`: `kernel_rules` says whether that identity's kernel accounts could run the payment now.
 - `certen_gas_drip` takes `kernel_account`: the drip goes to a kernel account of the identity.
