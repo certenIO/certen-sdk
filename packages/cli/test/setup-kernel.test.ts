@@ -60,7 +60,7 @@ describe('a gateway that takes only kernel accounts', () => {
     const g = await gateway();
     const home = await home2();
     expect((await certen([...NEW, ...node(), ...CONTROL], { home, apiUrl: g.url })).code).toBe(0);
-    const call = (...more: string[]) => certen(['--json', 'call', '--to', TO, '--fn', 'pay(uint256)', '--arg', '7', '--yes', '--no-wait', ...node(), ...more], { home, apiUrl: g.url });
+    const call = (...more: string[]) => certen(['--json', 'call', '--to', TO, '--fn', 'pay(uint256)', '--arg', '7', '--expect-event', `0x${'ab'.repeat(32)}`, '--yes', '--no-wait', ...node(), ...more], { home, apiUrl: g.url });
 
     const dry = envelope(await call('--dry-run')).data!;
     expect([dry.from_address, dry.execution, g.count('POST /v1/transaction')]).toEqual([FAKE.kernel, 'kernel', 0]);
@@ -76,7 +76,7 @@ describe('a gateway that takes only kernel accounts', () => {
     expect(sent.code, sent.stdout + sent.stderr).toBe(0);
     expect(sent.stderr).toContain(`${FAKE.kernel} (kernel account on base-sepolia)`);
     const asked = g.calls.find((c) => c.path === '/v1/transaction')!.body as any;
-    expect(asked).toMatchObject({ execution: 'kernel', intent: { legs: [{ chain: 'base-sepolia', fromAddress: FAKE.kernel, contractCall: { target: TO, functionSignature: 'pay(uint256)', args: ['7'], value: '0' } }] } });
+    expect(asked).toMatchObject({ execution: 'kernel', intent: { legs: [{ chain: 'base-sepolia', fromAddress: FAKE.kernel, contractCall: { target: TO, functionSignature: 'pay(uint256)', args: ['7'], value: '0', expectedEvents: [{ contract: TO, topic0: `0x${'ab'.repeat(32)}` }] } }] } });
     expect(g.count('POST /v1/transaction/intent-1/signature')).toBe(1);
 
     // An account nobody pays for makes no call.
