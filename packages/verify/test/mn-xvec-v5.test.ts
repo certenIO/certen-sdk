@@ -14,7 +14,7 @@ describe('Midnight entries of statement version 5', () => {
     const ok = V.filter((v) => v.authorization.result === 'verified').map((v) => v.name);
     expect(ok).toContain('version 5');
     expect(ok).toContain('version 4 beside it');
-    expect(V.length).toBe(78);
+    expect(V.length).toBe(81);
   });
   V.forEach((v) => it(`${v.name}: ${v.authorization.result} ${v.authorization.reason}`, () => expect(comparable(runVector(v))).toEqual(goAnswer(v))));
 });

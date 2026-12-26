@@ -17,6 +17,7 @@
   adapter's role (`payments` or `control`) and the pairs of Accumulate version and level whose rules were examined. Files of version 4 are judged as before. The list in this package has no deployment for
   version 5 yet. New refusals `adapter_role` and `unknown_fields`, and the trust line `rules_not_examined`. Midnight entries (`certen.zkev.mn/1`) know version 5
   too, by the optional `statementV5` of an attestor release; a release without it answers as before.
+  A release whose two programs are the same one is refused, and so is one where version 5 names a program of version 4.
 - `withoutSlots`: a summary without the lines that say what a storage slot holds.
 - `zkevEntry(bytes)` reads the transaction hash, the data account and the items of the entry in an evidence file. It checks nothing: ask it only about a file that `verifyZkevFile` verified.
 - `verifyZkevFile(bytes, options)` judges an evidence file of format `zkev/1` (`spec/ZKEV1.md`): both zero-knowledge proofs (SP1 and RISC Zero), the

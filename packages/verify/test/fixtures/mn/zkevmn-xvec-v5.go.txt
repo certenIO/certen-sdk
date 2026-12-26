@@ -47,7 +47,7 @@ func (yes) CheckPair(_, _ [32]byte, _, _, _ []byte) error { return nil }
 
 func list(x []string) []string { return append([]string{}, x...) }
 
-// Writes test/fixtures/mn/zkevmn-xvec-v5.json of @certen.io/proof-verify: put this file into pkg/zkevmn of midnight-attestor 221bec1 and run
+// Writes test/fixtures/mn/zkevmn-xvec-v5.json of @certen.io/proof-verify: put this file into pkg/zkevmn of midnight-attestor f86bc8a and run
 // XVEC_V5_OUT=<file> go test ./pkg/zkevmn/ -run TestXvecV5 -count=1
 // Entries of statement version 5. No proof of version 5 exists yet: a checker that accepts every proof stands in ("acceptAll"), or the real one.
 func TestXvecV5(t *testing.T) {
@@ -199,6 +199,7 @@ func TestXvecV5(t *testing.T) {
 		{"program of version 4", func(s *release.StatementV5) { s.ProgramIDs.IntentA = intentA }},
 		{"program B of version 4", func(s *release.StatementV5) { s.ProgramIDs.IntentB = intentB }},
 		{"both programs the same", func(s *release.StatementV5) { s.ProgramIDs.IntentB = s.ProgramIDs.IntentA }},
+		{"B is A of version 4", func(s *release.StatementV5) { s.ProgramIDs.IntentB = intentA }},
 		{"A is B of version 4", func(s *release.StatementV5) { s.ProgramIDs.IntentA = intentB }},
 		{"no source", func(s *release.StatementV5) { s.Source = " " }},
 	} {
@@ -213,6 +214,23 @@ func TestXvecV5(t *testing.T) {
 		r.Sha256 = sha256.Sum256(raw)
 		x.relBytes, x.rel = raw, &r
 		record("release file: "+c.name, "acceptAll", &x, entry(&x, b))
+	}
+	for _, five := range []bool{true, false} {
+		var f release.File
+		if err := json.Unmarshal(w.relBytes, &f); err != nil {
+			t.Fatal(err)
+		}
+		f.Statement.ProgramIDs.IntentB = f.Statement.ProgramIDs.IntentA
+		name, pv := "with version 5", b
+		if !five {
+			f.StatementV5, name, pv = nil, "without version 5", w.ev.PublicValues
+		}
+		raw := canonical(t, f)
+		x := *w
+		r := *w.rel
+		r.Sha256 = sha256.Sum256(raw)
+		x.relBytes, x.rel = raw, &r
+		record("release file: version 4 has one program for both, "+name, "acceptAll", &x, entry(&x, pv))
 	}
 	// JSON that a Go struct does not write
 	for _, c := range []struct {
@@ -242,7 +260,7 @@ func TestXvecV5(t *testing.T) {
 	ev.PublicValues, ev.ProofA = b, ev.ProofA[:len(ev.ProofA)-1]
 	record("a short proof", "real", w, w.withCore(w.good(), w.outcome, ev))
 	if out != "" {
-		raw, err := json.MarshalIndent(map[string]any{"format": "certen-mn4-xvec/1", "source": "midnight-attestor 221bec1 pkg/zkevmn", "vectors": vecs, "blobs": blobs}, "", " ")
+		raw, err := json.MarshalIndent(map[string]any{"format": "certen-mn4-xvec/1", "source": "midnight-attestor f86bc8a pkg/zkevmn", "vectors": vecs, "blobs": blobs}, "", " ")
 		if err != nil {
 			t.Fatal(err)
 		}

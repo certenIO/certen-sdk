@@ -200,6 +200,7 @@ function check(b: Uint8Array, errs: ReleaseErrors): MnRelease | null {
   else if (!eq(sidRaw, STATEMENT_ID)) errs.add('release: statement.statementId is not sha256("ZKLC/P_intent/v4")');
   const intentA = h32(errs, 'statement.programIds.intentA', s.programIds.intentA);
   const intentB = h32(errs, 'statement.programIds.intentB', s.programIds.intentB);
+  if (eq(intentA, intentB)) errs.add('release: statement.programIds must differ: each stack has its own program');
   errs.add(needSource('statement', s.source));
   const s5 = f.statementV5;
   let v5: ProgramPair | null = null;
@@ -209,7 +210,7 @@ function check(b: Uint8Array, errs: ReleaseErrors): MnRelease | null {
     if (typeof id === 'string') errs.add('statementV5.statementId: ' + id);
     else if (!eq(id, STATEMENT_ID_V5)) errs.add('release: statementV5.statementId is not sha256("ZKLC/P_intent/v5")');
     v5 = { a: h32(errs, 'statementV5.programIds.intentA', s5.programIds.intentA), b: h32(errs, 'statementV5.programIds.intentB', s5.programIds.intentB) };
-    if (isZeroBytes(v5.a) || isZeroBytes(v5.b) || eq(v5.a, intentA) || eq(v5.b, intentB)) errs.add('release: statementV5.programIds must be set, and are never those of version 4');
+    if (isZeroBytes(v5.a) || isZeroBytes(v5.b) || eq(v5.a, v5.b) || [v5.a, v5.b].some((x) => eq(x, intentA) || eq(x, intentB))) errs.add('release: statementV5.programIds must be set and differ, and none of them is one of version 4');
     if ((s5.rules ?? []).length === 0) errs.add('release: statementV5 names no rules');
     errs.add(needSource('statementV5', s5.source));
   }
