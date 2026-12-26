@@ -16,6 +16,9 @@ export const KERNEL_PARTITION_UNKNOWN = 'KERNEL_PARTITION_UNKNOWN';
 /** The gateway names another partition for the identity than Accumulate does. */
 export const KERNEL_PARTITION_DIFFERS = 'KERNEL_PARTITION_DIFFERS';
 
+/** The payment account and the control account of a kernel are on two partitions of Accumulate. */
+export const KERNEL_TWO_PARTITIONS = 'KERNEL_TWO_PARTITIONS';
+
 /** Two names of one partition: Accumulate says `BVN1`, a gateway `bvn1`. */
 export const samePartition = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -43,6 +46,15 @@ export function partitionByTable(table: unknown, account: string): string {
     return n >> BigInt(64 - length) === BigInt(value);
   });
   return fits.length === 1 ? named(fits[0]!.partition) : bad(`${fits.length} routes fit it`);
+}
+
+const twoPartitions = (payments: string, control: string): string => `payments are read from partition ${payments} of Accumulate and changes of its verifiers from ${control}, but an adapter reads one partition, `
+  + 'and both adapters of a pair the same one: whichever pair such an account has, it either never pays or can never be changed';
+/** A kernel with its two accounts on two partitions is refused before anything is signed. */
+export function refuseTwoPartitions(a: { account: string; control: string; paymentPartition: string; partition: string }): void {
+  if (samePartition(a.paymentPartition, a.partition)) return;
+  kernelFail(KERNEL_TWO_PARTITIONS, `${a.account} is on partition ${a.paymentPartition} and ${a.control} on ${a.partition}. Of a kernel account with these two, ${twoPartitions(a.paymentPartition, a.partition)}. `
+    + 'Nothing was signed. Use two data accounts of one identity: they are always on one partition.', { account: a.account, control: a.control, paymentPartition: a.paymentPartition, partition: a.partition });
 }
 
 // ── the pair {A, C} ────────────────────────────────────────────────────────────────────────────────────────────
@@ -79,6 +91,8 @@ export interface VerifierChange {
   current?: readonly string[] | undefined;
   /** Where the kernel's data accounts are, when it is known. */
   partition?: string | undefined;
+  /** Where its account for payments is, when that is known. */
+  paymentPartition?: string | undefined;
 }
 export interface VerifierProblem { rule: KernelReviewRule; level: 'refuse' | 'warn'; message: string }
 
@@ -100,6 +114,12 @@ export function verifierProblems(c: VerifierChange): VerifierProblem[] {
   // One partition. That of the data accounts, or, when nobody says it, that of the verifiers the kernel has.
   const others = [...(now ?? [])].flatMap((a) => { const r = byAddress(a); return r?.partition && readsOnePartition(r) ? [{ is: r.partition, why: `${word(a)}, which the account has,` }] : []; });
   const home = c.partition ? { is: c.partition, why: 'the data accounts of the kernel account' } : others[0];
+  if (c.partition && c.paymentPartition && !samePartition(c.partition, c.paymentPartition) && added.some((a) => { const r = byAddress(a); return r !== undefined && readsOnePartition(r); })) {
+    refuse('kernel_two_partitions', `the two data accounts of this kernel account are not on one partition: ${twoPartitions(c.paymentPartition, c.partition)}`);
+  }
+  if (c.partition && !c.paymentPartition && added.some((a) => { const r = byAddress(a); return r !== undefined && readsOnePartition(r); })) {
+    out.push({ rule: 'payment_partition_unknown', level: 'warn', message: `it was not checked that the account for payments is on ${c.partition} too, as the control account is. If it is not, the account can never pay through what this adds; \`kernelContext\` (or \`certen kernel next --context-out\`) reads both` });
+  }
   for (const a of added) {
     const row = byAddress(a);
     // One that is not on the list is refused as such.
@@ -216,7 +236,7 @@ export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
     return {
       state: 'add', pair, ops: missing.map((v) => ({ kind: 'add', addr: v.address, codeHash: v.codeHash })),
       say: [first, `This change adds ${missing.map((v) => v.name).join(' and ')}. The adapters that the account has now prove it.`,
-        ...(old.length ? ['Remove nothing in this change. When it has run, ask again: the second change removes the old pair.'] : []), ...known],
+        ...(old.length ? ['Remove nothing in this change. When it has run, ask again: the second change removes the old pair. Until then both pairs work, and nothing is lost if you stop here for a while.'] : []), ...known],
     };
   }
   if (old.length) {
@@ -226,5 +246,5 @@ export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
       say: [first, `This change removes ${names.join(' and ')} together. It has to be proven through ${a.name}: a verifier cannot prove its own removal, and ${c.name} takes only changes under rules that ${a.name} does not know.`, ...known],
     };
   }
-  return { state: 'done', pair, ops: [], say: [`The account has ${a.name} and ${c.name}, and no older adapter.`, ...known] };
+  return { state: 'done', pair, ops: [], say: [`Done: the account has ${a.name} and ${c.name}, and no older adapter. The old pair is gone; nothing is left to change.`, ...known] };
 }

@@ -9,6 +9,8 @@
  * | `helper_not_released` | a helper being set is not on that list (`helpers`): it can say yes to any signature question in the account's name | refuse |
  * | `verifier_partition` | a light-client verifier being added reads another partition of Accumulate than the account is on (partition.ts) | refuse |
  * | `verifier_partition_unknown` | the list does not say which partition it reads, or the account's is not known | refuse |
+ * | `kernel_two_partitions` | a light-client verifier is added, and the kernel's payment account is on another partition than its control account | refuse |
+ * | `payment_partition_unknown` | a light-client verifier is added, and nobody said which partition the payment account is on | warn |
  * | `control_pair_incomplete` | adapter A without adapter C or C without A is what the account would have; a half that the change does not touch counts when no whole pair for the account's partition is there, or that partition is not given | refuse / warn when nothing is removed |
  * | `control_pair_order` | a new pair is added and verifiers are removed in one change; or the old pair is removed, and whether the new one is there is not known | refuse / warn |
  * | `verifier_set_full` | more than four verifiers | refuse |
@@ -50,7 +52,7 @@ import { CertenError } from '../errors.js';
 export type KernelReviewRule =
   | 'control_change' | 'verifier_not_released' | 'helper_not_released' | 'release_list_missing' | 'call_defaults' | 'control_pending' | 'moment_sensitive'
   | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules' | 'account_busy' | 'own_authority' | 'shielded_amount'
-  | 'leg_order' | 'zero_target' | 'verifier_partition' | 'verifier_partition_unknown' | 'control_pair_incomplete' | 'control_pair_order' | 'verifier_set_full';
+  | 'leg_order' | 'zero_target' | 'verifier_partition' | 'verifier_partition_unknown' | 'kernel_two_partitions' | 'payment_partition_unknown' | 'control_pair_incomplete' | 'control_pair_order' | 'verifier_set_full';
 
 export interface KernelReviewFinding {
   rule: KernelReviewRule;
@@ -93,6 +95,10 @@ export interface KernelReviewContext {
   currentVerifiers?: Record<string, string[]>;
   /** The partition of Accumulate that this data account is on (`readAccountPartition`). A light-client verifier for another one is refused, and one that cannot be compared too. */
   partition?: string;
+  /** The partition of the kernel's account for payments. `kernelContext` reads both. */
+  paymentPartition?: string;
+  /** Which account that is, for a tool that reads the partitions again. */
+  paymentAccount?: string;
   /** Whether each kernel holds code, keyed `${chainId}:${kernel}` (lowercase). Unknown kernels are not judged. */
   kernelHasCode?: Record<string, boolean>;
   /** CONTROL intents already pending (signed by some but not executed) for any kernel. */
@@ -394,7 +400,7 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
         }
       }
       if (!leg.midnight && release) {
-        for (const p of verifierProblems({ ops, rows: release.chains?.[leg.chainId.toString()]?.verifiers ?? [], current, partition: context.partition })) out.push({ ...p, leg: i });
+        for (const p of verifierProblems({ ops, rows: release.chains?.[leg.chainId.toString()]?.verifiers ?? [], current, partition: context.partition, paymentPartition: context.paymentPartition })) out.push({ ...p, leg: i });
       }
       const pending = (context.pendingControlIntents ?? []).filter((p) => legKey(p.chainId, p.kernel) === key);
       if (pending.length) {

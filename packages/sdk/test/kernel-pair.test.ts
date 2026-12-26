@@ -28,7 +28,7 @@ const remove = (...v: Row[]) => v.map((x) => ({ kind: 'remove' as const, addr: x
 const change = (ops: (ReturnType<typeof add>[number] | ReturnType<typeof remove>[number])[]) => buildKernelIntent({ principalOrControlUrl: CONTROL, evm, legs: [{ chainId: CHAIN, kernel: K, ops }] });
 const has = (...v: Row[]) => ({ currentVerifiers: { [`${CHAIN}:${K}`]: v.map((x) => x.address) } });
 async function review(ops: Parameters<typeof change>[0], context: KernelReviewContext = {}): Promise<string[]> {
-  return reviewKernelIntent(await change(ops), { release: ALL, partition: 'BVN1', ...context }).filter((f) => f.rule !== 'control_change').map((f) => `${f.rule}:${f.level}`);
+  return reviewKernelIntent(await change(ops), { release: ALL, partition: 'BVN1', paymentPartition: context.partition ?? 'BVN1', ...context }).filter((f) => f.rule !== 'control_change').map((f) => `${f.rule}:${f.level}`);
 }
 
 describe('the partition of an account', () => {

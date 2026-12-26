@@ -85,6 +85,8 @@ The encoder writes the bytes of the validators' Go code and refuses what that co
 | `verifier_not_released` | a verifier being added is not on the release list for that chain (address and code hash) | refuse |
 | `verifier_partition` | a light-client verifier being added reads another partition of Accumulate than the account is on | refuse |
 | `verifier_partition_unknown` | the release list does not say which partition it reads, or nobody said where the account is (`partition`, `readAccountPartition`) | refuse |
+| `kernel_two_partitions` | a light-client verifier is added, and the payment account is on another partition than the control account | refuse |
+| `payment_partition_unknown` | a light-client verifier is added, and nobody said which partition the payment account is on (`kernelContext` reads it) | warn |
 | `control_pair_incomplete` | the account would have adapter A without adapter C, or C without A; a half that the change does not touch counts too, unless a whole pair for the account's partition is there; it is only told when nothing is removed | refuse / warn |
 | `control_pair_order` | a new pair is added and verifiers are removed in one change, or every verifier is removed / the old pair is removed and it is not known whether the new one is there | refuse / warn |
 | `verifier_set_full` | the account would have more than four verifiers | refuse |
@@ -109,7 +111,8 @@ From Accumulate's KourouPatch1 and 2 on, a kernel account has two light-client v
 control when Accumulate has rules that A does not know, so that new rules stop payments but lock nobody out. In the release list each has a `role` (`payments`, `control`),
 the `anchor` they share, and the `partition` of Accumulate whose blocks they read. Every other row needs a `partition` as well, but for the verifier that the validators
 sign for: `V`, or `V` and a number, without a partition. An account and its verifiers are on **one** partition; no contract checks that, so the SDK
-does, before the account is made (`KERNEL_PARTITION_DIFFERS`) and for every verifier that a change adds.
+does, before the account is made (`KERNEL_PARTITION_DIFFERS`) and for every verifier that a change adds. All data accounts of one identity are on one partition. A kernel made with accounts of two identities can have them on two:
+such a one can never pay and be changed through one pair, and `kernelContext`, `kernel create` and `kernel next` refuse it (`KERNEL_TWO_PARTITIONS`).
 
 The next pair takes two changes, never one, because a verifier cannot prove its own removal:
 
@@ -118,13 +121,29 @@ The next pair takes two changes, never one, because a verifier cannot prove its 
 
 ```bash
 certen kernel next 0x<kernel> --control acc://harbor.acme/control --chain-id 84532 --rpc <your node> --release release.json \
-  --anchor 0x<anchor of the new pair> --spec-out change.json --context-out context.json
+  --anchor 0x<anchor of the new pair> --spec-out change.json --context-out context.json --wait 60
 certen kernel build --spec change.json --context context.json --release release.json --rpc 84532=<your node> --out intent.json
 certen kernel send intent.json --context context.json --release release.json --key-page acc://harbor.acme/control-book/1 --sign-with control-1
 ```
 
-`kernel next` reads the verifiers the account has now and the partition it is on, says which of the two changes comes next, and writes it; it signs nothing. Run it again after
-each change until it says `done`. Two adapters of one role on one anchor are allowed: name the one to use with `--payments-adapter` or `--control-adapter`. In code: `readKernelVerifiers`, `readAccountPartition`, `nextAdapterStep`. A further signer gives the same context
+`kernel next` signs nothing. It reads everything anew each time, so the same three commands do both changes. For `harbor.acme`, from the pair A and C to A2 and C2:
+
+| You run `kernel next` | It says | You do |
+|---|---|---|
+| at the start | `add`: A2 and C2 | build, send |
+| before all control keys have signed | not yet, `signatures`: the hash of the change | the others sign: `certen pending sign <hash> --context context.json --release release.json` |
+| when it is signed and has not run on the chain | not yet, `execution` | wait, or `--wait 60` |
+| when it has run | `remove`: A and C | build, send |
+| when that has run | `done`: "the account has A2 and C2, and no older adapter. The old pair is gone" | nothing |
+
+A payment that has not run and would be void is also a "not yet", `payment`; `--void-payments` goes on all the same. It looks at the newest 100 entries of each of the two accounts. "Not yet" exits 1 with
+`KERNEL_NEXT_NOT_YET` and writes no spec, so a script does not make a change twice.
+
+**Stopping halfway loses nothing.** Between the two changes the account has both pairs, and each works; the old one is trusted until it is removed, so do not leave it so for good. A change that not everybody signs, or that does not run in
+its window, changes nothing: `kernel next` says that it ran out and gives it again.
+
+The payment account is taken to be `kernel` under the same identity; name another one with `--account`. The kernel itself is asked whether it obeys the two accounts (`KERNEL_ACCOUNT_DIFFERS`).
+For an agent, `certen_kernel_next` says the same and gives the `intent` and the `context` that `certen_kernel_control_open` takes. Two adapters of one role on one anchor are allowed: name the one to use with `--payments-adapter` or `--control-adapter`. In code: `kernelNext`, `kernelContext`. A further signer gives the same context
 (`certen pending sign --context context.json`); without it a change to one half of a pair is refused.
 
 ## Verifier A, the ZK light client

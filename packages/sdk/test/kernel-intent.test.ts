@@ -162,7 +162,7 @@ describe('reviewKernelIntent: every rule fires, and does not fire', () => {
   });
   it('control_change: shown for every control intent, with table 3.4 and the resulting set when the current set is known', async () => {
     const ctl = await buildKernelIntent({ principalOrControlUrl: CONTROL, evm: fakeEvm().evm, now: NOW, legs: [{ chainId: SEPOLIA, kernel: K1, ops: [{ kind: 'add', addr: VERIFIER_A, codeHash: VERIFIER_A_CODE }] }] });
-    const f = reviewKernelIntent(ctl, { now: NOW, release, partition: 'BVN1', currentVerifiers: { [`${SEPOLIA}:${K1}`]: [VERIFIER_V, '0x' + '00'.repeat(20)] } });
+    const f = reviewKernelIntent(ctl, { now: NOW, release, partition: 'BVN1', paymentPartition: 'BVN1', currentVerifiers: { [`${SEPOLIA}:${K1}`]: [VERIFIER_V, '0x' + '00'.repeat(20)] } });
     expect(rules(f)).toEqual(['control_change:warn']);
     expect(f[0]!.message).toContain('Resulting set: {V1, A}');
     expect(f[0]!.message).toContain('row "A + V"');

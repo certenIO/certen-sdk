@@ -42,6 +42,8 @@ export interface AccumulateNode {
   signers(books: readonly string[]): Promise<Signers>;
   /** The partition that this account is on, by the routing table of the node. */
   partition(url: string): Promise<string>;
+  /** The newest transactions of the account's main chain, no more than `most`, oldest first. An account that is not there has none. */
+  newest(url: string, most: number): Promise<{ hash: string; transaction: Record<string, unknown> }[]>;
   /** Every transaction of the account's main chain with its signatures, as the node gives them, and the time of the node's last block (null: it does not say). Refused when there are more than `most`. */
   mainChain(url: string, most: number): Promise<{ records: unknown[]; asOf: number | null }>;
 }
@@ -270,8 +272,29 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
     return { records: out, asOf: Number.isFinite(asOf) ? asOf : null };
   }
 
+  async function newest(url: string, most: number): Promise<{ hash: string; transaction: Record<string, unknown> }[]> {
+    const out: { hash: string; transaction: Record<string, unknown> }[] = [];
+    const PAGE = 20;
+    let end: number | undefined;
+    while (out.length < most && end !== 0) {
+      const range: object = end === undefined ? { fromEnd: true, count: PAGE, expand: true } : { start: Math.max(0, end - PAGE), count: Math.min(PAGE, end), expand: true };
+      const r = await ask(url, { queryType: 'chain', name: 'main', range }, 16_000_000);
+      if (r === null) return out;
+      const records = (r.records ?? []) as { index?: unknown; value?: { id?: unknown; message?: { transaction?: Record<string, unknown> } } }[];
+      const total = Number(r.total ?? 0), to: number = end ?? total, from = to - (Array.isArray(records) ? records.length : 0);
+      // Whole pages, or it is not known what is missing. The first index of all is 0, which the node leaves out.
+      if (!Array.isArray(records) || !Number.isSafeInteger(total) || from < 0 || records.length !== Math.min(PAGE, to) || records.some((x, i) => Number(x?.index ?? 0) !== from + i)) return bad(`the node did not give the newest entries of ${url}`);
+      out.unshift(...records.map((x) => {
+        const hash = /^acc:\/\/([0-9a-f]{64})@/i.exec(String(x.value?.id))?.[1]?.toLowerCase();
+        return hash && x.value?.message?.transaction ? { hash, transaction: x.value.message.transaction } : bad(`an entry of ${url} cannot be read`);
+      }));
+      end = from;
+    }
+    return out.slice(-most);
+  }
+
   return {
-    host: endpoint.host, account, signers, pending, mainChain,
+    host: endpoint.host, account, signers, pending, mainChain, newest,
     partition: async (url) => partitionByTable((await ask(`the partition of ${url}`, { partition: 'Directory' }, 1_000_000, 'network-status'))?.routing, url),
     entries: async (url) => {
       const r = await ask(url, { queryType: 'data', range: { start: 0, count: 1 } });

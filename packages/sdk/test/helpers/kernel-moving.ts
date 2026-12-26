@@ -1,0 +1,96 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { buildKernelIntent, kernelAccountId, kernelKeccak } from '../../src/index.js';
+import { pending } from './kernel-pending.js';
+
+/** A chain with one kernel, and an Accumulate with its two data accounts, in one process: for moving on to the next pair of adapters. */
+export const MOVING = { chainId: 84532, kernel: `0x${'ab'.repeat(20)}`, control: 'acc://harbor.acme/control', account: 'acc://harbor.acme/kernel' };
+const half = (name: string, n: string, role: 'payments' | 'control', anchor: string, partition: string) =>
+  ({ address: `0x${n.repeat(20)}`, codeHash: `0x${n.repeat(32)}` as `0x${string}`, name, role, anchor: `0x${anchor.repeat(20)}`, partition });
+export const PAIRS = {
+  A: half('A', 'a1', 'payments', 'e1', 'BVN1'), C: half('C', 'c1', 'control', 'e1', 'BVN1'), A2: half('A2', 'a2', 'payments', 'e2', 'BVN1'), C2: half('C2', 'c2', 'control', 'e2', 'BVN1'),
+  /** The next pair, but for another partition. */
+  A9: half('A9', 'a9', 'payments', 'e9', 'BVN2'), C9: half('C9', 'c9', 'control', 'e9', 'BVN2'),
+};
+export const RELEASE = { kernelCreationHash: `0x${'aa'.repeat(32)}`, chains: { [MOVING.chainId]: { verifiers: Object.values(PAIRS) } } };
+
+const word = (hex: string): string => hex.replace(/^0x/, '').padStart(64, '0');
+const selector = (s: string): string => String(kernelKeccak(new TextEncoder().encode(s))).replace(/^0x/, '').slice(0, 8);
+const [VERIFIERS, EPOCH, CONTROL_HASH, PRINCIPAL_HASH, IS_USED] = ['verifiers()', 'epoch()', 'controlHash()', 'principalHash()', 'isUsed(uint8,bytes32)'].map(selector) as [string, string, string, string, string];
+
+export class Moving {
+  has: { address: string }[] = [PAIRS.A, PAIRS.C];
+  epoch = 1;
+  control = MOVING.control;
+  account = MOVING.account;
+  /** The partition of each identity; BVN1 when it is not here. */
+  partitions: Record<string, string> = {};
+  /** Written on Accumulate, oldest first, by account; and what waits there for signatures. */
+  written: { hash: string; transaction: any }[] = [];
+  waiting: { hash: string; transaction: any }[] = [];
+  used = new Set<string>();
+  /** Every question that was asked, in short. */
+  asked: string[] = [];
+  /** Called at each question for the epoch: the world goes on while somebody waits. */
+  onAsk?: () => void;
+  private server?: http.Server;
+  url = '';
+
+  async start(): Promise<this> {
+    this.server = http.createServer((req, res) => {
+      let raw = '';
+      req.on('data', (c) => { raw += c; }).on('end', () => {
+        const q = JSON.parse(raw);
+        this.asked.push(q.method === 'query' ? `${q.method} ${q.params.query?.queryType} ${q.params.scope}` : q.method);
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: q.id, result: this.answer(q.method, q.params) }));
+      });
+    });
+    await new Promise<void>((r) => { this.server!.listen(0, '127.0.0.1', r); });
+    this.url = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+    return this;
+  }
+  stop(): void { this.server?.close(); }
+
+  private answer(method: string, params: any): unknown {
+    if (method === 'eth_chainId') return `0x${MOVING.chainId.toString(16)}`;
+    if (method === 'eth_getCode') return '0x6080';
+    if (method === 'eth_call') {
+      const data = String(params[0].data).slice(2);
+      switch (data.slice(0, 8)) {
+        case VERIFIERS: return `0x${[0, 1, 2, 3].map((i) => word(this.has[i]?.address ?? '')).join('')}${'00'.repeat(128)}`;
+        case EPOCH: this.onAsk?.(); return `0x${word(this.epoch.toString(16))}`;
+        case CONTROL_HASH: return kernelAccountId(this.control);
+        case PRINCIPAL_HASH: return kernelAccountId(this.account);
+        case IS_USED: return `0x${word(this.used.has(data.slice(8)) ? '1' : '0')}`;
+        default: throw new Error(`the kernel has no ${data.slice(0, 8)}`);
+      }
+    }
+    if (method === 'network-status') {
+      return { routing: { routes: [{ length: 1, partition: 'BVN1' }, { length: 1, value: 1, partition: 'BVN1' }], overrides: Object.entries(this.partitions).map(([account, partition]) => ({ account, partition })) } };
+    }
+    const at = (list: { hash: string; transaction: any }[]) => list.filter((t) => t.transaction.header.principal === params.scope)
+      .map((t, index) => ({ hash: t.hash, index, transaction: t.transaction }));
+    const message = (t: { hash: string; transaction: any }) => ({ recordType: 'message', id: `acc://${t.hash}@${String(params.scope).slice(6)}`, message: { type: 'transaction', transaction: t.transaction } });
+    const { queryType, range } = params.query ?? {};
+    if (queryType === 'pending') { const all = at(this.waiting); return { recordType: 'range', start: range.start, total: all.length, records: all.slice(range.start, range.start + range.count).map(message) }; }
+    if (queryType === 'chain') {
+      const all = at(this.written);
+      const start = range.fromEnd ? Math.max(0, all.length - range.count) : range.start;
+      return { recordType: 'range', start, total: all.length, records: all.slice(start, start + range.count).map((t) => ({ recordType: 'chainEntry', name: 'main', ...(t.index ? { index: t.index } : {}), entry: t.hash, value: message(t) })) };
+    }
+    return { account: { type: 'dataAccount', url: params.scope, authorities: [{ url: 'acc://harbor.acme/control-book' }] } };
+  }
+
+  private get evm() { return { getCode: async () => '0x6080' as const, call: async () => `0x${word(this.epoch.toString(16))}` as `0x${string}` }; }
+  private async entry(url: string, leg: object, window: { now: number; notAfter: number }): Promise<{ hash: string; transaction: any }> {
+    const k = await buildKernelIntent({ principalOrControlUrl: url, evm: this.evm, legs: [{ chainId: MOVING.chainId, kernel: MOVING.kernel, ...leg }], notBefore: window.now, ...window } as never);
+    const t = pending(k.account, k.items);
+    return { hash: t.txid, transaction: { ...t.transaction, header: { ...t.transaction.header, principal: url } } };
+  }
+  private window(ends: number) { const now = Math.floor(Date.now() / 1000); return { now: now + Math.min(0, ends) - 60, notAfter: now + ends }; }
+  /** A change of verifiers in the epoch of now, whose window ends in so many seconds. */
+  change(ops: object[], ends = 3600) { return this.entry(this.control, { ops }, this.window(ends)); }
+  payment(ends = 3600) { return this.entry(this.account, { calls: [{ target: `0x${'22'.repeat(20)}`, value: 1n, data: '0x' }] }, this.window(ends)); }
+}
+/** The change that has run. */
+export function ran(w: Moving, has: { address: string }[]): void { w.has = has; w.epoch++; }

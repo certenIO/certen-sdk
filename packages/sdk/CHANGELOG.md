@@ -14,7 +14,12 @@ Requires `@certen.io/proof-verify` `^0.8.0`.
   For the adapters A and C of statement version 5 (`role`, `anchor` in the list): half a pair is refused (`control_pair_incomplete`), and so are adding the new pair and removing the old one in one
   change (`control_pair_order`) and a fifth verifier (`verifier_set_full`). `nextAdapterStep` and `readKernelVerifiers` say which change comes next.
 
+- **The two data accounts of a kernel account have to be on one partition.** `kernelContext`, `kernelNext` and `openKernelAccounts` refuse two (`KERNEL_TWO_PARTITIONS`) before anything is signed, and the review refuses to add a
+  light-client verifier to such a kernel (`kernel_two_partitions`), or says that nobody checked it (`payment_partition_unknown`, a warning). `KernelReviewContext` and `ControlVoteOptions` take `paymentPartition`.
+
 ### Added
+- `kernelNext` leads a kernel account to the next pair of adapters from start to end: the change to make now, or what has to end first (signatures, the run of a signed change, a payment that would be void), and at the end that the old
+  pair is gone. `kernelContext` reads the verifiers, the two data accounts (`KERNEL_ACCOUNT_DIFFERS` when the kernel obeys others) and their partition.
 - For the next update of Accumulate: the notice `accumulate_update` in `KERNEL_ACCOUNT_RULES`, `kernel.next_accounts` (`KernelNextAccounts`, with `valid_from`) and `kernel_absent` in the chain registry,
   `notices` in `KernelOrderCheck`, and the code `KERNEL_RELEASE_OUTDATED`: no kernel account is ordered where Accumulate was updated and the release has no verifier for it. Nothing is held.
   `KERNEL_RELEASE_EARLY` is the reverse: the release is for an update that is not active yet. `KERNEL_RULES_MISMATCH` refuses a payment that the account's own verifiers could never prove;
