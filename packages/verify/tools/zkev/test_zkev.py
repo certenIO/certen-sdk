@@ -418,12 +418,16 @@ class Version5(unittest.TestCase):
         lst = copy.deepcopy(LIST)
         rows = lst["releases"][0]["deployments"]
         old = rows[0]
-        five = {**{k: v for k, v in old.items() if k not in ("requiredFlags", "allowedExecutorVersions")}, "statementVersion": 5, "role": "payments", "rules": [{"version": 9, "level": 2}]}
+        five = {**{k: v for k, v in old.items() if k not in ("requiredFlags", "allowedExecutorVersions")}, "statementVersion": 5, "role": "payments", "rules": [{"version": 9, "level": 2}],
+                "intentProgramA": "0x" + "a5" * 32, "intentProgramB": "0x" + "b5" * 32}
         control = {**five, "adapter": "0x" + "77" * 20, "role": "control"}
         pairs = lambda *l: {**five, "rules": [{"version": a, "level": b} for a, b in l]}
         for good, new in ((True, [five]), (True, [five, control]), (False, [five, {**control, "adapter": five["adapter"]}]), (False, [five, {**control, "lightClient": "0x" + "77" * 20}]),
                           (False, [five, {**old, "adapter": "0x" + "77" * 20}]), (False, [pairs()]), (False, [pairs((9, 1))]), (True, [pairs((10, 0))]), (False, [pairs((10, 0), (9, 2))]),
-                          (False, [pairs((9, 2), (9, 2))]), (True, [pairs((9, 2), (9, 3), (10, 0), (11, 0))]), (False, [pairs((9, 2), (9, 3), (10, 0), (11, 0), (12, 0))]), (False, [pairs((65535, 0))])):
+                          (False, [pairs((9, 2), (9, 2))]), (True, [pairs((9, 2), (9, 3), (10, 0), (11, 0))]), (False, [pairs((9, 2), (9, 3), (10, 0), (11, 0), (12, 0))]), (False, [pairs((65535, 0))]),
+                          (False, [{**five, "intentProgramB": five["intentProgramA"]}]), (False, [{**five, "minHeaderHeight": "0"}]), (True, [{**five, "minHeaderHeight": "1"}]),
+                          (False, [{**five, "lightClient": five["anchor"]}]), (True, [{**old, "intentProgramB": old["intentProgramA"], "minHeaderHeight": "0", "lightClient": old["anchor"]}]),
+                          *((False, [{**five, a: rows[-1][b]}]) for a in ("intentProgramA", "intentProgramB") for b in ("intentProgramA", "intentProgramB"))):
             lst["releases"][0]["deployments"] = new + rows[1:]
             try:
                 plist.check_list(lst)

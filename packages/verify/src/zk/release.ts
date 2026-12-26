@@ -41,7 +41,10 @@ const ofAnchor = (r: Row): string => {
   const { adapter: _a, adapterCodeHash: _c, minHeaderHeight: _m, ...rest } = r;
   return canonicalText({ ...rest, role: null });
 };
+/** 5.1: the programs of version 4 in the same release prove another statement, and an anchor is no light client. */
 const goodV5 = (rows: readonly Row[]): boolean => rows.every((r) => !isV5(r) || (goodRules(r.rules)
+  && r.intentProgramA !== r.intentProgramB && r.minHeaderHeight !== '0' && r.anchor !== r.lightClient
+  && rows.every((x) => isV5(x) || ![x.intentProgramA, x.intentProgramB].some((p) => p === r.intentProgramA || p === r.intentProgramB))
   && rows.every((x) => x.chainId !== r.chainId || (x === r || x.adapter !== r.adapter) && (x.anchor !== r.anchor || ofAnchor(x) === ofAnchor(r)))));
 /** Whether a release that has the shape can be used: rows, kernel builds, and no build twice. */
 const usable = (r: Release): boolean => r.deployments.length > 0 && r.kernels.length > 0 && !twice(r.kernels.map((k) => k.creationHash)) && goodV5(r.deployments);

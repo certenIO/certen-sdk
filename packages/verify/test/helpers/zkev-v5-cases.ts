@@ -261,7 +261,7 @@ export function v5Cases(): V5Case[] {
   run('through another contract, another level', 'refused executor_version', { call: 'wrapped', words: { 11: rules(9, 3) } });
   run('through another contract, another header', 'refused header_hash', { call: 'wrapped', words: { 15: word(1) } });
   run('a proof that does not hold', 'refused proof_invalid', { badProof: true });
-  run('a proof for other programs', 'refused proof_invalid', { row: (r) => ({ ...r, intentProgramA: B5 }) });
+  run('a proof for other programs', 'refused proof_invalid', { row: (r) => ({ ...r, intentProgramA: word(0xa6) }) });
   run('proofs that nobody checked: the call is not direct', 'verified', { call: 'wrapped', badProof: true }, [WRAPPED]);
 
   // ---- the two events

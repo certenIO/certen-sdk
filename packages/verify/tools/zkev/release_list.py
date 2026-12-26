@@ -52,7 +52,11 @@ def usable(r):
         pairs = [(p["version"], p["level"]) for p in x["rules"]]
         if not 1 <= len(pairs) <= 4 or pairs[0] < (9, 2) or any(a >= b for a, b in zip(pairs, pairs[1:])):
             return False
+        if x["intentProgramA"] == x["intentProgramB"] or int(x["minHeaderHeight"]) == 0 or x["anchor"] == x["lightClient"]:
+            return False
         for j, y in enumerate(rows):
+            if "rules" not in y and {y["intentProgramA"], y["intentProgramB"]} & {x["intentProgramA"], x["intentProgramB"]}:
+                return False
             if i != j and y["chainId"] == x["chainId"] and (y["adapter"] == x["adapter"] or (y["anchor"] == x["anchor"] and of_anchor(y) != of_anchor(x))):
                 return False
     return True

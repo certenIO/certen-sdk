@@ -76,6 +76,12 @@ describe('the release list with a deployment for version 5 (5.1)', () => {
   const no = 'RangeError';
   const without = (key: string) => (r: any): any[] => { const { [key]: _x, ...rest } = r; return [rest]; };
   const c = (r: any): any => ({ ...r, adapter: OTHER, role: 'control' });
+  const last = load('spec/release-list.json').releases[0].deployments.at(-1), OLD = { A: last.intentProgramA, B: last.intentProgramB };
+  it('a list with rows of version 4 alone is taken as before, whatever its programs and heights', () => {
+    const list = structuredClone(load('spec/release-list.json'));
+    for (const r of list.releases[0].deployments) Object.assign(r, { intentProgramB: r.intentProgramA, minHeaderHeight: '0', lightClient: r.anchor });
+    expect(refusal(() => checkReleaseList(list))).toBe('ok');
+  });
   for (const [name, want, rows] of [
     ['one row', 'ok', (r) => [r]],
     ['adapters A and C at one anchor', 'ok', (r) => [r, c(r)]],
@@ -93,6 +99,10 @@ describe('the release list with a deployment for version 5 (5.1)', () => {
     ['one adapter twice', no, (r) => [r, { ...r, role: 'control' }]],
     ['one anchor with two lists of rules', no, (r) => [r, { ...c(r), rules: [pair(9, 2), pair(10, 0)] }]], ['one anchor with two programs', no, (r) => [r, { ...c(r), intentProgramB: word(1) }]],
     ['one anchor with two light clients', no, (r) => [r, { ...c(r), lightClient: OTHER }]], ['one anchor for both versions', no, (r) => { const { statementVersion: _s, role: _r, rules: _l, ...v4 } = r; return [r, { ...v4, adapter: OTHER, allowedExecutorVersions: [9], requiredFlags: 17 }]; }],
+    ['one program for both proof systems', no, (r) => [{ ...r, intentProgramB: r.intentProgramA }]],
+    ...(['A', 'B'] as const).flatMap((five) => (['A', 'B'] as const).map((four): [string, string, (r: any) => any[]] => [`program ${five} is program ${four} of version 4, on another chain`, no, (r) => [{ ...r, [`intentProgram${five}`]: OLD[four] }]])),
+    ['no lowest height', no, (r) => [{ ...r, minHeaderHeight: '0' }]], ['the lowest height 1', 'ok', (r) => [{ ...r, minHeaderHeight: '1' }]],
+    ['an anchor that is its own light client', no, (r) => [{ ...r, lightClient: r.anchor }]],
     ['the same anchor on another chain, with other rules', 'ok', (r) => [r, { ...r, chainId: '1', rules: [pair(10, 0)] }]],
   ] as [string, string, (r: any) => any[]][]) it(name, () => expect(given(rows)).toBe(want));
   it('the list in this verifier names no deployment for version 5', () => expect(load('spec/release-list.json').releases.flatMap((r: any) => r.deployments).filter((r: any) => 'statementVersion' in r)).toEqual([]));

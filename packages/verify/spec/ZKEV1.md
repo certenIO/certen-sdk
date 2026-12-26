@@ -156,7 +156,7 @@ Such a row has the keys of 5 without `allowedExecutorVersions` and `requiredFlag
 | `role` | `payments`: adapter A (`KernelAdapterV9`), for payments and CONTROLs under rules that were examined. `control`: adapter C (`KernelAdapterV9Control`), for CONTROLs that A does not take, so that an account is not locked in when Accumulate changes its rules |
 | `rules` | the list of the anchor, for both roles: 1 to 4 pairs `{"version","level"}`, an executor version of Accumulate and the level of its KourouPatch. They rise, by version and then by level. The lowest is at least version 9 with level 2, where the tagged state tree begins, and no number is 65535, which stands for every larger one |
 
-A list is none (no answer, exit code 3) when a pair breaks this, when a chain has one adapter twice in a release and one of the two is for version 5, or when two rows of one chain name one anchor and differ in anything but `adapter`, `adapterCodeHash`, `role` and `minHeaderHeight`.
+A list is none (no answer, exit code 3) when a pair breaks this, when a row for version 5 has one id for `intentProgramA` and `intentProgramB`, or one of the two ids of a row for version 4 of the same release, on any chain, in either place, or `minHeaderHeight` 0, or an `anchor` that is its `lightClient`, when a chain has one adapter twice in a release and one of the two is for version 5, or when two rows of one chain name one anchor and differ in anything but `adapter`, `adapterCodeHash`, `role` and `minHeaderHeight`.
 A new kernel is made with the pair {A, C}, and both name one anchor.
 
 ## 6. Authorisation
@@ -619,6 +619,8 @@ Two honest builders on different days must write the same core. Additions may di
 | 15 | Junk that changes the hash but not the meaning | one encoding, sorted and used nodes, no unknown keys. **Not complete:** see below |
 
 Not stopped, and without effect on any fact: `accumulateReceipt` can be any path from `txHash` (6.5), `leg.time` of a leg not proven on chain can be any value that lets the same block decide (7.4), and a step can carry another valid proof of the same hop, or stand as a backfill where the light client took an update (6.4). Each gives another file with the same answer and another `evidenceHash`. So equal facts do not imply equal hashes: a hash names one core, and which one is canonical follows from section 10, not from `verified`.
+
+Not stopped, because an offline verifier cannot see a log that the file leaves out: a leg that ran through adapter C has one anchor event for each proof of its statement, and the record of the anchor changes with each. A file may name any of them that 6.5a takes, so there are several `verified` files of one leg, with the same facts and trust lines and other values of `evidenceHash`. Section 10 asks the builder for the last one; that an earlier one was named cannot be told from the file.
 
 Not stopped, and said in the answer: Accumulate's consensus or the target chain's consensus being wrong; a wrong release list; for a leg never proven on chain, whether Accumulate holds it (6.5); T (7.4).
 
