@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import {
-  CertenError, CertenSigningDataError, DEFAULT_ACCUMULATE_RPC, DEFAULT_BASE_URL, chainInfo, describeControlVoids, describeKernelControl, evmAddressProblem, kernelIntentFromJson, kernelReviewRefuses, kernelSetupSteps, nativeSymbolFor,
-  openKernelIntent, readAccountPartition, readKernelAccountAuthorities, reviewKernelIntent, wholeUnitAmountProblem,
+  CertenError, CertenSigningDataError, DEFAULT_ACCUMULATE_RPC, DEFAULT_BASE_URL, buildKernelIntent, chainInfo, describeControlVoids, describeKernelControl, evmAddressProblem, kernelEvmReaderFromRpc, kernelIntentFromJson, kernelIntentToJson, kernelNext, kernelReviewRefuses, kernelSetupSteps, nativeSymbolFor,
+  openKernelIntent, readKernelAccountAuthorities, readKernelChangeFacts, reviewKernelIntent, wholeUnitAmountProblem,
 } from '@certen.io/sdk';
 import type { CertenClient, KernelReleaseList, KernelReviewContext, Readiness, Receipt, ReceiptRequest } from '@certen.io/sdk';
-import { ALLOW_ANY_CHAIN_ENV_VAR, assertChainUsable, configuredChains, receiptNodeFor } from './chains.js';
+import { ALLOW_ANY_CHAIN_ENV_VAR, assertChainUsable, configuredChains, receiptNodeFor, receiptNodeVar, RPC_URL_ENV_PREFIX } from './chains.js';
 import { receiptDestination } from './destination.js';
 
 /**
@@ -26,6 +26,8 @@ type Env = Record<string, string | undefined>;
 
 /** The Accumulate JSON-RPC endpoint for the independent key page read, set by whoever runs the server. Never an argument. */
 export const ACCUMULATE_RPC_ENV_VAR = 'CERTEN_ACCUMULATE_RPC';
+/** A second node, of somebody else, for what must not rest on one: that an account can never be changed any more. */
+export const SECOND_ACCUMULATE_RPC_ENV_VAR = 'CERTEN_ACCUMULATE_RPC_SECOND';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX_KEY_HASH = /^(0x)?[0-9a-f]{64}$/i;
@@ -136,6 +138,48 @@ export function voidsSeenOf(args: Record<string, unknown>): string[] | undefined
   return list;
 }
 
+/**
+ * Which of the two changes to the next pair of adapters comes now, or what has to end first (the SDK's kernelNext). The chain is read from the operator's node
+ * and never from one that the caller names; the change is built here, so that certen_kernel_control_open can take it as it is.
+ */
+export async function runKernelNext(client: CertenClient, args: Record<string, unknown>, env: Env): Promise<Record<string, unknown>> {
+  onlyKnown('certen_kernel_next', 'arguments', args, ['chain', 'kernel', 'control', 'account', 'release', 'anchor', 'paymentsAdapter', 'controlAdapter', 'voidPayments'],
+    `It reads the nodes of the operator: ${RPC_URL_ENV_PREFIX}<CHAIN> and ${ACCUMULATE_RPC_ENV_VAR}.`);
+  const text = (key: string): string | undefined => {
+    const v = args[key];
+    if (!given(v)) return undefined;
+    if (typeof v !== 'string') throw refuse(`${key} must be a string`, 'INVALID_ARGUMENT');
+    return v;
+  };
+  if (given(args.voidPayments) && typeof args.voidPayments !== 'boolean') throw refuse('voidPayments must be true or false', 'INVALID_ARGUMENT');
+  const release = plain(args.release);
+  if (!release || !plain(release.chains)) throw refuse('release must be the release list, as the person trusts it. There is no default: ask for it.', 'KERNEL_RELEASE_LIST_MISSING');
+  const chain = await assertChainUsable(client, text('chain') ?? '', env);
+  const info = chainInfo(chain);
+  if (!info?.chainId || info.family !== 'evm') throw refuse(`${chain} is not an EVM chain: pairs of adapters are only there.`, 'INVALID_ARGUMENT');
+  const url = receiptNodeFor(chain, env);
+  if (!url) throw refuse(`The operator of this server set no node for ${chain} (${receiptNodeVar(chain)}), so the verifiers of the account cannot be read. The person can run \`certen kernel next\` with a node of their own.`, 'KERNEL_NODE_NOT_CONFIGURED');
+  const evm = kernelEvmReaderFromRpc({ [String(info.chainId)]: url });
+  const [account, anchor, paymentsAdapter, controlAdapter] = [text('account'), text('anchor'), text('paymentsAdapter'), text('controlAdapter')];
+  const second = env[SECOND_ACCUMULATE_RPC_ENV_VAR]?.trim();
+  const next = await kernelNext({
+    ...(second ? { secondAccumulateRpc: second } : {}),
+    chainId: info.chainId, kernel: text('kernel') ?? '', control: text('control') ?? '', evm, release: release as unknown as KernelReleaseList, accumulateRpc: env[ACCUMULATE_RPC_ENV_VAR]?.trim() || DEFAULT_ACCUMULATE_RPC,
+    ...(account ? { account } : {}), ...(anchor ? { anchor } : {}), ...(paymentsAdapter ? { paymentsAdapter } : {}), ...(controlAdapter ? { controlAdapter } : {}), voidPayments: args.voidPayments === true,
+  });
+  const intent = next.spec ? kernelIntentToJson(await buildKernelIntent({ ...next.spec, evm })) : null;
+  return {
+    state: next.waits.length ? 'not_yet' : next.state === 'done' ? 'done' : next.ready ? next.state : 'not_yet', change: next.state, say: next.say,
+    waits: next.waits.map((w) => ({ why: w.why, account: w.account, ...(w.txHash === undefined ? {} : { tx_hash: w.txHash }), ...(w.until === undefined ? {} : { until: w.until }) })),
+    not_yours: next.notYours.slice(0, 20).map((x) => ({ tx_hash: x.txHash, account: x.account })), not_yours_count: next.notYours.length, update_level: next.updateLevel, others: next.others,
+    differing: next.differing.map((d) => ({ tx_hash: d.txHash, account: d.account, signed: d.signed, until: d.until, differs: d.differs })),
+    pair: next.pair, context: next.context, intent,
+    how: next.state === 'done' && !next.waits.length ? `Nothing is left to do. Say to the person that the account has moved on and the old pair is gone${next.others.length ? `, and that it still trusts ${next.others.join(' and ')}` : ''}.`
+      : next.ready ? 'Nothing was sent or signed. Give `intent`, `context` and the same release to certen_kernel_control_open, which shows the change in words for the person to say yes to. Say all of `say` too: it has the deadline, when there is one. After it has run, call this again.'
+        : 'Nothing to sign now. Tell the person what it waits for (`waits`), and call this again later. Make no second change meanwhile. Entries in `not_yours` are not part of this: nobody has to sign them, also when one looks like this change. For one in `differing` say what differs, and ask nobody to sign it. voidPayments: true only when the PERSON says that the payments named may be lost.',
+  };
+}
+
 export async function runKernelControlOpen(client: CertenClient, args: Record<string, unknown>, env: Env): Promise<Record<string, unknown>> {
   onlyKnown('certen_kernel_control_open', 'arguments', args, ['intent', 'release', 'keyPage', 'signerPublicKey', 'context', 'acceptedText', 'controlVoidsSeen', 'confirm'],
     `The Accumulate node that is read is the public one, or the operator's ${ACCUMULATE_RPC_ENV_VAR}.`);
@@ -154,10 +198,18 @@ export async function runKernelControlOpen(client: CertenClient, args: Record<st
   const rpc = env[ACCUMULATE_RPC_ENV_VAR]?.trim() || DEFAULT_ACCUMULATE_RPC;
   const { authorities } = await readKernelAccountAuthorities(intent.account, { rpc });
   // Read here, whatever the context says: an added verifier must read the partition that the account is on, and so must what stays after a removal.
-  const partition = intent.legs.some((l) => l.ops?.some((o) => o.kind === 1 || o.kind === 2)) ? { partition: await readAccountPartition(intent.account, { rpc }) } : {};
+  const changesVerifiers = intent.legs.some((l) => l.ops?.some((o) => o.kind === 1 || o.kind === 2));
   // The clock is this server's: a window that is over stays over, whatever the context says.
   const { now: _now, ...context } = (plain(args.context) ?? {}) as KernelReviewContext;
-  const review: KernelReviewContext = { ...context, release: release as unknown as KernelReleaseList, accountAuthorities: authorities, ...partition };
+  // Where the operator has a node of the chain, the kernel itself says which accounts it obeys, which verifiers it has and whether the change can still run.
+  const nodes = Object.fromEntries(intent.legs.flatMap((l) => { const url = receiptNodeFor(chainInfo(Number(l.chainId))?.slug, env); return url ? [[l.chainId.toString(), url]] : []; }));
+  if (changesVerifiers) {
+    delete context.paymentPartition;
+    Object.assign(context, await readKernelChangeFacts({
+      intent, paymentAccount: typeof context.paymentAccount === 'string' ? context.paymentAccount : undefined, accumulateRpc: rpc, evm: kernelEvmReaderFromRpc(nodes), hasNode: (id) => nodes[id.toString()] !== undefined,
+    }));
+  }
+  const review: KernelReviewContext = { ...context, release: release as unknown as KernelReleaseList, accountAuthorities: authorities };
   const findings = reviewKernelIntent(intent, review);
   if (kernelReviewRefuses(findings)) {
     throw new CertenError(`the review refuses this change, and nothing was sent: ${findings.filter((f) => f.level === 'refuse').map((f) => `${f.rule}: ${f.message}`).join(' | ')}`, 0, 'KERNEL_REVIEW_REFUSED', { details: { findings } });

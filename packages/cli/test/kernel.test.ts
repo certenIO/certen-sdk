@@ -2,13 +2,14 @@
  * `certen kernel build` and `certen kernel review`. The node is an in-process JSON-RPC fake (the CLI runs as an async child process);
  * FICTIONAL kernels and verifiers, no release is real.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import http from 'node:http';
 import { AddressInfo } from 'node:net';
-import { writeFileSync, readFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildKernelIntent, kernelIntentToJson } from '@certen.io/sdk';
 import { AT, World, hashOf } from '../../sdk/test/helpers/kernel-world.js';
+import { MOVING, Moving, PAIRS, RELEASE, ran } from '../../sdk/test/helpers/kernel-moving.js';
 import { askBeforeVoids } from '../src/kernel-plan.js';
 import { certen, envelope, newHome, readKeyFile } from './helpers/run-cli.js';
 
@@ -288,10 +289,10 @@ describe('certen kernel create and separate-control', () => {
       g.partition = 'BVN3';
       writeFileSync(join(home, 'context.json'), JSON.stringify({ partition: 'BVN1' }));
       const e = envelope(await run([...send, ...list, '--context', 'context.json'])).error!;
-      expect([e.code, e.details.findings.map((f: { rule: string }) => f.rule), g.signatures]).toEqual(['KERNEL_REVIEW_REFUSED', ['control_change', 'verifier_partition'], 0]);
+      expect([e.code, e.details.findings.map((f: { rule: string }) => f.rule), g.signatures]).toEqual(['KERNEL_REVIEW_REFUSED', ['control_change', 'payment_partition_unknown', 'verifier_partition'], 0]);
       g.partition = 'BVN1';
       writeFileSync(join(home, 'silent.json'), JSON.stringify({ kernelCreationHash: '0x' + 'aa'.repeat(32), chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: VERIFIER_CODE, name: 'A' }] } } }));
-      expect(envelope(await run([...send, '--release', 'silent.json'])).error!.details.findings.map((f: { rule: string }) => f.rule)).toEqual(['control_change', 'verifier_partition_unknown']);
+      expect(envelope(await run([...send, '--release', 'silent.json'])).error!.details.findings.map((f: { rule: string }) => f.rule)).toEqual(['control_change', 'payment_partition_unknown', 'verifier_partition_unknown']);
       expect(g.log).toEqual([]);
     }, 90_000);
     it('reads the partition for a removal too: a half beside a pair for another partition does not stay', async () => {
@@ -373,36 +374,202 @@ describe('certen kernel create and separate-control', () => {
 });
 
 describe('certen kernel next', () => {
+  const { A, C, A2, C2 } = PAIRS;
+  let w: Moving;
+  let home: string;
+  beforeEach(async () => { w = await new Moving().start(); home = newHome(); close = () => w.stop(); writeFileSync(join(home, 'release.json'), JSON.stringify(RELEASE)); });
+  const next = (...more: string[]) => certen(['--json', 'kernel', 'next', MOVING.kernel, '--control', MOVING.control, '--chain-id', '84532', '--rpc', w.url, '--accumulate-rpc', w.url, '--release', 'release.json', ...more], { home });
+  const to = ['--anchor', A2.anchor];
+  const files = ['--spec-out', 'spec.json', '--context-out', 'context.json'];
+
   it('leads through the two changes, and what it writes builds', async () => {
-    const half = (name: string, n: string, role: string, anchor: string) => ({ address: '0x' + n.repeat(20), codeHash: '0x' + n.repeat(32), name, role, anchor: '0x' + anchor.repeat(20), partition: 'BVN1' });
-    const [A, C, A2, C2] = [half('A', 'a1', 'payments', 'e1'), half('C', 'c1', 'control', 'e1'), half('A2', 'a2', 'payments', 'e2'), half('C2', 'c2', 'control', 'e2')];
-    let now = [A, C];
-    const server = http.createServer(async (req, res) => {
-      let raw = ''; for await (const c of req) raw += c;
-      const q = JSON.parse(raw);
-      const routes = [{ length: 1, partition: 'BVN1' }, { length: 1, value: 1, partition: 'BVN1' }];
-      const verifiers = '0x' + [0, 1, 2, 3].map((i) => (now[i]?.address.slice(2) ?? '').padStart(64, '0')).join('') + '00'.repeat(128);
-      const result = q.method === 'network-status' ? { routing: { routes } } : q.method === 'eth_chainId' ? '0x14a34' : q.method === 'eth_getCode' ? '0x6080' : q.params[0].data === '0x900cf0cf' ? EPOCH : verifiers;
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: q.id, result }));
-    });
-    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-    close = () => server.close();
-    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const home = newHome();
-    writeFileSync(join(home, 'release.json'), JSON.stringify({ kernelCreationHash: '0x' + 'aa'.repeat(32), chains: { 84532: { verifiers: [A, C, A2, C2] } } }));
-    const next = (...more: string[]) => certen(['--json', 'kernel', 'next', K1, '--control', 'acc://harbor.acme/control', '--chain-id', '84532', '--rpc', url, '--accumulate-rpc', url, '--release', 'release.json', ...more], { home });
-    const build = () => certen(['--json', 'kernel', 'build', '--spec', 'spec.json', '--context', 'context.json', '--rpc', `84532=${url}`, '--release', 'release.json'], { home });
+    const build = () => certen(['--json', 'kernel', 'build', '--spec', 'spec.json', '--context', 'context.json', '--rpc', `84532=${w.url}`, '--release', 'release.json'], { home });
     expect(envelope(await next()).error).toMatchObject({ code: 'KERNEL_NEXT_PAIR', message: expect.stringContaining(A2.anchor) });
-    const args = ['--anchor', A2.anchor, '--spec-out', 'spec.json', '--context-out', 'context.json'];
     for (const [state, ops, then] of [['add', [A2, C2], [A, C, A2, C2]], ['remove', [A, C], [A2, C2]]] as const) {
-      const r = await next(...args);
+      const r = await next(...to, ...files);
       expect(r.code, r.stderr).toBe(0);
-      expect(envelope(r).data).toMatchObject({ state, partition: 'BVN1', ops: ops.map((v) => ({ kind: state, addr: v.address })) });
+      expect(envelope(r).data).toMatchObject({ state, ready: true, partition: 'BVN1', ops: ops.map((v) => ({ kind: state, addr: v.address })) });
       const built = await build();
       expect(built.code, built.stdout + built.stderr).toBe(0);
       expect(envelope(built).data!.findings.map((f: { rule: string }) => f.rule)).toEqual(['control_change']);
-      now = [...then];
+      ran(w, [...then]);
     }
-    expect(envelope(await next(...args)).data).toMatchObject({ state: 'done', spec: null });
+    const done = envelope(await next(...to, ...files)).data;
+    expect(done).toMatchObject({ state: 'done', spec: null });
+    expect(done!.say[0]).toContain('The old pair is gone');
   }, 90_000);
+  it('says why not yet, writes no spec and is a failure to a script; --wait waits until it is time', async () => {
+    const change = await w.change([{ kind: 'add', addr: A2.address, codeHash: A2.codeHash }, { kind: 'add', addr: C2.address, codeHash: C2.codeHash }]);
+    w.written = [change];
+    const early = await next(...to, ...files);
+    expect([early.code, existsSync(join(home, 'spec.json'))]).toEqual([1, false]);
+    expect(envelope(early).error).toMatchObject({ code: 'KERNEL_NEXT_NOT_YET', message: expect.stringMatching(/first change cannot be made yet.*signed and has not run/), details: { state: 'add', waits: [{ why: 'execution', txHash: change.hash }] } });
+    let asked = 0;
+    w.onAsk = () => { if (++asked === 3) { w.onAsk = undefined; ran(w, [A, C, A2, C2]); } };
+    const waited = await next(...to, ...files, '--wait', '1', '--every', '0.1');
+    expect(waited.code, waited.stdout + waited.stderr).toBe(0);
+    expect(envelope(waited).data).toMatchObject({ state: 'remove', ready: true });
+    expect(existsSync(join(home, 'spec.json'))).toBe(true);
+    w.written = [await w.change([{ kind: 'remove', addr: A.address }])];
+    expect(envelope(await next(...to, '--wait', '0.01', '--every', '0.1')).error!.code).toBe('KERNEL_NEXT_NOT_YET');
+    expect((await next(...to, '--every', '0')).code).toBe(2);
+  }, 90_000);
+  it('--wait goes on when a node does not answer once, and stops at an answer that no asking changes', async () => {
+    w.written = [await w.change([{ kind: 'add', addr: A2.address, codeHash: A2.codeHash }, { kind: 'add', addr: C2.address, codeHash: C2.codeHash }])];
+    let asked = 0;
+    w.onAsk = () => { asked++; if (asked === 3) w.silent = 2; if (asked === 8) { w.onAsk = undefined; ran(w, [A, C, A2, C2]); } };
+    const waited = await next(...to, '--wait', '1', '--every', '0.1');
+    expect(waited.code, waited.stdout + waited.stderr).toBe(0);
+    expect([envelope(waited).data!.state, w.silent]).toEqual(['remove', 0]);
+    // The first question of all is not asked again: a wrong address is said at once.
+    w.silent = 1;
+    expect(envelope(await next(...to, '--wait', '1', '--every', '0.1')).error!.code).toMatch(/^KERNEL_(ACCOUNT_UNREADABLE|PARTITION_UNKNOWN)$/);
+  }, 90_000);
+  it('names the entry of a stranger and goes on', async () => {
+    const evil = await w.suggested([{ kind: 'add', addr: `0x${'66'.repeat(20)}`, codeHash: `0x${'66'.repeat(32)}` }], 3650 * 86_400);
+    w.waiting = [evil];
+    expect(envelope(await next(...to)).data).toMatchObject({ ready: true, notYours: [{ txHash: evil.hash }], say: expect.arrayContaining([expect.stringMatching(/is not yours/)]) });
+  }, 90_000);
+  it('says by name that an account with only version 4 cannot be changed after the update, and on how many nodes that rests', async () => {
+    w.has = [PAIRS.OLD];
+    const other = await new Moving().start();
+    try { expect(envelope(await next(...to, '--second-accumulate-rpc', other.url)).error!.message).toMatch(/both say so/); } finally { other.stop(); }
+    const r = await next(...to, ...files);
+    expect([r.code, envelope(r).error, existsSync(join(home, 'spec.json'))]).toEqual([1, expect.objectContaining({ code: 'KERNEL_UPDATE_PASSED', message: expect.stringMatching(/do not give the account up on it/), next: expect.stringContaining('kernel create') }), false]);
+  }, 90_000);
+  it('a level that cannot be read is not yet: no spec, exit 1, and --wait asks again', async () => {
+    w.has = [PAIRS.OLD, A2, C2]; w.level = null;
+    const blind = await next(...to, ...files);
+    expect([blind.code, existsSync(join(home, 'spec.json')), envelope(blind).error]).toEqual([1, false, expect.objectContaining({ code: 'KERNEL_NEXT_NOT_YET', details: expect.objectContaining({ updateLevel: null, waits: [expect.objectContaining({ why: 'update_unknown' })] }) })]);
+    // The reviewer's case: one lost answer in the middle of the waiting ends nothing, and gives nothing.
+    w.level = 0;
+    let asked = 0;
+    w.onAsk = () => { asked++; if (asked === 3) w.level = null; if (asked === 7) { w.onAsk = undefined; w.level = 2; } };
+    const waited = await next(...to, ...files, '--wait', '1', '--every', '0.1');
+    expect(waited.code, waited.stdout + waited.stderr).toBe(0);
+    expect(envelope(waited).data).toMatchObject({ state: 'remove', updateLevel: 2 });
+    w.has = [A2, C2]; w.level = null;
+    const done = await next(...to);
+    expect([done.code, envelope(done).error!.message]).toEqual([1, expect.stringMatching(/cannot be said yet that all is done/)]);
+  }, 90_000);
+  it('--context-out is a new file, or the one that this command wrote before', async () => {
+    const context = join(home, 'context.json');
+    writeFileSync(context, '{"mine":true}');
+    const r = await next(...to, ...files);
+    expect([r.code, envelope(r).error!.code, envelope(r).error!.message, readFileSync(context, 'utf8'), existsSync(join(home, 'spec.json'))]).toEqual([2, 'KERNEL_SPEC_FILE_TAKEN', expect.stringMatching(/--context-out/), '{"mine":true}', false]);
+    rmSync(context);
+    for (let i = 0; i < 2; i++) expect((await next(...to, ...files)).code).toBe(0);
+    expect(JSON.parse(readFileSync(context, 'utf8'))).toMatchObject({ partition: 'BVN1', paymentPartition: 'BVN1' });
+  }, 90_000);
+  it('while a change waits, the context that its other signers check it with stays; the spec goes', async () => {
+    const context = join(home, 'context.json'), spec = join(home, 'spec.json');
+    expect((await next(...to, ...files)).code).toBe(0);
+    const was = readFileSync(context, 'utf8');
+    w.waiting = [w.signed(await w.change([{ kind: 'add', addr: A2.address, codeHash: A2.codeHash }, { kind: 'add', addr: C2.address, codeHash: C2.codeHash }]))];
+    const r = await next(...to, ...files);
+    expect([r.code, envelope(r).error!.code, existsSync(spec), readFileSync(context, 'utf8')]).toEqual([1, 'KERNEL_NEXT_NOT_YET', false, was]);
+    w.waiting = []; ran(w, [A, C, A2, C2]);
+    expect((await next(...to, ...files)).code).toBe(0);
+    expect(JSON.parse(readFileSync(context, 'utf8'))).not.toEqual(JSON.parse(was));
+  }, 90_000);
+  it('a payment signed by a key of another kind, or a node that stands still: no spec', async () => {
+    const paid = w.signed(await w.payment());
+    paid.signatures.records[0].signatures.records[0].message.signature.type = 'ecdsaSha256';
+    w.waiting = [paid];
+    const r = await next(...to, ...files);
+    expect([r.code, envelope(r).error!.code, existsSync(join(home, 'spec.json'))]).toEqual([1, 'KERNEL_NEXT_NOT_YET', false]);
+    w.waiting = []; w.age = 3600;
+    const old = await next(...to, ...files);
+    expect([old.code, envelope(old).error!.code, existsSync(join(home, 'spec.json'))]).toEqual([1, 'KERNEL_ACCOUNT_UNREADABLE', false]);
+  }, 90_000);
+  it('a file that somebody puts there during --wait stays as it is', async () => {
+    w.has = [PAIRS.OLD, A2, C2]; w.level = 0;
+    let asked = 0;
+    w.onAsk = () => { if (++asked === 5) { w.onAsk = undefined; writeFileSync(join(home, 'spec.json'), '{"mine":true}'); w.level = 2; } };
+    const r = await next(...to, ...files, '--wait', '1', '--every', '0.1');
+    expect([r.code, envelope(r).error!.code, readFileSync(join(home, 'spec.json'), 'utf8')]).toEqual([2, 'KERNEL_SPEC_FILE_TAKEN', '{"mine":true}']);
+  }, 90_000);
+  it('leaves no spec of an old change, touches no file of others, and send refuses a change that has run', async () => {
+    const send = (...more: string[]) => certen(['--json', 'kernel', 'send', 'intent.json', '--release', 'release.json', '--key-page', 'acc://harbor.acme/control-book/1', '--sign-with', 'nobody', '--accumulate-rpc', w.url, ...more], { home });
+    const refused = async (...more: string[]) => { const e = envelope(await send(...more)).error!; return [e.code, JSON.stringify(e.details)]; };
+    ran(w, [A, C, A2, C2]);
+    expect((await next(...to, ...files)).code).toBe(0);
+    expect((await certen(['--json', 'kernel', 'build', '--spec', 'spec.json', '--context', 'context.json', '--rpc', `84532=${w.url}`, '--release', 'release.json', '--out', 'intent.json'], { home })).code).toBe(0);
+    writeFileSync(join(home, 'before.json'), readFileSync(join(home, 'context.json')));
+    ran(w, [A2, C2]);
+    expect(envelope(await next(...to, ...files)).data!.state).toBe('done');
+    expect(existsSync(join(home, 'spec.json'))).toBe(false);
+    // The context is of `done`: enough for the review, and the kernel itself says it as well.
+    expect(await refused('--context', 'context.json')).toEqual(['KERNEL_REVIEW_REFUSED', expect.stringContaining('verifier_not_there')]);
+    expect(await refused('--rpc', `84532=${w.url}`)).toEqual(['KERNEL_REVIEW_REFUSED', expect.stringMatching(/epoch_passed.*verifier_not_there/)]);
+    writeFileSync(join(home, 'spec.json'), '{"mine":true}');
+    const taken = await next(...to, ...files);
+    expect([taken.code, envelope(taken).error!.code, readFileSync(join(home, 'spec.json'), 'utf8')]).toEqual([2, 'KERNEL_SPEC_FILE_TAKEN', '{"mine":true}']);
+    // A node of another chain is no node for this change; and the level is read again.
+    const elsewhere = envelope(await send('--rpc', `1=${w.url}`)).error!;
+    expect([elsewhere.code, elsewhere.message]).toEqual(['INVALID_ARGUMENT', expect.stringMatching(/no node for chain 84532/)]);
+    w.has = [A, C, A2, C2]; w.level = 1;
+    expect(await refused('--context', 'before.json')).toEqual(['KERNEL_REVIEW_REFUSED', expect.stringContaining('update_level')]);
+    w.has = [A2, C2]; w.level = 2;
+    // An error leaves no old spec either.
+    writeFileSync(join(home, 'spec.json'), JSON.stringify({ writtenBy: 'certen kernel next' }));
+    w.silent = 9;
+    expect([(await next(...to, ...files)).code, existsSync(join(home, 'spec.json'))]).toEqual([1, false]);
+  }, 120_000);
+  it('send believes no partition and no payment account from a file', async () => {
+    const send = async (context: object, ...more: string[]) => {
+      writeFileSync(join(home, 'given.json'), JSON.stringify(context));
+      return envelope(await certen(['--json', 'kernel', 'send', 'intent.json', '--context', 'given.json', '--release', 'release.json', '--key-page', 'acc://harbor.acme/control-book/1', '--sign-with', 'nobody', '--accumulate-rpc', w.url, ...more], { home })).error!;
+    };
+    expect((await next(...to, ...files)).code).toBe(0);
+    expect((await certen(['--json', 'kernel', 'build', '--spec', 'spec.json', '--context', 'context.json', '--rpc', `84532=${w.url}`, '--release', 'release.json', '--out', 'intent.json'], { home })).code).toBe(0);
+    w.account = 'acc://elsewhere.acme/kernel'; w.partitions['acc://elsewhere.acme'] = 'BVN2';
+    const rpc = ['--rpc', `84532=${w.url}`];
+    expect((await send({ paymentPartition: 'BVN1' }, ...rpc)).code).toBe('KERNEL_ACCOUNT_DIFFERS');
+    expect((await send({ paymentPartition: 'BVN1', paymentAccount: MOVING.account }, ...rpc)).code).toBe('KERNEL_ACCOUNT_DIFFERS');
+    const right = await send({ paymentPartition: 'BVN1', paymentAccount: w.account }, ...rpc);
+    expect([right.code, JSON.stringify(right.details)]).toEqual(['KERNEL_REVIEW_REFUSED', expect.stringContaining('kernel_two_partitions')]);
+  }, 120_000);
+  it('the commands of the guide: joined by &&, and the line for the other signers is one that `pending sign` takes', async () => {
+    const guide = readFileSync(new URL('../../../docs/guides/kernel-intents.md', import.meta.url), 'utf8');
+    const block = (start: string) => new RegExp(`\`\`\`bash\n(${start}[^\`]*)\`\`\``).exec(guide)![1]!.replace(/\\\n\s*/g, '').trim();
+    const steps = block('certen kernel next').split('\n');
+    expect(steps.map((l) => l.endsWith('&&'))).toEqual([true, true, false]);
+    expect(steps[2]).toContain('--rpc 84532=');
+    const keys = envelope(await certen(['--json', 'keys', 'generate', '--name', 'second', '--no-passphrase'], { home })).data as Record<string, string>;
+    const hash = 'ab'.repeat(32), seen: { path: string; body: string }[] = [];
+    const gateway = http.createServer((req, res) => { let body = ''; req.on('data', (c) => { body += c; }); req.on('end', () => { seen.push({ path: req.url!, body }); res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":{"code":"NOT_FOUND","message":"no"}}'); }); });
+    await new Promise<void>((r) => { gateway.listen(0, '127.0.0.1', r); });
+    try {
+      writeFileSync(join(home, 'context.json'), '{}');
+      const line = block('certen pending sign').replace('<hash>', hash).replace('<their public key>', (keys.public_key ?? keys.publicKey)!).replace('<their key>', 'second');
+      expect(line).not.toMatch(/[<>]/);
+      const r = await certen(['--json', ...line.split(/\s+/).slice(1)], { home, apiUrl: `http://127.0.0.1:${(gateway.address() as { port: number }).port}`, env: { CERTEN_API_KEY: 'k' } });
+      expect([r.code === 2, envelope(r).error!.code], r.stdout + r.stderr).toEqual([false, 'NOT_FOUND']);
+      expect(seen.length).toBeGreaterThan(0);
+    } finally { gateway.close(); }
+  }, 90_000);
+  it('asks about payments that would be lost, and goes on when they may be', async () => {
+    w.written = [await w.payment()];
+    expect(envelope(await next(...to)).error).toMatchObject({ code: 'KERNEL_NEXT_NOT_YET', details: { waits: [{ why: 'payment', txHash: w.written[0]!.hash }] } });
+    expect(envelope(await next(...to, '--void-payments')).data).toMatchObject({ state: 'add', ready: true });
+  }, 90_000);
+  it('refuses a kernel whose two accounts are on two partitions, and send reads both again', async () => {
+    const far = 'acc://elsewhere.acme/kernel';
+    w.account = far;
+    expect(envelope(await next(...to)).error).toMatchObject({ code: 'KERNEL_ACCOUNT_DIFFERS' });
+    expect((await next(...to, '--account', far, ...files)).code).toBe(0);
+    expect((await certen(['--json', 'kernel', 'build', '--spec', 'spec.json', '--context', 'context.json', '--rpc', `84532=${w.url}`, '--release', 'release.json', '--out', 'intent.json'], { home })).code).toBe(0);
+    // It was one partition when the file was written, and is not when it is signed.
+    w.partitions['acc://elsewhere.acme'] = 'BVN2';
+    expect(envelope(await next(...to, '--account', far)).error).toMatchObject({ code: 'KERNEL_TWO_PARTITIONS', message: expect.stringMatching(/BVN2.*BVN1.*Nothing was signed/) });
+    const sent = envelope(await certen(['--json', 'kernel', 'send', 'intent.json', '--context', 'context.json', '--release', 'release.json', '--key-page', 'acc://harbor.acme/control-book/1', '--sign-with', 'nobody', '--accumulate-rpc', w.url, '--yes'], { home })).error!;
+    expect([sent.code, JSON.stringify(sent.details)]).toEqual(['KERNEL_REVIEW_REFUSED', expect.stringContaining('kernel_two_partitions')]);
+    const context = JSON.parse(readFileSync(join(home, 'context.json'), 'utf8'));
+    writeFileSync(join(home, 'context.json'), JSON.stringify({ ...context, paymentPartition: 'BVN2' }));
+    for (const args of [['build', '--spec', 'spec.json', '--rpc', `84532=${w.url}`], ['review', 'intent.json']]) {
+      const e = envelope(await certen(['--json', 'kernel', ...args, '--context', 'context.json', '--release', 'release.json'], { home })).error!;
+      expect([e.code, JSON.stringify(e.details)], args[0]).toEqual(['KERNEL_REVIEW_REFUSED', expect.stringContaining('kernel_two_partitions')]);
+    }
+  }, 120_000);
 });

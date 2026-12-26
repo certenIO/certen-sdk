@@ -9,6 +9,12 @@ Requires `@certen.io/sdk` `^0.20.0`.
   that is added while the old one is removed. The release list names the `partition` of such a verifier. `certen_sign_create` takes `context`: the verifiers the account has now.
 
 ### Added
+- `certen_kernel_next`: which of the two changes to the next pair of adapters comes now, or what has to end first, with `intent` and `context` for `certen_kernel_control_open`. It reads the operator's node of the chain (`CERTEN_RPC_URL_<CHAIN>`).
+  It names entries of strangers (`not_yours`), what else the account trusts (`others`) accepted changes that are not this one (`differing`) and the level of Accumulate (`update_level`, with `update`, `update_unknown` and `special_proof` as reasons to wait). `CERTEN_ACCUMULATE_RPC_SECOND` names a second Accumulate node.
+- `certen_kernel_control_open` reads both partitions of a change of verifiers again, always; with the operator's node of the chain the kernel itself says its accounts, verifiers and epoch.
+  **New for those who use it already, where the operator has a node of the chain (`CERTEN_RPC_URL_<CHAIN>`):** that node must answer, or the change is not opened; and a payment account that is not called `kernel` must be named in
+  the context (`paymentAccount`), or the change is refused with `KERNEL_ACCOUNT_DIFFERS`.
+- A kernel account whose two data accounts are on two partitions of Accumulate gets no light-client verifier: `kernel_two_partitions`.
 - `certen_intent_quote` takes `identity_id`: `kernel_rules` says whether that identity's kernel accounts could run the payment now.
 - `certen_gas_drip` takes `kernel_account`: the drip goes to a kernel account of the identity.
 

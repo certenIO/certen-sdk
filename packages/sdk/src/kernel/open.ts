@@ -10,6 +10,7 @@ import type { KernelSigner } from './control.js';
 import { checkKernelWarmUpSigners, kernelAccountUrls, kernelSetupPlan, setupKernelAccounts, warmUpKernelAccounts, type KernelSetupParams } from './setup.js';
 import { approveKernelPlan, planNode } from './signing-plan.js';
 import { KERNEL_PARTITION_DIFFERS, samePartition } from './partition.js';
+import { readKernelPartitions } from './context.js';
 import { GOES_ON } from './setup-steps.js';
 
 export interface OpenKernelAccountsParams extends Pick<KernelSetupParams, 'controlKeys' | 'controlThreshold' | 'controlBook' | 'controlSigners' | 'moreSigners' | 'sponsorKeyHashes' | 'fetch' | 'accumulateRpc' | 'beforeSign'> {
@@ -76,8 +77,8 @@ async function openKernelAccountsSteps(client: CertenClient, p: OpenKernelAccoun
       throw e;
     }
   }
-  // The verifiers of a new account read the partition that the gateway names. For an identity on another one the account would take money and never pay.
-  const home = await planNode(setup).partition(setup.identity);
+  // Both accounts on one partition, as an account of the identity is; and the verifiers of a new account read the partition that the gateway names. For an identity on another one the account would take money and never pay.
+  const { partition: home } = await readKernelPartitions(urls, { node: planNode(setup) });
   for (const [chain, c] of checked) {
     if (!samePartition(String(c.partition), home)) {
       throw new CertenError(`certen: the kernel account on ${chain} would trust verifiers for partition ${JSON.stringify(c.partition)}, but ${setup.identity} is on ${home}, so it could never pay. Nothing was signed.`, 0, KERNEL_PARTITION_DIFFERS);

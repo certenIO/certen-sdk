@@ -28,6 +28,7 @@
  * write to the same account lands in the same block (K-2; `reviewKernelIntent` warns with `account_busy` when the tool knows of one), that
  * the capture is taken within the node's state retention, and that someone proves and relays before `notAfter`.
  */
+import { accumulateEndpoint, withoutAddress } from '../accumulate-endpoint.js';
 import { KERNEL_MAX_LEGS, KERNEL_MAX_WINDOW_S, isKernelUrl, kernelFail, toBytes } from './wire.js';
 import { buildKernelIntent, decodeKernelIntent, type BuildKernelIntentParams, type KernelIntent } from './build.js';
 
@@ -251,10 +252,7 @@ export interface KernelAccountReading {
  */
 export async function readKernelAccountAuthorities(accountUrl: string, o: KernelAccountReadOptions): Promise<KernelAccountReading> {
   const bad = (m: string): never => kernelFail('KERNEL_ACCOUNT_UNREADABLE', m);
-  let endpoint: URL;
-  try { endpoint = new URL(o.rpc); } catch { return bad(`${JSON.stringify(o.rpc)} is not a URL`); }
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname);
-  if (endpoint.protocol !== 'https:' && !(endpoint.protocol === 'http:' && local)) bad(`the Accumulate endpoint must be https (http only on localhost): ${o.rpc}`);
+  const endpoint = accumulateEndpoint(o.rpc, bad);
   const doFetch = o.fetch ?? (typeof fetch === 'function' ? fetch : undefined);
   if (!doFetch) return bad('this environment has no fetch');
   const controller = new AbortController();
@@ -271,7 +269,7 @@ export async function readKernelAccountAuthorities(accountUrl: string, o: Kernel
     body = JSON.parse(text);
   } catch (e) {
     if (e instanceof Error && (e as { code?: string }).code === 'KERNEL_ACCOUNT_UNREADABLE') throw e;
-    return bad(`could not read ${accountUrl}: ${controller.signal.aborted ? 'no answer in time' : e instanceof Error ? e.message : String(e)}`);
+    return bad(`could not read ${accountUrl}: ${controller.signal.aborted ? 'no answer in time' : withoutAddress(e, endpoint)}`);
   } finally {
     clearTimeout(timer);
   }

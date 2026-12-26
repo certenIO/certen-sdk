@@ -85,9 +85,16 @@ The encoder writes the bytes of the validators' Go code and refuses what that co
 | `verifier_not_released` | a verifier being added is not on the release list for that chain (address and code hash) | refuse |
 | `verifier_partition` | a light-client verifier being added reads another partition of Accumulate than the account is on | refuse |
 | `verifier_partition_unknown` | the release list does not say which partition it reads, or nobody said where the account is (`partition`, `readAccountPartition`) | refuse |
+| `kernel_two_partitions` | a light-client verifier is added, and the payment account is on another partition than the control account | refuse |
+| `payment_partition_unknown` | a light-client verifier is added, and nobody said which partition the payment account is on (`kernelContext` reads it) | warn |
 | `control_pair_incomplete` | the account would have adapter A without adapter C, or C without A; a half that the change does not touch counts too, unless a whole pair for the account's partition is there; it is only told when nothing is removed | refuse / warn |
 | `control_pair_order` | a new pair is added and verifiers are removed in one change, or every verifier is removed / the old pair is removed and it is not known whether the new one is there | refuse / warn |
 | `verifier_set_full` | the account would have more than four verifiers | refuse |
+| `verifier_there`, `verifier_not_there` | the change adds a verifier that the kernel has, or removes one that it has not (`currentVerifiers`): it can only fail | refuse |
+| `epoch_passed` | another change of the kernel has run since this one was made (`currentEpochs`), so it can never run | refuse |
+| `control_after_payment` | a change of verifiers that runs only after a payment (`afterTx`): it may never run, and holds up the one that is needed | refuse |
+| `update_level` | at the level of Accumulate on the partition no verifier that stays can prove the change (`updateLevel`, read by `readKernelChangeFacts`) | refuse |
+| `update_level_unknown` | that level was asked for and could not be read | refuse, or warn when the verifiers are not known |
 | `release_list_missing` | no release list supplied | refuse for CONTROL, warn for EXECUTE |
 | `call_defaults` | a call with `minGas` 0 or `checkReturn` false that the building tool did not set explicitly | warn |
 | `control_pending` | another CONTROL intent for the same kernel is pending | warn |
@@ -109,23 +116,80 @@ From Accumulate's KourouPatch1 and 2 on, a kernel account has two light-client v
 control when Accumulate has rules that A does not know, so that new rules stop payments but lock nobody out. In the release list each has a `role` (`payments`, `control`),
 the `anchor` they share, and the `partition` of Accumulate whose blocks they read. Every other row needs a `partition` as well, but for the verifier that the validators
 sign for: `V`, or `V` and a number, without a partition. An account and its verifiers are on **one** partition; no contract checks that, so the SDK
-does, before the account is made (`KERNEL_PARTITION_DIFFERS`) and for every verifier that a change adds.
+does, before the account is made (`KERNEL_PARTITION_DIFFERS`) and for every verifier that a change adds. All data accounts of one identity are on one partition. A kernel made with accounts of two identities can have them on two:
+such a one can never pay and be changed through one pair, and `kernelContext`, `kernel create` and `kernel next` refuse it (`KERNEL_TWO_PARTITIONS`).
 
 The next pair takes two changes, never one, because a verifier cannot prove its own removal:
 
-1. Let the payments that are signed and have not run finish: every change of control voids them. Then add the new A and the new C, together. The adapters of today prove this.
-2. When it has run, let payments finish again, and remove the old A and the old C, together. The new A proves this; C does not take it.
+1. Let the payments that are signed and have not run finish: every change of control voids them. Then add the new A and the new C, together. The verifiers of today prove this.
+2. When it has run, let payments finish again, and remove the old ones, together. The new A proves this; C does not take it. If the account trusts another verifier besides (`V1`, or one that is not on the
+   list), that one can prove it as well: then let one payment run through the new A first, or nobody has seen it work.
+
+**Coming from statement version 4, there is a deadline.** Accumulate has two levels at which the verifiers change over. It records them for each partition, and `kernel next` reads them there:
+
+| Level on the account's partition | Version 4 (a row without a `role`) | Version 5 (a pair with roles) |
+|---|---|---|
+| before KourouPatch1 | proves payments and changes | proves nothing |
+| KourouPatch1, and not yet KourouPatch2 | proves nothing | proves nothing: make no change now |
+| from KourouPatch2 on | proves nothing | proves payments and changes |
+
+The two never work at the same time.
+
+- The first change must have **run** before KourouPatch1; signed is not enough. An account that then has only version 4 can neither pay nor be changed, by anybody. `kernel next` says so (`KERNEL_UPDATE_PASSED`) and
+  gives no change. It says too on how many Accumulate nodes that rests. Do not give an account up on the word of one: name a second one, of somebody else, with `--second-accumulate-rpc`.
+- The second change can be proven only from KourouPatch2 on: until then `kernel next` says not yet, `update`. After it there is no hurry; the old verifier proves nothing any more.
+- An account that holds an adapter for changes of control of version 5 (C) is never given up, also without its partner. Until KourouPatch2 `kernel next` says not yet, `update`. At KourouPatch2 it says not yet, `special_proof`: C
+  then takes a change only by a proof that gives no results, which an ordinary proof is not. Have such a proof made for the change that it names, or ask again at the level after it, from which C proves it as usual.
+- When the level cannot be read, or two nodes do not agree, `kernel next` says not yet, `update_unknown`, and gives no change. `--wait` asks again.
+
+Between two pairs that both have roles there is no deadline: from KourouPatch2 on both work until the old one is removed.
 
 ```bash
 certen kernel next 0x<kernel> --control acc://harbor.acme/control --chain-id 84532 --rpc <your node> --release release.json \
-  --anchor 0x<anchor of the new pair> --spec-out change.json --context-out context.json
-certen kernel build --spec change.json --context context.json --release release.json --rpc 84532=<your node> --out intent.json
-certen kernel send intent.json --context context.json --release release.json --key-page acc://harbor.acme/control-book/1 --sign-with control-1
+  --anchor 0x<anchor of the new pair> --spec-out change.json --context-out context.json --wait 60 &&
+certen kernel build --spec change.json --context context.json --release release.json --rpc 84532=<your node> --out intent.json &&
+certen kernel send intent.json --context context.json --release release.json --rpc 84532=<your node> --key-page acc://harbor.acme/control-book/1 --sign-with control-1
 ```
 
-`kernel next` reads the verifiers the account has now and the partition it is on, says which of the two changes comes next, and writes it; it signs nothing. Run it again after
-each change until it says `done`. Two adapters of one role on one anchor are allowed: name the one to use with `--payments-adapter` or `--control-adapter`. In code: `readKernelVerifiers`, `readAccountPartition`, `nextAdapterStep`. A further signer gives the same context
-(`certen pending sign --context context.json`); without it a change to one half of a pair is refused.
+Keep the `&&`: each step runs only when the one before it went well. `kernel next` signs nothing. It reads everything anew each time, so the same three commands do both changes. It first removes the `change.json` that it
+wrote the last time, so an old change is not built again (a file that it did not write is left alone, `KERNEL_SPEC_FILE_TAKEN`); the same goes for
+`context.json`. `send` reads the level of Accumulate again, and with `--rpc` it asks the kernel itself: a change that has run, that another change has overtaken, or that nothing the account has can prove at this level, is refused. For `harbor.acme`, from the pair A and C to A2 and C2:
+
+| You run `kernel next` | It says | You do |
+|---|---|---|
+| at the start | `add`: A2 and C2 | build, send |
+| before all control keys have signed | not yet, `signatures`: the hash of the change | the others sign, see below |
+| when it is signed and has not run on the chain | not yet, `execution` | wait, or `--wait 60` |
+| when it has run | `remove`: A and C (from version 4: not yet, `update`, until KourouPatch2 is on) | build, send |
+| when that has run | `done`: "the account has A2 and C2, and no older adapter", and what else it still trusts | nothing |
+
+Each of the other signers, with their own key:
+
+```bash
+certen pending sign <hash> --identity acc://harbor.acme --signer-url acc://harbor.acme/control-book/1 --public-key <their public key> \
+  --sign-with <their key> --vote approve --context context.json --release release.json
+```
+
+A payment that has not run and would be void is also a "not yet", `payment`; `--void-payments` goes on all the same. "Not yet" exits 1 with `KERNEL_NEXT_NOT_YET` and writes no spec. With `--wait`, a node that does not
+answer once ends nothing.
+
+**Entries of strangers.** Anybody with a key page can put a transaction on the list of what waits on your account, also one that looks like this change. `kernel next` waits only for what a page of your account has
+accepted, whatever is in the entry. It names the others as not yours: nobody has to sign them, and they hold up nothing. To make a change beside such a copy does no harm: at most one change can run in one epoch of the
+kernel, and it refuses the other one (`WrongEpoch`). It looks at the first 1000 that wait, and says so when there are more. Of the written entries it reads back to the last change of this kernel, at most 1000; when that is not enough
+it says not yet, `payment`, as an older payment could be lost.
+
+**What it cannot read is not taken for nothing.** Whose an entry is follows from the pages that signed it, whatever kind of key they used. A signature, a list or a key page of the account that is missing, cut or not understood stops it
+(`KERNEL_ACCOUNT_UNREADABLE`, no spec), and so does a node whose last block is older than ten minutes: name another node, or ask again. What cannot be read of a stranger's entry is named and holds up nothing. A yes to an older version of
+your key page does not count any more, and it says so.
+
+**An accepted change that is not this one** is named with what is different: other operations, a payment that has to run before it (`afterTx`), a header field, another kind of entry, or anything that this SDK does not write. With other
+operations it is a "not yet", `different`: after it, another change may come next. Different in form, it may never run, and `kernel next` goes on beside it. Let nobody sign it further.
+
+A change that not everybody signs, or that does not run in its window, changes nothing: `kernel next` says that it ran out and gives it again.
+
+The payment account is taken to be `kernel` under the same identity; name another one with `--account`. The kernel itself is asked whether it obeys the two accounts (`KERNEL_ACCOUNT_DIFFERS`).
+For an agent, `certen_kernel_next` says the same and gives the `intent` and the `context` that `certen_kernel_control_open` takes. Two adapters of one role on one anchor are allowed: name the one to use with `--payments-adapter` or `--control-adapter`. In code: `kernelNext`, `kernelContext`, `readKernelChangeFacts`. A further signer without
+the context is refused a change to one half of a pair.
 
 ## Verifier A, the ZK light client
 

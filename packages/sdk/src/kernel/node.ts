@@ -1,4 +1,5 @@
 /** Reads accounts, key books and key pages from an Accumulate node, not from the gateway: what is signed next depends on them. */
+import { accumulateEndpoint, withoutAddress } from '../accumulate-endpoint.js';
 import { keyHashesOf } from '../key-page.js';
 import { entriesOf, KERNEL_ACCOUNT_LIMITS, KERNEL_TOO_MANY_KEYS, keyHashOf, type ControlPage, type Signers } from './control.js';
 import { kernelFail } from './wire.js';
@@ -33,8 +34,10 @@ export const extraOf = (header: object): { name: string; value: unknown }[] => O
 export interface AccumulateNode {
   /** Which node this is, without the rest of its address, which may hold a key. */
   host: string;
-  /** What waits for signatures on this account. */
+  /** What waits for signatures on this account. Anybody can put a transaction there; `signed` and `voted` say who has said yes to it. */
   pending(url: string): Promise<PendingTransaction[]>;
+  /** One answer of the node as it is, with nothing in it judged (`reading.ts` does). Null: it says that there is no such thing. */
+  query(scope: string, query?: object): Promise<Record<string, unknown> | null>;
   /** Null: the node says there is no such account. Whatever else goes wrong is KERNEL_ACCOUNT_UNREADABLE. */
   account(url: string): Promise<AccumulateAccount | null>;
   /** How many entries a data account has. */
@@ -152,10 +155,7 @@ export function furthest(copies: readonly PendingTransaction[]): PendingTransact
 }
 
 export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs?: number } = {}): AccumulateNode {
-  let endpoint: URL;
-  try { endpoint = new URL(rpc); } catch { return bad(`${JSON.stringify(rpc)} is not the URL of an Accumulate node`); }
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname);
-  if (endpoint.protocol !== 'https:' && !(endpoint.protocol === 'http:' && local)) bad(`the Accumulate endpoint must be https (http only on localhost): ${rpc}`);
+  const endpoint = accumulateEndpoint(rpc, bad);
 
   async function ask(scope: string, query?: object, most = 1_000_000, method = 'query'): Promise<Record<string, unknown> | null> {
     const stop = new AbortController();
@@ -172,7 +172,7 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
       body = JSON.parse(text);
     } catch (e) {
       if ((e as { code?: string })?.code === KERNEL_ACCOUNT_UNREADABLE) throw e;
-      return bad(`${scope} could not be read: ${stop.signal.aborted ? 'no answer in time' : e instanceof Error ? e.message : String(e)}`);
+      return bad(`${scope} could not be read: ${stop.signal.aborted ? 'no answer in time' : withoutAddress(e, endpoint)}`);
     } finally { clearTimeout(timer); }
     if (body?.error) {
       if (body.error.code === -33404 || /\bnot found\b/i.test(String(body.error.message))) return null;
@@ -220,11 +220,11 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
   async function pending(url: string): Promise<PendingTransaction[]> {
     const out: PendingTransaction[] = [];
     for (let start = 0, total = 1; start < total;) {
-      const r = await ask(url, { queryType: 'pending', range: { start, count: 20, expand: true } });
+      const r = await ask(url, { queryType: 'pending', range: { start, count: 20, expand: true } }, 16_000_000);
       if (r === null) return out;
       const records = (r.records ?? []) as Record<string, any>[];
       total = Number(r.total ?? 0);
-      if (!Array.isArray(records) || !Number.isSafeInteger(total) || (records.length === 0 && start < total)) return bad(`the node did not say what waits on ${url}`);
+      if (!Array.isArray(records) || !Number.isSafeInteger(total) || (records.length === 0 && start < total) || r.recordType !== 'range') return bad(`the node did not say what waits on ${url}`);
       out.push(...records.map((x) => readPending(x, url)));
       start += records.length;
     }
@@ -271,7 +271,7 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
   }
 
   return {
-    host: endpoint.host, account, signers, pending, mainChain,
+    host: endpoint.host, account, signers, pending, mainChain, query: (scope, query) => ask(scope, query, 16_000_000),
     partition: async (url) => partitionByTable((await ask(`the partition of ${url}`, { partition: 'Directory' }, 1_000_000, 'network-status'))?.routing, url),
     entries: async (url) => {
       const r = await ask(url, { queryType: 'data', range: { start: 0, count: 1 } });

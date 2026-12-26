@@ -9,6 +9,13 @@
  * | `helper_not_released` | a helper being set is not on that list (`helpers`): it can say yes to any signature question in the account's name | refuse |
  * | `verifier_partition` | a light-client verifier being added reads another partition of Accumulate than the account is on (partition.ts) | refuse |
  * | `verifier_partition_unknown` | the list does not say which partition it reads, or the account's is not known | refuse |
+ * | `kernel_two_partitions` | a light-client verifier is added, and the kernel's payment account is on another partition than its control account | refuse |
+ * | `payment_partition_unknown` | a light-client verifier is added, and nobody said which partition the payment account is on | warn |
+ * | `verifier_there`, `verifier_not_there` | the change adds a verifier that the kernel has, or removes one that it has not (`currentVerifiers`): it can only fail | refuse |
+ * | `control_after_payment` | a change of verifiers that runs only after a payment (`afterTx`): no tool of CERTEN makes one, and it may never run | refuse |
+ * | `update_level` | at the level of Accumulate on the partition (`updateLevel`) no verifier that stays can prove the change | refuse |
+ * | `update_level_unknown` | that level was asked for and could not be read | refuse, or warn when the verifiers are not known |
+ * | `epoch_passed` | the kernel is in another epoch than the one the change was made for (`currentEpochs`): another change ran since | refuse |
  * | `control_pair_incomplete` | adapter A without adapter C or C without A is what the account would have; a half that the change does not touch counts when no whole pair for the account's partition is there, or that partition is not given | refuse / warn when nothing is removed |
  * | `control_pair_order` | a new pair is added and verifiers are removed in one change; or the old pair is removed, and whether the new one is there is not known | refuse / warn |
  * | `verifier_set_full` | more than four verifiers | refuse |
@@ -40,7 +47,7 @@ import {
 import { KERNEL_MIDNIGHT_MAX_SHIELDED, type KernelMidnightPayload } from './midnight.js';
 import { decodeKernelIntent, type KernelIntent, type KernelIntentCall } from './build.js';
 import { kernelOwnAuthorityProblem } from './lightclient.js';
-import { isPaired, isValidatorVerifier, verifierProblems } from './partition.js';
+import { KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, isPaired, isValidatorVerifier, changeProof, patchName, verifierProblems } from './partition.js';
 import { describeKernelOrder, kernelOrderOf, kernelOrderProblem, type KernelLegOrder } from './order.js';
 import { chainInfo } from '../chains.js';
 import { keccak256 } from '../execution-proof.js';
@@ -50,7 +57,7 @@ import { CertenError } from '../errors.js';
 export type KernelReviewRule =
   | 'control_change' | 'verifier_not_released' | 'helper_not_released' | 'release_list_missing' | 'call_defaults' | 'control_pending' | 'moment_sensitive'
   | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules' | 'account_busy' | 'own_authority' | 'shielded_amount'
-  | 'leg_order' | 'zero_target' | 'verifier_partition' | 'verifier_partition_unknown' | 'control_pair_incomplete' | 'control_pair_order' | 'verifier_set_full';
+  | 'leg_order' | 'zero_target' | 'verifier_partition' | 'verifier_partition_unknown' | 'kernel_two_partitions' | 'payment_partition_unknown' | 'verifier_there' | 'verifier_not_there' | 'epoch_passed' | 'control_after_payment' | 'update_level' | 'update_level_unknown' | 'control_pair_incomplete' | 'control_pair_order' | 'verifier_set_full';
 
 export interface KernelReviewFinding {
   rule: KernelReviewRule;
@@ -91,8 +98,16 @@ export interface KernelReviewContext {
   release?: KernelReleaseList | null;
   /** The kernel's current verifier set (`verifiers()`), keyed `${chainId}:${kernel}` (lowercase): lets `control_change` name the resulting set. */
   currentVerifiers?: Record<string, string[]>;
+  /** The kernel's `epoch()` now, with the same keys. A leg made for another one can never run. */
+  currentEpochs?: Record<string, string>;
+  /** The KourouPatch level that Accumulate runs at on the partition (`readKernelChangeFacts`). Null: it was asked for and could not be read. Absent: nobody asked, and nothing is judged by it. */
+  updateLevel?: number | null;
   /** The partition of Accumulate that this data account is on (`readAccountPartition`). A light-client verifier for another one is refused, and one that cannot be compared too. */
   partition?: string;
+  /** The partition of the kernel's account for payments. `kernelContext` reads both. */
+  paymentPartition?: string;
+  /** Which account that is, for a tool that reads the partitions again. */
+  paymentAccount?: string;
   /** Whether each kernel holds code, keyed `${chainId}:${kernel}` (lowercase). Unknown kernels are not judged. */
   kernelHasCode?: Record<string, boolean>;
   /** CONTROL intents already pending (signed by some but not executed) for any kernel. */
@@ -384,6 +399,40 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
       if (leg.midnight?.kind === KERNEL_KIND_CONTROL) reviewMidnightChange(leg.midnight, { i, key, chainId: leg.chainId }, context, out);
       const table = KERNEL_SET_TABLE.map((r) => `${r.set}: controls ${r.controls}${r.freezes ? `; freezes: ${r.freezes}` : ''}`).join(' | ');
       if (!leg.midnight) out.push({ rule: 'control_change', level: 'warn', leg: i, message: `verifier change on kernel ${leg.kernel}, chain ${leg.chainId}: ${describeKernelOps(ops).join('; ')}.${resulting} Table 3.4: ${table}` });
+      if (!leg.midnight && !/^0x0+$/.test(leg.afterTx)) {
+        out.push({ rule: 'control_after_payment', level: 'refuse', leg: i, message: `this change runs only after payment ${leg.afterTx}: when that payment does not run, neither does the change, and it holds up the one that is needed. No tool of CERTEN makes such a change. Vote no, and make it without (kernelNext, \`certen kernel next\`)` });
+      }
+      if (!leg.midnight && release && context.updateLevel !== undefined && ops.some((o) => o.kind === KERNEL_OP_ADD || o.kind === KERNEL_OP_REMOVE)) {
+        // The kernel takes a removal only from a verifier that stays (CertifierRemoved).
+        const rows = release.chains?.[leg.chainId.toString()]?.verifiers ?? [], gone = new Set(ops.filter((o) => o.kind === KERNEL_OP_REMOVE).map((o) => o.addr.toLowerCase()));
+        const stay = current?.map((a) => a.toLowerCase()).filter((a) => a !== '0x' + '00'.repeat(20) && !gone.has(a));
+        const level = context.updateLevel, on = context.partition === undefined ? '' : ` on partition ${context.partition}`;
+        // Those that prove at every level: what the validators sign for, and what is not on the list.
+        const always = stay?.some((a) => [KERNEL_V4_ENDS_AT_LEVEL - 1, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL].every((n) => changeProof(rows, [a], n) === 'proves'));
+        const can = level !== null && stay ? changeProof(rows, stay, level) : null;
+        if (level === null && !always) {
+          out.push({ rule: 'update_level_unknown', level: stay ? 'refuse' : 'warn', leg: i, message: `it could not be read which level of Accumulate runs${on}, and on that hangs whether anything can prove this change. Ask again` });
+        } else if (level !== null && can === 'special') {
+          out.push({ rule: 'update_level', level: 'warn', leg: i, message: `Accumulate runs ${patchName(level)}${on}, and of the verifiers that stay only the one for changes of control can prove this change: by a proof that gives no results, or in the usual way from the next level on. An ordinary proof is refused on the chain. Sign it only when such a proof is made for it` });
+        } else if (level !== null && (can === 'later' || can === 'never')) {
+          out.push({ rule: 'update_level', level: 'refuse', leg: i, message: `Accumulate runs ${level === 0 ? 'without a patch' : patchName(level)}${on}, and no verifier that stays after this change can prove it at that level: one of statement version 4 proves nothing from ${patchName(KERNEL_V4_ENDS_AT_LEVEL)} on, one of version 5 nothing before ${patchName(KERNEL_V5_BEGINS_AT_LEVEL)}. Ask what comes next (kernelNext, \`certen kernel next\`)` });
+        }
+      }
+      const epochNow = context.currentEpochs?.[key];
+      if (epochNow !== undefined && epochNow.toLowerCase() !== leg.epoch.toLowerCase()) {
+        out.push({ rule: 'epoch_passed', level: 'refuse', leg: i, message: `another change of kernel ${leg.kernel} has run since this one was made, so this one can never run. Ask what comes next (kernelNext, \`certen kernel next\`) and build it again` });
+      }
+      if (!leg.midnight && current) {
+        // The kernel does the operations one after the other, and the whole change fails with one of them.
+        const set = new Set(current.map((a) => a.toLowerCase()));
+        for (const o of ops) {
+          const a = o.addr.toLowerCase();
+          if (o.kind === KERNEL_OP_ADD && set.has(a)) out.push({ rule: 'verifier_there', level: 'refuse', leg: i, message: `kernel ${leg.kernel} has the verifier ${a} already, so a change that adds it fails` });
+          if (o.kind === KERNEL_OP_REMOVE && !set.has(a)) out.push({ rule: 'verifier_not_there', level: 'refuse', leg: i, message: `kernel ${leg.kernel} does not have the verifier ${a}, so a change that removes it fails. If this change has been made before, it has run` });
+          if (o.kind === KERNEL_OP_ADD) set.add(a);
+          if (o.kind === KERNEL_OP_REMOVE) set.delete(a);
+        }
+      }
       for (const o of ops) {
         if (o.kind === KERNEL_OP_SET_HELPER && o.addr !== '0x' + '00'.repeat(20) && release && !released(release, leg.chainId, o)) {
           out.push({ rule: 'helper_not_released', level: 'refuse', leg: i, message: `helper ${o.addr} with code ${o.codeHash} is not on the release list for chain ${leg.chainId}; a helper can say yes to any signature question in the account's name` });
@@ -394,7 +443,7 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
         }
       }
       if (!leg.midnight && release) {
-        for (const p of verifierProblems({ ops, rows: release.chains?.[leg.chainId.toString()]?.verifiers ?? [], current, partition: context.partition })) out.push({ ...p, leg: i });
+        for (const p of verifierProblems({ ops, rows: release.chains?.[leg.chainId.toString()]?.verifiers ?? [], current, partition: context.partition, paymentPartition: context.paymentPartition })) out.push({ ...p, leg: i });
       }
       const pending = (context.pendingControlIntents ?? []).filter((p) => legKey(p.chainId, p.kernel) === key);
       if (pending.length) {

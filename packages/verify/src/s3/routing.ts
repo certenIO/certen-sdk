@@ -26,6 +26,9 @@ export function routePartition(table: RoutingTable, account: string): string {
   const n = u.routing();
   const match: string[] = [];
   for (const rt of table.routes) {
+    // One partition alone: Accumulate's BuildSimpleTable writes length 0 and value 0, and its RouteTree sends every account there. Beside other
+    // routes such a one is no table of Accumulate's. The validators' Go code still refuses it alone too.
+    if (rt.length === 0 && rt.value === 0n && table.routes.length === 1) return rt.partition;
     if (rt.length === 0 || rt.length > 64) fail(`routing table: route to ${rt.partition} has length ${rt.length}`);
     if (n >> BigInt(64 - rt.length) === rt.value) match.push(rt.partition);
   }

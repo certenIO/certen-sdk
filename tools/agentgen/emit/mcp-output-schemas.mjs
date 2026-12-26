@@ -24,6 +24,7 @@ export const CUSTOM_TOOLS = [
   'certen_doctor',                 // a DoctorReport assembled from several calls
   'certen_identity_create',        // 202 with no documented body, or the identity once it can sign
   'certen_kernel_control_open',    // the change in plain words, then the prepared entry with what its signature authorises
+  'certen_kernel_next',            // kernelNext(): which of the two changes to the next pair of adapters comes now
   'certen_kernel_setup_plan',      // kernelSetupSteps(): what a kernel account's set-up will have signed, judged here
   'certen_proof_get',              // execute.proof(): a proof or a receipt, tagged with `kind`
   'certen_payment_evidence_verify', 'certen_proof_verify',           // a summary built from the receipt
