@@ -62,10 +62,10 @@ export function parseRpc(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
   let url: URL;
   try { url = new URL(value); } catch {
-    throw new UsageError(`--accumulate-rpc "${value}" is not a URL. Give the Accumulate API endpoint, e.g. https://kermit.accumulatenetwork.io/v3`, 'INVALID_ACCUMULATE_RPC');
+    throw new UsageError(`the address of the Accumulate node (--accumulate-rpc) is not a URL. Give the Accumulate API endpoint, e.g. https://kermit.accumulatenetwork.io/v3`, 'INVALID_ACCUMULATE_RPC');
   }
   if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) {
-    throw new UsageError(`--accumulate-rpc "${value}" must be an http(s) URL with no username or password in it.`, 'INVALID_ACCUMULATE_RPC');
+    throw new UsageError(`the address of the Accumulate node (--accumulate-rpc) must be an http(s) URL with no username or password in it.`, 'INVALID_ACCUMULATE_RPC');
   }
   return value;
 }

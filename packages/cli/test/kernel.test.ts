@@ -430,10 +430,34 @@ describe('certen kernel next', () => {
     w.waiting = [evil];
     expect(envelope(await next(...to)).data).toMatchObject({ ready: true, notYours: [{ txHash: evil.hash }], say: expect.arrayContaining([expect.stringMatching(/is not yours/)]) });
   }, 90_000);
-  it('says by name that an account with only version 4 is lost after the update', async () => {
+  it('says by name that an account with only version 4 cannot be changed after the update, and on how many nodes that rests', async () => {
     w.has = [PAIRS.OLD];
+    const other = await new Moving().start();
+    try { expect(envelope(await next(...to, '--second-accumulate-rpc', other.url)).error!.message).toMatch(/both say so/); } finally { other.stop(); }
     const r = await next(...to, ...files);
-    expect([r.code, envelope(r).error, existsSync(join(home, 'spec.json'))]).toEqual([1, expect.objectContaining({ code: 'KERNEL_UPDATE_PASSED', next: expect.stringContaining('kernel create') }), false]);
+    expect([r.code, envelope(r).error, existsSync(join(home, 'spec.json'))]).toEqual([1, expect.objectContaining({ code: 'KERNEL_UPDATE_PASSED', message: expect.stringMatching(/do not give the account up on it/), next: expect.stringContaining('kernel create') }), false]);
+  }, 90_000);
+  it('a level that cannot be read is not yet: no spec, exit 1, and --wait asks again', async () => {
+    w.has = [PAIRS.OLD, A2, C2]; w.level = null;
+    const blind = await next(...to, ...files);
+    expect([blind.code, existsSync(join(home, 'spec.json')), envelope(blind).error]).toEqual([1, false, expect.objectContaining({ code: 'KERNEL_NEXT_NOT_YET', details: expect.objectContaining({ updateLevel: null, waits: [expect.objectContaining({ why: 'update_unknown' })] }) })]);
+    // The reviewer's case: one lost answer in the middle of the waiting ends nothing, and gives nothing.
+    w.level = 0;
+    let asked = 0;
+    w.onAsk = () => { asked++; if (asked === 3) w.level = null; if (asked === 7) { w.onAsk = undefined; w.level = 2; } };
+    const waited = await next(...to, ...files, '--wait', '1', '--every', '0.1');
+    expect(waited.code, waited.stdout + waited.stderr).toBe(0);
+    expect(envelope(waited).data).toMatchObject({ state: 'remove', updateLevel: 2 });
+    w.has = [A2, C2]; w.level = null;
+    const done = await next(...to);
+    expect([done.code, envelope(done).error!.message]).toEqual([1, expect.stringMatching(/cannot be said yet that all is done/)]);
+  }, 90_000);
+  it('a file that somebody puts there during --wait stays as it is', async () => {
+    w.has = [PAIRS.OLD, A2, C2]; w.level = 0;
+    let asked = 0;
+    w.onAsk = () => { if (++asked === 5) { w.onAsk = undefined; writeFileSync(join(home, 'spec.json'), '{"mine":true}'); w.level = 2; } };
+    const r = await next(...to, ...files, '--wait', '1', '--every', '0.1');
+    expect([r.code, envelope(r).error!.code, readFileSync(join(home, 'spec.json'), 'utf8')]).toEqual([2, 'KERNEL_SPEC_FILE_TAKEN', '{"mine":true}']);
   }, 90_000);
   it('leaves no spec of an old change, touches no file of others, and send refuses a change that has run', async () => {
     const send = (...more: string[]) => certen(['--json', 'kernel', 'send', 'intent.json', '--release', 'release.json', '--key-page', 'acc://harbor.acme/control-book/1', '--sign-with', 'nobody', '--accumulate-rpc', w.url, ...more], { home });
@@ -441,6 +465,7 @@ describe('certen kernel next', () => {
     ran(w, [A, C, A2, C2]);
     expect((await next(...to, ...files)).code).toBe(0);
     expect((await certen(['--json', 'kernel', 'build', '--spec', 'spec.json', '--context', 'context.json', '--rpc', `84532=${w.url}`, '--release', 'release.json', '--out', 'intent.json'], { home })).code).toBe(0);
+    writeFileSync(join(home, 'before.json'), readFileSync(join(home, 'context.json')));
     ran(w, [A2, C2]);
     expect(envelope(await next(...to, ...files)).data!.state).toBe('done');
     expect(existsSync(join(home, 'spec.json'))).toBe(false);
@@ -450,6 +475,12 @@ describe('certen kernel next', () => {
     writeFileSync(join(home, 'spec.json'), '{"mine":true}');
     const taken = await next(...to, ...files);
     expect([taken.code, envelope(taken).error!.code, readFileSync(join(home, 'spec.json'), 'utf8')]).toEqual([2, 'KERNEL_SPEC_FILE_TAKEN', '{"mine":true}']);
+    // A node of another chain is no node for this change; and the level is read again.
+    const elsewhere = envelope(await send('--rpc', `1=${w.url}`)).error!;
+    expect([elsewhere.code, elsewhere.message]).toEqual(['INVALID_ARGUMENT', expect.stringMatching(/no node for chain 84532/)]);
+    w.has = [A, C, A2, C2]; w.level = 1;
+    expect(await refused('--context', 'before.json')).toEqual(['KERNEL_REVIEW_REFUSED', expect.stringContaining('update_level')]);
+    w.has = [A2, C2]; w.level = 2;
     // An error leaves no old spec either.
     writeFileSync(join(home, 'spec.json'), JSON.stringify({ writtenBy: 'certen kernel next' }));
     w.silent = 9;

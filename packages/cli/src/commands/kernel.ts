@@ -53,6 +53,13 @@ function readJson(path: string, what: string): unknown {
 
 /** In each spec file that `kernel next` writes, so that it knows its own. */
 const SPEC_BY = 'certen kernel next';
+const specTaken = (path: string): UsageError => new UsageError(`${JSON.stringify(path)} is there and was not written by this run of \`certen kernel next\`, so it is left as it is. Name another file for --spec-out, or move this one away.`, 'KERNEL_SPEC_FILE_TAKEN');
+/** Made new, or not at all: what somebody put there while this command waited stays. */
+function writeOwnSpec(path: string, spec: object): void {
+  try { writeFileSync(path, JSON.stringify({ writtenBy: SPEC_BY, ...spec }, null, 2) + '\n', { flag: 'wx' }); } catch (e) {
+    throw (e as { code?: string }).code === 'EEXIST' ? specTaken(path) : e;
+  }
+}
 /** A spec of the change before must not be built once more, so it goes before anything is asked. A file that this command did not write is left as it is. */
 function dropOwnSpec(path: string): void {
   let text: string;
@@ -62,7 +69,7 @@ function dropOwnSpec(path: string): void {
   }
   let own = false;
   try { own = (JSON.parse(text) as { writtenBy?: unknown } | null)?.writtenBy === SPEC_BY; } catch { /* not a file of this command */ }
-  if (!own) throw new UsageError(`${JSON.stringify(path)} is there and was not written by \`certen kernel next\`, so it is left as it is. Name another file for --spec-out, or move this one away.`, 'KERNEL_SPEC_FILE_TAKEN');
+  if (!own) throw specTaken(path);
   rmSync(path);
 }
 /** A node that did not answer now, or changed while it was read. */
@@ -275,21 +282,23 @@ export function registerKernelCommands(program: Command): void {
     .option('--payments-adapter <address>', 'Its adapter for payments; needed when the anchor has more than one')
     .option('--control-adapter <address>', 'Its adapter for changes of control; needed when the anchor has more than one')
     .option('--accumulate-rpc <url>', 'The Accumulate node that says which partition the account is on. Default: the public Kermit node')
+    .option('--second-accumulate-rpc <url>', 'An Accumulate node of somebody else: which level of Accumulate runs then has to be the same at both. Without it no answer tells you to give an account up')
     .option('--void-payments', 'Go on although payments that have not run are lost by the change')
     .option('--wait <minutes>', 'When it is not yet time for the next change, ask again until it is, at most this long')
     .option('--every <seconds>', 'How often to ask while waiting', '30')
     .option('--spec-out <file>', 'Write the change for `kernel build --spec`')
     .option('--context-out <file>', 'Write what was read for `--context` of `kernel build`, `kernel send`, `pending sign` and `keys sign`')
-    .action(async (address: string, opts: { control: string; account?: string; chainId: string; rpc: string; release: string; voidPayments?: boolean; wait?: string; every: string; anchor?: string; paymentsAdapter?: string; controlAdapter?: string; accumulateRpc?: string; specOut?: string; contextOut?: string }) => {
+    .action(async (address: string, opts: { control: string; account?: string; chainId: string; rpc: string; release: string; voidPayments?: boolean; wait?: string; every: string; anchor?: string; paymentsAdapter?: string; controlAdapter?: string; accumulateRpc?: string; secondAccumulateRpc?: string; specOut?: string; contextOut?: string }) => {
       if (!/^\d+$/.test(opts.chainId)) throw new UsageError('--chain-id takes a number, e.g. 84532', 'INVALID_ARGUMENT');
       const chainId = String(BigInt(opts.chainId));
       const release = readJson(opts.release, 'release list') as KernelReleaseList;
+      const second = parseRpc(opts.secondAccumulateRpc);
       const until = opts.wait === undefined ? 0 : Date.now() + minutesOf(opts.wait, '--wait') * 60_000;
       const every = Number(opts.every);
       if (!(every > 0 && every <= 3600)) throw new UsageError('--every takes seconds, at most 3600', 'INVALID_ARGUMENT');
       const ask = () => kernelNext({
         chainId, kernel: address, control: opts.control, ...(opts.account ? { account: opts.account } : {}), evm: kernelEvmReaderFromRpc({ [chainId]: opts.rpc }), release,
-        accumulateRpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC, ...(opts.anchor ? { anchor: opts.anchor } : {}), voidPayments: opts.voidPayments === true,
+        accumulateRpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC, ...(opts.anchor ? { anchor: opts.anchor } : {}), voidPayments: opts.voidPayments === true, ...(second ? { secondAccumulateRpc: second } : {}),
         ...(opts.paymentsAdapter ? { paymentsAdapter: opts.paymentsAdapter } : {}), ...(opts.controlAdapter ? { controlAdapter: opts.controlAdapter } : {}),
       });
       if (opts.specOut) dropOwnSpec(opts.specOut);
@@ -309,10 +318,10 @@ export function registerKernelCommands(program: Command): void {
       const { partition } = context;
       const current = Object.values(context.currentVerifiers)[0]!;
       // Not yet is a failure, so that a script does not build on: with a spec file of the change before, it would make that one a second time.
-      if (state !== 'done' && !step.ready) {
-        throw new CliError(`the ${state === 'add' ? 'first' : 'second'} change cannot be made yet. ${step.say.slice(0, step.waits.length).join(' ')} No spec was written.`, 'KERNEL_NEXT_NOT_YET', EXIT.FAILED, true, { state, waits: step.waits, notYours: step.notYours, updated: step.updated, current, partition });
+      if (step.waits.length || (state !== 'done' && !step.ready)) {
+        throw new CliError(`${state === 'done' ? 'it cannot be said yet that all is done' : `the ${state === 'add' ? 'first' : 'second'} change cannot be made yet`}. ${step.say.slice(0, step.waits.length).join(' ')} No spec was written.`, 'KERNEL_NEXT_NOT_YET', EXIT.FAILED, true, { state, waits: step.waits, notYours: step.notYours, differing: step.differing, updateLevel: step.updateLevel, current, partition });
       }
-      if (spec && opts.specOut) writeFileSync(opts.specOut, JSON.stringify({ writtenBy: SPEC_BY, ...spec }, null, 2) + '\n');
+      if (spec && opts.specOut) writeOwnSpec(opts.specOut, spec);
       if (opts.contextOut) writeFileSync(opts.contextOut, JSON.stringify(context, null, 2) + '\n');
       if (!isJsonMode()) { human(`  ${state === 'add' ? 'First change: add' : step.state === 'remove' ? 'Second change: remove' : 'Done'}`); step.say.forEach((l, i) => human(`  ${i + 1}. ${l}`)); human(''); }
       printOutput({ ...step, current, partition } as unknown as Record<string, unknown>, { forceJson: true });
@@ -326,7 +335,7 @@ export function registerKernelCommands(program: Command): void {
     .requiredOption('--key-page <url>', 'The page your key is on, of a key book that holds the control account, e.g. acc://org.acme/control-book/1')
     .requiredOption('--sign-with <key>', 'Local key on that page')
     .option(...ACCEPT_VOIDS_OPTION)
-    .option('--rpc <chainId=url>', 'A node you trust for one chain: the kernel itself then says which accounts it obeys, which verifiers it has, and whether this change can still run; repeat per chain', collect, [])
+    .option('--rpc <chainId=url>', 'A node you trust for one chain: the kernel itself then says which accounts it obeys, which verifiers it has, and whether another change has run since; repeat per chain', collect, [])
     .option('--context <file>', 'Review context JSON (currentVerifiers, pendingControlIntents, authorities, kernelHasCode)'))
     .action(async (file: string, opts: { release: string; keyPage: string; signWith: string; rpc: string[]; context?: string; acceptUnlistedVoids?: boolean } & SignFlags) => {
       const raw = readJson(file, 'intent') as Record<string, unknown>;
@@ -340,6 +349,9 @@ export function registerKernelCommands(program: Command): void {
       // What the node says goes before what a file says.
       if (intent.legs.some((l) => l.ops?.some((o) => o.kind === 1 || o.kind === 2))) {
         const rpcs = urlsByChain(opts.rpc, '--rpc');
+        const without = intent.legs.map((l) => l.chainId.toString()).filter((id) => !rpcs[id]);
+        // A node for another chain would be asked nothing, and the kernel would seem to have been asked.
+        if (opts.rpc.length && without.length) throw new UsageError(`--rpc names no node for chain ${without.join(', ')}, where this change runs, so the kernel there cannot be asked. Give --rpc ${without[0]}=<url>.`, 'INVALID_ARGUMENT');
         delete review.paymentPartition;
         Object.assign(review, await readKernelChangeFacts({
           intent, paymentAccount: review.paymentAccount, accumulateRpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC,
