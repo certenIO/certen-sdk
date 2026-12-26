@@ -138,6 +138,8 @@ The two never work at the same time.
 - The first change must have **run** before KourouPatch1; signed is not enough. An account that then has only version 4 can neither pay nor be changed, by anybody. `kernel next` says so (`KERNEL_UPDATE_PASSED`) and
   gives no change. It says too on how many Accumulate nodes that rests. Do not give an account up on the word of one: name a second one, of somebody else, with `--second-accumulate-rpc`.
 - The second change can be proven only from KourouPatch2 on: until then `kernel next` says not yet, `update`. After it there is no hurry; the old verifier proves nothing any more.
+- An account that holds an adapter for changes of control of version 5 (C) is never given up, also without its partner. Until KourouPatch2 `kernel next` says not yet, `update`. At KourouPatch2 it says not yet, `special_proof`: C
+  then takes a change only by a proof that gives no results, which an ordinary proof is not. Have such a proof made for the change that it names, or ask again at the level after it, from which C proves it as usual.
 - When the level cannot be read, or two nodes do not agree, `kernel next` says not yet, `update_unknown`, and gives no change. `--wait` asks again.
 
 Between two pairs that both have roles there is no deadline: from KourouPatch2 on both work until the old one is removed.
@@ -150,7 +152,8 @@ certen kernel send intent.json --context context.json --release release.json --r
 ```
 
 Keep the `&&`: each step runs only when the one before it went well. `kernel next` signs nothing. It reads everything anew each time, so the same three commands do both changes. It first removes the `change.json` that it
-wrote the last time, so an old change is not built again (a file that it did not write is left alone, `KERNEL_SPEC_FILE_TAKEN`). `send` reads the level of Accumulate again, and with `--rpc` it asks the kernel itself: a change that has run, that another change has overtaken, or that nothing the account has can prove at this level, is refused. For `harbor.acme`, from the pair A and C to A2 and C2:
+wrote the last time, so an old change is not built again (a file that it did not write is left alone, `KERNEL_SPEC_FILE_TAKEN`); the same goes for
+`context.json`. `send` reads the level of Accumulate again, and with `--rpc` it asks the kernel itself: a change that has run, that another change has overtaken, or that nothing the account has can prove at this level, is refused. For `harbor.acme`, from the pair A and C to A2 and C2:
 
 | You run `kernel next` | It says | You do |
 |---|---|---|
@@ -174,6 +177,10 @@ answer once ends nothing.
 accepted, whatever is in the entry. It names the others as not yours: nobody has to sign them, and they hold up nothing. To make a change beside such a copy does no harm: at most one change can run in one epoch of the
 kernel, and it refuses the other one (`WrongEpoch`). It looks at the first 1000 that wait, and says so when there are more. Of the written entries it reads back to the last change of this kernel, at most 1000; when that is not enough
 it says not yet, `payment`, as an older payment could be lost.
+
+**What it cannot read is not taken for nothing.** Whose an entry is follows from the pages that signed it, whatever kind of key they used. A signature, a list or a key page of the account that is missing, cut or not understood stops it
+(`KERNEL_ACCOUNT_UNREADABLE`, no spec), and so does a node whose last block is older than ten minutes: name another node, or ask again. What cannot be read of a stranger's entry is named and holds up nothing. A yes to an older version of
+your key page does not count any more, and it says so.
 
 **An accepted change that is not this one** is named with what is different: other operations, a payment that has to run before it (`afterTx`), a header field, another kind of entry, or anything that this SDK does not write. With other
 operations it is a "not yet", `different`: after it, another change may come next. Different in form, it may never run, and `kernel next` goes on beside it. Let nobody sign it further.

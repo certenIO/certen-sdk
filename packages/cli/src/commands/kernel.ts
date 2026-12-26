@@ -53,23 +53,23 @@ function readJson(path: string, what: string): unknown {
 
 /** In each spec file that `kernel next` writes, so that it knows its own. */
 const SPEC_BY = 'certen kernel next';
-const specTaken = (path: string): UsageError => new UsageError(`${JSON.stringify(path)} is there and was not written by this run of \`certen kernel next\`, so it is left as it is. Name another file for --spec-out, or move this one away.`, 'KERNEL_SPEC_FILE_TAKEN');
+const taken = (path: string, option: string): UsageError => new UsageError(`${JSON.stringify(path)} is there and was not written by this run of \`certen kernel next\`, so it is left as it is. Name another file for ${option}, or move this one away.`, 'KERNEL_SPEC_FILE_TAKEN');
 /** Made new, or not at all: what somebody put there while this command waited stays. */
-function writeOwnSpec(path: string, spec: object): void {
-  try { writeFileSync(path, JSON.stringify({ writtenBy: SPEC_BY, ...spec }, null, 2) + '\n', { flag: 'wx' }); } catch (e) {
-    throw (e as { code?: string }).code === 'EEXIST' ? specTaken(path) : e;
+function writeOwn(path: string, option: string, what: object): void {
+  try { writeFileSync(path, JSON.stringify({ writtenBy: SPEC_BY, ...what }, null, 2) + '\n', { flag: 'wx' }); } catch (e) {
+    throw (e as { code?: string }).code === 'EEXIST' ? taken(path, option) : e;
   }
 }
-/** A spec of the change before must not be built once more, so it goes before anything is asked. A file that this command did not write is left as it is. */
-function dropOwnSpec(path: string): void {
+/** A spec of the change before must not be built once more, nor judged by what was read then, so both go before anything is asked. A file that this command did not write is left as it is. */
+function dropOwn(path: string, option: string): void {
   let text: string;
   try { text = readFileSync(path, 'utf8'); } catch (e) {
     if ((e as { code?: string }).code === 'ENOENT') return;
-    throw new UsageError(`cannot read the spec file ${JSON.stringify(path)}`, 'KERNEL_FILE_UNREADABLE');
+    throw new UsageError(`cannot read ${JSON.stringify(path)}, which ${option} names`, 'KERNEL_FILE_UNREADABLE');
   }
   let own = false;
   try { own = (JSON.parse(text) as { writtenBy?: unknown } | null)?.writtenBy === SPEC_BY; } catch { /* not a file of this command */ }
-  if (!own) throw specTaken(path);
+  if (!own) throw taken(path, option);
   rmSync(path);
 }
 /** A node that did not answer now, or changed while it was read. */
@@ -286,8 +286,8 @@ export function registerKernelCommands(program: Command): void {
     .option('--void-payments', 'Go on although payments that have not run are lost by the change')
     .option('--wait <minutes>', 'When it is not yet time for the next change, ask again until it is, at most this long')
     .option('--every <seconds>', 'How often to ask while waiting', '30')
-    .option('--spec-out <file>', 'Write the change for `kernel build --spec`')
-    .option('--context-out <file>', 'Write what was read for `--context` of `kernel build`, `kernel send`, `pending sign` and `keys sign`')
+    .option('--spec-out <file>', 'Write the change for `kernel build --spec`: a new file, or the one this command wrote the last time')
+    .option('--context-out <file>', 'Write what was read for `--context` of `kernel build`, `kernel send`, `pending sign` and `keys sign`: a new file, or the one this command wrote the last time')
     .action(async (address: string, opts: { control: string; account?: string; chainId: string; rpc: string; release: string; voidPayments?: boolean; wait?: string; every: string; anchor?: string; paymentsAdapter?: string; controlAdapter?: string; accumulateRpc?: string; secondAccumulateRpc?: string; specOut?: string; contextOut?: string }) => {
       if (!/^\d+$/.test(opts.chainId)) throw new UsageError('--chain-id takes a number, e.g. 84532', 'INVALID_ARGUMENT');
       const chainId = String(BigInt(opts.chainId));
@@ -301,7 +301,8 @@ export function registerKernelCommands(program: Command): void {
         accumulateRpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC, ...(opts.anchor ? { anchor: opts.anchor } : {}), voidPayments: opts.voidPayments === true, ...(second ? { secondAccumulateRpc: second } : {}),
         ...(opts.paymentsAdapter ? { paymentsAdapter: opts.paymentsAdapter } : {}), ...(opts.controlAdapter ? { controlAdapter: opts.controlAdapter } : {}),
       });
-      if (opts.specOut) dropOwnSpec(opts.specOut);
+      if (opts.specOut) dropOwn(opts.specOut, '--spec-out');
+      if (opts.contextOut) dropOwn(opts.contextOut, '--context-out');
       let step = await ask();
       const tell = (now: string): void => { if (now !== told && !isJsonMode()) human(now.split('\n').map((l) => `  ${l}`).join('\n')); told = now; };
       let told = '';
@@ -321,8 +322,8 @@ export function registerKernelCommands(program: Command): void {
       if (step.waits.length || (state !== 'done' && !step.ready)) {
         throw new CliError(`${state === 'done' ? 'it cannot be said yet that all is done' : `the ${state === 'add' ? 'first' : 'second'} change cannot be made yet`}. ${step.say.slice(0, step.waits.length).join(' ')} No spec was written.`, 'KERNEL_NEXT_NOT_YET', EXIT.FAILED, true, { state, waits: step.waits, notYours: step.notYours, differing: step.differing, updateLevel: step.updateLevel, current, partition });
       }
-      if (spec && opts.specOut) writeOwnSpec(opts.specOut, spec);
-      if (opts.contextOut) writeFileSync(opts.contextOut, JSON.stringify(context, null, 2) + '\n');
+      if (spec && opts.specOut) writeOwn(opts.specOut, '--spec-out', spec);
+      if (opts.contextOut) writeOwn(opts.contextOut, '--context-out', context);
       if (!isJsonMode()) { human(`  ${state === 'add' ? 'First change: add' : step.state === 'remove' ? 'Second change: remove' : 'Done'}`); step.say.forEach((l, i) => human(`  ${i + 1}. ${l}`)); human(''); }
       printOutput({ ...step, current, partition } as unknown as Record<string, unknown>, { forceJson: true });
     });

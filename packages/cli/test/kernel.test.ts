@@ -5,7 +5,7 @@
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import http from 'node:http';
 import { AddressInfo } from 'node:net';
-import { existsSync, writeFileSync, readFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildKernelIntent, kernelIntentToJson } from '@certen.io/sdk';
 import { AT, World, hashOf } from '../../sdk/test/helpers/kernel-world.js';
@@ -451,6 +451,25 @@ describe('certen kernel next', () => {
     w.has = [A2, C2]; w.level = null;
     const done = await next(...to);
     expect([done.code, envelope(done).error!.message]).toEqual([1, expect.stringMatching(/cannot be said yet that all is done/)]);
+  }, 90_000);
+  it('--context-out is a new file, or the one that this command wrote before', async () => {
+    const context = join(home, 'context.json');
+    writeFileSync(context, '{"mine":true}');
+    const r = await next(...to, ...files);
+    expect([r.code, envelope(r).error!.code, envelope(r).error!.message, readFileSync(context, 'utf8'), existsSync(join(home, 'spec.json'))]).toEqual([2, 'KERNEL_SPEC_FILE_TAKEN', expect.stringMatching(/--context-out/), '{"mine":true}', false]);
+    rmSync(context);
+    for (let i = 0; i < 2; i++) expect((await next(...to, ...files)).code).toBe(0);
+    expect(JSON.parse(readFileSync(context, 'utf8'))).toMatchObject({ partition: 'BVN1', paymentPartition: 'BVN1' });
+  }, 90_000);
+  it('a payment signed by a key of another kind, or a node that stands still: no spec', async () => {
+    const paid = w.signed(await w.payment());
+    paid.signatures.records[0].signatures.records[0].message.signature.type = 'ecdsaSha256';
+    w.waiting = [paid];
+    const r = await next(...to, ...files);
+    expect([r.code, envelope(r).error!.code, existsSync(join(home, 'spec.json'))]).toEqual([1, 'KERNEL_NEXT_NOT_YET', false]);
+    w.waiting = []; w.age = 3600;
+    const old = await next(...to, ...files);
+    expect([old.code, envelope(old).error!.code, existsSync(join(home, 'spec.json'))]).toEqual([1, 'KERNEL_ACCOUNT_UNREADABLE', false]);
   }, 90_000);
   it('a file that somebody puts there during --wait stays as it is', async () => {
     w.has = [PAIRS.OLD, A2, C2]; w.level = 0;

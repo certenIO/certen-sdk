@@ -13,8 +13,8 @@ Requires `@certen.io/sdk` `^0.20.0`.
   until it is time. `--account` names a payment account that is not `kernel`. A kernel whose two data accounts are on two partitions is refused (`KERNEL_TWO_PARTITIONS`), also by `build`, `review` and `send` with its context.
 - `kernel next` removes the spec that it wrote for the change before (another file is left alone, `KERNEL_SPEC_FILE_TAKEN`), names entries of strangers and goes on, and says the deadline of a move from statement version 4;
   `--wait` goes on when a node does not answer once. `kernel send --rpc <chainId=url>` asks the kernel itself: a change that has run, or that names a wrong payment account, is refused.
-  `--rpc` without a node for the chain of the change is refused too. A level of Accumulate that cannot be read is "not yet" (exit 1, no spec). `kernel next --second-accumulate-rpc <url>` asks a second Accumulate node. The spec is only ever
-  written as a new file.
+  `--rpc` without a node for the chain of the change is refused too. A level of Accumulate that cannot be read is "not yet" (exit 1, no spec). `kernel next --second-accumulate-rpc <url>` asks a second Accumulate node. The spec and
+  the context (`--context-out`) are only ever written as new files.
 - `kernel next` takes `--payments-adapter` and `--control-adapter` where an anchor has two adapters of one role; `kernel send` reads the partition for a removal too.
 
 ## 0.20.0 — `kernel create` and `setup` make a second key book; `kernel separate-control` (unreleased; tag cli-v0.20.0 publishes it)
