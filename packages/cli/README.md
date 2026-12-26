@@ -23,7 +23,7 @@ certen receipt                            # the record again: what is verified, 
 
 That is the whole path: install, `setup`, `send`. `send` ends with a **receipt** (see [Send, and the receipt](#send-and-the-receipt)); to hand a counterparty
 the evidence itself, `certen proof get <intent-id>` or `certen receipt <intent-id> --share`. The other route, a proof-gated **contract call**, is
-[further down](#proof-gated-contract-calls): `certen call --to 0xYourContract --fn 'confirm(bytes32)' --arg 0x… --wait`.
+[further down](#proof-gated-contract-calls): `certen call --to 0xYourContract --fn 'confirm(bytes32)' --arg 0x… --expect-event 'Confirmed(bytes32)' --wait`.
 
 `certen setup` is one resumable command. It makes (or reuses) your signing key, **then** the account the key creates (or signs you in to the one
 you have), then the identity, waits until the identity can sign, reads your key page from Accumulate, checks the credits, the gateway balance and the
@@ -124,7 +124,7 @@ certen use key dev
 certen use chain base-sepolia
 
 certen send 0.0001 ETH --to 0xRecipient
-certen call --to 0xYourContract --fn 'confirm(bytes32)' --arg 0x… --wait
+certen call --to 0xYourContract --fn 'confirm(bytes32)' --arg 0x… --expect-event 'Confirmed(bytes32)' --wait
 ```
 
 Flag, then environment (`CERTEN_IDENTITY`, `CERTEN_KEY`, `CERTEN_CHAIN`), then profile, then "the only one there is". Two candidates and no choice
@@ -246,7 +246,7 @@ The record the docs have always told you to keep (the intent, the Accumulate tra
 
 ```bash
 certen call --identity <uuid> --chain base-sepolia --to 0xTarget \
-    --fn 'confirm(bytes32)' --arg 0x… --sign-with dev --wait
+    --fn 'confirm(bytes32)' --arg 0x… --expect-event 'Confirmed(bytes32)' --sign-with dev --wait
 ```
 
 `call` shows the same confirmation card before it signs (asking at a terminal), and `call --wait` ends with the same receipt after its usual output (its `--json` output is unchanged).
@@ -260,6 +260,13 @@ from the identity. You do not supply them, and you should not need to know that 
 produces a bodyless 502.
 
 A call leaves from the identity's kernel account with `--execution kernel`, and by itself where that is the only account that can call. The checks of `certen send` come first.
+
+`--expect-event` names an event that the contract emits when the call has worked. A call from a kernel account needs at least one, and is refused without it
+(`EFFECT_REQUIRED`, exit `2`) before anything is signed; the gateway has the same rule. Write the event's signature with its types alone (`Confirmed(bytes32)`, `uint256` and
+not `uint`, no parameter names), or its topic (`0x` and 64 hex). The contract is `--to`; for an event of another contract write its address before it (`0x…:Transfer(address,address,uint256)`),
+and `:0x…` after it to bind the keccak256 of the event's data. Repeat it for more events. The events are not a condition of the call: it runs, and the leg's `effects` in
+`certen tx status` then says `met`, `unmet` or `unprovable`.
+`--expect <address:topic0>` with `--wait` checks the event in the receipt on your machine as well; from a kernel account it counts as an `--expect-event`.
 
 `--dry-run` prints the intent that would be sent without sending it — also the starting point if
 you need a multi-leg intent, which you then pass to `tx create --intent @file.json`.

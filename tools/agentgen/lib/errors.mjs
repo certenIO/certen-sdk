@@ -451,7 +451,7 @@ export const ERROR_CODES = [
     status: 422,
     retryable: false,
     meaning: 'A contract call names no event that would show its effect.',
-    fix: 'Add contractCall.expectedEvents.',
+    fix: 'Add contractCall.expectedEvents: [{ contract, topic0 }], with `certen call --expect-event` or `eventTopic()` of the SDK.',
   },
   {
     code: 'EFFECT_UNPROVABLE',
