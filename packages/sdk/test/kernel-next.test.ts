@@ -332,7 +332,9 @@ describe('kernelNext and the levels of Accumulate', () => {
       w.has = [OLD];
       await expect(next()).rejects.toMatchObject({ message: expect.stringMatching(/rests on the answer of one Accumulate node \(127\.0\.0\.1:\d+\): do not give the account up on it/), details: { nodes: [expect.any(String)] } });
       await expect(next({ secondAccumulateRpc: w.url })).rejects.toMatchObject({ message: expect.stringMatching(/one Accumulate node/) });
-      other.level = null;
+      w.has = [A, C];
+      expect((await next({ secondAccumulateRpc: w.url })).say.join(' ')).toMatch(/so there is one answer and not two/);
+      w.has = [OLD]; other.level = null;
       await expect(two()).rejects.toMatchObject({ message: expect.stringMatching(/one Accumulate node/) });
       other.level = 0;
       expect(await two()).toMatchObject({ ready: false, updateLevel: null, waits: [{ why: 'update_unknown' }], say: expect.arrayContaining([expect.stringMatching(/says level 2, .* says level 0/)]) });
