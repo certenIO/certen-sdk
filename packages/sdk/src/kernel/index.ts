@@ -8,7 +8,7 @@ export * from './review.js';
 export * from './status.js';
 export * from './rpc.js';
 export {
-  KERNEL_NEXT_PAIR, KERNEL_PARTITION_DIFFERS, KERNEL_PARTITION_UNKNOWN, KERNEL_TWO_PARTITIONS, nextAdapterStep, partitionByTable, type NextAdapterParams, type NextAdapterStep,
+  KERNEL_NEXT_PAIR, KERNEL_PARTITION_DIFFERS, KERNEL_PARTITION_UNKNOWN, KERNEL_TWO_PARTITIONS, KERNEL_UPDATE_PASSED, nextAdapterStep, partitionByTable, type NextAdapterParams, type NextAdapterStep,
 } from './partition.js';
 export { readAccountPartition } from './node.js';
 export * from './context.js';

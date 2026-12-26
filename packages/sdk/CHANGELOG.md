@@ -18,6 +18,11 @@ Requires `@certen.io/proof-verify` `^0.8.0`.
   light-client verifier to such a kernel (`kernel_two_partitions`), or says that nobody checked it (`payment_partition_unknown`, a warning). `KernelReviewContext` and `ControlVoteOptions` take `paymentPartition`.
 
 ### Added
+- `kernelNext` waits only for an entry that makes exactly this change, or that a page of the account has said yes to; entries of strangers are in `notYours` and hold up nothing. It reads whether Accumulate runs KourouPatch2 on the
+  partition (`updated`): coming from statement version 4 the first change has to run before it and the second waits for it (`update`), and an account that then has only version 4 is refused by name (`KERNEL_UPDATE_PASSED`).
+  `others` names what else the account trusts. `readKernelChangeFacts` reads the facts for a change again just before it is signed.
+- The review refuses to add a verifier that is there or to remove one that is not (`verifier_there`, `verifier_not_there`), and a change made for an earlier epoch (`epoch_passed`, with `currentEpochs`).
+- No message has more of an Accumulate node's address than the host, and one with a user name or a password is refused.
 - `kernelNext` leads a kernel account to the next pair of adapters from start to end: the change to make now, or what has to end first (signatures, the run of a signed change, a payment that would be void), and at the end that the old
   pair is gone. `kernelContext` reads the verifiers, the two data accounts (`KERNEL_ACCOUNT_DIFFERS` when the kernel obeys others) and their partition.
 - For the next update of Accumulate: the notice `accumulate_update` in `KERNEL_ACCOUNT_RULES`, `kernel.next_accounts` (`KernelNextAccounts`, with `valid_from`) and `kernel_absent` in the chain registry,

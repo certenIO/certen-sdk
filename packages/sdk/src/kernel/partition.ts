@@ -188,6 +188,8 @@ export function verifierProblems(c: VerifierChange): VerifierProblem[] {
 // ── the next change ────────────────────────────────────────────────────────────────────────────────────────────
 
 export const KERNEL_NEXT_PAIR = 'KERNEL_NEXT_PAIR';
+/** Accumulate runs its update on the partition, and every verifier of the kernel reads only blocks from before it: nobody can change the account any more. */
+export const KERNEL_UPDATE_PASSED = 'KERNEL_UPDATE_PASSED';
 
 export interface NextAdapterParams {
   chainId: bigint | number | string;
@@ -202,12 +204,18 @@ export interface NextAdapterParams {
   /** The address of its adapter for payments, and of the one for changes of control. Needed when the anchor has more than one of that role. */
   paymentsAdapter?: string;
   controlAdapter?: string;
+  /** Does Accumulate run with KourouPatch2 on the partition? A verifier without a `role` (statement version 4) reads only blocks from before it, one with a role (version 5) only blocks with it. Null or absent: not known. */
+  updated?: boolean | null;
 }
 export interface NextAdapterStep {
   /** `add`: the first change, `remove`: the second, `done`: nothing is left to do. */
   state: 'add' | 'remove' | 'done';
   /** The change, as `buildKernelIntent` takes it for this leg. */
   ops: { kind: 'add' | 'remove'; addr: string; codeHash?: string }[];
+  /** The change can be proven only when Accumulate runs its update on the partition, and it does not yet. */
+  waitsForUpdate: boolean;
+  /** What the account trusts besides the pair, by name or address, and keeps: also when all is done. */
+  others: string[];
   /** The two verifiers it is about, by name. */
   pair: { payments: string; control: string };
   /** What to do now, in plain words, in this order. */
@@ -229,22 +237,48 @@ export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
   const missing = [a, c].filter((v) => !held.includes(low(v.address)));
   const old = held.filter((x) => { const r = rows.find((y) => low(y.address) === x); return x !== low(a.address) && x !== low(c.address) && r !== undefined && readsOnePartition(r); });
   const strangers = held.filter((x) => !rows.some((r) => low(r.address) === x));
-  const known = strangers.length ? [`The account has ${strangers.join(' and ')} too, which the release list does not name. Find out what it is: whoever stands behind it can move what the account holds.`] : [];
+  const nameOf = (x: string): string => { const r = rows.find((y) => low(y.address) === x); return r ? `${r.name} (${x})` : x; };
+  const others = held.filter((x) => { const r = rows.find((y) => low(y.address) === x); return r === undefined || !readsOnePartition(r); });
+  const known = [
+    ...(strangers.length ? [`The account has ${strangers.join(' and ')} too, which the release list does not name. Find out what it is: whoever stands behind it can move what the account holds.`] : []),
+    ...(others.length > strangers.length ? [`The account also trusts ${others.filter((x) => !strangers.includes(x)).map(nameOf).join(' and ')}, for which the validators sign, and keeps it: whoever has their keys can move what the account holds.`] : []),
+  ];
+  const rest = { pair, others: others.map(nameOf) };
+  const isOld = (x: string): boolean => { const r = rows.find((y) => low(y.address) === x); return r !== undefined && readsOnePartition(r) && !isPaired(r); };
+  const updated = p.updated ?? null;
+  const where = `Accumulate's update (KourouPatch2) on partition ${p.partition}`;
+  const unread = `It could not be read whether ${where} is on.`;
   const first = 'Let the payments that are signed and have not run finish first: every change of control voids them.';
   if (missing.length) {
+    const both = missing.map((v) => v.name).join(' and ');
+    // A verifier of version 4 proves nothing in a block with the update, one of version 5 nothing in a block without it.
+    const onlyOld = held.length > 0 && held.every(isOld);
+    if (onlyOld && updated === true) {
+      return kernelFail(KERNEL_UPDATE_PASSED, `${where} is on, and the account has only ${held.map(nameOf).join(' and ')}, which reads nothing from there on. So nobody can change this account any more, and nothing can be paid from it: the change that adds ${both} would have had to run before. `
+        + 'Do not sign one now. Make a new kernel account, and send nothing more to this one.', { partition: p.partition, verifiers: held });
+    }
     if (held.length + missing.length > 4) return stop(`the account has ${held.length} verifiers and room for four; remove one that is not part of a pair in a change of its own first`);
+    const needsUpdate = updated === false && others.length === 0 && held.length > 0 && !held.some(isOld);
     return {
-      state: 'add', pair, ops: missing.map((v) => ({ kind: 'add', addr: v.address, codeHash: v.codeHash })),
-      say: [first, `This change adds ${missing.map((v) => v.name).join(' and ')}. The adapters that the account has now prove it.`,
-        ...(old.length ? ['Remove nothing in this change. When it has run, ask again: the second change removes the old pair. Until then both pairs work, and nothing is lost if you stop here for a while.'] : []), ...known],
+      state: 'add', ...rest, waitsForUpdate: needsUpdate, ops: missing.map((v) => ({ kind: 'add', addr: v.address, codeHash: v.codeHash })),
+      say: [first, `This change adds ${both}. The verifiers that the account has now prove it.`,
+        ...(onlyOld ? [`${updated === null ? `${unread} If it is on, this change can never run, and nobody can change this account any more. If not, it` : `It`} has to have RUN before ${where} comes: signed is not enough. ${held.map(nameOf).join(' and ')} reads no block from there on, and an account with nothing else can then neither pay nor be changed, by anybody, ever.`] : []),
+        ...(old.length ? [`Remove nothing in this change. When it has run, ask again: the second change removes the old one. ${old.some(isOld)
+          ? `The two never work at the same time: until the update ${old.filter(isOld).map(nameOf).join(' and ')} proves payments and changes, and from it on ${a.name} and ${c.name}. The second change can be proven only after the update, and then there is no hurry.`
+          : 'Until then both pairs work, and you can stop here for a while.'}`] : []), ...known],
     };
   }
   if (old.length) {
     const names = old.map((x) => rows.find((r) => low(r.address) === x)!.name);
     return {
-      state: 'remove', pair, ops: old.map((addr) => ({ kind: 'remove', addr })),
-      say: [first, `This change removes ${names.join(' and ')} together. It has to be proven through ${a.name}: a verifier cannot prove its own removal, and ${c.name} takes only changes under rules that ${a.name} does not know.`, ...known],
+      state: 'remove', ...rest, waitsForUpdate: updated === false, ops: old.map((addr) => ({ kind: 'remove', addr })),
+      say: [first, ...(updated === null ? [`${unread} Before it, ${a.name} and ${c.name} prove nothing: then do not make this change yet.`] : []),
+        `This change removes ${names.join(' and ')} together.${old.some(isOld) ? ` There is no hurry: ${names.join(' and ')} proves nothing any more from the update on.` : ''} ${others.length === 0
+          ? `It has to be proven through ${a.name}: a verifier cannot prove its own removal, and ${c.name} takes only changes under rules that ${a.name} does not know.`
+          : `${others.map(nameOf).join(' and ')} stays too and can prove it in the place of ${a.name}, so that it runs does not show that ${a.name} works. Let one payment from this account run through ${a.name} first, and see in its receipt that it did.`}`, ...known],
     };
   }
-  return { state: 'done', pair, ops: [], say: [`Done: the account has ${a.name} and ${c.name}, and no older adapter. The old pair is gone; nothing is left to change.`, ...known] };
+  return { state: 'done', ...rest, waitsForUpdate: false, ops: [], say: [
+    `Done: the account has ${a.name} and ${c.name}, and no older adapter. The old pair is gone; nothing is left to change.${others.length ? ` It still trusts ${others.map(nameOf).join(' and ')} as well.` : ''}`,
+    ...(updated === false ? [`${where} is not on yet: until then ${a.name} and ${c.name} prove nothing.`] : []), ...known] };
 }

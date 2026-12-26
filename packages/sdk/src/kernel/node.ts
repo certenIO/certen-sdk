@@ -1,4 +1,5 @@
 /** Reads accounts, key books and key pages from an Accumulate node, not from the gateway: what is signed next depends on them. */
+import { accumulateEndpoint, withoutAddress } from '../accumulate-endpoint.js';
 import { keyHashesOf } from '../key-page.js';
 import { entriesOf, KERNEL_ACCOUNT_LIMITS, KERNEL_TOO_MANY_KEYS, keyHashOf, type ControlPage, type Signers } from './control.js';
 import { kernelFail } from './wire.js';
@@ -33,8 +34,12 @@ export const extraOf = (header: object): { name: string; value: unknown }[] => O
 export interface AccumulateNode {
   /** Which node this is, without the rest of its address, which may hold a key. */
   host: string;
-  /** What waits for signatures on this account. */
+  /** What waits for signatures on this account. Anybody can put a transaction there; `signed` and `voted` say who has said yes to it. */
   pending(url: string): Promise<PendingTransaction[]>;
+  /** The first `most` of them, and how many there are. */
+  pendingUpTo(url: string, most: number): Promise<{ list: PendingTransaction[]; total: number }>;
+  /** Does Accumulate run with KourouPatch2 on this partition, by the partition's own ledger? Null: that could not be read. */
+  updated(partition: string): Promise<boolean | null>;
   /** Null: the node says there is no such account. Whatever else goes wrong is KERNEL_ACCOUNT_UNREADABLE. */
   account(url: string): Promise<AccumulateAccount | null>;
   /** How many entries a data account has. */
@@ -42,8 +47,8 @@ export interface AccumulateNode {
   signers(books: readonly string[]): Promise<Signers>;
   /** The partition that this account is on, by the routing table of the node. */
   partition(url: string): Promise<string>;
-  /** The newest transactions of the account's main chain, no more than `most`, oldest first. An account that is not there has none. */
-  newest(url: string, most: number): Promise<{ hash: string; transaction: Record<string, unknown> }[]>;
+  /** The newest transactions of the account's main chain, no more than `most`, oldest first, and how many there are. An account that is not there has none. */
+  newest(url: string, most: number): Promise<{ list: { hash: string; transaction: Record<string, unknown> }[]; total: number }>;
   /** Every transaction of the account's main chain with its signatures, as the node gives them, and the time of the node's last block (null: it does not say). Refused when there are more than `most`. */
   mainChain(url: string, most: number): Promise<{ records: unknown[]; asOf: number | null }>;
 }
@@ -154,10 +159,7 @@ export function furthest(copies: readonly PendingTransaction[]): PendingTransact
 }
 
 export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs?: number } = {}): AccumulateNode {
-  let endpoint: URL;
-  try { endpoint = new URL(rpc); } catch { return bad(`${JSON.stringify(rpc)} is not the URL of an Accumulate node`); }
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname);
-  if (endpoint.protocol !== 'https:' && !(endpoint.protocol === 'http:' && local)) bad(`the Accumulate endpoint must be https (http only on localhost): ${rpc}`);
+  const endpoint = accumulateEndpoint(rpc, bad);
 
   async function ask(scope: string, query?: object, most = 1_000_000, method = 'query'): Promise<Record<string, unknown> | null> {
     const stop = new AbortController();
@@ -174,7 +176,7 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
       body = JSON.parse(text);
     } catch (e) {
       if ((e as { code?: string })?.code === KERNEL_ACCOUNT_UNREADABLE) throw e;
-      return bad(`${scope} could not be read: ${stop.signal.aborted ? 'no answer in time' : e instanceof Error ? e.message : String(e)}`);
+      return bad(`${scope} could not be read: ${stop.signal.aborted ? 'no answer in time' : withoutAddress(e, endpoint)}`);
     } finally { clearTimeout(timer); }
     if (body?.error) {
       if (body.error.code === -33404 || /\bnot found\b/i.test(String(body.error.message))) return null;
@@ -219,18 +221,30 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
     return out;
   }
 
-  async function pending(url: string): Promise<PendingTransaction[]> {
+  async function pendingUpTo(url: string, most: number): Promise<{ list: PendingTransaction[]; total: number }> {
     const out: PendingTransaction[] = [];
-    for (let start = 0, total = 1; start < total;) {
-      const r = await ask(url, { queryType: 'pending', range: { start, count: 20, expand: true } });
-      if (r === null) return out;
+    let total = 1;
+    for (let start = 0; start < total && out.length < most;) {
+      const r = await ask(url, { queryType: 'pending', range: { start, count: 20, expand: true } }, 16_000_000);
+      if (r === null) return { list: out, total: out.length };
       const records = (r.records ?? []) as Record<string, any>[];
       total = Number(r.total ?? 0);
       if (!Array.isArray(records) || !Number.isSafeInteger(total) || (records.length === 0 && start < total)) return bad(`the node did not say what waits on ${url}`);
       out.push(...records.map((x) => readPending(x, url)));
       start += records.length;
     }
-    return out;
+    return { list: out.slice(0, most), total };
+  }
+  const pending = async (url: string): Promise<PendingTransaction[]> => (await pendingUpTo(url, Infinity)).list;
+
+  // As the gateway does (account-facts.ts updateActive): the ledger lists every change of the rules of its partition, and nothing leaves that list.
+  async function updated(partition: string): Promise<boolean | null> {
+    const dn = /^(directory|dn)$/i.test(partition);
+    let a: AccumulateAccount | null;
+    try { a = await account(dn ? 'acc://dn.acme/ledger' : `acc://bvn-${partition.replace(/^bvn-/i, '')}.acme/ledger`); } catch { return null; }
+    const list = (a as { activations?: unknown } | null)?.activations ?? [];
+    if (a?.type !== 'systemLedger' || !Array.isArray(list)) return null;
+    return (list as ({ version?: unknown; kourouPatch?: unknown } | null)[]).some((x) => x?.version === 'v2-kourou' && Number(x.kourouPatch) >= 2);
   }
 
   async function mainChain(url: string, most: number): Promise<{ records: unknown[]; asOf: number | null }> {
@@ -272,29 +286,30 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
     return { records: out, asOf: Number.isFinite(asOf) ? asOf : null };
   }
 
-  async function newest(url: string, most: number): Promise<{ hash: string; transaction: Record<string, unknown> }[]> {
+  async function newest(url: string, most: number): Promise<{ list: { hash: string; transaction: Record<string, unknown> }[]; total: number }> {
     const out: { hash: string; transaction: Record<string, unknown> }[] = [];
     const PAGE = 20;
-    let end: number | undefined;
+    let end: number | undefined, all = 0;
     while (out.length < most && end !== 0) {
       const range: object = end === undefined ? { fromEnd: true, count: PAGE, expand: true } : { start: Math.max(0, end - PAGE), count: Math.min(PAGE, end), expand: true };
       const r = await ask(url, { queryType: 'chain', name: 'main', range }, 16_000_000);
-      if (r === null) return out;
+      if (r === null) return { list: out, total: out.length };
       const records = (r.records ?? []) as { index?: unknown; value?: { id?: unknown; message?: { transaction?: Record<string, unknown> } } }[];
       const total = Number(r.total ?? 0), to: number = end ?? total, from = to - (Array.isArray(records) ? records.length : 0);
       // Whole pages, or it is not known what is missing. The first index of all is 0, which the node leaves out.
       if (!Array.isArray(records) || !Number.isSafeInteger(total) || from < 0 || records.length !== Math.min(PAGE, to) || records.some((x, i) => Number(x?.index ?? 0) !== from + i)) return bad(`the node did not give the newest entries of ${url}`);
+      if (end === undefined) all = total;
       out.unshift(...records.map((x) => {
         const hash = /^acc:\/\/([0-9a-f]{64})@/i.exec(String(x.value?.id))?.[1]?.toLowerCase();
         return hash && x.value?.message?.transaction ? { hash, transaction: x.value.message.transaction } : bad(`an entry of ${url} cannot be read`);
       }));
       end = from;
     }
-    return out.slice(-most);
+    return { list: out.slice(-most), total: all };
   }
 
   return {
-    host: endpoint.host, account, signers, pending, mainChain, newest,
+    host: endpoint.host, account, signers, pending, pendingUpTo, updated, mainChain, newest,
     partition: async (url) => partitionByTable((await ask(`the partition of ${url}`, { partition: 'Directory' }, 1_000_000, 'network-status'))?.routing, url),
     entries: async (url) => {
       const r = await ask(url, { queryType: 'data', range: { start: 0, count: 1 } });

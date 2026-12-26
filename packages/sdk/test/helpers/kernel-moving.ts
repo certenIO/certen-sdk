@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { buildKernelIntent, kernelAccountId, kernelKeccak } from '../../src/index.js';
@@ -9,6 +10,10 @@ const half = (name: string, n: string, role: 'payments' | 'control', anchor: str
   ({ address: `0x${n.repeat(20)}`, codeHash: `0x${n.repeat(32)}` as `0x${string}`, name, role, anchor: `0x${anchor.repeat(20)}`, partition });
 export const PAIRS = {
   A: half('A', 'a1', 'payments', 'e1', 'BVN1'), C: half('C', 'c1', 'control', 'e1', 'BVN1'), A2: half('A2', 'a2', 'payments', 'e2', 'BVN1'), C2: half('C2', 'c2', 'control', 'e2', 'BVN1'),
+  /** Of statement version 4: it reads only blocks from before Accumulate's update. */
+  OLD: { address: `0x${'d4'.repeat(20)}`, codeHash: `0x${'d4'.repeat(32)}` as `0x${string}`, name: 'A4', partition: 'BVN1' },
+  /** The validators sign for it. */
+  V1: { address: `0x${'b1'.repeat(20)}`, codeHash: `0x${'b1'.repeat(32)}` as `0x${string}`, name: 'V1' },
   /** The next pair, but for another partition. */
   A9: half('A9', 'a9', 'payments', 'e9', 'BVN2'), C9: half('C9', 'c9', 'control', 'e9', 'BVN2'),
 };
@@ -18,7 +23,13 @@ const word = (hex: string): string => hex.replace(/^0x/, '').padStart(64, '0');
 const selector = (s: string): string => String(kernelKeccak(new TextEncoder().encode(s))).replace(/^0x/, '').slice(0, 8);
 const [VERIFIERS, EPOCH, CONTROL_HASH, PRINCIPAL_HASH, IS_USED] = ['verifiers()', 'epoch()', 'controlHash()', 'principalHash()', 'isUsed(uint8,bytes32)'].map(selector) as [string, string, string, string, string];
 
+/** The control key of harbor, and that of a stranger who has a key page of their own. */
+export const OURS = { page: 'acc://harbor.acme/control-book/1', publicKey: '31'.repeat(32) }, STRANGER = { page: 'acc://stranger.acme/book/1', publicKey: '66'.repeat(32) };
+type Entry = { hash: string; transaction: any; signatures?: any };
+
 export class Moving {
+  /** Whether Accumulate runs its update; null: its ledger does not say. */
+  updated: boolean | null = true;
   has: { address: string }[] = [PAIRS.A, PAIRS.C];
   epoch = 1;
   control = MOVING.control;
@@ -27,12 +38,14 @@ export class Moving {
   partitions: Record<string, string> = {};
   /** Written on Accumulate, oldest first, by account; and what waits there for signatures. */
   written: { hash: string; transaction: any }[] = [];
-  waiting: { hash: string; transaction: any }[] = [];
+  waiting: Entry[] = [];
   used = new Set<string>();
   /** Every question that was asked, in short. */
   asked: string[] = [];
   /** Called at each question for the epoch: the world goes on while somebody waits. */
   onAsk?: () => void;
+  /** The next so many answers are lost. */
+  silent = 0;
   private server?: http.Server;
   url = '';
 
@@ -42,6 +55,7 @@ export class Moving {
       req.on('data', (c) => { raw += c; }).on('end', () => {
         const q = JSON.parse(raw);
         this.asked.push(q.method === 'query' ? `${q.method} ${q.params.query?.queryType} ${q.params.scope}` : q.method);
+        if (this.silent > 0 && q.method === 'network-status') { this.silent--; return void res.writeHead(200, { 'content-type': 'application/json' }).end('{}'); }
         res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: q.id, result: this.answer(q.method, q.params) }));
       });
     });
@@ -68,9 +82,9 @@ export class Moving {
     if (method === 'network-status') {
       return { routing: { routes: [{ length: 1, partition: 'BVN1' }, { length: 1, value: 1, partition: 'BVN1' }], overrides: Object.entries(this.partitions).map(([account, partition]) => ({ account, partition })) } };
     }
-    const at = (list: { hash: string; transaction: any }[]) => list.filter((t) => t.transaction.header.principal === params.scope)
-      .map((t, index) => ({ hash: t.hash, index, transaction: t.transaction }));
-    const message = (t: { hash: string; transaction: any }) => ({ recordType: 'message', id: `acc://${t.hash}@${String(params.scope).slice(6)}`, message: { type: 'transaction', transaction: t.transaction } });
+    const at = (list: Entry[]) => list.filter((t) => t.transaction.header.principal === params.scope)
+      .map((t, index) => ({ hash: t.hash, index, transaction: t.transaction, signatures: t.signatures }));
+    const message = (t: Entry) => ({ ...(t.signatures ? { signatures: t.signatures } : {}), recordType: 'message', id: `acc://${t.hash}@${String(params.scope).slice(6)}`, message: { type: 'transaction', transaction: t.transaction } });
     const { queryType, range } = params.query ?? {};
     if (queryType === 'pending') { const all = at(this.waiting); return { recordType: 'range', start: range.start, total: all.length, records: all.slice(range.start, range.start + range.count).map(message) }; }
     if (queryType === 'chain') {
@@ -78,16 +92,28 @@ export class Moving {
       const start = range.fromEnd ? Math.max(0, all.length - range.count) : range.start;
       return { recordType: 'range', start, total: all.length, records: all.slice(start, start + range.count).map((t) => ({ recordType: 'chainEntry', name: 'main', ...(t.index ? { index: t.index } : {}), entry: t.hash, value: message(t) })) };
     }
-    return { account: { type: 'dataAccount', url: params.scope, authorities: [{ url: 'acc://harbor.acme/control-book' }] } };
+    const url = String(params.scope);
+    if (url.endsWith('/ledger')) return { account: this.updated === null ? { type: 'unknown', url } : { type: 'systemLedger', url, activations: this.updated ? [{ block: 5, version: 'v2-kourou', kourouPatch: 2 }] : [] } };
+    if (url.endsWith('-book')) return { account: { type: 'keyBook', url, pageCount: 1, authorities: [{ url }] } };
+    if (url.endsWith('-book/1')) return { account: { type: 'keyPage', url, version: 3, acceptThreshold: 2, creditBalance: 1000, keys: [{ publicKeyHash: createHash('sha256').update(Buffer.from(OURS.publicKey, 'hex')).digest('hex') }] } };
+    return { account: { type: 'dataAccount', url, authorities: [{ url: 'acc://harbor.acme/control-book' }] } };
   }
 
   private get evm() { return { getCode: async () => '0x6080' as const, call: async () => `0x${word(this.epoch.toString(16))}` as `0x${string}` }; }
-  private async entry(url: string, leg: object, window: { now: number; notAfter: number }): Promise<{ hash: string; transaction: any }> {
+  private async entry(url: string, leg: object, window: { now: number; notAfter: number }): Promise<Entry> {
     const k = await buildKernelIntent({ principalOrControlUrl: url, evm: this.evm, legs: [{ chainId: MOVING.chainId, kernel: MOVING.kernel, ...leg }], notBefore: window.now, ...window } as never);
     const t = pending(k.account, k.items);
     return { hash: t.txid, transaction: { ...t.transaction, header: { ...t.transaction.header, principal: url } } };
   }
-  private window(ends: number) { const now = Math.floor(Date.now() / 1000); return { now: now + Math.min(0, ends) - 60, notAfter: now + ends }; }
+  private window(ends: number) { const now = Math.floor(Date.now() / 1000); // More than a week ahead it only begins an hour before its end, as the kernel takes no window longer than a week.
+    return { now: now + (ends > 6 * 86_400 ? ends - 3600 : Math.min(0, ends) - 60), notAfter: now + ends }; }
+  /** The entry with a signature: `vote` as Accumulate writes it, nothing for accept. */
+  signed(e: Entry, by: { page: string; publicKey: string } = OURS, vote?: string, signerVersion = 3): Entry {
+    return { ...e, signatures: { recordType: 'range', records: [{ recordType: 'signatureSet', account: { type: 'keyPage', url: by.page }, signatures: { recordType: 'range',
+      records: [{ recordType: 'message', message: { type: 'signature', signature: { type: 'ed25519', publicKey: by.publicKey, signer: by.page, signerVersion, ...(vote ? { vote } : {}) } } }] } }] } };
+  }
+  /** What a stranger puts on the list of our account: the vote is `suggest`, and Accumulate takes it from any page with credits. */
+  async suggested(ops: object[], ends = 3600): Promise<Entry> { return this.signed(await this.change(ops, ends), STRANGER, 'suggest'); }
   /** A change of verifiers in the epoch of now, whose window ends in so many seconds. */
   change(ops: object[], ends = 3600) { return this.entry(this.control, { ops }, this.window(ends)); }
   payment(ends = 3600) { return this.entry(this.account, { calls: [{ target: `0x${'22'.repeat(20)}`, value: 1n, data: '0x' }] }, this.window(ends)); }

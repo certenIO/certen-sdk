@@ -11,6 +11,8 @@
  * | `verifier_partition_unknown` | the list does not say which partition it reads, or the account's is not known | refuse |
  * | `kernel_two_partitions` | a light-client verifier is added, and the kernel's payment account is on another partition than its control account | refuse |
  * | `payment_partition_unknown` | a light-client verifier is added, and nobody said which partition the payment account is on | warn |
+ * | `verifier_there`, `verifier_not_there` | the change adds a verifier that the kernel has, or removes one that it has not (`currentVerifiers`): it can only fail | refuse |
+ * | `epoch_passed` | the kernel is in another epoch than the one the change was made for (`currentEpochs`): another change ran since | refuse |
  * | `control_pair_incomplete` | adapter A without adapter C or C without A is what the account would have; a half that the change does not touch counts when no whole pair for the account's partition is there, or that partition is not given | refuse / warn when nothing is removed |
  * | `control_pair_order` | a new pair is added and verifiers are removed in one change; or the old pair is removed, and whether the new one is there is not known | refuse / warn |
  * | `verifier_set_full` | more than four verifiers | refuse |
@@ -52,7 +54,7 @@ import { CertenError } from '../errors.js';
 export type KernelReviewRule =
   | 'control_change' | 'verifier_not_released' | 'helper_not_released' | 'release_list_missing' | 'call_defaults' | 'control_pending' | 'moment_sensitive'
   | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules' | 'account_busy' | 'own_authority' | 'shielded_amount'
-  | 'leg_order' | 'zero_target' | 'verifier_partition' | 'verifier_partition_unknown' | 'kernel_two_partitions' | 'payment_partition_unknown' | 'control_pair_incomplete' | 'control_pair_order' | 'verifier_set_full';
+  | 'leg_order' | 'zero_target' | 'verifier_partition' | 'verifier_partition_unknown' | 'kernel_two_partitions' | 'payment_partition_unknown' | 'verifier_there' | 'verifier_not_there' | 'epoch_passed' | 'control_pair_incomplete' | 'control_pair_order' | 'verifier_set_full';
 
 export interface KernelReviewFinding {
   rule: KernelReviewRule;
@@ -93,6 +95,8 @@ export interface KernelReviewContext {
   release?: KernelReleaseList | null;
   /** The kernel's current verifier set (`verifiers()`), keyed `${chainId}:${kernel}` (lowercase): lets `control_change` name the resulting set. */
   currentVerifiers?: Record<string, string[]>;
+  /** The kernel's `epoch()` now, with the same keys. A leg made for another one can never run. */
+  currentEpochs?: Record<string, string>;
   /** The partition of Accumulate that this data account is on (`readAccountPartition`). A light-client verifier for another one is refused, and one that cannot be compared too. */
   partition?: string;
   /** The partition of the kernel's account for payments. `kernelContext` reads both. */
@@ -390,6 +394,21 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
       if (leg.midnight?.kind === KERNEL_KIND_CONTROL) reviewMidnightChange(leg.midnight, { i, key, chainId: leg.chainId }, context, out);
       const table = KERNEL_SET_TABLE.map((r) => `${r.set}: controls ${r.controls}${r.freezes ? `; freezes: ${r.freezes}` : ''}`).join(' | ');
       if (!leg.midnight) out.push({ rule: 'control_change', level: 'warn', leg: i, message: `verifier change on kernel ${leg.kernel}, chain ${leg.chainId}: ${describeKernelOps(ops).join('; ')}.${resulting} Table 3.4: ${table}` });
+      const epochNow = context.currentEpochs?.[key];
+      if (epochNow !== undefined && epochNow.toLowerCase() !== leg.epoch.toLowerCase()) {
+        out.push({ rule: 'epoch_passed', level: 'refuse', leg: i, message: `another change of kernel ${leg.kernel} has run since this one was made, so this one can never run. Ask what comes next (kernelNext, \`certen kernel next\`) and build it again` });
+      }
+      if (!leg.midnight && current) {
+        // The kernel does the operations one after the other, and the whole change fails with one of them.
+        const set = new Set(current.map((a) => a.toLowerCase()));
+        for (const o of ops) {
+          const a = o.addr.toLowerCase();
+          if (o.kind === KERNEL_OP_ADD && set.has(a)) out.push({ rule: 'verifier_there', level: 'refuse', leg: i, message: `kernel ${leg.kernel} has the verifier ${a} already, so a change that adds it fails` });
+          if (o.kind === KERNEL_OP_REMOVE && !set.has(a)) out.push({ rule: 'verifier_not_there', level: 'refuse', leg: i, message: `kernel ${leg.kernel} does not have the verifier ${a}, so a change that removes it fails. If this change has been made before, it has run` });
+          if (o.kind === KERNEL_OP_ADD) set.add(a);
+          if (o.kind === KERNEL_OP_REMOVE) set.delete(a);
+        }
+      }
       for (const o of ops) {
         if (o.kind === KERNEL_OP_SET_HELPER && o.addr !== '0x' + '00'.repeat(20) && release && !released(release, leg.chainId, o)) {
           out.push({ rule: 'helper_not_released', level: 'refuse', leg: i, message: `helper ${o.addr} with code ${o.codeHash} is not on the release list for chain ${leg.chainId}; a helper can say yes to any signature question in the account's name` });
