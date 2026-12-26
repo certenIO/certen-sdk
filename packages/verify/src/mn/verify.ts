@@ -20,7 +20,7 @@ import { MISSING, replay, type ProofChecker } from './headers.js';
 import { beBig, control, derive, eq, word, type OutcomeMN } from './leaf.js';
 import { MnRefusal, nameOf, refuse, type CheckerError } from './refusal.js';
 import { PROOF_LEN_RISC0, PROOF_LEN_SP1, trustedRelease, type MnRelease } from './release.js';
-import { checkStatement, headerWords, isV5, PV_LENGTH, PV_LENGTH_V5 } from './statement.js';
+import { checkStatement, headerWords, isV5, PV_LENGTH, PV_LENGTH_V5, servesV5 } from './statement.js';
 import { readDec, readHex } from './wire.js';
 import { checkEntry, coreValue, FORMAT, MODULE, type Evidence, type HeaderRef, type JOutcome } from './writeback.js';
 import { verifyRisc0, verifySp1 } from '../zk/groth16/index.js';
@@ -209,10 +209,10 @@ const MAX64 = (1n << 64n) - 1n;
 class TieError extends Error {}
 
 /** The outcome's leaf re-derived from the items for the outcome's own action, with the statement's entry hash and account id (R3-8). */
-function tie(f: Facts): void {
+function tie(f: Facts, v5: boolean): void {
   const o = f.outcome;
   const pv = f.ev.publicValues;
-  if (pv.length !== PV_LENGTH && !isV5(pv)) throw new TieError(`the evidence has no statement: ${pv.length} bytes, want ${PV_LENGTH} or ${PV_LENGTH_V5}`);
+  if (pv.length !== PV_LENGTH && !(v5 && isV5(pv))) throw new TieError(`the evidence has no statement: ${pv.length} bytes, want ${PV_LENGTH}${v5 ? ` or ${PV_LENGTH_V5}` : ''}`);
   let d;
   try {
     d = derive({ txHash: o.txHash, commitment: word(pv, 9), accountId: word(pv, 14), headerTime: MAX64 }, { network: o.network, kernel: o.kernel, kind: o.kind, items: f.ev.items });
@@ -233,7 +233,7 @@ function execution(entry: Uint8Array, rel: MnRelease, f: Facts): MnExecution {
     throw e;
   }
   try {
-    tie(f);
+    tie(f, servesV5(rel.statement));
   } catch (e) {
     if (e instanceof TieError) return refused('leaf_mismatch', e.message);
     throw e;

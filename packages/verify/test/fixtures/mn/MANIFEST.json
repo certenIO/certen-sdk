@@ -5,7 +5,7 @@
   "mnjubjub-vectors.json": "independant_validator e9256841 pkg/crypto/mnjubjub/testdata/vectors.json (@midnight-ntwrk/compact-runtime 0.21.0), unchanged",
   "first-midnight-payment/": "the first Midnight payment (public chain data), unchanged (files named by SHA-256)",
   "zkevmn-xvec-review1.json": "written by Go the same way, `go test ./pkg/zkevmn/ -run TestXvecReview1` with the review-1 export test (kept in the midnight-attestor repository): the vectors review 1 of M4 asked for",
-  "zkevmn-xvec-v5.json": "statement version 5, written by Go: midnight-attestor f86bc8a pkg/zkevmn with zkevmn-xvec-v5.go.txt beside it. No proof of version 5 exists: a checker that accepts every proof stands in, except where the vector says real"
+  "zkevmn-xvec-v5.json": "statement version 5, written by Go: midnight-attestor 0574622 pkg/zkevmn with zkevmn-xvec-v5.go.txt beside it. No proof of version 5 exists: a checker that accepts every proof stands in, except where the vector says real"
  },
  "sha256": {
   "zkevmn-xvec.json": "38512c40bd858690270a9dd12342f1e5174d65fde838664385128cf6a7d70f8d",
@@ -21,7 +21,7 @@
   "first-midnight-payment/files/eb1a6607ad6fccc9dfbb3280a29836e7c32f006a0752c4aa9d125a8c2d0dd403": "eb1a6607ad6fccc9dfbb3280a29836e7c32f006a0752c4aa9d125a8c2d0dd403",
   "first-midnight-payment/sets/eb1a6607ad6fccc9dfbb3280a29836e7c32f006a0752c4aa9d125a8c2d0dd403.json": "dba07961198b7c5dd46cdd702ebe3c6616b72f0f2310a07b86e6b646b0f0268e",
   "zkevmn-xvec-review1.json": "9d3f37ac63145b9fd8d71302f66c3ac615fee8f641f48d1d0086be8ce2ebd672",
-  "zkevmn-xvec-v5.json": "8d150de62b891b5e49b9474afab9b449026dc606852d59b2b35d931d6e995d04",
-  "zkevmn-xvec-v5.go.txt": "911823d526d41aa1093e24aab218bb3cd4926f2f3a2fb921a3d2b7b60eda9e49"
+  "zkevmn-xvec-v5.json": "cc4e5c0919b08a528982565ea149342355ee5504eafdd6462dc47e0fa973d274",
+  "zkevmn-xvec-v5.go.txt": "dd89f4b5ce47227fbd2b39fd7e55fa48def4e9cf66bc6c468538c3c67f55911d"
  }
 }

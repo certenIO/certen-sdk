@@ -96,7 +96,7 @@ export function checkStatement(rel: StatementRelease, hs: Headers, req: { networ
   if (v !== null) refuse('internal', 'release: ' + v);
   if (req.network !== rel.network) refuse('request:network', String(req.network));
   const pv = req.pvA;
-  if (isV5(pv)) return check5(rel, hs, req);
+  if (isV5(pv) && servesV5(rel)) return check5(rel, hs, req);
   if (pv.length !== PV_LENGTH) refuse('statement:1', `BadPublicValuesLength ${pv.length}`);
   if (req.pvB.length !== PV_LENGTH || !eq(req.pvB, pv)) refuse('statement:1', "stack B public values differ from stack A's");
   if (!eq(w(pv, 0), STATEMENT_ID)) refuse('statement:2', 'WrongStatement');
@@ -130,10 +130,12 @@ function bound(rel: StatementRelease, pv: Uint8Array): void {
   if (!eq(w(pv, 6), concat(new Uint8Array(12), rel.bindingAddress))) refuse('binding', 'word 6');
 }
 
-/** checkStatement for version 5 (STATEMENTS 19). Nothing is signed under rules the release does not list, a CONTROL neither. */
+/** Whether the release takes statements of version 5. One that does not answers as if there were no version 5. */
+export const servesV5 = (rel: StatementRelease): boolean => rel.rules.length > 0;
+
+/** checkStatement for version 5 (STATEMENTS 19), for a release that serves it. Nothing is signed under rules the release does not list, a CONTROL neither. */
 function check5(rel: StatementRelease, hs: Headers, req: { txHash: Uint8Array; pvA: Uint8Array; pvB: Uint8Array }): Intent {
   const pv = req.pvA;
-  if (rel.rules.length === 0) refuse('statement:2', 'the release does not serve version 5');
   if (!eq(req.pvB, pv)) refuse('statement:1', "stack B public values differ from stack A's");
   if (!eq(w(pv, 0), STATEMENT_ID_V5)) refuse('statement:2', 'WrongStatement');
   if (wb(pv, 1) !== 5n) refuse('statement:2', 'WrongGuestVersion');

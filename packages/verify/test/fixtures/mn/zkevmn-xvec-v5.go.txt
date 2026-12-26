@@ -47,7 +47,7 @@ func (yes) CheckPair(_, _ [32]byte, _, _, _ []byte) error { return nil }
 
 func list(x []string) []string { return append([]string{}, x...) }
 
-// Writes test/fixtures/mn/zkevmn-xvec-v5.json of @certen.io/proof-verify: put this file into pkg/zkevmn of midnight-attestor f86bc8a and run
+// Writes test/fixtures/mn/zkevmn-xvec-v5.json of @certen.io/proof-verify: put this file into pkg/zkevmn of midnight-attestor 0574622 and run
 // XVEC_V5_OUT=<file> go test ./pkg/zkevmn/ -run TestXvecV5 -count=1
 // Entries of statement version 5. No proof of version 5 exists yet: a checker that accepts every proof stands in ("acceptAll"), or the real one.
 func TestXvecV5(t *testing.T) {
@@ -260,7 +260,7 @@ func TestXvecV5(t *testing.T) {
 	ev.PublicValues, ev.ProofA = b, ev.ProofA[:len(ev.ProofA)-1]
 	record("a short proof", "real", w, w.withCore(w.good(), w.outcome, ev))
 	if out != "" {
-		raw, err := json.MarshalIndent(map[string]any{"format": "certen-mn4-xvec/1", "source": "midnight-attestor f86bc8a pkg/zkevmn", "vectors": vecs, "blobs": blobs}, "", " ")
+		raw, err := json.MarshalIndent(map[string]any{"format": "certen-mn4-xvec/1", "source": "midnight-attestor 0574622 pkg/zkevmn", "vectors": vecs, "blobs": blobs}, "", " ")
 		if err != nil {
 			t.Fatal(err)
 		}
