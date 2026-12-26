@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  buildKernelIntent, checkCosigning, readAccountPartition, readKernelAccountAuthorities, readKernelChangeFacts, kernelContext, kernelEvmReaderFromRpc, kernelNext, kernelReviewRefuses, openKernelAccounts, reviewKernelIntent, type KernelNextParams, type KernelReviewContext,
+  buildKernelIntent, checkCosigning, readAccountPartition, readKernelAccountAuthorities, readKernelChangeFacts, decodeKernelIntent, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, kernelContext, kernelEvmReaderFromRpc, kernelNext, kernelReviewRefuses, openKernelAccounts, reviewKernelIntent, type KernelNextParams, type KernelReviewContext,
 } from '../src/index.js';
 import { MOVING, Moving, OURS, PAIRS, RELEASE, STRANGER, ran } from './helpers/kernel-moving.js';
 import { SECOND, cosignData, pending } from './helpers/kernel-pending.js';
@@ -70,11 +70,11 @@ describe('kernelNext', () => {
     const first = await next();
     expect(first).toMatchObject({ state: 'add', ready: true, waits: [], spec: { principalOrControlUrl: MOVING.control, legs: [{ ops: add(A2, C2) }] } });
 
-    const change = await w.change(first.ops);
+    const change = w.signed(await w.change(first.ops));
     w.waiting = [change];
     const signing = await next();
     expect(signing).toMatchObject({ state: 'add', ready: false, spec: null, waits: [{ why: 'signatures', txHash: change.hash, account: MOVING.control }] });
-    expect(signing.say[0]).toMatch(/^Not yet: .*waits.*for signatures.*Make no second one/);
+    expect(signing.say[0]).toMatch(/^Not yet: .*accepted, waits.*for more signatures.*Make no second one/);
 
     w.waiting = []; w.written = [change];
     const running = await next();
@@ -111,10 +111,11 @@ describe('kernelNext', () => {
     w.epoch++;
     expect((await next()).ready).toBe(true);
   });
-  it('finds a change behind many payments, and reads no more than the newest hundred', async () => {
-    const old = await w.payment(-5);
+  it('finds a change behind many payments, and reads back no further than it has to', async () => {
+    const old = await w.payment(-8 * 86_400);
     const change = await w.change(add(A2, C2));
-    w.written = [change, ...Array.from({ length: 130 }, () => old), ...Array.from({ length: 45 }, () => ({ ...change, transaction: { ...change.transaction, body: { type: 'writeData', entry: { type: 'doubleHash', data: ['00'] } } } }))];
+    const plain = w.with(change, { data: ['00'] });
+    w.written = [change, ...Array.from({ length: 130 }, () => old), ...Array.from({ length: 45 }, () => plain)];
     expect((await next()).waits).toMatchObject([{ why: 'execution', txHash: change.hash }]);
     expect(w.asked.filter((x) => x === `query chain ${MOVING.account}`)).toHaveLength(5);
   });
@@ -147,29 +148,96 @@ describe('kernelNext and the entries of strangers', () => {
     expect(r).toMatchObject({ state: 'add', ready: true, waits: [], spec: { legs: [{ ops: add(A2, C2) }] } });
     expect(r.notYours).toEqual(w.waiting.map((x) => ({ txHash: x.hash, account: MOVING.control })));
     expect(r.say.join(' ')).toMatch(new RegExp(`${evil.hash}.* are not yours.*Nobody has to sign them, and it holds up nothing`));
-    expect(r.say.join(' ')).not.toMatch(/Whoever still has to sign/);
+    expect(r.say.join(' ')).not.toMatch(/still has to sign/);
     // Neither does an accept from a page that is not of this account.
     w.waiting = [w.signed(await w.change(EVIL), STRANGER)];
     expect((await next()).ready).toBe(true);
   });
-  it('one that a page of the account has said yes to does, whatever it changes; a suggestion or a no of it, or a vote for an older page, does not', async () => {
-    const other = await w.change(EVIL);
-    w.waiting = [w.signed(other)];
-    expect(await next()).toMatchObject({ ready: false, notYours: [], waits: [{ why: 'signatures', txHash: other.hash }] });
-    for (const [vote, version] of [['suggest', 3], ['reject', 3], ['abstain', 3], [undefined, 2]] as const) {
-      w.waiting = [w.signed(other, OURS, vote, version)];
-      expect((await next()).ready, `${vote} ${version}`).toBe(true);
+  it('a copy of this very change that nobody of the account has accepted holds up nothing, exact or nearly', async () => {
+    const exact = await w.suggested(add(A2, C2)), soon = await w.suggested(add(C2, A2), 120);
+    for (const copy of [exact, soon, w.signed(await w.changeAfter(add(A2, C2), '99'.repeat(32)), STRANGER, 'suggest'), w.with(exact, { entry: { type: 'accumulate' } }), w.with(exact, { body: { writeToState: true } }), w.with(exact, { header: { expire: { atTime: '2027-01-01T00:00:00Z' } } })]) {
+      w.waiting = [copy];
+      const r = await next();
+      expect(r).toMatchObject({ ready: true, waits: [], differing: [], notYours: [{ txHash: copy.hash }] });
+      expect(r.say.join(' ')).toMatch(/is not yours.*also one that looks like this change. Nobody has to sign it/);
+      expect(r.say.join(' ')).not.toMatch(/still has to sign|Make no second/);
     }
   });
-  it('one that makes exactly this change is waited for, whoever wrote it; one with anything else in it is not', async () => {
-    const exact = await w.suggested(add(C2, A2));
-    w.waiting = [exact];
-    expect((await next()).waits).toMatchObject([{ why: 'signatures', txHash: exact.hash }]);
-    const header = (more: object) => ({ ...exact, transaction: { ...exact.transaction, header: { ...exact.transaction.header, ...more } } });
-    for (const odd of [header({ holdUntil: { minorBlock: 9e9 } }), header({ expire: { atTime: '2027-01-01T00:00:00Z' } }), await w.suggested(add(A2, C2), 8 * 86_400), await w.suggested(add(A2)), await w.suggested([...add(A2, C2), ...EVIL])]) {
-      w.waiting = [odd];
-      expect((await next()).ready).toBe(true);
+  it('a suggestion or a no of a page of the account, or a vote for an older page, is no yes', async () => {
+    const exact = await w.change(add(A2, C2));
+    for (const [vote, version] of [['suggest', 3], ['reject', 3], ['abstain', 3], [undefined, 2]] as const) {
+      w.waiting = [w.signed(exact, OURS, vote, version)];
+      expect((await next()).ready, `${vote} ${version}`).toBe(true);
     }
+    w.waiting = [w.signed(exact)];
+    expect(await next()).toMatchObject({ ready: false, notYours: [], waits: [{ why: 'signatures', txHash: exact.hash }] });
+  });
+  it('a yes of a book that only governs the book of the account is not a yes for the account', async () => {
+    const above = { page: 'acc://harbor.acme/above-book/1', publicKey: OURS.publicKey };
+    w.governs = ['acc://harbor.acme/above-book'];
+    w.waiting = [w.signed(await w.change(add(A2, C2)), above)];
+    expect(await next()).toMatchObject({ ready: true, notYours: [{}] });
+    expect(w.asked).toContain('query undefined acc://harbor.acme/above-book');
+  });
+  it('what the node leaves out is not taken for nothing', async () => {
+    w.waiting = [await w.change(add(A2, C2))];
+    await expect(next()).rejects.toMatchObject({ code: 'KERNEL_ACCOUNT_UNREADABLE', message: expect.stringMatching(/did not say who has signed/) });
+    w.waiting = []; w.empty = true;
+    await expect(next()).rejects.toMatchObject({ code: 'KERNEL_ACCOUNT_UNREADABLE' });
+    w.empty = false;
+    for (const account of [MOVING.control, MOVING.account]) {
+      w.absent = [account];
+      await expect(next(), account).rejects.toMatchObject({ code: 'KERNEL_ACCOUNT_UNREADABLE', message: expect.stringMatching(/does not have/) });
+    }
+  });
+  it('when no key book of the account can be read, nothing is said to be of strangers', async () => {
+    w.noBooks = true; w.waiting = [w.signed(await w.change(add(A2, C2)))];
+    await expect(next()).rejects.toMatchObject({ code: 'KERNEL_ACCOUNT_UNREADABLE', message: expect.stringMatching(/names no key book/) });
+  });
+  const odd: [string, () => Promise<any>, RegExp][] = [
+    ['afterTx', () => w.changeAfter(add(A2, C2), '99'.repeat(32)), /runs only after payment 0x9999.*has not run \(afterTx\)/],
+    ['the kind of entry', async () => w.with(await w.change(add(A2, C2)), { entry: { type: 'accumulate' } }), /body\.entry\.type is "accumulate" and not "doubleHash"/],
+    ['writeToState', async () => w.with(await w.change(add(A2, C2)), { body: { writeToState: true } }), /body\.writeToState is true, which a change of verifiers does not have/],
+    ['expire', async () => w.with(await w.change(add(A2, C2)), { header: { expire: { atTime: '2027-01-01T00:00:00Z' } } }), /its header has expire/],
+    ['another memo', async () => w.with(await w.change(add(A2, C2)), { header: { memo: 'hello' } }), /its header has memo "hello"/],
+    ['a field of the header that nobody knows yet', async () => w.with(await w.change(add(A2, C2)), { header: { later: 1 } }), /its header has later 1/],
+    ['a field of the body that nobody knows yet', async () => w.with(await w.change(add(A2, C2)), { body: { later: { x: 1 } } }), /body\.later is \{"x":1\}, which/],
+    ['a field of the entry that nobody knows yet', async () => w.with(await w.change(add(A2, C2)), { entry: { later: 0 } }), /body\.entry\.later is 0, which/],
+    ['a window that begins next week', () => w.change(add(A2, C2), 8 * 86_400), /cannot run before/],
+  ];
+  it.each(odd)('an accepted change that differs in %s is named with it, waiting or written, and holds up nothing', async (_what, make, text) => {
+    const e = await make();
+    for (const signed of [false, true]) {
+      w.waiting = signed ? [] : [w.signed(e)]; w.written = signed ? [e] : [];
+      const r = await next();
+      expect(r).toMatchObject({ state: 'add', ready: true, waits: [], notYours: [], differing: [{ txHash: e.hash, signed, differs: [expect.stringMatching(text)] }] });
+      expect(r.say.join(' ')).toMatch(/has accepted a change that is not the one that comes now.*may never run, so it holds up nothing.*Let nobody sign it further/);
+      expect(r.say.join(' ')).not.toMatch(/still has to sign|There is nothing to do but to ask again/);
+    }
+  });
+  it('an accepted change of other verifiers is waited for as what it is', async () => {
+    const e = await w.change(EVIL);
+    w.waiting = [w.signed(e)];
+    const r = await next();
+    expect(r).toMatchObject({ ready: false, spec: null, waits: [{ why: 'different', txHash: e.hash }], differing: [{ differs: [expect.stringMatching(/it does add 0x6666.*what comes now is add 0xa2/)] }] });
+    expect(r.say[0]).toMatch(/^Not yet: .*If you do not want it, let nobody sign it further, or vote no/);
+    expect(r.say.join(' ')).not.toMatch(/still has to sign/);
+    // When all is done it is only named.
+    ran(w, [A2, C2]);
+    const late = await w.change(EVIL);
+    w.waiting = [w.signed(late)];
+    expect(await next()).toMatchObject({ state: 'done', waits: [], differing: [{ txHash: late.hash }] });
+  });
+  it('an accepted entry that cannot be read is named, and one that may be a payment is not lost without a word', async () => {
+    const e = await w.change(add(A2, C2)), torn = w.with(e, { data: [`${e.transaction.body.entry.data[0].slice(0, -2)}`, e.transaction.body.entry.data[1]] });
+    w.waiting = [w.signed(torn)];
+    expect(await next()).toMatchObject({ ready: true, say: expect.arrayContaining([expect.stringMatching(new RegExp(`${torn.hash}.*cannot be read as one`))]) });
+    const p = await w.payment(), lost = w.with(p, { data: [p.transaction.body.entry.data[0].slice(0, -2), p.transaction.body.entry.data[1]] });
+    w.waiting = []; w.written = [lost];
+    expect(await next()).toMatchObject({ ready: false, waits: [{ why: 'payment', txHash: lost.hash }] });
+    expect((await next({ voidPayments: true })).ready).toBe(true);
+    w.used.add(`${'1'.padStart(64, '0')}${lost.hash}`);
+    expect((await next()).ready).toBe(true);
   });
   it('a payment that a stranger suggests does not hold the change up either', async () => {
     w.waiting = [w.signed(await w.payment(), STRANGER, 'suggest')];
@@ -179,57 +247,111 @@ describe('kernelNext and the entries of strangers', () => {
     const evil = await w.suggested(EVIL), own = w.signed(await w.change(EVIL));
     w.waiting = [...Array.from({ length: 640 }, () => evil), own];
     const r = await next();
-    expect(r.waits).toMatchObject([{ why: 'signatures', txHash: own.hash }]);
+    expect(r.waits).toMatchObject([{ why: 'different', txHash: own.hash }]);
     expect(r.say.join(' ')).toMatch(/and 635 more/);
     w.waiting = [...Array.from({ length: 1010 }, () => evil), own];
     expect((await next()).say.join(' ')).toMatch(/1011 entries wait on acc:\/\/harbor\.acme\/control, and only the first 1000 were looked at/);
   }, 60_000);
-  it('says when it did not see all payments', async () => {
-    const open = await w.payment(3300), late = await w.payment(-5);
-    w.used.add(`${'1'.padStart(64, '0')}${open.hash}`);
-    w.written = Array.from({ length: 101 }, () => open);
-    expect(await next()).toMatchObject({ ready: true, say: expect.arrayContaining([expect.stringMatching(/kernel has 101 entries, and only the newest 100 were looked at: an older one/)]) });
-    w.written = Array.from({ length: 101 }, () => late);
-    expect((await next()).say.join(' ')).not.toMatch(/looked at/);
-    w.written = Array.from({ length: 100 }, () => open);
-    expect((await next()).say.join(' ')).not.toMatch(/looked at/);
-  });
+  it('a payment that was perhaps not seen is not lost without a word', async () => {
+    const paid = await w.payment(3300), late = await w.payment(-5);
+    w.used.add(`${'1'.padStart(64, '0')}${paid.hash}`);
+    w.written = [await w.payment(3200), ...Array.from({ length: 140 }, () => paid)];
+    expect((await next()).waits).toMatchObject([{ why: 'payment', txHash: w.written[0]!.hash }]);
+    for (const many of [paid, late]) {
+      w.written = Array.from({ length: 1001 }, () => many);
+      expect(await next()).toMatchObject({ ready: false, spec: null, waits: [{ why: 'payment', account: MOVING.account }], say: [expect.stringMatching(/^Not yet: .*more than 1000 entries.*older payment that can still run would be void/), ...Array(3).fill(expect.any(String))] });
+    }
+    expect((await next({ voidPayments: true })).ready).toBe(true);
+    // Those of before the last change of the kernel are over.
+    w.epoch++;
+    expect((await next()).ready).toBe(true);
+  }, 90_000);
 });
 
-describe('kernelNext and Accumulate\'s update', () => {
-  it('from version 4: the first change has a deadline, the second waits for the update, and then there is no hurry', async () => {
-    w.has = [OLD]; w.updated = false;
+describe('kernelNext and the levels of Accumulate', () => {
+  it.each([[0, ''], [1, 'update'], [2, ''], [3, '']] as const)('at level %i the first change from a pair of version 5, or from the validators, is judged by that level', async (level, wait) => {
+    // Beside version 4 the verifier of the validators can prove a change at every level; in between it is still advised to make none.
+    w.has = [V1, OLD]; w.level = level;
+    expect(await next()).toMatchObject({ state: 'add', updateLevel: level, ready: wait === '', waits: wait ? [{ why: wait }] : [] });
+    w.has = [A, C];
+    expect(await next()).toMatchObject({ state: 'add', ready: level >= 2, waits: level >= 2 ? [] : [{ why: 'update' }] });
+    w.has = [A, C, A2, C2];
+    expect(await next()).toMatchObject({ state: 'remove', ready: level >= 2, waits: level >= 2 ? [] : [{ why: 'update' }] });
+  });
+  it('version 4 alone: at level 0 a deadline, from level 1 on nobody can change the account', async () => {
+    w.has = [OLD]; w.level = 0;
     const first = await next();
-    expect(first).toMatchObject({ state: 'add', ready: true, updated: false });
-    expect(first.say.join(' ')).toMatch(/It has to have RUN before Accumulate's update \(KourouPatch2\) on partition BVN1 comes: signed is not enough.*can then neither pay nor be changed.*never work at the same time/);
+    expect(first).toMatchObject({ state: 'add', ready: true, updateLevel: 0 });
+    expect(first.say.join(' ')).toMatch(/It has to have RUN before KourouPatch1 comes on partition BVN1: signed is not enough.*can then neither pay nor be changed.*until KourouPatch1 comes, A2 and C2 from KourouPatch2 on, and between the two nothing is proven/);
     expect(first.say.join(' ')).not.toMatch(/both pairs work|stop here for a while/);
-    ran(w, [OLD, A2, C2]);
+    for (const level of [1, 2, 3]) {
+      w.level = level;
+      await expect(next(), String(level)).rejects.toMatchObject({ code: 'KERNEL_UPDATE_PASSED', message: expect.stringMatching(new RegExp(`runs KourouPatch${level}.*proves nothing from KourouPatch1 on.*Do not sign one now`)) });
+    }
+  });
+  it('version 4 beside the new pair: the second change waits for level 2, in between nothing is advised, then there is no hurry', async () => {
+    w.has = [OLD, A2, C2]; w.level = 0;
     const wait = await next();
     expect(wait).toMatchObject({ state: 'remove', ready: false, spec: null, waits: [{ why: 'update' }] });
-    expect(wait.say[0]).toMatch(/^Not yet: .*runs its update.*older verifiers are the ones that work: do not remove them/);
-    w.updated = true;
+    expect(wait.say[0]).toMatch(/^Not yet: A2 and C2 prove nothing before KourouPatch2.*Until KourouPatch1 comes, A4 .* is what works: do not remove it/);
+    w.level = 1;
+    const between = await next();
+    expect([between.ready, between.say[0]]).toEqual([false, expect.stringMatching(/runs KourouPatch1.*not yet KourouPatch2. At this level neither a verifier of statement version 4 nor one of version 5 proves anything. Make no change now/)]);
+    w.level = 2;
     const second = await next();
     expect(second).toMatchObject({ state: 'remove', ready: true });
     expect(second.say.join(' ')).toMatch(/no hurry.*proven through A2/);
+    w.level = 3;
+    expect((await next()).say.join(' ')).toMatch(/runs KourouPatch3.*does not say whether A2 knows that level/);
   });
-  it('after the update an account with version 4 alone cannot be changed by anybody, and no change is given', async () => {
-    w.has = [OLD];
-    await expect(next()).rejects.toMatchObject({ code: 'KERNEL_UPDATE_PASSED', message: expect.stringMatching(/nobody can change this account any more.*Do not sign one now/) });
-    // The validators' verifier does not read Accumulate's state, and can still change it.
-    w.has = [OLD, V1];
-    expect(await next()).toMatchObject({ state: 'add', ready: true });
+  it('version 4 beside an adapter for changes of control alone: nothing is given that nobody can prove', async () => {
+    w.has = [OLD, C2]; w.level = 0;
+    expect(await next()).toMatchObject({ state: 'add', ready: true, say: expect.arrayContaining([expect.stringMatching(/has to have RUN/)]) });
+    for (const level of [1, 2]) { w.level = level; await expect(next()).rejects.toMatchObject({ code: 'KERNEL_UPDATE_PASSED', message: expect.stringMatching(/C2 .*takes a change only under rules/) }); }
+    // Rules that A2 does not know are what C2 is for.
+    w.level = 3;
+    expect((await next()).ready).toBe(true);
   });
-  it('says when it cannot be read whether the update is on', async () => {
-    w.has = [OLD]; w.updated = null;
-    const r = await next();
-    expect([r.updated, r.ready, r.say.join(' ')]).toEqual([null, true, expect.stringMatching(/could not be read whether.*If it is on, this change can never run/)]);
-    w.has = [OLD, A2, C2];
-    expect((await next()).say.join(' ')).toMatch(/could not be read whether.*do not make this change yet/);
+  it.each<[string, (x: Moving) => void]>([
+    ['no ledger', (x) => { x.level = null; }], ['a list that is none', (x) => { x.activations = 'none'; }], ['a version that nobody knows yet', (x) => { x.activations = [{ version: 'v3', block: 9 }]; }],
+    ['a level that is no number', (x) => { x.activations = [{ version: 'v2-kourou', kourouPatch: 'two' }]; }], ['an empty entry', (x) => { x.activations = [null]; }], ['a level of another version', (x) => { x.activations = [{ version: 'v2-jiuquan', kourouPatch: 2 }]; }],
+  ])('a level that cannot be read (%s) is a state of its own: never ready, whatever the account has', async (_what, set) => {
+    set(w);
+    for (const has of [[OLD], [OLD, A2, C2], [V1, OLD, A2, C2], [A, C], [A2, C2]]) {
+      w.has = has;
+      const r = await next();
+      expect(r).toMatchObject({ ready: false, spec: null, updateLevel: null, waits: [{ why: 'update_unknown' }] });
+      expect(r.say[0]).toMatch(/^Not yet: it could not be read which level.*Make no change until it is known.*\(127\.0\.0\.1/);
+      expect(r.say.join(' ')).not.toMatch(/This change (adds|removes)|^Done|nothing is left/);
+    }
   });
-  it('from one pair with roles to the next both work, and before the update neither proves anything', async () => {
+  it('an account is given up only on the word of two nodes', async () => {
+    const other = await new Moving().start();
+    try {
+      const two = (more: object = {}) => next({ secondAccumulateRpc: other.url, ...more });
+      w.has = [OLD];
+      await expect(next()).rejects.toMatchObject({ message: expect.stringMatching(/rests on the answer of one Accumulate node \(127\.0\.0\.1:\d+\): do not give the account up on it/), details: { nodes: [expect.any(String)] } });
+      await expect(next({ secondAccumulateRpc: w.url })).rejects.toMatchObject({ message: expect.stringMatching(/one Accumulate node/) });
+      other.level = null;
+      await expect(two()).rejects.toMatchObject({ message: expect.stringMatching(/one Accumulate node/) });
+      other.level = 0;
+      expect(await two()).toMatchObject({ ready: false, updateLevel: null, waits: [{ why: 'update_unknown' }], say: expect.arrayContaining([expect.stringMatching(/says level 2, .* says level 0/)]) });
+      other.level = 2;
+      await expect(two()).rejects.toMatchObject({ code: 'KERNEL_UPDATE_PASSED', message: expect.stringMatching(/both say so. Make a new kernel account/), details: { nodes: [expect.any(String), expect.any(String)] } });
+      expect(other.asked.every((x) => x.includes('ledger'))).toBe(true);
+    } finally { other.stop(); }
+  });
+  it('the texts for people name the two levels that the code judges by', async () => {
+    const { readFileSync } = await import('node:fs');
+    const guide = readFileSync(new URL('../../../docs/guides/kernel-intents.md', import.meta.url), 'utf8'), part = guide.slice(guide.indexOf('**Coming from statement version 4'), guide.indexOf('```bash\ncerten kernel next'));
+    expect(part).toContain(`| before KourouPatch${KERNEL_V4_ENDS_AT_LEVEL} | proves payments and changes | proves nothing |`);
+    expect(part).toContain(`| from KourouPatch${KERNEL_V5_BEGINS_AT_LEVEL} on | proves nothing | proves payments and changes |`);
+    expect(part).toContain(`must have **run** before KourouPatch${KERNEL_V4_ENDS_AT_LEVEL};`);
+    const llms = readFileSync(new URL('../../../tools/agentgen/templates/llms.head.md', import.meta.url), 'utf8');
+    expect(llms).toMatch(new RegExp(`version 4 proves nothing from KourouPatch${KERNEL_V4_ENDS_AT_LEVEL} .*version 5 proves nothing before KourouPatch${KERNEL_V5_BEGINS_AT_LEVEL}\\.`));
+  });
+  it('from one pair with roles to the next both work', async () => {
     expect((await next()).say.join(' ')).toMatch(/both pairs work/);
-    w.updated = false;
-    expect(await next()).toMatchObject({ state: 'add', ready: false, waits: [{ why: 'update' }] });
   });
 });
 
@@ -265,9 +387,36 @@ describe('the change just before it is signed', () => {
   });
   it('without a node of the chain the payment account counts only against the change', async () => {
     const none = { hasNode: () => false };
-    expect(await facts(add(A2), none)).toEqual({ partition: 'BVN1', paymentAccount: MOVING.account });
+    expect(await facts(add(A2), none)).toEqual({ partition: 'BVN1', paymentAccount: MOVING.account, updateLevel: 2 });
     w.partitions['acc://elsewhere.acme'] = 'BVN2';
     expect(await facts(add(A2), { ...none, paymentAccount: ELSEWHERE })).toMatchObject({ paymentPartition: 'BVN2' });
+  });
+  it('that runs only after a payment is refused by name, also for a further signer', async () => {
+    const tx = await w.changeAfter(add(A2, C2), '99'.repeat(32));
+    const items = tx.transaction.body.entry.data.map((h: string) => `0x${h}`);
+    const k = decodeKernelIntent({ account: MOVING.control, items });
+    const context = { release: RELEASE, partition: 'BVN1', paymentPartition: 'BVN1', currentVerifiers: { [`${MOVING.chainId}:${MOVING.kernel}`]: [A.address, C.address] } };
+    expect(reviewKernelIntent(k, context).filter((f) => f.level === 'refuse').map((f) => f.rule)).toEqual(['control_after_payment']);
+    const p = pending(MOVING.control, items);
+    const sign = (vote: string) => checkCosigning(cosignData(p, vote), { transactionHash: p.txid, signerPublicKey: SECOND.publicKey, signerKeyPage: SECOND.page, vote, ...context } as never);
+    await expect(sign('approve')).rejects.toThrow(/only after payment 0x9999/);
+    await sign('reject');
+  });
+  it('is judged by the level of Accumulate: something that stays has to prove it', async () => {
+    const at = async (ops: object[], has: { address: string }[], level: number | null) => {
+      w.has = has; w.level = level;
+      const intent = await change(ops);
+      return reviewKernelIntent(intent, { release: RELEASE, ...await readKernelChangeFacts({ intent, accumulateRpc: w.url, evm: evm() }) }).filter((f) => f.rule.startsWith('update')).map((f) => `${f.rule}:${f.level}`);
+    };
+    const gone = [{ kind: 'remove', addr: OLD.address }];
+    for (const [ops, has, by] of [[add(A2, C2), [OLD], [true, false, false, false]], [add(A2, C2), [A, C], [false, false, true, true]], [gone, [OLD, A2, C2], [false, false, true, true]], [add(A2, C2), [V1], [true, true, true, true]], [add(A2), [C2], [false, false, false, true]]] as const) {
+      for (const [level, fine] of by.entries()) expect(await at([...ops], [...has], level), `${level}`).toEqual(fine ? [] : ['update_level:refuse']);
+    }
+    expect(await at(add(A2, C2), [OLD], null)).toEqual(['update_level_unknown:refuse']);
+    expect(await at(add(A2, C2), [V1], null)).toEqual([]);
+    const blind = await readKernelChangeFacts({ intent: await change(add(A2, C2)), accumulateRpc: w.url, evm: evm(), hasNode: () => false });
+    w.level = null;
+    expect(reviewKernelIntent(await change(add(A2, C2)), { release: RELEASE, ...blind, updateLevel: null }).filter((f) => f.rule.startsWith('update')).map((f) => f.level)).toEqual(['warn']);
   });
   it('that has been made before is refused: nothing is removed that is not there', async () => {
     const k = await change([{ kind: 'remove', addr: A.address }, { kind: 'remove', addr: C.address }]);

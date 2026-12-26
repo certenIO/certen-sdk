@@ -17,7 +17,7 @@ export interface AccumulateAccount {
 /** What was said yes with for a key page: keys, each with the versions of the page it was given to, and delegates. */
 export interface PageVotes { keys: Map<string, Set<number>>; delegates: Set<string> }
 /** A transaction that waits for signatures on an account: the votes given for each key page (`votesOn` says which count), and the key books that have voted for it. */
-export interface PendingTransaction { hash: string; principal: string; body: Record<string, unknown>; signed: Map<string, PageVotes>; voted: Set<string>; /** What its header has besides `OWN_HEADER`. */ extra: { name: string; value: unknown }[] }
+export interface PendingTransaction { hash: string; principal: string; body: Record<string, unknown>; signed: Map<string, PageVotes>; voted: Set<string>; /** The node did not say who has signed it. */ unsaid?: true; /** What its header has besides `OWN_HEADER`. */ extra: { name: string; value: unknown }[] }
 
 /**
  * What the header of every step of these set-ups has. Whatever else stands in one (holdUntil, expire, authorities, a memo, or what nobody knows yet) was put there by
@@ -38,8 +38,8 @@ export interface AccumulateNode {
   pending(url: string): Promise<PendingTransaction[]>;
   /** The first `most` of them, and how many there are. */
   pendingUpTo(url: string, most: number): Promise<{ list: PendingTransaction[]; total: number }>;
-  /** Does Accumulate run with KourouPatch2 on this partition, by the partition's own ledger? Null: that could not be read. */
-  updated(partition: string): Promise<boolean | null>;
+  /** The KourouPatch level that Accumulate runs at on this partition, by the partition's own ledger; 0 before the first. Null: that could not be read, and `why` says what was wrong. */
+  updateLevel(partition: string): Promise<{ level: number | null; why?: string }>;
   /** Null: the node says there is no such account. Whatever else goes wrong is KERNEL_ACCOUNT_UNREADABLE. */
   account(url: string): Promise<AccumulateAccount | null>;
   /** How many entries a data account has. */
@@ -134,7 +134,7 @@ export function readPending(x: any, account: string): PendingTransaction { // es
       signed.set(at, votes);
     }
   }
-  return { hash, principal, body: t.body, signed, voted, extra: extraOf(t.header) };
+  return { hash, principal, body: t.body, signed, voted, extra: extraOf(t.header), ...(x.signatures === undefined || x.signatures === null ? { unsaid: true as const } : {}) };
 }
 
 /** A signature without a vote says yes. */
@@ -157,6 +157,10 @@ export function furthest(copies: readonly PendingTransaction[]): PendingTransact
   const votes = (t: PendingTransaction): number => [...t.signed.values()].reduce((n, x) => n + x.keys.size + x.delegates.size, 0);
   return [...all].sort((a, b) => b.voted.size - a.voted.size || votes(b) - votes(a) || (a.hash < b.hash ? -1 : 1))[0];
 }
+
+/** The version of Accumulate whose patch levels are counted, and those before it, which have none (protocol/enums.yml ExecutorVersion). */
+const KOUROU = 'v2-kourou';
+const BEFORE_KOUROU = new Set(['v1', 'v1-signatureanchoring', 'v1-doublehashentries', 'v1-halt', 'v2', 'v2-baikonur', 'v2-vandenberg', 'v2-jiuquan']);
 
 export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs?: number } = {}): AccumulateNode {
   const endpoint = accumulateEndpoint(rpc, bad);
@@ -229,7 +233,7 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
       if (r === null) return { list: out, total: out.length };
       const records = (r.records ?? []) as Record<string, any>[];
       total = Number(r.total ?? 0);
-      if (!Array.isArray(records) || !Number.isSafeInteger(total) || (records.length === 0 && start < total)) return bad(`the node did not say what waits on ${url}`);
+      if (!Array.isArray(records) || !Number.isSafeInteger(total) || (records.length === 0 && start < total) || r.recordType !== 'range') return bad(`the node did not say what waits on ${url}`);
       out.push(...records.map((x) => readPending(x, url)));
       start += records.length;
     }
@@ -237,14 +241,23 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
   }
   const pending = async (url: string): Promise<PendingTransaction[]> => (await pendingUpTo(url, Infinity)).list;
 
-  // As the gateway does (account-facts.ts updateActive): the ledger lists every change of the rules of its partition, and nothing leaves that list.
-  async function updated(partition: string): Promise<boolean | null> {
-    const dn = /^(directory|dn)$/i.test(partition);
+  // The ledger lists every change of the rules of its partition, and nothing leaves that list (the gateway reads it too, account-facts.ts updateActive). A version that is not known here
+  // may have any rules, so it is no level: whoever does not know it must not say that nothing has changed.
+  async function updateLevel(partition: string): Promise<{ level: number | null; why?: string }> {
+    const url = /^(directory|dn)$/i.test(partition) ? 'acc://dn.acme/ledger' : `acc://bvn-${partition.replace(/^bvn-/i, '')}.acme/ledger`;
+    const none = (why: string): { level: null; why: string } => ({ level: null, why: `${endpoint.host}: ${why}` });
     let a: AccumulateAccount | null;
-    try { a = await account(dn ? 'acc://dn.acme/ledger' : `acc://bvn-${partition.replace(/^bvn-/i, '')}.acme/ledger`); } catch { return null; }
-    const list = (a as { activations?: unknown } | null)?.activations ?? [];
-    if (a?.type !== 'systemLedger' || !Array.isArray(list)) return null;
-    return (list as ({ version?: unknown; kourouPatch?: unknown } | null)[]).some((x) => x?.version === 'v2-kourou' && Number(x.kourouPatch) >= 2);
+    try { a = await account(url); } catch (e) { return none(e instanceof Error ? e.message : String(e)); }
+    if (a?.type !== 'systemLedger') return none(`${url} is not the ledger of a partition`);
+    const list = (a as { activations?: unknown }).activations ?? [];
+    if (!Array.isArray(list)) return none(`${url} does not list the updates of Accumulate`);
+    let level = 0;
+    for (const x of list as ({ version?: unknown; kourouPatch?: unknown } | null)[]) {
+      const version = String(x?.version).toLowerCase(), at = Number(x?.kourouPatch ?? 0);
+      if (!Number.isSafeInteger(at) || at < 0 || !(version === KOUROU || (at === 0 && BEFORE_KOUROU.has(version)))) return none(`${url} names an update of Accumulate that is not known here: ${JSON.stringify(x)?.slice(0, 120)}`);
+      level = Math.max(level, at);
+    }
+    return { level };
   }
 
   async function mainChain(url: string, most: number): Promise<{ records: unknown[]; asOf: number | null }> {
@@ -297,7 +310,7 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
       const records = (r.records ?? []) as { index?: unknown; value?: { id?: unknown; message?: { transaction?: Record<string, unknown> } } }[];
       const total = Number(r.total ?? 0), to: number = end ?? total, from = to - (Array.isArray(records) ? records.length : 0);
       // Whole pages, or it is not known what is missing. The first index of all is 0, which the node leaves out.
-      if (!Array.isArray(records) || !Number.isSafeInteger(total) || from < 0 || records.length !== Math.min(PAGE, to) || records.some((x, i) => Number(x?.index ?? 0) !== from + i)) return bad(`the node did not give the newest entries of ${url}`);
+      if (r.recordType !== 'range' || !Array.isArray(records) || !Number.isSafeInteger(total) || from < 0 || records.length !== Math.min(PAGE, to) || records.some((x, i) => Number(x?.index ?? 0) !== from + i)) return bad(`the node did not give the newest entries of ${url}`);
       if (end === undefined) all = total;
       out.unshift(...records.map((x) => {
         const hash = /^acc:\/\/([0-9a-f]{64})@/i.exec(String(x.value?.id))?.[1]?.toLowerCase();
@@ -309,7 +322,7 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
   }
 
   return {
-    host: endpoint.host, account, signers, pending, pendingUpTo, updated, mainChain, newest,
+    host: endpoint.host, account, signers, pending, pendingUpTo, updateLevel, mainChain, newest,
     partition: async (url) => partitionByTable((await ask(`the partition of ${url}`, { partition: 'Directory' }, 1_000_000, 'network-status'))?.routing, url),
     entries: async (url) => {
       const r = await ask(url, { queryType: 'data', range: { start: 0, count: 1 } });

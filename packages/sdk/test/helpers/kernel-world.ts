@@ -229,7 +229,9 @@ export class World {
         return { status: 200, body: { result: { recordType: 'range', records, start: query.range.start, total: all.length } } };
       }
       if (query) return { status: 200, body: { result: { recordType: 'range', start: 0, total: this.entries[lower(scope)] ?? 0 } } };
-      const a = this.accounts[lower(scope)];
+      // The ledger of its partition says that Accumulate runs KourouPatch2, unless the test wrote another one.
+      const ledger = `acc://bvn-${lower(this.partition).replace(/^bvn-/, '')}.acme/ledger`;
+      const a = this.accounts[lower(scope)] ?? (lower(scope) === ledger ? { type: 'systemLedger', url: ledger, activations: [{ block: 5, version: 'v2-kourou', kourouPatch: 2 }] } : undefined);
       return { status: 200, body: a ? { result: { recordType: 'account', account: a } } : { error: { code: -33404, message: `account ${scope} not found` } } };
     }
     if (path === '/node-of-the-gateway') { this.gatewayNodeAsked++; return no(500, 'NOT_THE_CALLERS_NODE'); }

@@ -92,6 +92,9 @@ The encoder writes the bytes of the validators' Go code and refuses what that co
 | `verifier_set_full` | the account would have more than four verifiers | refuse |
 | `verifier_there`, `verifier_not_there` | the change adds a verifier that the kernel has, or removes one that it has not (`currentVerifiers`): it can only fail | refuse |
 | `epoch_passed` | another change of the kernel has run since this one was made (`currentEpochs`), so it can never run | refuse |
+| `control_after_payment` | a change of verifiers that runs only after a payment (`afterTx`): it may never run, and holds up the one that is needed | refuse |
+| `update_level` | at the level of Accumulate on the partition no verifier that stays can prove the change (`updateLevel`, read by `readKernelChangeFacts`) | refuse |
+| `update_level_unknown` | that level was asked for and could not be read | refuse, or warn when the verifiers are not known |
 | `release_list_missing` | no release list supplied | refuse for CONTROL, warn for EXECUTE |
 | `call_defaults` | a call with `minGas` 0 or `checkReturn` false that the building tool did not set explicitly | warn |
 | `control_pending` | another CONTROL intent for the same kernel is pending | warn |
@@ -122,14 +125,22 @@ The next pair takes two changes, never one, because a verifier cannot prove its 
 2. When it has run, let payments finish again, and remove the old ones, together. The new A proves this; C does not take it. If the account trusts another verifier besides (`V1`, or one that is not on the
    list), that one can prove it as well: then let one payment run through the new A first, or nobody has seen it work.
 
-**Coming from a verifier of before the update, there is a deadline.** A verifier without a `role` (statement version 4) reads only blocks of Accumulate from before KourouPatch2 came on for the account's partition; a pair with
-roles (version 5) reads only blocks with it. The two never work at the same time.
+**Coming from statement version 4, there is a deadline.** Accumulate has two levels at which the verifiers change over. It records them for each partition, and `kernel next` reads them there:
 
-- The first change must have **run** before the update; signed is not enough. An account that then has only version 4 can neither pay nor be changed, by anybody, ever. `kernel next` says so (`KERNEL_UPDATE_PASSED`) and
-  gives no change: make a new kernel account and send nothing more to the old one.
-- The second change can be proven only after the update: until then `kernel next` says not yet, `update`. After it there is no hurry; the old verifier proves nothing any more.
+| Level on the account's partition | Version 4 (a row without a `role`) | Version 5 (a pair with roles) |
+|---|---|---|
+| before KourouPatch1 | proves payments and changes | proves nothing |
+| KourouPatch1, and not yet KourouPatch2 | proves nothing | proves nothing: make no change now |
+| from KourouPatch2 on | proves nothing | proves payments and changes |
 
-Between two pairs that both have roles there is no deadline: both work until the old one is removed.
+The two never work at the same time.
+
+- The first change must have **run** before KourouPatch1; signed is not enough. An account that then has only version 4 can neither pay nor be changed, by anybody. `kernel next` says so (`KERNEL_UPDATE_PASSED`) and
+  gives no change. It says too on how many Accumulate nodes that rests. Do not give an account up on the word of one: name a second one, of somebody else, with `--second-accumulate-rpc`.
+- The second change can be proven only from KourouPatch2 on: until then `kernel next` says not yet, `update`. After it there is no hurry; the old verifier proves nothing any more.
+- When the level cannot be read, or two nodes do not agree, `kernel next` says not yet, `update_unknown`, and gives no change. `--wait` asks again.
+
+Between two pairs that both have roles there is no deadline: from KourouPatch2 on both work until the old one is removed.
 
 ```bash
 certen kernel next 0x<kernel> --control acc://harbor.acme/control --chain-id 84532 --rpc <your node> --release release.json \
@@ -139,14 +150,14 @@ certen kernel send intent.json --context context.json --release release.json --r
 ```
 
 Keep the `&&`: each step runs only when the one before it went well. `kernel next` signs nothing. It reads everything anew each time, so the same three commands do both changes. It first removes the `change.json` that it
-wrote the last time, so an old change is not built again (a file that it did not write is left alone, `KERNEL_SPEC_FILE_TAKEN`). With `--rpc`, `send` asks the kernel itself once more: a change that has run, or that comes too late, is refused. For `harbor.acme`, from the pair A and C to A2 and C2:
+wrote the last time, so an old change is not built again (a file that it did not write is left alone, `KERNEL_SPEC_FILE_TAKEN`). `send` reads the level of Accumulate again, and with `--rpc` it asks the kernel itself: a change that has run, that another change has overtaken, or that nothing the account has can prove at this level, is refused. For `harbor.acme`, from the pair A and C to A2 and C2:
 
 | You run `kernel next` | It says | You do |
 |---|---|---|
 | at the start | `add`: A2 and C2 | build, send |
 | before all control keys have signed | not yet, `signatures`: the hash of the change | the others sign, see below |
 | when it is signed and has not run on the chain | not yet, `execution` | wait, or `--wait 60` |
-| when it has run | `remove`: A and C (from version 4: not yet, `update`, until the update is on) | build, send |
+| when it has run | `remove`: A and C (from version 4: not yet, `update`, until KourouPatch2 is on) | build, send |
 | when that has run | `done`: "the account has A2 and C2, and no older adapter", and what else it still trusts | nothing |
 
 Each of the other signers, with their own key:
@@ -159,8 +170,13 @@ certen pending sign <hash> --identity acc://harbor.acme --signer-url acc://harbo
 A payment that has not run and would be void is also a "not yet", `payment`; `--void-payments` goes on all the same. "Not yet" exits 1 with `KERNEL_NEXT_NOT_YET` and writes no spec. With `--wait`, a node that does not
 answer once ends nothing.
 
-**Entries of strangers.** Anybody with a key page can put a transaction on the list of what waits on your account. `kernel next` waits only for one that makes exactly this change, or that a page of your account has said yes to. It
-names the others as not yours: nobody has to sign them, and they hold up nothing. It looks at the first 1000 that wait and at the newest 100 written entries of each of the two accounts, and says so when there are more that matter.
+**Entries of strangers.** Anybody with a key page can put a transaction on the list of what waits on your account, also one that looks like this change. `kernel next` waits only for what a page of your account has
+accepted, whatever is in the entry. It names the others as not yours: nobody has to sign them, and they hold up nothing. To make a change beside such a copy does no harm: at most one change can run in one epoch of the
+kernel, and it refuses the other one (`WrongEpoch`). It looks at the first 1000 that wait, and says so when there are more. Of the written entries it reads back to the last change of this kernel, at most 1000; when that is not enough
+it says not yet, `payment`, as an older payment could be lost.
+
+**An accepted change that is not this one** is named with what is different: other operations, a payment that has to run before it (`afterTx`), a header field, another kind of entry, or anything that this SDK does not write. With other
+operations it is a "not yet", `different`: after it, another change may come next. Different in form, it may never run, and `kernel next` goes on beside it. Let nobody sign it further.
 
 A change that not everybody signs, or that does not run in its window, changes nothing: `kernel next` says that it ran out and gives it again.
 

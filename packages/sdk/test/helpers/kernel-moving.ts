@@ -28,8 +28,10 @@ export const OURS = { page: 'acc://harbor.acme/control-book/1', publicKey: '31'.
 type Entry = { hash: string; transaction: any; signatures?: any };
 
 export class Moving {
-  /** Whether Accumulate runs its update; null: its ledger does not say. */
-  updated: boolean | null = true;
+  /** The KourouPatch level in the ledger of the partition; null: no answer that says it. */
+  level: number | null = 2;
+  /** That list as it is, in the place of `level`. */
+  activations?: unknown;
   has: { address: string }[] = [PAIRS.A, PAIRS.C];
   epoch = 1;
   control = MOVING.control;
@@ -44,6 +46,14 @@ export class Moving {
   asked: string[] = [];
   /** Called at each question for the epoch: the world goes on while somebody waits. */
   onAsk?: () => void;
+  /** Books that govern the control book, and sign for nothing else. */
+  governs: string[] = [];
+  /** Accounts that the node does not have. */
+  absent: string[] = [];
+  /** In the place of an answer about entries. */
+  empty = false;
+  /** The accounts name no key book. */
+  noBooks = false;
   /** The next so many answers are lost. */
   silent = 0;
   private server?: http.Server;
@@ -56,6 +66,7 @@ export class Moving {
         const q = JSON.parse(raw);
         this.asked.push(q.method === 'query' ? `${q.method} ${q.params.query?.queryType} ${q.params.scope}` : q.method);
         if (this.silent > 0 && q.method === 'network-status') { this.silent--; return void res.writeHead(200, { 'content-type': 'application/json' }).end('{}'); }
+        if (q.method === 'query' && this.absent.includes(q.params.scope)) return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: q.id, error: { code: -33404, message: 'not found' } }));
         res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: q.id, result: this.answer(q.method, q.params) }));
       });
     });
@@ -82,6 +93,7 @@ export class Moving {
     if (method === 'network-status') {
       return { routing: { routes: [{ length: 1, partition: 'BVN1' }, { length: 1, value: 1, partition: 'BVN1' }], overrides: Object.entries(this.partitions).map(([account, partition]) => ({ account, partition })) } };
     }
+    if (this.empty && params.query) return {};
     const at = (list: Entry[]) => list.filter((t) => t.transaction.header.principal === params.scope)
       .map((t, index) => ({ hash: t.hash, index, transaction: t.transaction, signatures: t.signatures }));
     const message = (t: Entry) => ({ ...(t.signatures ? { signatures: t.signatures } : {}), recordType: 'message', id: `acc://${t.hash}@${String(params.scope).slice(6)}`, message: { type: 'transaction', transaction: t.transaction } });
@@ -93,10 +105,10 @@ export class Moving {
       return { recordType: 'range', start, total: all.length, records: all.slice(start, start + range.count).map((t) => ({ recordType: 'chainEntry', name: 'main', ...(t.index ? { index: t.index } : {}), entry: t.hash, value: message(t) })) };
     }
     const url = String(params.scope);
-    if (url.endsWith('/ledger')) return { account: this.updated === null ? { type: 'unknown', url } : { type: 'systemLedger', url, activations: this.updated ? [{ block: 5, version: 'v2-kourou', kourouPatch: 2 }] : [] } };
-    if (url.endsWith('-book')) return { account: { type: 'keyBook', url, pageCount: 1, authorities: [{ url }] } };
+    if (url.endsWith('/ledger')) return { account: this.level === null ? { type: 'unknown', url } : { type: 'systemLedger', url, activations: this.activations ?? [{ block: 3, version: 'v2-jiuquan' }, ...Array.from({ length: this.level }, (_, i) => ({ block: 5 + i, version: 'v2-kourou', kourouPatch: i + 1 }))] } };
+    if (url.endsWith('-book')) return { account: { type: 'keyBook', url, pageCount: 1, authorities: [{ url }, ...(url.endsWith('/control-book') ? this.governs.map((x) => ({ url: x })) : [])] } };
     if (url.endsWith('-book/1')) return { account: { type: 'keyPage', url, version: 3, acceptThreshold: 2, creditBalance: 1000, keys: [{ publicKeyHash: createHash('sha256').update(Buffer.from(OURS.publicKey, 'hex')).digest('hex') }] } };
-    return { account: { type: 'dataAccount', url, authorities: [{ url: 'acc://harbor.acme/control-book' }] } };
+    return { account: { type: 'dataAccount', url, authorities: this.noBooks ? [] : [{ url: 'acc://harbor.acme/control-book' }] } };
   }
 
   private get evm() { return { getCode: async () => '0x6080' as const, call: async () => `0x${word(this.epoch.toString(16))}` as `0x${string}` }; }
@@ -116,6 +128,17 @@ export class Moving {
   async suggested(ops: object[], ends = 3600): Promise<Entry> { return this.signed(await this.change(ops, ends), STRANGER, 'suggest'); }
   /** A change of verifiers in the epoch of now, whose window ends in so many seconds. */
   change(ops: object[], ends = 3600) { return this.entry(this.control, { ops }, this.window(ends)); }
+  /** The same change, but only after a payment: no tool of ours writes one, so its index is written by hand. */
+  async changeAfter(ops: object[], afterTx: string): Promise<Entry> {
+    const e = await this.change(ops), data = [...e.transaction.body.entry.data] as string[];
+    data[0] = `${data[0]!.slice(0, -64)}${afterTx}`;
+    return this.with(e, { data });
+  }
+  /** The entry with other fields, and a hash of its own. */
+  with(e: Entry, more: { header?: object; body?: object; entry?: object; data?: string[] }): Entry {
+    const t = e.transaction, entry = { ...t.body.entry, ...(more.data ? { data: more.data } : {}), ...more.entry };
+    return { ...e, hash: createHash('sha256').update(e.hash + JSON.stringify(more)).digest('hex'), transaction: { header: { ...t.header, ...more.header }, body: { ...t.body, entry, ...more.body } } };
+  }
   payment(ends = 3600) { return this.entry(this.account, { calls: [{ target: `0x${'22'.repeat(20)}`, value: 1n, data: '0x' }] }, this.window(ends)); }
 }
 /** The change that has run. */
