@@ -927,6 +927,9 @@ temporary directory.
 | `CONFIRMATION_REQUIRED` | 2 | `send` with no terminal, no `--yes`, no `--json`; `kernel create`, `separate-control`, `own-authority`, `send` and `register`, and `setup` where it opens a kernel account, without `--yes` when there is no terminal **or with `--json`** |
 | `SIGNING_DECLINED` | 1 | a person answered no to the card (any signing command); `details.intent_id` when an intent was opened |
 | `KERNEL_VOIDS_UNKNOWN` | 2 | `kernel send`, `pending sign` with `--yes`: CERTEN did not say which payments a change of control takes away, and `--yes` does not answer for that. `--accept-unlisted-voids` does; `details.voids` has the words |
+| `KERNEL_NEXT_NOT_YET` | 1 | `kernel next`: the next change has to wait; `details.waits` says for what (`signatures`, `execution`, `payment`), and no spec is written. Retryable; `--wait <minutes>` does it |
+| `KERNEL_TWO_PARTITIONS` | 1 | the payment and the control account of a kernel account are on two partitions of Accumulate; nothing was signed |
+| `KERNEL_ACCOUNT_DIFFERS` | 1 | `kernel next`: the kernel obeys another data account than the one named (`--control`, `--account`) |
 | `INVALID_ADDRESS` | 2 | `send --to` is not an EVM address, or its EIP-55 checksum does not hold |
 | `UNSUPPORTED_ASSET` | 2 | `send`: the asset is not the chain's native token |
 | `UNSUPPORTED_CHAIN` | 2 | `send`: the chain is not one the CLI can state the native token of |

@@ -141,6 +141,8 @@ const USAGE_CODES = [
   'KERNEL_WAITING_DIFFERS',
   // Which payments a change of control takes away is not known: the message names the flag.
   'KERNEL_VOIDS_UNKNOWN',
+  // `kernel next`: it is not time yet (the message says what for, the help has --wait), the pair is not clear, or the two data accounts do not fit.
+  'KERNEL_NEXT_NOT_YET', 'KERNEL_NEXT_PAIR', 'KERNEL_TWO_PARTITIONS', 'KERNEL_ACCOUNT_DIFFERS',
   // The gateway's list of evidence files is not one, or a file is larger than any evidence file.
   'EVIDENCE_LIST_UNREADABLE', 'EVIDENCE_FILE_TOO_LARGE',
 ] as const;
