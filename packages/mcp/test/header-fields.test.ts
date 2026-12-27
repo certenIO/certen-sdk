@@ -135,6 +135,16 @@ describe('certen_transaction_open execution: kernel', () => {
       for (const [i, leg] of right.entries()) { await go(leg).catch((e) => { expect(e.code, JSON.stringify(leg)).not.toBe('INVALID_AMOUNT'); }); expect(opened(), JSON.stringify(leg)).toBe(i + 1); }
     } finally { await g.close(); }
   });
+  it('the single-transfer shape is refused by the tool itself, before any request: neither the gateway nor the SDK is asked', async () => {
+    const asked: string[] = [];
+    const client = new Proxy({}, { get: (_t, resource) => new Proxy({}, { get: (_r, method) => async () => { asked.push(`${String(resource)}.${String(method)}`); return {}; } }) }) as never;
+    const shape = { fromChain: 'base-sepolia', toChain: 'base-sepolia', toAddress: `0x${'11'.repeat(20)}`, amount: '1000' };
+    for (const intent of [shape, { ...shape, legs: null }, {}]) {
+      await expect(open.run(client, { identityId: 'id', intent, execution: 'kernel', confirm: true })).rejects.toMatchObject({ code: 'KERNEL_INTENT_INVALID', message: expect.stringMatching(/WHOLE units.*Nothing was opened/s) });
+    }
+    expect(asked).toEqual([]);
+    expect((open.inputSchema as any).properties.intent.description).toMatch(/KERNEL_INTENT_INVALID before anything is opened/);
+  });
   it('no tool says that the amount of a leg is in base units', () => {
     for (const t of ALL_TOOLS) expect(JSON.stringify([t.description, t.inputSchema]), t.name).not.toMatch(/[Aa]mounts are base units/);
     for (const name of ['certen_transaction_open', 'certen_intent_quote']) expect((ALL_TOOLS.find((t) => t.name === name)!.inputSchema as any).properties.intent.description).toMatch(/`amount` is in WHOLE units.*`contractCall.value` in base units \(wei\)/s);

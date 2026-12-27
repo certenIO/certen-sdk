@@ -4,7 +4,7 @@ import { CertenError, CertenSigningDataError, describeKernelEnd, intentOutcome, 
 import { DEFAULT_ACCUMULATE_RPC, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, readAccountPartition, type CertenClient, type KernelReleaseList, type KernelReviewContext, type WebhookDeliveryStatus } from '@certen.io/sdk';
 import { assertChainUsable, assertIntentChains, enabledChainReport } from './chains.js';
 import { ACCUMULATE_RPC_ENV_VAR, voidsSeenOf, runKernelControlOpen, runKernelNext, runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
-import { assertLegAmounts } from './amounts.js';
+import { assertKernelLegs, assertLegAmounts } from './amounts.js';
 import { withDestinationNote, withDestinationNotes } from './destination.js';
 import {
   runChainBalanceTool, runCreditsTopupTool, runGasDripTool, runIdentityReadinessTool, runIntentQuoteTool,
@@ -1468,7 +1468,7 @@ const WRITE_TOOLS: ToolDef[] = [
           type: 'object',
           description:
             'A payment: {legs:[{chain,toAddress,amount}]}, with `execution` `kernel` '
-            + '({fromChain,toChain,...} without it is the format of before 2026-12-26, which the hosted gateway refuses with LEGACY_INTAKE_CLOSED; with `execution` `kernel` that shape means base units and is refused here, so state `legs`). In `legs`, `amount` is in WHOLE units ("0.001" ETH), `contractCall.value` in base units (wei), both STRINGS. A contract call is `contractCall` on a leg: '
+            + '({fromChain,toChain,...} without it is the format of before 2026-12-26, which the hosted gateway refuses with LEGACY_INTAKE_CLOSED; with `execution` `kernel` that shape means base units: it is refused with KERNEL_INTENT_INVALID before anything is opened, so state `legs`). In `legs`, `amount` is in WHOLE units ("0.001" ETH), `contractCall.value` in base units (wei), both STRINGS. A contract call is `contractCall` on a leg: '
             + '{target,functionSignature,args,value,expectedEvents:[{contract,topic0,dataHash?}]}. With `execution` `kernel` it must name at least one event '
             + '(topic0 is the keccak256 of e.g. "Paid(bytes32,address)"), or it is refused with EFFECT_REQUIRED before anything is opened; ask the person which event shows that the call worked, never invent one.',
         },
@@ -1524,6 +1524,7 @@ const WRITE_TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
     run: async (c, a) => {
+      assertKernelLegs(a.intent, a.execution);
       assertLegAmounts(a.intent);
       await assertIntentChains(c, a.intent);
       const created = await c.transaction.create({

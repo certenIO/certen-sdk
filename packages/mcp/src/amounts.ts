@@ -9,6 +9,13 @@ const NO_COIN_HAS = 10n ** 13n;
 const whole = (v: string): bigint | null => { const m = /^([0-9]+)(?:\.0*)?$/.exec(v); return m ? BigInt(m[1]!) : null; };
 const given = (v: unknown): boolean => v !== undefined && v !== null;
 
+/** Refuse, before any request, the single-transfer shape for a payment from a kernel account: the gateway reads its `amount` as base units, and only `legs` can be checked here. */
+export function assertKernelLegs(intent: unknown, execution: unknown): void {
+  if (execution !== 'kernel' || Array.isArray((intent as { legs?: unknown } | null | undefined)?.legs)) return;
+  throw new CertenError('A payment from a kernel account states its transfers as `legs`: {legs:[{chain,toAddress,amount}]}, with `amount` in WHOLE units. '
+    + 'The shape {fromChain,toChain,...} means base units there, so it is not sent. Nothing was opened.', 0, 'KERNEL_INTENT_INVALID');
+}
+
 /**
  * Refuse, before anything is opened, a leg whose `amount` can only be base units written where whole units belong. It refuses no amount that could be meant:
  * for a coin the bound above, and beside a contract call an amount that repeats `value` digit for digit, which the gateway refuses too since the two then differ.

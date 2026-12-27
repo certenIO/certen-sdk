@@ -23,6 +23,7 @@ Requires `@certen.io/sdk` `^0.20.0`.
 - `certen_transaction_open` and `certen_intent_quote` said that amounts are in base units, for `legs` too, where `amount` is in **whole units**: a model that followed it could ask for 10^18 times too much. The texts now say which
   is which. Both refuse, before anything is opened, a leg whose amount can only be wei (`INVALID_AMOUNT`): 10^13 or more of a native coin, or beside a contract call the digits of its `value`. The amount of a token is not judged.
   An amount with a fraction of zeros (`"1000000000000000000.0"`) is judged like the number without it.
+- `certen_transaction_open` refuses the shape {fromChain,toChain,...} with `execution` `kernel` itself, before any request (`KERNEL_INTENT_INVALID`); the gateway reads its amount in base units.
 - `execution` of both tools no longer reads as if it could be left out: the hosted gateway refuses a payment without `kernel`.
 - `certen_execute_wait` says how long a payment from a kernel account takes.
 
