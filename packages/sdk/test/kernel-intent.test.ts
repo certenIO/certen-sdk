@@ -242,11 +242,12 @@ describe('reviewKernelIntent: every rule fires, and does not fire', () => {
     expect(rules(reviewKernelIntent(intent, { now: end - 3599, release }))).toEqual(['window:warn']);
     expect(rules(reviewKernelIntent(intent, { now: end, release }))).toEqual(['window:refuse']);
   });
-  it('header_forbidden: a header carrying expire, holdUntil or authorities refuses', async () => {
+  it('header_forbidden: a header carrying expire, holdUntil or further authorities that no proof reads refuses; well-formed ones pass', async () => {
     const intent = await pay();
-    for (const extra of [{ expire: { atTime: 'x' } }, { holdUntil: { minorBlock: 5 } }, { authorities: ['acc://x.acme/book'] }]) {
+    for (const extra of [{ expire: { atTime: 'x' } }, { holdUntil: { minorBlock: 5 } }, { authorities: ['x.acme/book'] }, { authorities: 'acc://x.acme/book' }, { authorities: Array(17).fill('acc://x.acme/book') }]) {
       expect(rules(reviewKernelIntent({ ...intent, header: { ...intent.header, ...extra } } as KernelIntent, { now: NOW, release }))).toEqual(['header_forbidden:refuse']);
     }
+    expect(rules(reviewKernelIntent({ ...intent, header: { ...intent.header, authorities: ['acc://x.acme/book'] } } as KernelIntent, { now: NOW, release }))).toEqual([]);
   });
   it('index_rules: a broken index, a payload not matching its hash, a missing item, a payload that is not the leg\'s', async () => {
     const intent = await pay();

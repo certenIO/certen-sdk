@@ -370,7 +370,6 @@ export function kernelOrderFromIntent(intent: Record<string, unknown>): KernelLe
 
 /** The entry is read from its bytes and matched to the request; then the transaction must be exactly that entry, written by the stated key. */
 async function checkKernelPayment(signingData: unknown, c: IntentSigningContext): Promise<SigningSummary> {
-  if (c.additionalAuthorities?.length) return unavailable('a kernel payment is approved by the authorities of its data account; it takes no additional ones');
   const chains = await kernelChainsFromIntent(c.intent);
   // The end the request sets: an entry good for longer is not what was asked for.
   const inner = c.intent.expiresAt;
@@ -390,13 +389,14 @@ async function checkKernelPayment(signingData: unknown, c: IntentSigningContext)
       }
     }
     const intent = matchKernelPayment(signingData, { adiUrl: c.adiUrl, chains, ...(account ? { account } : {}), ...(end ? { expiresAt: end } : {}), ...(order ? { order } : {}) });
+    const books = c.additionalAuthorities ?? [];
     const s = await checkGovernanceSigning(signingData, {
-      adiUrl: c.adiUrl,
+      adiUrl: c.adiUrl, additionalAuthorities: books,
       operations: [{ type: 'write_data', account_url: intent.account, entries: intent.items.map((i) => i.slice(2)) }],
       ...(c.signerPublicKey ? { signerPublicKey: c.signerPublicKey } : {}),
       ...(c.signerKeyPage ? { signerKeyPage: c.signerKeyPage } : {}),
     });
-    checkKernelSigningData(signingData, intent, s.hashes.transaction);
+    checkKernelSigningData(signingData, intent, s.hashes.transaction, books);
     return describeKernelEntry(s, intent, { ...c, what: 'a kernel payment' });
   } catch (e) { return asSigningError(e); }
 }
@@ -433,7 +433,7 @@ function describeMidnightPayment(leg: KernelIntentLeg, account: string, p: Kerne
 
 function describeKernelEntry(s: SigningSummary, intent: KernelIntent, c: { what: string; intentId?: string; intent?: Record<string, unknown>; notes?: string[]; warning?: string; voids?: string[] }): SigningSummary {
   const last = intent.legs.reduce((m, l) => (l.notAfter > m ? l.notAfter : m), 0n);
-  const text = [`You are about to sign: ${c.what}${c.intentId ? ` (intent ${c.intentId})` : ''}`, ...(c.warning ? [c.warning] : []), ...s.text.filter((l) => /^  (written to|signed as) /.test(l))];
+  const text = [`You are about to sign: ${c.what}${c.intentId ? ` (intent ${c.intentId})` : ''}`, ...(c.warning ? [c.warning] : []), ...s.text.filter((l) => /^  (written to|signed as|also requires) /.test(l))];
   const legs = intent.legs.flatMap((leg) => {
     const chain = chainInfo(Number(leg.chainId))?.slug ?? String(leg.chainId);
     if (leg.kind === KERNEL_KIND_CONTROL) {
@@ -499,7 +499,7 @@ async function checkKernelEntry(signingData: unknown, check: (v: Verifier) => Si
     return other('a kernel entry that cannot be read whole', [`  could not be read ${unreadable!.message}`]);
   }
   const notes: string[] = [];
-  try { checkKernelSigningData(signingData, intent, s.hashes.transaction); } catch (e) {
+  try { checkKernelSigningData(signingData, intent, s.hashes.transaction, 'any'); } catch (e) {
     if (yes) return asSigningError(e);
     notes.push(e instanceof Error ? e.message : String(e));
   }
@@ -608,6 +608,8 @@ export interface GovernanceSigningContext {
   /** The exact account the change is made to (the key page, or the account whose authorities change), when you know it. Without it, any account of the identity passes. */
   principal?: string;
   operations: ExpectedOperation[];
+  /** For an entry of the identity's own: the key books that must approve this one transaction besides the account's authorities. Without it the header may name none. */
+  additionalAuthorities?: string[];
   signerPublicKey?: string;
   signerKeyPage?: string;
   /**
@@ -628,6 +630,7 @@ export async function checkGovernanceSigning(
     ...(existing ? { transactionHash: existing.transactionHash, vote: existing.vote ?? 'approve' } : {}),
     adiUrl: c.adiUrl,
     governance: c.operations,
+    ...(c.additionalAuthorities?.length ? { additionalAuthorities: c.additionalAuthorities } : {}),
     ...(c.principal ? { principal: c.principal } : {}),
     ...(c.pinnedAuthorities?.length ? { pinnedAuthorities: c.pinnedAuthorities } : {}),
     ...(c.signerPublicKey ? { signerPublicKey: c.signerPublicKey } : {}),

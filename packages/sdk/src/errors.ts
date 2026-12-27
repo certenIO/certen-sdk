@@ -148,7 +148,7 @@ export const HEADER_AUTHORITY_NOT_EXECUTABLE = 'HEADER_AUTHORITY_NOT_EXECUTABLE'
  *
  * The gateway's operator has opted out of header authorities (`INTENT_HEADER_AUTHORITIES=reject`).
  * It refuses the field by name rather than dropping a co-signer the caller asked for. A payment from a
- * kernel account refuses the field on every gateway (`KERNEL_AUTHORITIES_ON_ACCOUNT`).
+ * kernel account refuses the field too where the gateway's proofs do not read it yet (`KERNEL_AUTHORITIES_ON_ACCOUNT`).
  *
  * The remedy is not a retry. Make the party that must co-sign an authority on the account that pays
  * (`<adi>/kernel`, via `governance` `add_authority`): every payment then waits for its signature.
@@ -159,7 +159,7 @@ export class CertenHeaderAuthorityNotExecutableError extends CertenBadRequestErr
     return 'This gateway has turned off header authorities (INTENT_HEADER_AUTHORITIES=reject). '
       + 'Remove additional_authorities and put the party that must co-sign on the account\'s authorities instead: governance '
       + 'add_authority on the account that pays (<adi>/kernel). Every payment from it then waits for that signature. A payment from a '
-      + 'kernel account takes no additional_authorities on any gateway.';
+      + 'kernel account takes additional_authorities only where the gateway has turned them on for it.';
   }
 }
 

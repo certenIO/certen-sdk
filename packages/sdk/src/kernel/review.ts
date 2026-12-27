@@ -42,7 +42,7 @@
  */
 import {
   KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_MEMO, KERNEL_OP_ADD, KERNEL_OP_REMOVE, KERNEL_OP_SET_HELPER,
-  address20, hash32, type Hex, type KernelCall, type KernelOp,
+  address20, hash32, type Hex, type KernelCall, type KernelOp, kernelHeaderAuthoritiesProblem,
 } from './wire.js';
 import { KERNEL_MIDNIGHT_MAX_SHIELDED, type KernelMidnightPayload } from './midnight.js';
 import { decodeKernelIntent, type KernelIntent, type KernelIntentCall } from './build.js';
@@ -164,7 +164,7 @@ export const KERNEL_MOMENT_SENSITIVE: readonly { signature: string; selector: He
 
 const legKey = (chainId: bigint | number | string, kernel: string): string => `${BigInt(chainId)}:${kernel.toLowerCase()}`;
 const normUrl = (u: string): string => String(u).trim().toLowerCase().replace(/\/+$/, '');
-const ALLOWED_HEADER = new Set(['principal', 'memo', 'metadata', 'initiator']);
+const ALLOWED_HEADER = new Set(['principal', 'memo', 'metadata', 'initiator', 'authorities']);
 
 function released(release: KernelReleaseList, chainId: bigint, op: KernelOp): KernelReleaseVerifier | undefined {
   const entry = release.chains?.[chainId.toString()];
@@ -313,7 +313,12 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
   // header (D-2)
   const header = (intent?.header ?? {}) as Record<string, unknown>;
   const extra = Object.keys(header).filter((k) => !ALLOWED_HEADER.has(k) && header[k] !== undefined && header[k] !== null);
-  if (extra.length) out.push({ rule: 'header_forbidden', level: 'refuse', message: `the header carries ${extra.join(', ')}; a kernel intent carries no Expire, HoldUntil, extra Authorities, hash lock or field above 8 (D-2)` });
+  if (extra.length) out.push({ rule: 'header_forbidden', level: 'refuse', message: `the header carries ${extra.join(', ')}; a kernel intent carries no Expire, HoldUntil, hash lock or field above 8 (D-2)` });
+  const books = header.authorities;
+  if (books !== undefined && books !== null && !(Array.isArray(books) && books.length === 0)) {
+    const problem = kernelHeaderAuthoritiesProblem(books);
+    if (problem) out.push({ rule: 'header_forbidden', level: 'refuse', message: `${problem} (STATEMENTS 20.4)` });
+  }
   if (header.memo !== undefined && header.memo !== '' && header.memo !== KERNEL_MEMO) out.push({ rule: 'header_forbidden', level: 'refuse', message: `the memo is ${JSON.stringify(header.memo)}, not ${KERNEL_MEMO}` });
 
   // the bytes: index rules, item shape, canonical payloads. Nothing below is judged on anything but what this re-derives.
