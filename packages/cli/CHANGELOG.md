@@ -1,5 +1,21 @@
 # Changelog — @certen.io/cli
 
+## 0.21.2 — the `certen agent` commands that sign, and two of `certen webhooks`, work (unreleased; tag cli-v0.21.2 publishes it)
+
+Requires `@certen.io/sdk` `^0.20.1`.
+
+### Changed
+- `certen webhooks verify` exits `1` with `WEBHOOK_NOT_VERIFIED` when the endpoint did not answer the ping, with the reason in `error.details`. It exited `0`, which the contract keeps for a success.
+
+### Fixed
+- **`certen agent register`, `issue-grant`, `issue-mandate`, `revoke`, `cancel` and `replace` work.** Each stopped with "Cannot read properties of undefined" where it shows what will be signed, before anything was signed. The card
+  now shows every member of the documents that are signed (`register`, `issue-grant`, `issue-mandate`, `replace`), or the Grant, the agent and the key change (`revoke`, `cancel`), the page that signs, how many
+  signatures are made (not `cancel`, which makes one), and that each transaction is opened and checked after the yes. Times of a document have their date beside them.
+- **`certen agent replace` and `revoke` judge everything before the first signature.** A new Grant that the core refuses was found only when the old agent had been retired; a wrong key hash, or the page of another agent,
+  only when the Grant had ended. Both now exit `2` and nothing is sent.
+- `certen webhooks rotate-secret` works: it sent no body, which the gateway refuses with 400.
+- `certen webhooks verify` names the endpoint. For a person it said "undefined responded correctly."
+
 ## 0.21.1 — nothing that is read can write on the screen (unreleased; tag cli-v0.21.1 publishes it)
 
 Requires `@certen.io/sdk` `^0.20.0` and `@certen.io/proof-verify` `^0.8.1`. 0.21.0 is not to be published.

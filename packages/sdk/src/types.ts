@@ -1189,14 +1189,14 @@ export interface WebhookEndpoint {
   /**
    * Whether the verification ping succeeded. An unverified endpoint may still be delivered to.
    *
-   * Only `register` and `verify` answer with this. `list` and `update` answer with `verified_at` instead, so on an endpoint
+   * Only `register` answers with this. `list` and `update` answer with `verified_at` instead, so on an endpoint
    * from either of those this is `undefined`, not `false` (it was typed as a plain `boolean` and read as "unverified" for every
    * endpoint a list returned). Use `webhookEndpointVerified(endpoint)` to read either.
    */
   verified?: boolean;
   /** When the endpoint was last verified; `null` if it never was, or if its URL changed since (an update clears it). Sent by `list` and `update`. */
   verified_at?: string | null;
-  /** Why the last verification ping failed. Sent by `register` and `verify`; `list` does not carry it. */
+  /** Why the verification ping failed. Sent by `register`; `list` does not carry it, and `verify` answers `{ verified, error }`. */
   verification_error?: string | null;
   /** When a delivery to this endpoint last succeeded. Sent by `list`. */
   last_success_at?: string | null;

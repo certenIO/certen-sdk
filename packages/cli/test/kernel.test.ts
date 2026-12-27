@@ -240,7 +240,7 @@ describe('certen kernel create and separate-control', () => {
     expect(g.accounts[`${ADI}/control`].authorities).toEqual([{ url: `${ADI}/control-book` }]);
     expect(envelope(await run(separate)).data).toMatchObject({ state: 'already' });
   }, 120_000);
-  it('own-authority gives an account that inherits a list of its own, with the same books, and says so when it has one', async () => {
+  it('kernel own-authority gives an account that inherits a list of its own, with the same books, and says so when it has one', async () => {
     const { world: g, run, key } = await start('c1');
     g.accounts[`${ADI}/kernel`] = { type: 'dataAccount', url: `${ADI}/kernel` };
     g.accounts[ADI].authorities.push({ url: 'acc://bank.acme/policy' });

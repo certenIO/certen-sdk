@@ -1,7 +1,10 @@
 import http from 'node:http';
 import { AddressInfo } from 'node:net';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import Ajv2020 from 'ajv/dist/2020.js';
+// @ts-ignore - no declaration file for a .mjs script
+import { toJsonSchema } from '../../../../tools/agentgen/lib/jsonschema.mjs';
 import { newHome } from './run-cli.js';
 
 /**
@@ -56,6 +59,7 @@ export async function startStub(handler: Handler): Promise<Stub> {
       const reply = handler(request) ?? { status: 404, body: { message: `no route for ${request.method} ${path} in the stub`, error: 'Not Found' } };
       if (reply.hang) return;
       if (reply.destroy) { req.socket.destroy(); return; }
+      if (reply.status === 204) { res.writeHead(204).end(); return; }
       res.writeHead(reply.status ?? 200, { 'content-type': 'application/json', ...(reply.headers ?? {}) });
       res.end(JSON.stringify(reply.body ?? {}));
     });
@@ -67,6 +71,57 @@ export async function startStub(handler: Handler): Promise<Stub> {
     calls: () => seen.filter((r) => !(r.method === 'GET' && r.path === '/v1/chains')),
     close: () => new Promise<void>((resolve) => { server.closeAllConnections?.(); server.close(() => resolve()); }),
   };
+}
+
+const SPEC = JSON.parse(readFileSync(new URL('../../../../spec/openapi.json', import.meta.url), 'utf8'));
+const ajv = new Ajv2020({ strict: false });
+const judge = (schema: unknown, value: unknown): string | null => {
+  const ok = ajv.compile(toJsonSchema(schema, SPEC.components?.schemas ?? {}));
+  return ok(value) ? null : ajv.errorsText(ok.errors);
+};
+
+/**
+ * The stub above, for operations of the vendored spec only, named as the spec names them (`POST /v1/webhooks/endpoints/{id}/verify`).
+ *
+ * A request has to be one the gateway would take: a path and verb that were named, parameters the operation has, and a body that fits its schema. Where
+ * the schema says that a body is required, sending none is refused, as Fastify refuses it ("body must be object"). A refused request is answered 400,
+ * so that the command fails. The answers are held to the spec as well: the status has to be the operation's own, and the body has to fit it.
+ */
+export function startSpecStub(operations: Record<string, (request: Seen) => Reply>): Promise<Stub> {
+  const table = Object.entries(operations).map(([name, answer]) => {
+    const [verb = '', path = ''] = name.split(' ');
+    const op = SPEC.paths[path]?.[verb.toLowerCase()];
+    if (!op) throw new Error(`${name} is not an operation of spec/openapi.json`);
+    return { name, verb, op, answer, path: new RegExp(`^${path.replace(/\{[^}]+\}/g, '([^/]+)')}$`) };
+  });
+  return startStub((request) => {
+    const refuse = (why: string): Reply => ({ status: 400, body: { error: `${request.method} ${request.path}: ${why}`, code: 'STUB_REFUSED' } });
+    const at = table.find((t) => t.verb === request.method && t.path.test(request.path));
+    if (!at) return refuse('not an operation that this test names');
+    const parameters = (at.op.parameters ?? []) as Array<{ name: string; in: string; schema?: unknown }>;
+    for (const name of new URLSearchParams(request.query).keys()) {
+      if (!parameters.some((p) => p.in === 'query' && p.name === name)) return refuse(`it has no query parameter ${name}`);
+    }
+    const inPath = parameters.filter((p) => p.in === 'path');
+    if (inPath.length === 1 && inPath[0]!.schema) {
+      const bad = judge(inPath[0]!.schema, decodeURIComponent(at.path.exec(request.path)![1]!));
+      if (bad) return refuse(`${inPath[0]!.name} ${bad}`);
+    }
+    const wanted = at.op.requestBody;
+    const schema = wanted?.content?.['application/json']?.schema;
+    if (request.raw === '' ? wanted?.required : schema) {
+      const bad = judge(schema, request.raw === '' ? null : request.body);
+      if (bad) return refuse(`body ${bad}`);
+    }
+    const reply = at.answer(request);
+    const status = reply.status ?? 200;
+    if (status >= 300) return reply;
+    const said = at.op.responses[String(status)];
+    if (!said) return refuse(`the stub answers ${status}, which the spec does not have for ${at.name}`);
+    const shape = said.content?.['application/json']?.schema;
+    const bad = shape ? judge(shape, reply.body) : null;
+    return bad ? refuse(`the stub's own answer does not fit the spec: ${bad}`) : reply;
+  });
 }
 
 /** The identity every one of these tests acts as. */

@@ -246,12 +246,20 @@ function toolResult(tool: ToolDef, result: unknown, era: Era) {
   }
   const text = JSON.stringify(result ?? null, null, 2);
   return features(era).structuredOutput && isObject
-    ? { content: [{ type: 'text', text }], structuredContent: result }
+    ? { ...textResult(text), structuredContent: result }
     : textResult(text);
 }
 
-function textResult(text: string, isError = false) {
-  return { content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) };
+/**
+ * A text that a client may show as it is. JSON leaves the C1 controls and the direction marks of a string raw, and a file or a gateway of somebody else can
+ * put them there. Escaped, the JSON says the same value.
+ */
+const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+const shown = (c: string): string => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`;
+export const shownJson = (json: string): string => json.replace(HIDDEN, shown);
+
+function textResult(json: string, isError = false) {
+  return { content: [{ type: 'text', text: shownJson(json) }], ...(isError ? { isError: true } : {}) };
 }
 
 /** Keep signatures out of transcripts — they are not secret, but they are noise nobody should read. */

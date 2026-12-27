@@ -700,12 +700,12 @@ describe('webhooks.rotateSecret', () => {
   const client = (url: string) => new CertenClient({ apiKey: 'ck_live_x', baseUrl: url, maxRetries: 0 });
   const ID = 'c0ffee00-0000-4000-8000-000000000001';
 
-  it('with no argument sends no body, exactly as before, and the gateway generates the secret', async () => {
+  it('with no argument sends an empty object, which the gateway requires, and the gateway generates the secret', async () => {
     const srv = await serve({ id: ID, secret: 'gateway-generated-secret-value' });
     try {
       const out = await client(srv.url).webhooks.rotateSecret(ID);
       expect(out.secret).toBe('gateway-generated-secret-value');
-      expect(srv.seen[0]).toMatchObject({ method: 'POST', path: `/v1/webhooks/endpoints/${ID}/rotate-secret`, body: '' });
+      expect(srv.seen[0]).toMatchObject({ method: 'POST', path: `/v1/webhooks/endpoints/${ID}/rotate-secret`, body: '{}' });
     } finally { await srv.close(); }
   });
 

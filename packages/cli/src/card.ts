@@ -48,7 +48,12 @@ export interface SigningCard {
   estimate?: string[];
   /** Values the person did NOT type. */
   fromContext: CardContextValue[];
-  summary: SigningSummary;
+  /**
+   * What was rebuilt from the gateway's bytes, or `opened after the yes`: the acts of `certen agent`, where the SDK opens, checks and signs each transaction
+   * after it. The card then says that, and does not claim a check that has not been made. It has to be said: a card that merely lost its summary would tell a
+   * person that nothing has been signed while the command signs.
+   */
+  summary: SigningSummary | 'opened after the yes';
   /** The local key that will sign. */
   keyName: string;
 }
@@ -64,6 +69,18 @@ export function contextValues(entries: Array<{ field: CardContextValue['field'];
     const source = describeSource(resolved);
     return source ? [{ field, value: shown, source }] : [];
   });
+}
+
+/** Every member of a document, one row each, so that nothing a person signs is left out because this code does not know it. */
+export function documentRows(value: unknown, label = ''): Array<[string, string]> {
+  if (value !== null && typeof value === 'object') {
+    const plain = Array.isArray(value) && value.every((v) => v === null || typeof v !== 'object');
+    const inside = Object.entries(value);
+    if (!plain && inside.length > 0) return inside.flatMap(([k, v]) => documentRows(v, Array.isArray(value) ? `${label}[${k}]` : label ? `${label}.${k}` : k));
+  }
+  // The documents give times in seconds, which nobody reads by eye.
+  const time = /(^|\.)(not(Before|After)|[a-z]+At)$/.test(label) && typeof value === 'number' && Number.isSafeInteger(value) && value >= 1e9 && value < 1e11;
+  return [[label, typeof value === 'string' ? value : `${JSON.stringify(value)}${time ? ` (${new Date((value as number) * 1000).toISOString().replace('.000Z', 'Z')})` : ''}`]];
 }
 
 /** One line for the fee, saying what it is. A figure that is not known is "not available", never a number. */
@@ -90,6 +107,10 @@ export function renderSigningCard(card: SigningCard): string[] {
     lines.push(`    ${'context'.padEnd(width)}  not typed by you: ${card.fromContext.map((c) => `${c.field} ${c.value} (${c.source})`).join('; ')}`);
   }
   lines.push('');
+  if (card.summary === 'opened after the yes') {
+    lines.push('  Not opened yet, and nothing has been signed yet. A transaction that comes back to be signed here is rebuilt first, and gets no signature unless it is exactly this.');
+    return lines;
+  }
   for (const line of card.summary.text) lines.push(`  ${line}`);
   lines.push('');
   lines.push('  The signature authorises exactly this: it was rebuilt from the gateway\'s bytes and matched to your request.');

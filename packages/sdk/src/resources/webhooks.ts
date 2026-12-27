@@ -128,13 +128,17 @@ export class WebhooksResource {
     }
     const { data } = await this.http.post(
       apiPath`/v1/webhooks/endpoints/${id}/rotate-secret`,
-      params.secret !== undefined ? { secret: params.secret } : undefined,
+      // Never without a body: the gateway requires an object here and answers 400 ("body must be object") when none is sent.
+      params.secret !== undefined ? { secret: params.secret } : {},
     );
     return data;
   }
 
-  /** Re-run the verification ping against an endpoint. Requires `webhook:write`. */
-  async verify(id: string): Promise<WebhookEndpoint> {
+  /**
+   * Re-run the verification ping against an endpoint. Requires `webhook:write`. It resolves in both cases: `verified` says whether the endpoint
+   * answered, `error` why not. The gateway sends those two only: the other fields of the endpoint are in the type because they always were, and are not there.
+   */
+  async verify(id: string): Promise<WebhookEndpoint & { error?: string | null }> {
     const { data } = await this.http.post(
       apiPath`/v1/webhooks/endpoints/${id}/verify`,
     );

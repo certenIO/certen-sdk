@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /**
  * Running the built CLI the way a person does, in a throwaway home.
@@ -67,3 +67,10 @@ export function keyNames(home: string): string[] {
 export function readKeyFile(home: string, name: string): Record<string, any> {
   return JSON.parse(readFileSync(join(home, '.certen', 'keys', `${name}.json`), 'utf8'));
 }
+
+/** The environment in which the CLI finds what stand-ins.mjs puts there: a keyring kept in a file, or another release list. */
+export const standIns = (o: { keyring?: string; releaseList?: string }): Record<string, string> => ({
+  ...(o.keyring ? { TEST_KEYRING_FILE: o.keyring } : {}),
+  ...(o.releaseList ? { TEST_RELEASE_LIST: o.releaseList } : {}),
+  NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import ${pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), 'stand-ins.mjs')).href}`.trim(),
+});

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 // The measurement harness's fake gateway. It is plain JavaScript on purpose (scripts run it without a build) and is imported here as it is.
 // @ts-ignore - no declaration file for a .mjs script
 import { startFakeGateway, IDS } from '../../../../scripts/lib/fake-gateway.mjs';
-import { certen, envelope, newHome, type RunResult } from './run-cli.js';
+import { certen, envelope, newHome, readKeyFile, type RunResult } from './run-cli.js';
 
 /**
  * A machine that has been through `certen setup`, against the fake gateway: an API key, one identity on base-sepolia whose key page lists the
@@ -77,6 +77,13 @@ function keyTemplate(passphrase: string | undefined): Promise<{ keysDir: string;
     keyTemplates.set(id, made);
   }
   return made;
+}
+
+/** Put that key, named `dev`, into a home; its public key and hash. */
+export async function giveKey(home: string, passphrase?: string): Promise<{ publicKey: string; keyHash: string }> {
+  const { keysDir, keyHash } = await keyTemplate(passphrase);
+  cpSync(keysDir, join(home, '.certen', 'keys'), { recursive: true });
+  return { publicKey: readKeyFile(home, 'dev').publicKey as string, keyHash };
 }
 
 export async function sendEnv(options: SendEnvOptions = {}): Promise<SendEnv> {

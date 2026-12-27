@@ -91,6 +91,8 @@ export function honestGovernance(
     case 'set_threshold': body = { type: 'updateKeyPage', operation: [{ type: 'setThreshold', threshold: Number(op.threshold) }] }; break;
     case 'add_authority': principal = op.account_url ?? adiUrl; body = { type: 'updateAccountAuth', operations: [{ type: 'addAuthority', authority: op.authority_url }] }; break;
     case 'remove_authority': principal = op.account_url ?? adiUrl; body = { type: 'updateAccountAuth', operations: [{ type: 'removeAuthority', authority: op.authority_url }] }; break;
+    case 'disable_authority': principal = op.account_url ?? adiUrl; body = { type: 'updateAccountAuth', operations: [{ type: 'disable', authority: op.authority_url }] }; break;
+    case 'add_delegate': body = { type: 'updateKeyPage', operation: [{ type: 'add', entry: { delegate: op.delegate_url } }] }; break;
     // AGT-2: the identity's own data account (authority: its own book alone) and its own data entry, bytes unchanged
     case 'create_data_account': principal = adiUrl; body = { type: 'createDataAccount', url: op.account_url, authorities: [`${adiUrl}/book`] }; break;
     case 'write_data': principal = op.account_url; body = { type: 'writeData', entry: { type: 'doubleHash', data: op.entries } }; break;
@@ -104,6 +106,22 @@ export function honestGovernance(
     body: {
       governance_op_id: opts.id ?? 'gov-1',
       status: opts.status ?? 'pending_signature',
+      signing_data: { transaction_hash: r.transactionHash, hash_to_sign: r.hashToSign, transaction: { ...transaction, header: { ...transaction.header, initiator: r.signatureMetadataHash } }, signature_metadata: metadata },
+    },
+  };
+}
+
+/** Several key changes of one page in one transaction, as a bridge builds them for the page that `key_page_url` names. */
+export function honestKeyPageChange(ops: Array<{ type: 'add_key' | 'remove_key'; public_key_hash: string }>, page: string, opts: { id?: string; publicKey: string; keyPage: string }) {
+  const metadata = { type: 'ed25519', public_key: opts.publicKey, signer: opts.keyPage, signer_version: 1, timestamp_us: 1790000000000000 };
+  const operation = ops.map((op) => ({ type: op.type === 'add_key' ? 'add' : 'remove', entry: { keyHash: op.public_key_hash } }));
+  const transaction = { header: { principal: page }, body: { type: 'updateKeyPage', operation } };
+  const r = reconstructSigning(transaction, metadata);
+  return {
+    status: 201,
+    body: {
+      governance_op_id: opts.id ?? 'gov-1',
+      status: 'pending_signature',
       signing_data: { transaction_hash: r.transactionHash, hash_to_sign: r.hashToSign, transaction: { ...transaction, header: { ...transaction.header, initiator: r.signatureMetadataHash } }, signature_metadata: metadata },
     },
   };

@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest';
 import http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { readFileSync } from 'node:fs';
-import { CertenClient, ed25519Signer, coreVerdict, agentKeyRemoval, cancelByRejectVote, replaceAgent, revocationOf, revokeAgentKey, revokeGrant, revokeSeatRecord, EXPOSURE_WINDOW_STATEMENT, SEAT_RECORD_ROUTE, SEAT_RECORD_STATEMENT } from '../src/index.js';
+import { CertenClient, ed25519Signer, coreVerdict, agentKeyRemoval, cancelByRejectVote, replaceAgent, reviewRevocation, revocationOf, revokeAgentKey, revokeGrant, revokeSeatRecord, EXPOSURE_WINDOW_STATEMENT, SEAT_RECORD_ROUTE, SEAT_RECORD_STATEMENT } from '../src/index.js';
 import { hashGrant } from '../src/core/hashes.js';
 import { honestCosign, honestGovernance } from './helpers/honest-gateway.js';
 import { reconstructSigning } from '@certen.io/proof-verify';
@@ -159,6 +159,33 @@ describe('replace, and the person-held act', () => {
       expect([r.retired.entry.account, r.registered.entry.account, r.grant.entry.account]).toEqual([`${PRINCIPAL}/certen-subjects`, `${PRINCIPAL}/certen-subjects`, `${PRINCIPAL}/certen-grants`]);
       expect(r.exposureWindow).toBe(EXPOSURE_WINDOW_STATEMENT);
     } finally { gw.close(); }
+  });
+  it.each([
+    ['the Grant', { newGrant: { validity: { notBefore: 1, notAfter: 'later' } } }],
+    ['the new registration', { newRegistration: { surprise: 1 } }],
+    ['the retired registration', { retiredRegistration: { surprise: 1 } }],
+  ])('replace: %s that the core refuses stops it before any request or key use', async (_what, change: Record<string, object>) => {
+    const gw = await gateway(() => ({ body: {} }));
+    const noKey = { publicKey: '1f'.repeat(32), sign: () => { throw new Error('a key was used'); } };
+    const NEW = 'acc://agent-8.harbor-mfg.acme';
+    try {
+      await expect(replaceAgent(clientFor(gw.url), {
+        principal: PRINCIPAL, page: PAGE, signer: noKey, ...WHO,
+        retiredRegistration: { ...registration, status: 'retired', ...change.retiredRegistration },
+        newRegistration: { ...registration, adi: NEW, ...change.newRegistration },
+        newGrant: { ...grant, grantId: 'agent8-vendor-pay', subject: { type: 'agent', adi: NEW }, ...change.newGrant },
+      })).rejects.toMatchObject({ code: 'PRINCIPAL_ENTRY_REFUSED_BY_CORE' });
+      expect(gw.seen).toEqual([]);
+    } finally { gw.close(); }
+  });
+  it('reviewRevocation judges both halves, and that they are about one agent', () => {
+    const key = { agentPage: AGENT_PAGE, keyHash: 'c'.repeat(64), revocationKeyHash: 'e'.repeat(64) };
+    const a = { principal: PRINCIPAL, page: PAGE, head: grant, ...WHO };
+    expect(reviewRevocation({ ...a, key }).grant.account).toBe(`${PRINCIPAL}/certen-grants`);
+    for (const bad of [{ ...key, keyHash: 'c'.repeat(63) }, { ...key, revocationKeyHash: key.keyHash }, { ...key, agentPage: 'acc://other.harbor-mfg.acme/book/1' }, { ...key, agentPage: 'x' }]) {
+      expect(() => reviewRevocation({ ...a, key: bad })).toThrow(expect.objectContaining({ code: 'INTERVENTION_MALFORMED' }));
+    }
+    expect(() => reviewRevocation({ ...a, head: { ...grant, surprise: 1 } })).toThrow(expect.objectContaining({ code: 'PRINCIPAL_ENTRY_REFUSED_BY_CORE' }));
   });
   it('no named seat or a short reason: refused before any request or key use', async () => {
     const gw = await gateway(() => ({ body: {} }));
