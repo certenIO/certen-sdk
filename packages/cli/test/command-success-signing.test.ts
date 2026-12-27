@@ -1,7 +1,7 @@
 import { createPublicKey, sign as edSign, generateKeyPairSync, verify } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EXPOSURE_WINDOW_STATEMENT, envelopeDigestHex } from '@certen.io/sdk';
 import { certen, envelope, type RunResult } from './helpers/run-cli.js';
 import { giveKey } from './helpers/send-env.js';
@@ -27,6 +27,7 @@ const AGENT = 'acc://agent-7.harbor-mfg.acme';
 const NEXT_AGENT = 'acc://agent-8.harbor-mfg.acme';
 const SEAT = ['--seat', 'seat:harbor-supervisor', '--reason', 'Agent compromised in the lab drill.'];
 
+vi.setConfig({ testTimeout: 120_000 }); // several processes to a test
 const open: Stub[] = [];
 afterEach(async () => { for (const s of open.splice(0)) await s.close(); });
 

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { certen, envelope, keyNames, newHome, readConfig, standIns, type RunResult } from './helpers/run-cli.js';
 import { giveKey } from './helpers/send-env.js';
 import { API_KEY, homeFor, startSpecStub, type Reply, type Seen, type Stub } from './helpers/stub-gateway.js';
@@ -13,6 +13,7 @@ import { honestGovernance } from '../../sdk/test/helpers/honest-gateway.js';
  */
 const ID = 'c0ffee00-0000-4000-8000-000000000001';
 const AT = '2026-12-20T10:00:00.000Z';
+vi.setConfig({ testTimeout: 120_000 }); // several processes to a test
 const open: Stub[] = [];
 afterEach(async () => { for (const s of open.splice(0)) await s.close(); });
 

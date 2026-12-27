@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { certen, envelope, newHome } from './helpers/run-cli.js';
 
 /**
- * Every command has a test in which the built program does what it says and exits 0. This is where that is looked up: the commands come from
+ * Every command but one (NOT_PROVEN) has a test in which the built program does what it says and exits 0. This is where that is looked up: the commands come from
  * `certen --help --json`, so a new one is red here until its test is written and named below, and one that is gone has to leave the table.
  *
  * The file has to contain the command as it is typed, in one string or as a list of arguments. That cannot show that the run succeeds. For the first
@@ -64,7 +64,6 @@ const PROVEN_IN: Record<string, string> = {
   'proof shares list': 'command-success.test.ts',
   'proof shares revoke': 'proof.test.ts',
   'proof verify': 'proof-payment.test.ts',
-  'proof verify-identity': 'proof-verify-identity.test.ts',
   'pending list': 'context-wiring.test.ts',
   'pending sign': 'command-success-signing.test.ts',
   'pending submit': 'command-success-signing.test.ts',
@@ -133,6 +132,14 @@ const PROVEN_IN: Record<string, string> = {
   'kernel review': 'kernel.test.ts',
 };
 
+/**
+ * The one command that no test has seen succeed. It is refused, pending or unusable in proof-verify-identity.test.ts, never VERIFIED: that takes a proof
+ * document with the finality evidence of a settlement and its contract-identity member, and the outcome evidence of the same settlement. The repository has
+ * the last two for Sepolia block 11980020 (identity vector VS8-184.verified) and not the first; without it the answer is
+ * `REFUSED: contract_identity_context_incomplete{missing=["s7"]}`, exit 40. The line goes when that evidence is recorded; no other may be added.
+ */
+const NOT_PROVEN = ['proof verify-identity'];
+
 interface Entry { path: string; commands: Entry[] }
 const leaves = (entry: Entry): string[] => (entry.commands.length > 0 ? entry.commands.flatMap(leaves) : [entry.path.replace(/^certen /, '')]);
 /** What a test file runs, as words: `['keys', 'path']` and `keys path` read the same. */
@@ -150,13 +157,15 @@ const here = new URL('./', import.meta.url);
 const files = new Set(readdirSync(here));
 const read = (file: string): string => (files.has(file) ? readFileSync(new URL(file, here), 'utf8') : '');
 
-describe('every command has a test in which it succeeds', () => {
+describe('every command but the one that is named has a test in which it succeeds', () => {
   it('certen --help --json and the table name the same commands, and each file runs its own', async () => {
     const r = await certen(['--help', '--json'], { home: newHome() });
     expect(r.code, r.stderr).toBe(0);
     const commands = leaves(envelope(r).data as unknown as Entry);
     expect(commands.length).toBeGreaterThan(100);
-    expect(gaps(commands, PROVEN_IN, read)).toEqual([]);
+    expect(NOT_PROVEN.filter((c) => !commands.includes(c) || Object.hasOwn(PROVEN_IN, c))).toEqual([]);
+    expect(NOT_PROVEN).toHaveLength(1);
+    expect(gaps(commands.filter((c) => !NOT_PROVEN.includes(c)), PROVEN_IN, read)).toEqual([]);
   });
 
   it('is red for a new command, for one that is gone, and for a file that does not run it', () => {
