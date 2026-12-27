@@ -25,6 +25,7 @@ const { intentId } = await certen.execute.transfer({
   toChain: 'base-sepolia',
   toAddress: '0xBe00…9251',
   amount: '0.001',                   // WHOLE units, as a string
+  publicKey,                         // the key that signs, 64 hex
   sign: (hashHex) => ed25519Sign(hashHex),   // YOU hold the key
 });
 
@@ -174,7 +175,7 @@ and a blind retry can open a second intent or burn identity quota. Opt out per-c
 import { CertenAuthError, CertenRateLimitError, CertenBadRequestError, CertenServerError } from '@certen.io/sdk';
 
 try {
-  await certen.identity.create({ … });
+  await certen.identity.create({ name: 'buyer-bot', publicKey, publicKeyHash });
 } catch (e) {
   if (e instanceof CertenBadRequestError) { /* your request — fix and retry */ }
   if (e instanceof CertenRateLimitError)  { /* back off; e carries the reset */ }
@@ -238,6 +239,7 @@ seat (`seat:<name>`) with a reason of at least 10 characters, and each done on c
 person session; the SDK holds no person session and records nothing there, and the Console records only an act it reads on chain.
 
 ```ts
+// signer: { publicKey, sign }, whose `sign` returns the signature itself and no Promise
 const grant = await revokeGrant(client, { principal, page, head, signer, seat: 'seat:harbor-supervisor', reason });
 const key = await revokeAgentKey(client, { principal, page, agentPage, keyHash, revocationKeyHash, signer, seat: 'seat:harbor-supervisor', reason });
 const { seatRecord } = revokeSeatRecord(grant, key);   // one revoke: txHash = the Grant write, keyTxHash = the key operation
@@ -294,7 +296,7 @@ letting the intent through.
 // Reads (nothing is spent or created)
 await certen.chains.balance('base-sepolia', '0x…');            // any address's native balance, as a decimal string: '0.25'; '0' is an empty account
 await certen.identity.readiness(id, { chain: 'base-sepolia' }); // identity, key, credits, chain account + balance, org balance: one read, facts only
-await certen.transaction.quote({ intent });                     // what it would cost and whether it would be admitted: an ESTIMATE, nothing created
+await certen.transaction.quote({ execution: 'kernel', identityId, intent });   // what it would cost and whether it would be admitted: an ESTIMATE, nothing created
 
 // Calls that spend the PLATFORM's funds. Each needs an Idempotency-Key and is OFF unless the deployment's operator switched it on.
 await certen.identity.topUpCredits(id, { credits: 500, idempotencyKey: 'order-4411' }); // sponsor-paid ACME credits (1 credit = $0.01)

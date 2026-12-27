@@ -286,7 +286,7 @@ export type TransactionExecution = 'kernel';
 export interface KernelPaymentWarning { code: string; message: string }
 
 export interface CreateTransactionParams {
-  /** Omit for the usual way. A kernel payment states its transfers as `legs`, in whole units. */
+  /** `kernel` is what the hosted gateway takes; without it the payment is in the format of before 2026-12-26, which that gateway refuses (`LEGACY_INTAKE_CLOSED`). A kernel payment states its transfers as `legs`, in whole units. */
   execution?: TransactionExecution;
   identityId: string;
   /** REQUIRED by the API. */
