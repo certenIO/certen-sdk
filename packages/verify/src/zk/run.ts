@@ -7,7 +7,7 @@ import { canonical, parse, sized, sizedAuthority } from './json.js';
 import { isKernelCall } from './kernel/abi.js';
 import { accountId } from './kernel/address.js';
 import { checkAccumulateReceipt, checkLeg, checkProof, claimedRow, type LegFacts, type ProofFacts } from './leg.js';
-import { need, Refusal } from './refusal.js';
+import { need, quoted, Refusal } from './refusal.js';
 import { inForce, type ReleaseList } from './release.js';
 import { Session, type Check } from './session.js';
 import { answerSlots, checkSlots, expectedSlots, shapeOfSlots, type ExpectedSlot, type ShownSlots, type SlotAnswer } from './slots.js';
@@ -88,7 +88,7 @@ function open(raw: Uint8Array, S: Session, sawCore: (bytes: Uint8Array) => void)
   for (const a of adds) {
     const kind = (a as { kind?: unknown } | null)?.kind;
     need(typeof kind === 'string', 'format', 'addition');
-    need((ADDITION_KINDS as readonly string[]).includes(kind), 'addition_unknown', kind.slice(0, 40));
+    need((ADDITION_KINDS as readonly string[]).includes(kind), 'addition_unknown', `this version knows no addition of the kind ${quoted(kind, 40)}`);
     ADDITION(a, 'addition');
     const x = a as Addition;
     if (x.kind === 'authority') sizedAuthority(x);

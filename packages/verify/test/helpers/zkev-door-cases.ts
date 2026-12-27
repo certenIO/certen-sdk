@@ -135,7 +135,11 @@ export async function doorCases(read: (path: string) => string, bytes: ReadBytes
     ask(good, {}, proven(real[1]!.evidence, 2)), ask(good, {}, proven(container('base-sepolia/finalized/v2'), 3)),
   ]);
   const L = '0x…';
-  const plain = (r: any): string[] => r.summary.map((s: string) => s.replace(/0x[0-9a-f]{64}/g, L).replace(/0x[0-9a-f]{40}/, 'K').replace(/read at \d+/, 'read at T').replace(/block: \d+/, 'block: N').replace(/block \d+/, 'block N'));
+  const plain = (r: any): string[] => r.summary.map((s: string) => s.replace(/0x[0-9a-f]{64}/g, L).replace(/0x[0-9a-f]{40}/, 'K').replace(/read at \d+ \([-\d]+ [\d:]+ UTC\)/, 'read at T').replace(/block: \d+/, 'block: N').replace(/block \d+/, 'block N'));
+  const base = 'chain 84532 (Base Sepolia, a test network)';
+  const asked = (did: string, wei: number): string => `Asked for, and ${did}: send ${wei} of the smallest unit of ETH to K.`;
+  const shown = 'Shown: Accumulate executed this transaction, which it does only once the authorities of the account have signed as their rules ask. Who they were is another question: see below.';
+  const place = (r: any): string => `Deciding block: N, ${L}.${r.outcome.transaction === null ? '' : ` The transaction there, to look up in a block explorer: ${L}.`}`;
   const proof = `Trusted: That nobody can forge a proof of both SP1 and RISC Zero: their Groth16 circuits, the setups behind them and the curve BN254. That the two programs in the release list do what their specification says. That the two verifying keys built into this verifier are the right ones: SP1 ${L}, RISC Zero ${L}. Both proofs are checked here with the same curve code and the same SHA-256, so a mistake there would count for both.`;
   const accumulate = "Trusted: Accumulate's own validators, for what is on Accumulate.";
   const listed = (whose: string, inIt: string): string => `Trusted: The release list ${whose}, ${L}, read at T: the addresses, programs and checkpoints in it${inIt}. A newer list may refuse what this one accepts.`;
@@ -147,15 +151,19 @@ export async function doorCases(read: (path: string) => string, bytes: ReadBytes
   const contract = "Trusted: What the contracts checked when the leg ran is not checked again here: that the leg ran once only, and that the account's verifier accepted it. Which other verifiers the account accepts is not shown.";
   const other = 'Trusted: The account also accepts a verifier that is not in the release list. That party can move it too.';
   const older = (r: any): string[] => (r.notShown.includes('release_list_older_than_block') ? ['Not shown: Whether a newer release list refuses this. The one used here was read at T, before the deciding block.'] : []);
-  add('what a reader is told of a leg that ran', [`Leg 0 of Accumulate transaction ${L} ran on account K, chain 84532.`, 'Deciding block: N.', noEffect, nobody, ...older(ran), accumulate, yours, contract, proof, given, chain], () => plain(ran));
-  add('of one that did not', [`Leg 0 of Accumulate transaction ${L} did not run on account K, chain 84532, and can no longer run (window_passed).`, 'Deciding block: N.', nobody, ...older(notRun), accumulate, yours, other, proof, given, chain], () => plain(notRun));
+  add('what a reader is told of a leg that ran', [`Leg 0 of Accumulate transaction ${L} ran on account K, ${base}.`, asked('run', 1000), place(ran), shown, noEffect, nobody, ...older(ran), accumulate, yours, contract, proof, given, chain], () => plain(ran));
+  add('of one that did not', [`Leg 0 of Accumulate transaction ${L} did not run on account K, ${base}, and can no longer run (window_passed).`, asked('not done', 1), place(notRun), shown, nobody, ...older(notRun), accumulate, yours, other, proof, given, chain], () => plain(notRun));
   add('of one that nobody showed to be signed', [
-    `NOT SHOWN: that anyone signed transaction ${L}, or that Accumulate holds it. Leg 0 of the file's transaction with this hash ran on account K, chain 84532.`, 'Deciding block: N.', noEffect,
+    `NOT SHOWN: that anyone signed transaction ${L}, or that Accumulate holds it. Leg 0 of the file's transaction with this hash ran on account K, ${base}.`, asked('run', 1).replace('Asked for, and run', "The file's transaction says, and it was run"), place(unsigned), noEffect,
     'Not shown: That Accumulate holds this transaction, or that anyone signed it. What the account did does not depend on it.', nobody, 'Not shown: The time at which Accumulate took the leg. It is only stated.', ...older(unsigned),
     'Not shown: Who let this leg pass, or could have. A verifier of the account is not in the release list.', accumulate, yours, contract, given, chain,
   ], () => plain(unsigned));
-  add('of one whose blocks nobody vouches for', ['Not established: block_authentication. nothing shows that block N is on the chain (the deciding block)', noEffect, nobody], () => plain(unsure).slice(0, 3));
-  add('of one that is refused', [1, true, null], () => [refused.summary.length, refused.summary[0]!.startsWith('Refused: format. '), refused.release]);
+  add('of one whose blocks nobody vouches for', ['Not established: block_authentication. nothing shows that block N is on the chain (the deciding block)', true, unsure.blocks.filter((b: any) => b.basis === 'none').map((b: any) => `--trusted-block 84532:${b.hash}   (block ${b.number})`), noEffect, nobody], () => {
+    const [a, b, ...rest] = plain(unsure);
+    const flags = unsure.summary.filter((s: string) => s.startsWith('--trusted-block '));
+    return [a, b!.startsWith('To settle this, look up ') && b!.includes(base), flags, ...rest.slice(flags.length + 1, flags.length + 3)];
+  });
+  add('of one that is refused', [2, true, 'So a check on the file failed: it was changed, or put together wrongly. It proves nothing. Ask for the original.', null, null], () => [refused.summary.length, refused.summary[0]!.startsWith('Refused: format. '), refused.summary[1], refused.release, refused.instruction]);
   add('a real proof, of another block', ['refused', 'finality_invalid', true], () => [ofAnother.verdict, ofAnother.reason, ofAnother.detail.startsWith('finality_block_mismatch')]);
   add('a proof that this verifier has no rule for, of a block that the caller vouches for', ['verified', 'caller', true], () => [ofLater.verdict, ofLater.block.basis,
     ofLater.summary.includes('Not shown: Whether a finality proof in the file holds: this verifier has no module, no rule or no pins for it. It was not counted.')]);

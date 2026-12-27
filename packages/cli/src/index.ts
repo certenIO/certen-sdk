@@ -10,6 +10,7 @@ import { setJsonMode, flushSuccess, emitFailure, noteWrites } from './output.js'
 import { commandTree } from './help-json.js';
 import { extractProfileFlag } from './global-flags.js';
 import { setProfileOverride } from './config.js';
+import { plain } from './screen.js';
 import { setActiveCommand } from './next-step.js';
 
 /** Read the version from package.json — dist/ sits one level below the manifest. */
@@ -131,6 +132,7 @@ function applyExitOverride(cmd: Command): void {
     setActiveCommand(commandPath(cmd));
     throw err;
   });
+  cmd.configureOutput({ writeErr: (text) => { process.stderr.write(plain(text)); } });
   for (const sub of cmd.commands) applyExitOverride(sub as Command);
 }
 

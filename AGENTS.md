@@ -2,8 +2,8 @@
 
 TypeScript client libraries for the [CERTEN Gateway](https://gateway.kompendium.co/reference) —
 proof-gated cross-chain execution on Accumulate. An npm workspaces monorepo publishing
-`@certen.io/sdk` (v0.20.0), `@certen.io/cli` (v0.21.0), `@certen.io/mcp` (v0.15.0) and
-`@certen.io/proof-verify` (v0.8.0). A release that bumps one of these edits this line;
+`@certen.io/sdk` (v0.20.0), `@certen.io/cli` (v0.21.1), `@certen.io/mcp` (v0.15.0) and
+`@certen.io/proof-verify` (v0.8.1). A release that bumps one of these edits this line;
 `packages/cli/test/agents-md.test.ts` fails until it does.
 
 > Building **on** CERTEN rather than **on this SDK**? You want `llms.txt` (quickstart + rules) and
@@ -31,7 +31,7 @@ has been built once. If you see the CLI failing to resolve SDK types, you skippe
 
 | Command | Covers | Needs network |
 |---|---|:--:|
-| `node scripts/test-all.mjs` | every package, one vitest process — <!-- test-counts:start -->50069 tests in 555 files (sdk 2110, cli 1663, mcp 435, verify 45861), 0 skipped<!-- test-counts:end --> | no |
+| `node scripts/test-all.mjs` | every package, one vitest process — <!-- test-counts:start -->50139 tests in 559 files (sdk 2131, cli 1678, mcp 435, verify 45895), 0 skipped<!-- test-counts:end --> | no |
 | `node scripts/typecheck-all.mjs` | `tsc --noEmit` in every package | no |
 | `node scripts/build-all.mjs` | compiles every package, sdk first | no |
 | `npm test` / `npm run typecheck` / `npm run build` | delegate to the three above | no |

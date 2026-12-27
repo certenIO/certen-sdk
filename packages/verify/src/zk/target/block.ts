@@ -134,14 +134,20 @@ export const isLater = (h: BlockName, D: BlockName, W: BlockName): boolean => (D
 
 /** Accounts and slots under one state root. */
 export class State {
+  /** What each account value says, by the value itself: a file can make every address lead to one large value, and each slot asks for its account. */
+  private readonly said = new WeakMap<Uint8Array, { storage: Hex; code: Hex }>();
   constructor(readonly root: Hex, readonly nodes: Nodes) {}
   /** null: there is no such account */
   account(address: Hex): { storage: Hex; code: Hex } | null {
-    const v = this.nodes.get(this.root, unhex(keccak(unhex(address))));
+    const v = this.nodes.get(this.root, unhex(keccak(unhex(address)))); // always walked, for the walk says which nodes are used
     if (v === null) return null;
-    const f = rlpList(v);
-    form(f.length === 4, 'an account');
-    return { storage: hex(str(f[2], 32)), code: hex(str(f[3], 32)) };
+    let a = this.said.get(v);
+    if (a === undefined) {
+      const f = rlpList(v);
+      form(f.length === 4, 'an account');
+      this.said.set(v, (a = { storage: hex(str(f[2], 32)), code: hex(str(f[3], 32)) }));
+    }
+    return a;
   }
   slot(address: Hex, key: Hex): Hex {
     const a = this.account(address);

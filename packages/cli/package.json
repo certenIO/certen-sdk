@@ -1,6 +1,6 @@
 {
   "name": "@certen.io/cli",
-  "version": "0.21.0",
+  "version": "0.21.1",
   "description": "Command line for the CERTEN Gateway API",
   "license": "MIT",
   "type": "module",
@@ -48,7 +48,7 @@
   "dependencies": {
     "@certen.io/sdk": "^0.20.0",
     "commander": "^14.0.3",
-    "@certen.io/proof-verify": "^0.8.0",
+    "@certen.io/proof-verify": "^0.8.1",
     "@midnightntwrk/onchain-runtime-v4": "4.0.2"
   },
   "devDependencies": {

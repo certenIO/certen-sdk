@@ -181,7 +181,7 @@ export async function assertFundedForValue(
 
   const assessment = assessGas({ chain: named, reading, amount: nativeAmountOfIntent(named, intent), reserve: gasReserve });
   const faucet = faucetFor(named);
-  const fundIt = `  Fund it first${faucet ? `: ${faucet}` : '.'}\n  Then run this command again. Pass --force to submit anyway.`;
+  const fundIt = [`  Fund it first${faucet ? `: ${faucet}` : '.'}`, '  Then run this command again. Pass --force to submit anyway.'];
   switch (assessment.state) {
     case 'sufficient':
       return;
@@ -190,10 +190,9 @@ export async function assertFundedForValue(
       throw unverifiable(funding.address, named, assessment.reading);
     case 'empty':
       throw new CliError(
-        `The abstract account ${funding.address} on ${named} holds no ${chainInfo(named)?.environment === 'testnet' ? 'testnet ' : ''}`
+        [`The abstract account ${funding.address} on ${named} holds no ${chainInfo(named)?.environment === 'testnet' ? 'testnet ' : ''}`
         + 'gas. This intent would be accepted, signed and submitted, and would then park at "anchoring" '
-        + 'forever, because the execution leg cannot run on chain.\n'
-        + fundIt,
+        + 'forever, because the execution leg cannot run on chain.', ...fundIt],
         'ABSTRACT_ACCOUNT_UNFUNDED',
         EXIT.FAILED,
         false,
@@ -202,16 +201,15 @@ export async function assertFundedForValue(
       );
     case 'short':
       throw new CliError(
-        (assessment.kind === 'amount'
+        [assessment.kind === 'amount'
           ? `The abstract account ${funding.address} on ${named} holds ${assessment.balance} ${assessment.symbol}, less than the `
-            + `${assessment.amount} ${assessment.symbol} this intent moves. It would be accepted, signed and submitted, and would then never execute.\n`
+            + `${assessment.amount} ${assessment.symbol} this intent moves. It would be accepted, signed and submitted, and would then never execute.`
           : assessment.reserve === '0'
             ? `The abstract account ${funding.address} on ${named} holds ${assessment.balance} ${assessment.symbol}, which is all of the `
-              + `${assessment.amount} ${assessment.symbol} this intent moves: nothing would be left to pay for gas, and without gas it parks at "anchoring" forever.\n`
+              + `${assessment.amount} ${assessment.symbol} this intent moves: nothing would be left to pay for gas, and without gas it parks at "anchoring" forever.`
             : `The abstract account ${funding.address} on ${named} holds ${assessment.balance} ${assessment.symbol}; moving ${assessment.amount} ${assessment.symbol} `
               + `and paying for the execution needs about ${assessment.needed} ${assessment.symbol} (the gas share, ${assessment.reserve} ${assessment.symbol}, is an `
-              + 'estimate, not a quote). Without gas it parks at "anchoring" forever.\n')
-        + fundIt,
+              + 'estimate, not a quote). Without gas it parks at "anchoring" forever.', ...fundIt],
         'ABSTRACT_ACCOUNT_UNDERFUNDED',
         EXIT.FAILED,
         false,
@@ -223,10 +221,10 @@ export async function assertFundedForValue(
 
 function unverifiable(address: string | undefined, chain: string, reading: NativeBalanceReading): CliError {
   return new CliError(
-    `Cannot verify that the abstract account${address ? ` ${address}` : ''} on ${chain} holds gas: `
+    [`Cannot verify that the abstract account${address ? ` ${address}` : ''} on ${chain} holds gas: `
     + `${describeUnverifiable(chain, reading)}. An intent from an unfunded account is accepted, signed `
-    + 'and submitted, and then parks at "anchoring" forever.\n'
-    + '  Check the account\'s gas yourself, then pass --force to submit anyway.',
+    + 'and submitted, and then parks at "anchoring" forever.',
+    '  Check the account\'s gas yourself, then pass --force to submit anyway.'],
     'ABSTRACT_ACCOUNT_FUNDING_UNVERIFIABLE',
     EXIT.FAILED,
     false,

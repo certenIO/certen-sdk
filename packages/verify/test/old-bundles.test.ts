@@ -45,7 +45,8 @@ const OTHERS: [RegExp, string][] = [
   [/go-written\/real-bvn1-billing-receipts/, 'refused'], // real, but from before the rule that the first item needs a link
   [/doc_report1\/docs\//, 'refused'], // a finality section without the rest of a document
   [/proofv2\/manifest\.json$/, 'refused'], // the list of a corpus, which has the same `format`
-  [/live21-base-sepolia\/bundle|sdk\/test\/fixtures\//, 'no document'], // bundles without their document
+  [/cli\/test\/fixtures\/screen\/oldA/, 'refused'], // a real one with an account name that writes on the screen
+  [/live21-base-sepolia\/bundle|sdk\/test\/fixtures\/|cli\/test\/fixtures\/screen\/mnC1/, 'no document'], // bundles without their document
 ];
 
 describe('the files of before the kernels', () => {
@@ -72,5 +73,5 @@ describe('the files of before the kernels', () => {
     const live = join(packages, 'verify/test/fixtures/live21-base-sepolia');
     expect((await judgeOld({ ...open(join(live, 'bundle.json')), proof_v2: open(join(live, 'portable.json.gz')) })).exit).toBe(0);
   }, 120_000);
-  it('the count', () => expect([files.length, count]).toEqual([298, { 'verified: 2': 59, 'refused: 1': 236, 'no document: 2': 3 }]));
+  it('the count', () => expect([files.length, count]).toEqual([300, { 'verified: 2': 59, 'refused: 1': 237, 'no document: 2': 4 }]));
 });

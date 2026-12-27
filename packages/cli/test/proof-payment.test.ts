@@ -136,16 +136,17 @@ describe('proof verify of a payment from a kernel account', () => {
 
   it('says whether the outcome was corrected later, and refuses one that was', async () => {
     const { v, first, other, shown, where, ask } = await results();
-    expect((await ask()).out).toMatch(/Not known: whether this outcome was corrected later/);
-    expect((await ask(...where)).out).toMatch(/verified {5}it ran[\s\S]*says the same outcome \(entry [0-9a-f]{64}\), and no correction of it/);
+    // runs over the same entries go side by side: each is a process that checks real proofs
+    const [without, same] = await Promise.all([ask(), ask(...where)]);
+    expect(without.out).toMatch(/Not known: whether this outcome was corrected later/);
+    expect(same.out).toMatch(/verified {5}it ran[\s\S]*says the same outcome \(entry [0-9a-f]{64}\), and no correction of it/);
     shown.entries = [other, correct(other, saysOf(v), true)];
     expect((await ask(...where)).out).toMatch(/verified {5}it ran[\s\S]*This is the outcome that holds now[\s\S]*Corrected once\. Written first: it did not run[\s\S]*a person ruled/);
     shown.entries = [first, correct(first, notRun(saysOf(v)))];
-    const gone = await ask(...where);
+    const [gone, alone, half] = await Promise.all([ask(...where), certen(['proof', 'verify', file, ...trust, ...where], undefined, undefined), ask(...where.slice(2))]);
     expect([gone.code, gone.out]).toEqual([1, expect.stringMatching(/Verdict: FAILED[\s\S]*outcome_corrected: Another outcome holds now[\s\S]*Written first: it ran/)]);
-    const alone = await certen(['proof', 'verify', file, ...trust, ...where], undefined, undefined);
     expect([alone.code, alone.out]).toEqual([1, expect.stringMatching(/^REFUSED\s+Refused: outcome_corrected/)]);
-    expect((await ask(...where.slice(2))).code).toBe(2);
+    expect(half.code).toBe(2);
   });
 
   it('an account that was named and does not answer, or knows nothing of the leg: the check is not made, and nothing passes as verified', async () => {

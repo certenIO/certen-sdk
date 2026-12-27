@@ -206,7 +206,7 @@ export function registerPendingCommands(program: Command): void {
           fromContext: contextValues([{ field: 'identity', resolved: ctx?.identity, shown: ctx?.identity?.value ?? '' }]),
         }, { yes: opts.yes });
       } else if (summary) {
-        hint(summary.text.join(String.fromCharCode(10)));
+        hint(summary.text);
       }
 
       if (signer) {

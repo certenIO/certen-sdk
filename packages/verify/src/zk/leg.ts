@@ -7,7 +7,7 @@ import type { AccumulateReceipt, Core } from './format.js';
 import { directProof, directProofFor, PROVE } from './kernel/abi.js';
 import { accountId, kernelAddress, kernelUrlOk } from './kernel/address.js';
 import { decodeIndex, leafOf, WEEK, type Leg } from './kernel/derivation.js';
-import { Malformed, need, Refusal } from './refusal.js';
+import { Malformed, need, quoted, Refusal } from './refusal.js';
 import { isV5, releaseHash, type KernelBuild, type Release, type ReleaseList, type Row } from './release.js';
 import type { Session } from './session.js';
 import { checkAdapter, checkStatement, eventsAgree, headersOf, INTENT_BYTES, INTENT_BYTES_V5, mergeAgrees, recordOf, statementOfEvents, versionOf, type Record, type Statement } from './statement/statement.js';
@@ -67,7 +67,7 @@ export function checkLeg(core: Core, list: ReleaseList, S: Session): LegFacts {
   const address = kernelAddress(build, k);
   need(address === ref.kernel, 'kernel_address', `the construction gives ${address}`);
   const source = leg.kind === 1 ? k.principalUrl : k.controlUrl;
-  need(intent.principal === source, 'kernel_source', intent.principal);
+  need(intent.principal === source, 'kernel_source', `the transaction writes to ${quoted(intent.principal)}`);
   const id = accountId(source);
   S.ok('kernel', 'address from its construction');
   return { release, rows, build, chain: leg.chainId, intent, leg, accountId: id, leaf: leafOf(leg, id, intent.hash) };

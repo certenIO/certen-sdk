@@ -1,6 +1,6 @@
 {
   "name": "@certen.io/proof-verify",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Independent verifier for CERTEN proof v2: checks a proof offline against Accumulate's own encodings, with no CERTEN code in the trust path",
   "license": "MIT",
   "type": "module",
@@ -22,6 +22,9 @@
   },
   "files": [
     "dist/",
+    "spec/ZKEV1.md",
+    "spec/ENTRIES.md",
+    "spec/REFUSALS.md",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"

@@ -55,7 +55,10 @@ const nibbles = (b: Uint8Array): number[] => Array.from(b).flatMap((c) => [c >> 
 /** 2.2: a set of nodes, ascending by hash, none twice. Each has to be used in the end. */
 export class Nodes {
   private readonly all = new Map<Hex, Uint8Array>();
-  private used = new Set<Hex>();
+  /** Each node is read once, whatever its size and however many keys lead through it: a file cannot make the work grow with their product. */
+  private readonly once = new Map<Hex, Rlp[]>();
+  private readonly used = new Set<Hex>();
+  private fresh: Hex[] = [];
   constructor(nodes: readonly Hex[], where: string) {
     let last = '';
     for (const x of nodes) {
@@ -71,20 +74,25 @@ export class Nodes {
   }
   /** Runs f. When a node is missing, the nodes that f used do not count as used. */
   tryWalk<T>(f: () => T): T | null {
-    const before = new Set(this.used);
+    this.fresh = [];
     try {
       return f();
     } catch (e) {
       if (!(e instanceof MissingNode)) throw e;
-      this.used = before;
+      for (const h of this.fresh) this.used.delete(h);
       return null;
     }
   }
   private load(h: Hex): Rlp[] {
     const raw = this.all.get(h);
     if (raw === undefined) throw new MissingNode(h);
-    this.used.add(h);
-    return rlpList(raw);
+    if (!this.used.has(h)) {
+      this.used.add(h);
+      this.fresh.push(h);
+    }
+    let node = this.once.get(h);
+    if (node === undefined) this.once.set(h, (node = rlpList(raw)));
+    return node;
   }
   /** The value at a key, or null when the trie proves that there is none. */
   get(root: Hex, key: Uint8Array): Uint8Array | null {
@@ -102,20 +110,22 @@ export class Nodes {
         next = node[left[0]!]!;
         left = left.slice(1);
       } else {
-        const p = nibbles(str(node[0]));
-        form(p[0]! <= 3 && (p[0]! % 2 === 1 || p[1] === 0), 'the path of a node');
-        const path = p.slice(p[0]! % 2 === 1 ? 1 : 2);
-        const here = path.every((x, i) => x === left[i]);
-        if (p[0]! >= 2) {
-          if (!here || path.length !== left.length) return null;
+        const p = str(node[0]);
+        const flag = p.length === 0 ? 4 : p[0]! >> 4;
+        form(flag <= 3 && (flag % 2 === 1 || (p[0]! & 15) === 0), 'the path of a node');
+        const skip = flag % 2 === 1 ? 1 : 2;
+        const long = 2 * p.length - skip;
+        const here = long <= left.length && nibbles(p).slice(skip).every((x, i) => x === left[i]); // a longer path is not even written out
+        if (flag >= 2) {
+          if (!here || long !== left.length) return null;
           const v = str(node[1]);
           form(v.length > 0, 'an empty leaf');
           return v;
         }
-        form(path.length > 0, 'an empty extension');
+        form(long > 0, 'an empty extension');
         if (!here) return null;
         next = node[1]!;
-        left = left.slice(path.length);
+        left = left.slice(long);
       }
       if (Array.isArray(next)) node = next;
       else if (next.length === 0) return null;

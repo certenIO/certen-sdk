@@ -118,7 +118,7 @@ export function assertCanConfirm(opts: { yes: boolean; prompter: Prompter; mode:
  * @returns true to sign. False only when a person answered no.
  */
 export async function confirmSigning(card: SigningCard, opts: { yes: boolean; prompter: Prompter }): Promise<boolean> {
-  hint(renderSigningCard(card).join('\n'));
+  hint(renderSigningCard(card));
   if (opts.yes || isJsonMode() || !opts.prompter.interactive) return true;
   // The default is "yes" on a testnet, where the card has just been read, and "no" on anything else, where an absent-minded Enter must not move funds.
   return opts.prompter.confirm(`  Sign with "${card.keyName}"?`, !isMainnetLike(card.chain));

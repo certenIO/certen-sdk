@@ -24,6 +24,20 @@ for f in os.listdir(os.path.join(fix, "release-lists")):
     lists[f[:-5]] = json.load(open(os.path.join(fix, "release-lists", f)))
 bases = {f[:-5]: json.load(open(os.path.join(fix, "bases", f))) for f in os.listdir(os.path.join(fix, "bases"))}
 vectors = json.load(open(os.path.join(fix, "core-vectors.json"))) + json.load(open(os.path.join(fix, "step-vectors.json"))) + json.load(open(os.path.join(fix, "ends-vectors.json")))
+# payments that statement version 5 proves (test/helpers/zkev-v5-cases.ts), as test_zkev.py reads them
+five = json.load(open(os.path.join(fix, "..", "zk-v5", "files.json")))
+
+
+def full(v):
+    if isinstance(v, str):
+        return five["texts"][int(v[1:])] if v[:1] == "@" else v
+    return [full(x) for x in v] if isinstance(v, list) else {k: full(x) for k, x in v.items()} if isinstance(v, dict) else v
+
+
+for x in five["files"]:
+    want = (x["want"] + " ").split(" ")
+    vectors.append({"name": "v5 " + x["name"], "v5": lib.canonical(full(x["file"])), "list": full(five["lists"][x["list"]]), "good": x["good"],
+                    "trusted": [(int(x["chainId"]), lib.unhex(h)) for h in x["trusted"]], "expect": {"verdict": want[0], "reason": want[1] or None}})
 row = next(r for r in lists["release"]["releases"][0]["deployments"] if r["chainId"] == "84532")
 
 
@@ -39,6 +53,8 @@ def run(v, of=ref, whole=False):
             return of.judge_steps(v, row)
         except Exception as e:
             return "no answer", type(e).__name__
+    if "v5" in v:
+        return run_5(v, of)
     raw = gen.vector_bytes(v, bases)
     try:
         r = of.verify(raw, lists[v["releaseList"]], [(int(t["chainId"]), lib.unhex(t["hash"])) for t in v["trustedBlocks"]], v["require"],
@@ -46,6 +62,24 @@ def run(v, of=ref, whole=False):
         return (r["verdict"], r["reason"]) + ((gen.answer(r),) if whole else ())
     except Exception as e:  # without a rule, a later line may fail: no answer is another answer
         return "no answer", type(e).__name__
+
+
+def run_5(v, of):
+    real = of.both_stacks
+
+    def stand_in(a, b, pv, proof_a, proof_b, where):  # nobody can prove an intent of version 5 here
+        if where != "intent":
+            return real(a, b, pv, proof_a, proof_b, where)
+        if not (v["good"] and (a, b, len(proof_a), len(proof_b)) == (b"\xa5" * 32, b"\xb5" * 32, 356, 260)):
+            raise lib.Refused("proof_invalid", "")
+    of.both_stacks = stand_in
+    try:
+        r = of.verify(v["v5"], v["list"], v["trusted"])
+        return r["verdict"], r["reason"]
+    except Exception as e:
+        return "no answer", type(e).__name__
+    finally:
+        of.both_stacks = real
 
 
 # every place where a verdict other than "verified" is made
@@ -117,7 +151,7 @@ import types  # noqa: E402
 ALTERED = [
     ("the deciding block need not be known", 'S.rests_on("the deciding block", D)', "pass"),
     ("the block of the state need not be known", 'S.rests_on("the block of the state", W)', "pass"),
-    ("the block of the first proof need not be known", 'S.rests_on("the first proof", h)', "pass"),
+    ("the block of the first proof need not be known", 'S.rests_on("the proof" if new else "the first proof", h)', "pass"),
     ("the block of a kernel event need not be known", "    S.rests_on(where, h)\n", ""),
     ("a wrapped step without a hop is believed", '        S.unver("headers", "step_hop_missing", "nothing proves the way from %s to %s" % (s["from"], s["to"]))\n', ""),
     ("a wrapped step without a record is believed", 'S.unver("headers", "step_record_missing", "nothing shows that the light client holds header " + s["to"])', "pass"),
@@ -324,8 +358,8 @@ REVIEWED = [
      'min(a["level"], final.get(h["hash"], 9))'),
     ('the first sentence does not say what is not shown', 'zkev_ref.py', '    if o["authorization"] == "proven_on_chain":\n        return',
      '    if True:\n        return'),
-    ('every verified intent counts as proven', 'zkev_ref.py', 'if not proven(S, basis):',
-     'if S.outcome is None:'),
+    ('every verified intent counts as proven', 'zkev_ref.py', 'if not proven(S, basis) or',
+     'if S.outcome is None or'),
     ('the age of the list is not looked at', 'zkev_ref.py', 'if D["timestamp"] > int(lst["readAt"]):',
      'if False:'),
     ('segments of a leg without steps are passed over', 'zkev_ref.py', 'not files["hop"] and not S.given',
@@ -354,8 +388,8 @@ REVIEWED = [
      'need(asks or run is None or out["reason"] == "epoch_moved" and leg["afterTx"] != ZERO, "state_events", "no use for `afterRun`")'),
     ('a made-up block still counts as proven', 'zkev_ref.py', 'None if S.outcome is None or basis == "none" else',
      'None if S.outcome is None else'),
-    ('require proven looks at the file only', 'zkev_ref.py', 'if not proven(S, basis):',
-     'if S.outcome is None or S.outcome["authorization"] != "proven_on_chain":'),
+    ('require proven looks at the file only', 'zkev_ref.py', 'if not proven(S, basis) or',
+     'if S.outcome is None or S.outcome["authorization"] != "proven_on_chain" or'),
 ]
 source = {n: open(os.path.join(HERE, n), encoding="utf-8").read() for n in ("zkev_ref.py", "zkev_lib.py")}
 

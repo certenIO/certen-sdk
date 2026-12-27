@@ -67,7 +67,7 @@ export const ACCEPT_VOIDS_OPTION = ['--accept-unlisted-voids', 'Sign a change of
  */
 export function askBeforeVoids(yes: boolean, prompter: Prompter, acceptUnlisted = false, first = false) {
   return async ({ lines, payments }: { lines: string[]; payments: string[] | null }): Promise<boolean> => {
-    hint(['', ...lines, ''].map((l) => `  ${l}`).join('\n'));
+    hint(['', ...lines, ''].map((l) => `  ${l}`));
     if ((payments?.length === 0 && !first) || (payments === null && acceptUnlisted)) return true;
     if (payments === null && yes) {
       throw new CliError(
@@ -81,7 +81,7 @@ export function askBeforeVoids(yes: boolean, prompter: Prompter, acceptUnlisted 
 
 export function askBeforeKernelSign(yes: boolean, prompter: Prompter = commandPrompter()): BeforeKernelSign {
   return async (plan) => {
-    hint(['', ...planLines(plan), ''].map((l) => `  ${l}`).join('\n'));
+    hint(['', ...planLines(plan), ''].map((l) => `  ${l}`));
     if (!(await confirmed(yes, { plan }, 'Sign this?', prompter))) throw signingDeclined();
     return true;
   };
