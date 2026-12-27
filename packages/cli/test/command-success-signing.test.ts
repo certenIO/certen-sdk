@@ -179,14 +179,14 @@ function entryOf(b: Built, publicKey: string): Record<string, any> {
 
 describe('agent: the acts of the principal', () => {
   it.each([
-    ['register', 'registration', 'certen-subjects'],
-    ['issue-grant', 'grant', 'certen-grants'],
-    ['issue-mandate', 'mandate', 'certen-mandates'],
-  ])('agent %s: makes the account when it is not there, then writes the document', async (command, kind, name) => {
+    [['agent', 'register'], 'registration', 'certen-subjects'],
+    [['agent', 'issue-grant'], 'grant', 'certen-grants'],
+    [['agent', 'issue-mandate'], 'mandate', 'certen-mandates'],
+  ])('%j: makes the account when it is not there, then writes the document', async (command, kind, name) => {
     const { document, hash } = documentOf(kind);
     const account = `${PRINCIPAL}/${name}`;
     const g = await start(PRINCIPAL);
-    const r = await g.run(['--json', 'agent', command, '--identity', PRINCIPAL, '--document', g.save('doc.json', document), '--sign-with', 'dev']);
+    const r = await g.run(['--json', ...command, '--identity', PRINCIPAL, '--document', g.save('doc.json', document), '--sign-with', 'dev']);
     expect(ok(r)).toMatchObject({ account, payloadHash: hash, accountCreated: true, createTx: TX, writeTx: TX, writeOperationId: OP });
     expect(g.built.map((b) => [b.op.type, b.op.account_url, b.body.identity, b.body.signer_key_page])).toEqual([['create_data_account', account, PRINCIPAL, PAGE], ['write_data', account, PRINCIPAL, PAGE]]);
     expect(entryOf(g.built[1]!, g.publicKey)).toEqual(document);

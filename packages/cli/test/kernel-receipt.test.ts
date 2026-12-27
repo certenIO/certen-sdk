@@ -237,7 +237,7 @@ async function signing() {
   await new Promise<void>((ok) => s.listen(0, '127.0.0.1', ok));
   servers.push(s);
   const apiUrl = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
-  const at = { home: newHome(), apiUrl, env: { CERTEN_API_KEY: 'ck_test_fictional', ...o.env } };
+  const at = { home: newHome(), apiUrl, env: { CERTEN_API_KEY: 'ck_test_fictional' } };
   await certen(['--json', 'keys', 'generate', '--name', 'dev', '--no-passphrase'], at);
   // The node is named here for `call` too: without it `call` reads the public one.
   const pay = (args: string[]) => certen([...args, '--identity', ID, '--sign-with', 'dev', '--yes', ...(args.includes('create') ? [] : ['--accumulate-rpc', `${apiUrl}/v3`])], at);
