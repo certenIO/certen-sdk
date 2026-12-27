@@ -21,10 +21,13 @@
  * `seatRecord.absent`, never a placeholder: the Console refuses a record without `txHash` (intervention_tx_invalid).
  */
 import { CertenError } from './errors.js';
-import { asOneWrite, governanceSent, type Left } from './send-state.js';
+import { governanceSent, type SentWrite } from './send-state.js';
+import { DEFAULT_ACCUMULATE_RPC } from './defaults.js';
+import { accumulateNode } from './kernel/node.js';
+import { standingEntries, type StandingEntry } from './principal-standing.js';
 import { checkCosigning, checkGovernanceSigning } from './signing-check.js';
 import { hashGrant } from './core/hashes.js';
-import { buildPrincipalEntry, issueGrant, PRINCIPAL_ENTRY_REFUSED_BY_CORE, registerAgent, type PrincipalEntry, type PrincipalEntryKind, type PrincipalSigner, type PrincipalWriteResult } from './principal-entries.js';
+import { buildPrincipalEntry, issueGrant, PRINCIPAL_ENTRY_REFUSED_BY_CORE, writePrincipalEntry, type PrincipalEntry, type PrincipalEntryKind, type PrincipalSigner, type PrincipalWriteResult } from './principal-entries.js';
 import type { CertenClient } from './client.js';
 import { resolveSignTarget } from './sign-target.js';
 import type { SignResponse } from './types.js';
@@ -286,26 +289,190 @@ export async function cancelByRejectVote(client: CertenClient, a: { identity: st
   return { signRequestId: created.sign_request_id, status: String((submitted as { status?: unknown }).status ?? created.status), txHash: tx, vote: 'reject', ...who, exposureWindow: EXPOSURE_WINDOW_STATEMENT, ...part };
 }
 
-export interface ReplaceResult extends SeatRecordPart { retired: PrincipalWriteResult; registered: PrincipalWriteResult; grant: PrincipalWriteResult; seat: string; reason: string; exposureWindow: string }
+/** Something stands on Accumulate already that this replacement would write over, or does not stand where it has to. Nothing was signed or sent. */
+export const INTERVENTION_STANDS = 'INTERVENTION_STANDS';
+
+export interface ReplaceDocuments { principal: string; page: string; retiredRegistration: unknown; newRegistration: unknown; newGrant: unknown; seat: string; reason: string }
+
+/** One of the three writes of a replacement, and how far it is. */
+export interface ReplaceWrite {
+  entry: PrincipalEntry;
+  /** `completed`: it stands on Accumulate. Every other word (`pending_signatures`, `queued`, `submitted`) says that it is out and is not known to have run. */
+  status: string;
+  /** Accumulate had this very document already, or it waited there: this call did not write it. */
+  alreadyThere: boolean;
+  accountCreated: boolean;
+  createTx?: string;
+  writeTx?: string;
+  /** Absent when this call did not write it. */
+  writeOperationId?: string;
+  writeSignedBy?: 'principal' | 'provider';
+}
+export interface ReplaceResult extends SeatRecordPart {
+  /** The write that retires the old agent. That it was made does not say that the old agent is retired: `oldAgentRetired` does. */
+  retired: ReplaceWrite;
+  registered: ReplaceWrite;
+  grant: ReplaceWrite;
+  /** True only when the retirement stands on Accumulate. */
+  oldAgentRetired: boolean;
+  /** How far each write is and what is left to do, in plain words. */
+  say: string[];
+  seat: string;
+  reason: string;
+  exposureWindow: string;
+}
+
+/** `to write`: Accumulate does not have it. `waiting`: it waits there for more signatures. `written`: it stands there. The last two are not written again. */
+export interface PlannedWrite { entry: PrincipalEntry; state: 'to write' | 'waiting' | 'written'; tx?: string }
+export interface ReplacementPlan { retired: PlannedWrite; registered: PlannedWrite; grant: PlannedWrite; notes: string[] }
+
+type Step = 'retired' | 'registered' | 'grant';
+const STEPS: readonly Step[] = ['retired', 'registered', 'grant'];
+const STEP_NAMES: Record<Step, string> = { retired: 'the retirement of the old agent', registered: 'the registration of the new agent', grant: 'the Grant of the new agent' };
 
 /**
  * Replace: the old agent's registration goes to `retired` (its next version), the new agent is registered under the same principal, and
  * its own Grant is issued (a new grantId: GR-22 keeps a lineage's subject). All three documents are judged by the core before anything is signed or sent.
+ *
+ * Three writes, one after the other, and Accumulate is read before the first (`accumulateRpc`; default: the public Kermit node). A document that stands or waits there already is not written again, and
+ * one that would be a second version beside what stands is refused (`INTERVENTION_STANDS`). So after a stop in the middle the SAME call goes on where it stopped. What may still be on its way at the gateway
+ * is asked for under the key of the first call, and is answered with the first operation (the gateway keeps a key for a day).
+ *
+ * The old agent's Grant and its key are NOT ended by this: `revokeGrant` and `revokeAgentKey` end them. `say` says so too, and how far each write is: with a page that needs several signatures none
+ * of the three has run when this returns.
+ *
+ * `reviewed`: what `reviewReplacement` or `planReplacement` gave a person to read. Documents with other hashes are refused; without it, nothing ties this call to what was read.
+ * `command`: how this very call is written, for the error after a stop; default: words for a program.
  * `seatRecord`: act replace, subject the retired agent, txHash the retirement's write, replacedBy the new agent ADI.
  */
-export function replaceAgent(client: CertenClient, a: { principal: string; page: string; signer: PrincipalSigner; retiredRegistration: unknown; newRegistration: unknown; newGrant: unknown; seat: string; reason: string }): Promise<ReplaceResult> {
-  return asOneWrite((left) => replaceAgentSteps(client, a, left));
+export async function replaceAgent(client: CertenClient, given: ReplaceDocuments & { signer: PrincipalSigner; accumulateRpc?: string; accumulateFetch?: typeof fetch; command?: string; reviewed?: Record<Step, { hash: string } | { entry: { hash: string } }> }): Promise<ReplaceResult> {
+  // What is judged is what is written, also when the caller changes its documents during the first write.
+  const a = { ...given, ...copied(given) };
+  const { who, subject, replacedBy } = replacementParties(a);
+  const plan = await planReplacement(a, a);
+  for (const step of STEPS) {
+    const r = a.reviewed?.[step];
+    if (a.reviewed !== undefined && (r === undefined || ('entry' in r ? r.entry.hash : r.hash) !== plan[step].entry.hash)) refuse(`${STEP_NAMES[step]} is another document than the one that was reviewed. Nothing was signed or sent`);
+  }
+  const documents: Record<Step, unknown> = { retired: a.retiredRegistration, registered: a.newRegistration, grant: a.newGrant };
+  const done: Partial<Record<Step, ReplaceWrite>> = {};
+  const sent: SentWrite[] = [];
+  for (const step of STEPS) {
+    const { entry, state, tx } = plan[step];
+    if (state !== 'to write') {
+      done[step] = { entry, status: state === 'written' ? 'completed' : 'pending_signatures', alreadyThere: true, accountCreated: false, ...(tx ? { writeTx: tx } : {}) };
+      continue;
+    }
+    try {
+      const { writeStatus, ...w } = await writePrincipalEntry(client, { kind: entry.kind, principal: a.principal, page: a.page, document: documents[step], signer: a.signer, idempotencyKey: `certen-replace-${entry.hash.replace(/^0x/, '')}` });
+      done[step] = { ...w, status: writeStatus, alreadyThere: false };
+      sent.push(governanceSent(w.writeOperationId, w.writeTx));
+    } catch (e) {
+      if (e instanceof CertenError) {
+        const open = e.outcomeUnknown;
+        e.followsSending(sent);
+        if (open || Object.keys(done).length > 0) e.stoppedAt(stopWords(done, step, open, a.command));
+      }
+      throw e;
+    }
+  }
+  const { retired, registered, grant } = done as Record<Step, ReplaceWrite>;
+  const oldAgentRetired = retired.status === 'completed';
+  const part = seatPart({ act: 'replace', subject, ...who }, [['txHash', txOf('txHash', retired.writeTx, retired.writeSignedBy ?? 'principal', `the retirement write (operation ${retired.writeOperationId ?? 'of an earlier call'})`)]], { replacedBy });
+  const say = [
+    oldAgentRetired ? `${subject} is retired: its registration says so on Accumulate.`
+      : `${subject} is NOT retired yet. ${upper(STEP_NAMES.retired)} ${farAs(retired)}. Until it has run, the old agent is active.`,
+    ...(['registered', 'grant'] as const).map((s) => `${upper(STEP_NAMES[s])} (${replacedBy}) ${farAs(done[s]!)}.`),
+    oldAgentKeeps(a.principal, subject), ...plan.notes,
+  ];
+  return { retired, registered, grant, oldAgentRetired, say, ...who, exposureWindow: EXPOSURE_WINDOW_STATEMENT, ...part };
 }
+
+const upper = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
+const byWhich = (w: ReplaceWrite): string => [w.writeOperationId && `governance operation ${w.writeOperationId}`, w.writeTx && `transaction ${w.writeTx}`].filter(Boolean).join(', ');
+/** How far a write is, never more than what is known. */
+function farAs(w: ReplaceWrite): string {
+  const by = byWhich(w) ? ` (${byWhich(w)})` : '';
+  if (w.status === 'completed') return `stands on Accumulate${by}`;
+  if (w.status === 'pending_signatures') return `waits for more signatures${by}`;
+  if (w.status === 'queued') return `stands in line at the gateway behind another write to the same account${by}`;
+  return `was sent and is not known to have run, status ${JSON.stringify(w.status)}${by}`;
+}
+/** What a replacement does not end, and what does. */
+const oldAgentKeeps = (principal: string, old: string): string => `The Grant and the key of ${old} are not ended by this and stay valid: what is signed with that key and needs no approval seat is not stopped. To end both: `
+  + `certen agent revoke --identity ${principal} --grant <file of its Grant> --agent-page <its key page> --agent-key-hash <hash of its key> --revocation-key-hash <hash of a key of yours> --seat <seat> --reason <why> --sign-with <key>`;
+
+/** After a stop: which writes are out, which are left, and what goes on. */
+function stopWords(done: Partial<Record<Step, ReplaceWrite>>, at: Step, open: boolean, command: string | undefined): string {
+  const left = STEPS.slice(STEPS.indexOf(at) + (open ? 1 : 0));
+  return [
+    'A replacement is three writes, and this one stopped in the middle.',
+    ...STEPS.flatMap((s) => (done[s] ? [`Out: ${STEP_NAMES[s]}, which ${farAs(done[s]!)}.`] : [])),
+    ...(open ? [`Not known: ${STEP_NAMES[at]}, which may have been sent.`] : []),
+    ...(left.length ? [`Not made: ${left.map((s) => STEP_NAMES[s]).join(' and ')}.`] : []),
+    `To go on, ${command ? `run the same command again, with the same files: ${command}` : 'make the same call again, with the same three documents and the same signer'}. It reads Accumulate first, writes nothing that is there, and meets what may be on its way under the same key.`,
+    'Do not make new versions of the documents for it. If an operation has failed for good, write what is missing on its own when Accumulate does not show it: certen agent register, certen agent issue-grant (registerAgent, issueGrant).',
+  ].join(' ');
+}
+
+function copied(a: ReplaceDocuments): Pick<ReplaceDocuments, 'retiredRegistration' | 'newRegistration' | 'newGrant'> {
+  const copy = (doc: unknown, what: string): unknown => {
+    try { return structuredClone(doc); } catch { return refuse(`${what} is not JSON: it has something in it that cannot be copied, such as a function`); }
+  };
+  return { retiredRegistration: copy(a.retiredRegistration, 'the retired registration'), newRegistration: copy(a.newRegistration, 'the new registration'), newGrant: copy(a.newGrant, 'the new Grant') };
+}
+
 /**
- * Everything about a replacement that can be judged without a request or a key: the act, and all three documents by the core. NOT judged: whether `version` and
- * `priorHash` follow what stands on Accumulate, and whether the new grantId is really another than the old agent's. Throws what
- * replaceAgent would throw; returns the three entries that will be written, for a person to read.
+ * Everything about a replacement that can be judged without a request or a key: the act, and all three documents by the core. NOT judged: whether they
+ * follow what stands on Accumulate (`planReplacement` does that). Throws what replaceAgent would throw; returns the three entries that will be written, for a person to
+ * read, and `notes`: what a person should not miss in them.
  */
-export function reviewReplacement(a: { principal: string; page: string; retiredRegistration: unknown; newRegistration: unknown; newGrant: unknown; seat: string; reason: string }): { retired: PrincipalEntry; registered: PrincipalEntry; grant: PrincipalEntry } {
-  replacementParties(a);
-  return { retired: judge('registration', a, a.retiredRegistration), registered: judge('registration', a, a.newRegistration), grant: judge('grant', a, a.newGrant) };
+export function reviewReplacement(a: ReplaceDocuments): { retired: PrincipalEntry; registered: PrincipalEntry; grant: PrincipalEntry; notes: string[] } {
+  const { notes } = replacementParties(a);
+  return { retired: judge('registration', a, a.retiredRegistration), registered: judge('registration', a, a.newRegistration), grant: judge('grant', a, a.newGrant), notes };
 }
-function replacementParties(a: { retiredRegistration: unknown; newRegistration: unknown; newGrant: unknown; seat: string; reason: string }) {
+
+/**
+ * `reviewReplacement`, and then what stands on Accumulate: which of the three is there already, which waits for signatures, and which is left to write. Reads only. Refused with `INTERVENTION_STANDS`:
+ * a retirement that is not the next version of the registration that stands, another registration of the new agent, and another Grant with this grantId. Refused by name too when the node does not say it.
+ */
+export async function planReplacement(a: ReplaceDocuments, o: { accumulateRpc?: string; accumulateFetch?: typeof fetch } = {}): Promise<ReplacementPlan> {
+  const { notes, ...entries } = reviewReplacement(a);
+  const node = accumulateNode(o.accumulateRpc ?? DEFAULT_ACCUMULATE_RPC, o.accumulateFetch ? { fetch: o.accumulateFetch } : {});
+  const book = a.page.toLowerCase().replace(/\/[0-9]+$/, '');
+  const stop = (why: string): never => { throw new CertenError(`${why} Nothing was signed or sent.`, 0, INTERVENTION_STANDS); };
+  const subjects = await standingEntries(node, entries.retired.account, book, 'registration');
+  const grants = await standingEntries(node, entries.grant.account, book, 'grant');
+  const about = (e: StandingEntry): string => `version ${JSON.stringify(e.document.version ?? null)} (${e.hash}, transaction ${e.tx}${e.waits ? ', which waits for more signatures' : ''})`;
+  const here = (entry: PrincipalEntry, all: readonly StandingEntry[]): PlannedWrite | null => {
+    const e = all.find((x) => x.hash === entry.hash);
+    return e ? { entry, state: e.waits ? 'waiting' : 'written', tx: e.tx } : null;
+  };
+  const [old, next] = [a.retiredRegistration, a.newRegistration] as Array<Record<string, unknown>>;
+  const ofAdi = (d: Record<string, unknown>): StandingEntry[] => subjects.filter((e) => e.document.adi === d.adi);
+
+  const retired = here(entries.retired, subjects) ?? ((): PlannedWrite => {
+    const mine = ofAdi(old!), waits = mine.find((e) => e.waits), head = mine.filter((e) => !e.waits).at(-1);
+    if (!head) return stop(`${node.host} shows no registration of ${String(old!.adi)} in ${entries.retired.account}, so there is none to retire. Is that the right agent, and the right Accumulate node?`);
+    if (waits) return stop(`Another change of the registration of ${String(old!.adi)} waits for signatures: ${about(waits)}. Let it finish or end first.`);
+    if (head.document.status === 'retired') return stop(`${String(old!.adi)} is retired already, by ${about(head)}, and nothing can follow a retirement. To go on with an earlier replacement, give the documents of then.`);
+    if (head.hash !== old!.priorHash || old!.version !== Number(head.document.version) + 1) {
+      return stop(`The retired registration does not follow what stands: ${about(head)}. It has to be version ${Number(head.document.version) + 1} with that hash as its priorHash; it is version ${JSON.stringify(old!.version)} with ${JSON.stringify(old!.priorHash)}. Written, it would spoil the registration for good.`);
+    }
+    return { entry: entries.retired, state: 'to write' };
+  })();
+  const registered = here(entries.registered, subjects) ?? ((): PlannedWrite => {
+    const other = ofAdi(next!).at(-1);
+    return other ? stop(`${String(next!.adi)} has another registration already: ${about(other)}. A second one beside it would spoil both for good. If that one is right, give it as the new registration; else change it with certen agent register.`) : { entry: entries.registered, state: 'to write' };
+  })();
+  const grant = here(entries.grant, grants) ?? ((): PlannedWrite => {
+    const id = (a.newGrant as Record<string, unknown>).grantId, other = grants.filter((e) => e.document.grantId === id).at(-1);
+    return other ? stop(`There is another Grant ${JSON.stringify(id)} already: ${about(other)}. A second one beside it would spoil both for good. If that one is right, give it as the new Grant; else take another grantId.`) : { entry: entries.grant, state: 'to write' };
+  })();
+  return { retired, registered, grant, notes };
+}
+
+function replacementParties(a: Omit<ReplaceDocuments, 'principal' | 'page'>) {
   const who = act(a);
   if (!isObj(a.retiredRegistration) || a.retiredRegistration.status !== 'retired') refuse('the old agent\'s registration must be its next version with status retired');
   if (!isObj(a.newRegistration) || !isObj(a.newGrant)) refuse('the new registration and the new Grant are required');
@@ -316,23 +483,17 @@ function replacementParties(a: { retiredRegistration: unknown; newRegistration: 
   const replacedBy = agentAdi(nr.adi, 'the new registration\'s ADI');
   if (replacedBy === subject) refuse('the new agent must be another ADI than the retired one');
   if (!isObj(ng.subject) || ng.subject.adi !== nr.adi) refuse('the new Grant must name the new agent as its subject');
+  // A first version follows nothing: beside the registration that stands it would be a fork, and no reader would call the old agent retired.
+  if (typeof old.version === 'number' && old.version < 2) refuse('the retired registration is a version 1: it has to be the next version of the one that stands, with that one\'s hash as its priorHash');
+  for (const [doc, what] of [[nr, 'registration'], [ng, 'Grant']] as const) if (typeof doc.version === 'number' && doc.version > 1) refuse(`the new ${what} is a version ${doc.version}: that of a new agent is its first, version 1`);
   // Both would be written, and would leave the principal without a working agent. What they should be instead is not guessed.
   if (nr.status === 'retired') refuse('the new registration is itself retired, so the new agent could do nothing');
+  if (nr.status !== 'active') refuse(`the new registration has the status ${JSON.stringify(nr.status)}, and only an active agent can do anything`);
+  if (Array.isArray(nr.submitters) && nr.submitters.some((s) => typeof s === 'string' && s.trim().toLowerCase().replace(/\/+$/, '') === subject)) refuse(`the new registration names the old agent ${subject} among its submitters, so the old one could act for the new one`);
   const ends = isObj(ng.validity) ? ng.validity.notAfter : undefined;
   if (typeof ends === 'number' && ends * 1000 <= Date.now()) refuse(`the new Grant has already ended (notAfter ${ends}), so the new agent could do nothing`);
-  return { who, nr, ng, old, subject, replacedBy };
-}
-async function replaceAgentSteps(client: CertenClient, a: { principal: string; page: string; signer: PrincipalSigner; retiredRegistration: unknown; newRegistration: unknown; newGrant: unknown; seat: string; reason: string }, left: Left): Promise<ReplaceResult> {
-  // What is judged is what is written, also when the caller changes its documents during the first write.
-  a = { ...a, retiredRegistration: structuredClone(a.retiredRegistration), newRegistration: structuredClone(a.newRegistration), newGrant: structuredClone(a.newGrant) };
-  const { who, nr, ng, old, subject, replacedBy } = replacementParties(a);
-  // All of it before the first write: a Grant refused after the old agent is retired would leave the principal without one.
-  reviewReplacement(a);
-  const retired = await registerAgent(client, { principal: a.principal, page: a.page, registration: old, signer: a.signer });
-  left(governanceSent(retired.writeOperationId, retired.writeTx));
-  const registered = await registerAgent(client, { principal: a.principal, page: a.page, registration: nr, signer: a.signer });
-  left(governanceSent(registered.writeOperationId, registered.writeTx));
-  const grant = await issueGrant(client, { principal: a.principal, page: a.page, grant: ng, signer: a.signer });
-  const part = seatPart({ act: 'replace', subject, ...who }, [['txHash', txOf('txHash', retired.writeTx, retired.writeSignedBy, `the retirement write (operation ${retired.writeOperationId})`)]], { replacedBy });
-  return { retired, registered, grant, ...who, exposureWindow: EXPOSURE_WINDOW_STATEMENT, ...part };
+  const begins = isObj(ng.validity) ? ng.validity.notBefore : undefined;
+  const notes = typeof begins === 'number' && Number.isSafeInteger(begins) && begins < 1e11 && begins * 1000 > Date.now()
+    ? [`The new Grant begins only at ${new Date(begins * 1000).toISOString().replace('.000Z', 'Z')}: until then the new agent can do nothing.`] : [];
+  return { who, subject, replacedBy, notes };
 }

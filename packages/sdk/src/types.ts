@@ -685,6 +685,8 @@ export interface GovernanceParams {
   keyPageUrl?: string;
   signerKeyPage?: string;
   signerPublicKey?: string;
+  /** The same key with the same request is answered with the operation of the first one. Default: a new key for each call. */
+  idempotencyKey?: string;
   /**
    * Only where CERTEN keeps the key and a change of who controls a kernel account is signed at once: the transaction hash of every payment that the person was shown as void with it
    * (`[]` when none was listed). Without it the gateway signs nothing and answers `CONTROL_VOIDS_UNSEEN` with the list. Never fill it in from the answer unseen: `sendWithVoidsSeen` asks.

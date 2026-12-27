@@ -38,6 +38,7 @@ export class CertenError extends Error {
   /** The writes that have left, or may have, before this error, in their order. */
   public readonly sent?: readonly SentWrite[];
   private again?: string;
+  private stopped?: string;
   /** With `outcomeUnknown`: the Idempotency-Key that write carried, where the gateway answers a repeat with the same key for the first one. */
   public readonly idempotencyKey?: string;
 
@@ -66,6 +67,9 @@ export class CertenError extends Error {
     return Object.assign(this, { sent: all, outcomeUnknown: this.outcomeUnknown || canSucceedLater(this.status, this.code), again: this.again ?? again });
   }
 
+  /** The call of several writes that this error ended: which are out, which are left, and what goes on. It stands at the end of `guidance`, whatever else is said there. */
+  stoppedAt(words: string): this { return Object.assign(this, { stopped: words }); }
+
   /**
    * True when sending this same request again can succeed, and cannot do a write twice.
    *
@@ -79,6 +83,10 @@ export class CertenError extends Error {
 
   /** What to do instead of sending the request again, when that is not obvious. */
   get guidance(): string | undefined {
+    const first = this.firstOf();
+    return this.stopped ? [first, this.stopped].filter(Boolean).join(' ') : first;
+  }
+  private firstOf(): string | undefined {
     const by = sentInWords(this.sent ?? []);
     if (this.code === 'WRITE_NOT_SEEN') {
       return `Sign the same request again, by the same id${by ? ` (${by})` : ''}: its transaction and hash stay the same, so it cannot run twice. Never create a new request for it: that `
