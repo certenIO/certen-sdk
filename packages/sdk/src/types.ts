@@ -217,10 +217,9 @@ export interface ListIdentitiesParams {
  * here, and a narrower type in the SDK than on the server would reject payloads the API accepts.
  */
 /**
- * How the proof cycle is scheduled. It changes WHEN the proof is produced, never what it proves.
+ * How the proof cycle is scheduled. A payment from a kernel account is always `on_demand`. It changes WHEN the proof is produced, never what it proves.
  *
- * - `on_demand` (default) — starts immediately. It takes minutes, not seconds (measured on the hosted gateway: a median of about
- *   26 minutes, a p90 of about an hour), so poll rather than hold a request open.
+ * - `on_demand` (default) — starts immediately. It takes minutes, not seconds, so poll rather than hold a request open.
  * - `on_cadence` — batched with other proofs. Cheaper per proof, higher latency.
  *   Use it for bulk settlement where nobody is watching the clock.
  *
@@ -309,7 +308,7 @@ export interface CreateTransactionParams {
   signerKeyPage?: string;
   /** Which SEAT on the page signs, 64 hex. Defaults to the identity's bound key. */
   signerPublicKey?: string;
-  /** Extra header authorities (`acc://` key books, at most 8). Refused by default — see `HeaderFields`. */
+  /** Extra header authorities (`acc://` key books, at most 8). Not for a payment from a kernel account, see `HeaderFields`. */
   additionalAuthorities?: string[];
   /** Accumulate deadline. See `HeaderFields.expiresAt`. */
   expiresAt?: string | Date;

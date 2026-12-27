@@ -3,6 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { assertCallEffects, CertenClient, eventTopic } from '../src/index.js';
 import { gatewayEffectRefusal } from './helpers/gateway-effect-rule.js';
+import { KERNEL } from './helpers/honest-kernel.js';
 
 /** A call from a kernel account names an event, or the gateway refuses it: the SDK says so before anything is sent. */
 const TO = `0x${'22'.repeat(20)}`;
@@ -37,6 +38,17 @@ describe('a kernel payment with a call that names no event', () => {
     expect(gatewayEffectRefusal(intent)?.body.code === 'EFFECT_REQUIRED').toBe(no);
     const run = () => assertCallEffects(intent as never);
     if (no) expect(run).toThrow(expect.objectContaining({ code: 'EFFECT_REQUIRED', status: 0 })); else expect(run).not.toThrow();
+  });
+  it.each([
+    ['its own Executed event', { expectedEvents: [{ contract: KERNEL, topic0: eventTopic('Executed(bytes32,bytes32,address)') }] }, {}, 'EFFECT_UNPROVABLE'],
+    ['the same event of another contract', { expectedEvents: [{ contract: TO, topic0: eventTopic('Executed(bytes32,bytes32,address)') }] }, {}, null],
+    ['an event of an address with a wrong checksum', { expectedEvents: [{ ...event, contract: '0x9f452b98e33fF3F973a12ee9333B33082D824816' }] }, {}, 'KERNEL_INTENT_INVALID'],
+    ['a target with a wrong checksum', { target: '0x9f452b98e33fF3F973a12ee9333B33082D824816', expectedEvents: [event] }, {}, 'KERNEL_INTENT_INVALID'],
+    ['an amount that is the value in wei', { value: '1500000000000000', expectedEvents: [event] }, { amount: '1500000000000000' }, 'KERNEL_INTENT_INVALID'],
+    ['an amount that is the value in whole units', { value: '1500000000000000', expectedEvents: [event] }, { amount: '0.0015' }, null],
+    ['an amount of zero beside a value', { value: '1500000000000000', expectedEvents: [event] }, { amount: '0' }, null],
+  ])('the stand-in refuses what the gateway refuses: %s', (_n, call, more, code) => {
+    expect(gatewayEffectRefusal({ legs: [leg({ ...CALL, ...call }, more)] }, KERNEL)?.body.code ?? null).toBe(code);
   });
   it('execute.contractCall and transaction.create send nothing and sign nothing; the format of before is untouched', async () => {
     const seen: string[] = [];

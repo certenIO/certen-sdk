@@ -516,8 +516,7 @@ export class ExecuteResource {
   /**
    * Poll an intent to a terminal state.
    *
-   * A proof cycle takes minutes, not seconds: measured on the hosted gateway, recent `on_demand` intents took a median of about
-   * 26 minutes and a p90 of about an hour. So the default budget is 90 minutes, and a timeout of a minute or ten will fire on
+   * A payment runs after its zero-knowledge proof is made: about half an hour for each proof, one after the other. So the default budget is 90 minutes, and a timeout of a minute or ten will fire on
    * a healthy intent. Running out of time is `CertenWaitTimeoutError`: the intent is NOT failed and may yet complete, so
    * check it again (`transaction.get`) or wait again; never open a second one.
    *

@@ -43,6 +43,7 @@ Requires `@certen.io/proof-verify` `^0.8.0`.
 - `transaction.retired(hash)`: what became of a payment in the format before kernel accounts (`GET /v1/retired-payments/{hash}`). It says `not_executed` or nothing: never pay again because of a 404.
 
 ### Changed
+- The README and the texts on `additionalAuthorities` and waiting describe payments from a kernel account (`execution: 'kernel'`), the only ones that the hosted gateway takes since 2026-12-26. No behaviour changes.
 - `VENDORED_ERROR_CODES` has all 150 codes of the gateway, three more than 0.19.0; the gateway marks 23 of its 5xx codes `nothing_done`, two more.
 
 ## 0.19.0 — the control account of a kernel account gets a key book of its own (unreleased; tag sdk-v0.19.0 publishes it)

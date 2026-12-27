@@ -17,7 +17,7 @@ export type Params = Pick<BuildKernelIntentParams, 'principalOrControlUrl' | 'le
 export async function honestKernel(
   body: any, o: { change?: (p: Params) => void; more?: Record<string, unknown>; publicKey?: string; adi?: string } = {},
 ): Promise<{ status: number; body: any }> {
-  const refused = gatewayEffectRefusal(body.intent);
+  const refused = gatewayEffectRefusal(body.intent, KERNEL);
   if (refused) return refused;
   const adi = o.adi ?? ADI;
   const chains = await kernelChainsFromIntent(body.intent);
