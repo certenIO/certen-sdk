@@ -1,5 +1,10 @@
 # Changelog — @certen.io/mcp
 
+## Unreleased
+
+### Security
+- The text of a tool's result shows control characters and direction marks as `\uXXXX`. JSON left those above U+007F raw, so a file or a gateway could steer the screen of a client that shows the text. The value is the same when it is parsed.
+
 ## 0.15.0 — the partition of a kernel account's verifiers (unreleased; tag mcp-v0.15.0 publishes it)
 
 Requires `@certen.io/sdk` `^0.20.0`.
