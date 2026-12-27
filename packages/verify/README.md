@@ -115,6 +115,9 @@ or `certen-verify FILE`. Both work without any network. `r.verdict` is `verified
 plain sentences what is proven, what is not shown, and what is still trusted. Ask for `proven` before you pay or ship on the strength of an intent:
 `verified` alone is about what happened on the target chain, not about who signed.
 
+**On a server, give it a worker or a process of its own, and a time limit.** `verifyZkevFile` returns a promise but does its work in one piece: until it is done, the thread that called it does nothing else. A proven payment
+takes about 0.25 seconds for each step of its light client that the file holds. At most 4,096 steps are taken, which is up to 20 minutes; a file with more is `unverifiable` with `too_large`.
+
 `r.approvers` names who approved: for each authority the page, its version and threshold, and the keys or delegates that signed. No file has the part for it yet, so today it is `not_shown`, and `require: ['authority']` makes an otherwise verified file `unverifiable`.
 
 `expectedState: [{ account, slot, value }]` (`--expect-slot ACCOUNT:SLOT:VALUE`) checks storage slots after the block in which the leg ran, when the file has their proof: `r.expectedState` says `met`,
