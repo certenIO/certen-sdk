@@ -195,6 +195,29 @@ The payment account is taken to be `kernel` under the same identity; name anothe
 For an agent, `certen_kernel_next` says the same and gives the `intent` and the `context` that `certen_kernel_control_open` takes. Two adapters of one role on one anchor are allowed: name the one to use with `--payments-adapter` or `--control-adapter`. In code: `kernelNext`, `kernelContext`, `readKernelChangeFacts`. A further signer without
 the context is refused a change to one half of a pair.
 
+### Many accounts at once
+
+`certen kernel fleet` asks the same for a whole list and says who is left. It signs nothing: each change needs the keys of its owner.
+
+```bash
+certen kernel fleet --kernels kernels.json --release release.json --rpc 84532=<your node> --rpc 2017=<your node> --dir move
+```
+
+The list is the public list of kernel accounts, saved as a file, or `[{ "chainId": 84532, "kernel": "0x...", "control": "acc://harbor.acme/control" }]`; `--under harbor.acme` takes only the accounts of one owner. Each
+account is in exactly one state:
+
+| State | Means |
+|---|---|
+| `sign` | the change can be made now, nobody has begun; `move/<chain>-<kernel>.change.json` and `.context.json` go to `kernel build` and `kernel send` as above |
+| `signing`, `running` | it waits for more signatures; it is signed and has not run |
+| `waiting` | something else has to end first, for example Accumulate's update |
+| `refused` | this account cannot be moved as it is, and why; `KERNEL_UPDATE_PASSED` means that nobody can move it any more |
+| `unread` | it could not be looked at, has no `--rpc`, or was there at the last look and is gone from the list. Exit 1, `KERNEL_FLEET_UNREAD` |
+| `done` | nothing is left |
+
+No account is left out, whatever happens to it. Run it again with the same `--dir`: it reads everything anew, replaces its files, and says since when each change is due, so an owner who does not sign is seen. `notices` in
+`move/fleet.json` has the words to send to each owner. In code: `kernelFleet`.
+
 ## Verifier A, the ZK light client
 
 Verifier A (accumulate-zk-lightclient, `docs/INTEGRATION.md`) certifies a leaf only when its proof carries `OWN_AUTHORITY` (4) and

@@ -1,5 +1,11 @@
 # Changelog — @certen.io/sdk
 
+## Unreleased — many kernel accounts at once
+
+### Added
+- **`kernelFleet`**: `kernelNext` for a list of kernel accounts. Each account comes out in one state (`sign`, `signing`, `running`, `waiting`, `refused`, `unread`, `done`), also one that cannot be read, cannot be moved or is
+  gone from the list since the last look; with since when its change is due, the change for `buildKernelIntent`, and the words for its owner. Reads only.
+
 ## 0.20.1 — `webhooks.rotateSecret` and `webhooks.verify` (unreleased; tag sdk-v0.20.1 publishes it)
 
 Requires `@certen.io/proof-verify` `^0.8.0`.

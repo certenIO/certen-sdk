@@ -127,6 +127,7 @@ const PROVEN_IN: Record<string, string> = {
   'kernel own-authority': 'kernel.test.ts',
   'kernel register': 'kernel.test.ts',
   'kernel build': 'kernel.test.ts',
+  'kernel fleet': 'kernel-fleet.test.ts',
   'kernel next': 'kernel.test.ts',
   'kernel send': 'kernel.test.ts',
   'kernel review': 'kernel.test.ts',

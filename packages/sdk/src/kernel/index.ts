@@ -12,6 +12,7 @@ export {
 } from './partition.js';
 export { readAccountPartition } from './node.js';
 export * from './context.js';
+export * from './fleet.js';
 export * from './lightclient.js';
 export * from './midnight.js';
 export * from './midnight-state.js';

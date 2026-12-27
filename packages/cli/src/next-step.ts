@@ -143,6 +143,8 @@ const USAGE_CODES = [
   'KERNEL_VOIDS_UNKNOWN',
   // `kernel next`: it is not time yet (the message says what for, the help has --wait), the pair is not clear, or the two data accounts do not fit.
   'KERNEL_NEXT_NOT_YET', 'KERNEL_NEXT_PAIR', 'KERNEL_TWO_PARTITIONS', 'KERNEL_ACCOUNT_DIFFERS', 'KERNEL_SPEC_FILE_TAKEN',
+  // `kernel fleet`: the list, the folder, or accounts that could not be read (each is named with its reason; the help has --rpc).
+  'KERNEL_FLEET_LIST', 'KERNEL_FLEET_FOLDER', 'KERNEL_FLEET_UNREAD',
   // An Accumulate node that did not say what was asked, or is not the one: the help of the command has --accumulate-rpc.
   'KERNEL_ACCOUNT_UNREADABLE', 'KERNEL_PARTITION_UNKNOWN',
   // The gateway's list of evidence files is not one, or a file is larger than any evidence file.
