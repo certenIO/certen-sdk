@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { execFile } from 'node:child_process';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { promisify } from 'node:util';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -947,6 +948,42 @@ describe('certen verify', () => {
       }
       return json(res, 404, { error: 'not found', code: 'NOT_FOUND' });
     };
+
+  it('exits 0 for a receipt whose every check reproduces, with the checks for a person and for a machine', async () => {
+    // Real material: the digest is of the body, the signature is over the digest, and in a log of one leaf the leaf is the root.
+    const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+    const canonical = '{"amount_microusd":"5000000","org":"o1","type":"payment"}';
+    const digest = sha(canonical);
+    const salt = '11'.repeat(32);
+    const leaf = sha(Buffer.concat([Buffer.from([0]), Buffer.from(salt, 'hex'), Buffer.from(canonical)]));
+    const head = { tree_size: 1, root_hash: leaf, anchor_status: 'anchored', anchor_tx_hash: '0xabc', anchor_block_time: '2026-08-14T01:00:00.000Z', timestamp_attested: true };
+    const asked: string[] = [];
+    const answer = REPORT_PATHS({
+      '/v1/billing/receipts/rc_1': {
+        id: 'rc_1', receipt_number: '1', type: 'payment', amount_usd: '5.000000', body: JSON.parse(canonical), digest,
+        signature: sign(null, Buffer.from(digest, 'hex'), privateKey).toString('hex'), key_id: 'k1', algorithm: 'ed25519', signed: true, logged: true, leaf_seq: 1,
+      },
+      '/v1/billing/receipts/verification-key': { keys: [{ key_id: 'k1', algorithm: 'ed25519', public_key: publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex') }] },
+      '/v1/billing/receipts/rc_1/proof': { receipt_id: 'rc_1', leaf_hash: leaf, leaf_salt: salt, leaf_index: 0, tree_size: 1, root_hash: leaf, audit_path: [], head, covering_head: head },
+      '/v1/transparency/heads/1': head,
+    });
+    const s = await stubGateway((req, res) => { asked.push(`${req.method} ${(req.url ?? '').split('?')[0]}`); answer(req, res); });
+    try {
+      const json = await certen(['verify', 'rc_1', '--json'], s.url);
+      expect(json.code, json.stdout + json.stderr).toBe(0);
+      const said = soleJson(json.stdout) as { ok: boolean; data: { verified: boolean; checks: Array<{ name: string; status: string }> } };
+      expect([said.ok, said.data.verified, said.data.checks.filter((c) => c.status !== 'ok')]).toEqual([true, true, []]);
+      // The keys and the tree head are read where they are published, not taken from the receipt.
+      expect([...new Set(asked)].sort()).toEqual(['GET /v1/billing/receipts/rc_1', 'GET /v1/billing/receipts/rc_1/proof', 'GET /v1/billing/receipts/verification-key', 'GET /v1/transparency/heads/1']);
+      const plain = await certen(['verify', 'rc_1'], s.url);
+      expect(plain.code, plain.stdout + plain.stderr).toBe(0);
+      expect(plain.stdout).toMatch(/PASS {2}digest[^]*PASS {2}signature[^]*Verified\. Every check reproduced from published data\./);
+      expect(plain.stdout).not.toMatch(/FAIL|SKIP/);
+    } finally {
+      await s.close();
+    }
+  });
 
   it('exits NON-ZERO when a check could not be run', async () => {
     // The bug this pins, found by running the command: it set `process.exitCode`, and the CLI

@@ -3,10 +3,11 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { verifyZkevFile } from '@certen.io/sdk/verify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { honestKernel, ADI, KERNEL } from '../../sdk/test/helpers/honest-kernel.js';
-import { certen, envelope, newHome } from './helpers/run-cli.js';
+import { certen, envelope, newHome, standIns } from './helpers/run-cli.js';
 
 /** `certen receipt` of a payment from a kernel account: the built CLI, real evidence of 7c69d584 (leg 0 of 4 on Base Sepolia). */
 const FILE = readFileSync(new URL('../../verify/test/fixtures/zk/bases/executed-7c69d584.json', import.meta.url));
@@ -15,13 +16,15 @@ const ID = '396f863c-879c-4046-8591-3f0405c5f6bd';
 const servers: http.Server[] = [];
 afterEach(() => { for (const s of servers.splice(0)) { s.closeAllConnections(); s.close(); } });
 
-async function gateway(o: { status?: string; evidence?: boolean; closed?: boolean } = {}) {
-  const [file, TX] = [FILE, TX0];
+async function gateway(o: { status?: string; evidence?: boolean; closed?: boolean; file?: Buffer; tx?: string; env?: Record<string, string> } = {}) {
+  const [file, TX] = [o.file ?? FILE, o.tx ?? TX0];
   const SHA = createHash('sha256').update(file).digest('hex');
   let reads = 0;
   const shared: string[] = [];
+  const asked: string[] = [];
   const s = http.createServer((q, r) => {
     const path = q.url!.split('?')[0]!;
+    asked.push(`${q.method} ${path}`);
     const send = (status: number, body: unknown) => void r.writeHead(status, { 'content-type': 'application/json' }).end(Buffer.isBuffer(body) ? body : JSON.stringify(body));
     if (path.endsWith(SHA)) return send(200, file);
     if (path === `/v1/transaction/${ID}/evidence/share`) { shared.push(path); return send(201, { share: { id: 's1', token: 'cps_t', expires_at: '2027-01-01T00:00:00Z' }, url: 'https://gw.example/v1/proof/shared/cps_t' }); }
@@ -36,7 +39,7 @@ async function gateway(o: { status?: string; evidence?: boolean; closed?: boolea
   servers.push(s);
   const apiUrl = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
   const home = newHome();
-  return { shared, home, run: (args: string[]) => certen(args, { home, apiUrl, env: { CERTEN_API_KEY: 'ck_test_fictional' } }) };
+  return { shared, asked, home, run: (args: string[]) => certen(args, { home, apiUrl, env: { CERTEN_API_KEY: 'ck_test_fictional', ...o.env } }) };
 }
 
 describe('certen receipt of a kernel payment', () => {
@@ -62,6 +65,23 @@ describe('certen receipt of a kernel payment', () => {
     expect(r.code, r.stderr).toBe(5);
     expect(`${r.stdout}${r.stderr}`).toContain('The gateway has closed it: no record on Accumulate will come. Its evidence is not there yet.');
   });
+  it('watch ends in exit 0 when every leg of the payment is proven, and says so to a person and to a machine', async () => {
+    const file = readFileSync(new URL('../../verify/test/fixtures/zk/bases/executed-cfdc0555.json', import.meta.url));
+    const releaseList = fileURLToPath(new URL('../../verify/test/fixtures/zk/release-lists/test-only-two-releases.json', import.meta.url));
+    const v = await verifyZkevFile(file, { trustedBlocks: [], releaseList: JSON.parse(readFileSync(releaseList, 'utf8')) });
+    const at = JSON.parse(file.toString());
+    const hash = String((at.core ?? at).leg.txHash).slice(2);
+    const g = await gateway({ file, tx: hash, env: standIns({ releaseList }) });
+    const n = await node(v.blocks);
+    const plain = await g.run(['watch', ID, '--rpc', n, '--transaction', hash]);
+    expect(plain.code, plain.stdout + plain.stderr).toBe(0);
+    expect(plain.stdout).toContain('VERIFIED');
+    expect(plain.stdout + plain.stderr).not.toContain('Waiting');
+    const json = await g.run(['--json', 'watch', ID, '--rpc', n]);
+    const { receipt } = envelope(json).data!;
+    expect([json.code, receipt.verdict, receipt.gaps, receipt.ids.accumulate_tx_hash, receipt.proof.tied_by], json.stderr).toEqual([0, 'verified', [], hash, 'signed']);
+    expect(g.asked).toEqual(expect.arrayContaining([`GET /v1/transaction/${ID}`, `GET /v1/transaction/${ID}/evidence`]));
+  }, 120_000);
   it('--share makes the link to the evidence, by the intent', async () => {
     const g = await gateway();
     const r = await g.run(['--json', 'receipt', ID, '--share']);
@@ -217,7 +237,7 @@ async function signing() {
   await new Promise<void>((ok) => s.listen(0, '127.0.0.1', ok));
   servers.push(s);
   const apiUrl = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
-  const at = { home: newHome(), apiUrl, env: { CERTEN_API_KEY: 'ck_test_fictional' } };
+  const at = { home: newHome(), apiUrl, env: { CERTEN_API_KEY: 'ck_test_fictional', ...o.env } };
   await certen(['--json', 'keys', 'generate', '--name', 'dev', '--no-passphrase'], at);
   // The node is named here for `call` too: without it `call` reads the public one.
   const pay = (args: string[]) => certen([...args, '--identity', ID, '--sign-with', 'dev', '--yes', ...(args.includes('create') ? [] : ['--accumulate-rpc', `${apiUrl}/v3`])], at);
