@@ -19,6 +19,11 @@ Requires `@certen.io/sdk` `^0.20.0`.
 - `certen_intent_quote` takes `identity_id`: `kernel_rules` says whether that identity's kernel accounts could run the payment now.
 - `certen_gas_drip` takes `kernel_account`: the drip goes to a kernel account of the identity.
 
+### Fixed
+- `certen_transaction_open` and `certen_intent_quote` said that amounts are in base units, for `legs` too, where `amount` is in **whole units**: a model that followed it could ask for 10^18 times too much. The texts now say which
+  is which. Both refuse, before anything is opened, a leg whose amount can only be wei (`INVALID_AMOUNT`): 10^13 or more of a native coin, or beside a contract call the digits of its `value`. The amount of a token is not judged.
+- `certen_execute_wait` says how long a payment from a kernel account takes.
+
 ## 0.14.0 — `certen_kernel_setup_plan` (unreleased; tag mcp-v0.14.0 publishes it)
 
 Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.

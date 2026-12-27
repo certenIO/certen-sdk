@@ -1,0 +1,28 @@
+import { CertenError } from '@certen.io/sdk';
+
+/**
+ * More whole coins than there are of any native coin that CERTEN pays in: about 10^8 ETH, 10^11 TEL, 2.4 * 10^10 NIGHT. A leg that asks for this many can only be a
+ * number of base units (wei) put where whole units belong; 10^13 wei are 0.00001 ETH, so nearly every such mix-up is above it.
+ */
+const NO_COIN_HAS = 10n ** 13n;
+const given = (v: unknown): boolean => v !== undefined && v !== null;
+
+/**
+ * Refuse, before anything is opened, a leg whose `amount` can only be base units written where whole units belong. It refuses no amount that could be meant:
+ * for a coin the bound above, and beside a contract call an amount that repeats `value` digit for digit, which the gateway refuses too since the two then differ.
+ * A token has no such bound (its supply can be anything), so the amount of a token leg is not judged.
+ */
+export function assertLegAmounts(intent: unknown): void {
+  const legs = (intent as { legs?: unknown } | null | undefined)?.legs;
+  if (!Array.isArray(legs)) return;
+  for (const [i, leg] of (legs as Array<Record<string, unknown> | null>).entries()) {
+    const amount = String(leg?.amount ?? '');
+    if (!leg || !/^[0-9]+$/.test(amount) || BigInt(amount) === 0n) continue;
+    const call = (leg.contractCall ?? leg.contract_call) as { value?: unknown } | null | undefined;
+    const token = given(leg.tokenAddress) || given((leg.asset as { address?: unknown } | null | undefined)?.address);
+    const repeatsValue = given(call) && /^[0-9]+$/.test(String(call!.value ?? '')) && BigInt(String(call!.value)) === BigInt(amount);
+    if (!repeatsValue && (token || BigInt(amount) < NO_COIN_HAS)) continue;
+    throw new CertenError(`intent.legs[${i}].amount is ${amount}. An amount is in WHOLE units ("0.001" is a thousandth of an ETH), and this can only be base units (wei). `
+      + (repeatsValue ? 'Beside a contract call leave it out or write "0": `contractCall.value` says, in wei, what the call sends. ' : 'Ask the person which sum is meant. ') + 'Nothing was opened.', 0, 'INVALID_AMOUNT');
+  }
+}

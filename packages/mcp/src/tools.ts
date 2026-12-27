@@ -4,6 +4,7 @@ import { CertenError, CertenSigningDataError, describeKernelEnd, intentOutcome, 
 import { DEFAULT_ACCUMULATE_RPC, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, readAccountPartition, type CertenClient, type KernelReleaseList, type KernelReviewContext, type WebhookDeliveryStatus } from '@certen.io/sdk';
 import { assertChainUsable, assertIntentChains, enabledChainReport } from './chains.js';
 import { ACCUMULATE_RPC_ENV_VAR, voidsSeenOf, runKernelControlOpen, runKernelNext, runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
+import { assertLegAmounts } from './amounts.js';
 import { withDestinationNote, withDestinationNotes } from './destination.js';
 import {
   runChainBalanceTool, runCreditsTopupTool, runGasDripTool, runIdentityReadinessTool, runIntentQuoteTool,
@@ -650,8 +651,8 @@ const READ_TOOLS: ToolDef[] = [
     mutates: false,
     endpoint: 'GET /v1/transaction/{id}',
     description:
-      'Poll an intent until it reaches a terminal state. THIS TAKES MINUTES, NOT SECONDS: recent on_demand '
-      + 'intents on the hosted gateway took a median of about 26 minutes and a p90 of about an hour. That is real validator work, '
+      'Poll an intent until it reaches a terminal state. THIS TAKES MINUTES, NOT SECONDS: a payment runs '
+      + 'after its zero-knowledge proof is made, about half an hour for each proof, one after the other. That is '
       + 'not a tunable delay. Do not treat a slow response as a hang, and do not retry it as if it had failed: a second call just '
       + 'starts a second poll against the same intent. The default budget is 360s, which is SHORTER than a typical cycle, so expect '
       + 'WAIT_TIMEOUT and call again (or raise timeoutMs); it is not a failure. Prefer certen_transaction_get if you only want the current state. '
@@ -745,8 +746,8 @@ const READ_TOOLS: ToolDef[] = [
       'Diagnose this setup and report what is blocking it, as an ordered list of checks. Run this '
       + 'FIRST when something is failing for a reason that is not obvious — most of what it catches '
       + 'is invisible until it surfaces far from its cause: a key with no billing scope, an org with '
-      + 'no active identity, an abstract account with no gas (which makes a transfer park at '
-      + '"anchoring" forever), or a balance entirely committed to pending intents. Never throws for '
+      + 'no active identity, an abstract account (the kind of before 2026-12-26) with no gas'
+      + ', or a balance entirely committed to pending intents. Never throws for '
       + 'a failed check; read report.ok and the per-check status.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     run: (c) => c.doctor(),
@@ -963,7 +964,7 @@ const READ_TOOLS: ToolDef[] = [
     alsoReaches: ['GET /v1/chains', 'GET /v1/billing/balance', 'GET /v1/portfolio'],
     description:
       'Can THIS identity, on THIS chain, act right now? One call instead of five: the gateway, the credential, the identity, the chain, the key page, the Accumulate credits, '
-      + 'the organization\'s gateway balance and the abstract account\'s gas, in dependency order, each `ok` | `warn` | `fail` | `unknown` | `skipped` with a stable `code` '
+      + 'the organization\'s gateway balance and what the account on the chain holds (a kernel account needs no gas), in dependency order, each `ok` | `warn` | `fail` | `unknown` | `skipped` with a stable `code` '
       + 'and a `fix` stated in words. Gate on `state`, not on one check: `ready` means every check is ok or warn; `blocked` means something failed (read `first_blocker`); '
       + '`unconfirmed` means nothing failed but something could not be answered, and it is NOT ready - an `unknown` is never read as `ok`. Pass `keyHash` (the SHA-256 of the signing '
       + 'key\'s PUBLIC key; never the key itself) and the key page is read from an Accumulate node as well as from the gateway, and two reads that disagree are a blocker '
@@ -1180,8 +1181,8 @@ const READ_TOOLS: ToolDef[] = [
         intent: {
           type: 'object',
           description:
-            'The intent you would pass to certen_transaction_open: either a native transfer ({fromChain,toChain,amount,fromAddress,toAddress,tokenSymbol}) '
-            + 'or a multi-leg/contract-call intent ({adiUrl,legs:[...]}). Amounts are base units as STRINGS. Every chain it names must be one this server enables.',
+            'The intent you would pass to certen_transaction_open: {legs:[{chain,toAddress,amount}]}, or a leg with `contractCall` '
+            + '({fromChain,toChain,...} is the format of before 2026-12-26, which the hosted gateway refuses). `amount` is in WHOLE units ("0.001" ETH), `contractCall.value` in base units (wei), both STRINGS. Every chain it names must be one this server enables.',
         },
         execution: {
           type: 'string',
@@ -1298,7 +1299,7 @@ const WRITE_TOOLS: ToolDef[] = [
         name: str('Identity name — must be unique in the org'),
         publicKeyHash: str('sha256 of the RAW 32-byte public key, hex'),
         publicKey: str('Public key, 64-char hex. REQUIRED — the hash alone cannot sign.'),
-        chains: { type: 'array', items: { type: 'string' }, description: 'Chains to link' },
+        chains: { type: 'array', items: { type: 'string' }, description: 'Chains to link: an account in the format of before 2026-12-26, which the hosted gateway refuses. Leave it out: the holder of the keys opens a kernel account (certen_kernel_setup_plan)' },
         credits: num('Initial credits'),
         wait: bool('Wait until the identity can actually sign (default true)'),
         timeoutMs: num('How long to wait when wait is true (default 300000)'),
@@ -1351,7 +1352,7 @@ const WRITE_TOOLS: ToolDef[] = [
       type: 'object',
       properties: {
         identityId: str('Identity UUID'),
-        linkChains: { type: 'array', items: { type: 'string' }, description: 'Chains to link' },
+        linkChains: { type: 'array', items: { type: 'string' }, description: 'Chains to link: an account in the format of before 2026-12-26, which the hosted gateway refuses. Leave it out: the holder of the keys opens a kernel account (certen_kernel_setup_plan)' },
         unlinkChains: { type: 'array', items: { type: 'string' }, description: 'Chains to unlink' },
         webhookUrl: str('Webhook URL'),
         confirm: CONFIRM,
@@ -1466,8 +1467,8 @@ const WRITE_TOOLS: ToolDef[] = [
         intent: {
           type: 'object',
           description:
-            'Either a native transfer ({fromChain,toChain,amount,fromAddress,toAddress,tokenSymbol}) '
-            + 'or a multi-leg/contract-call intent ({adiUrl,legs:[...]}). Amounts are base units as STRINGS. A contract call is `contractCall` on a leg: '
+            'A payment: {legs:[{chain,toAddress,amount}]}, with `execution` `kernel` '
+            + '({fromChain,toChain,...} without it is the format of before 2026-12-26, which the hosted gateway refuses with LEGACY_INTAKE_CLOSED). `amount` is in WHOLE units ("0.001" ETH), `contractCall.value` in base units (wei), both STRINGS. A contract call is `contractCall` on a leg: '
             + '{target,functionSignature,args,value,expectedEvents:[{contract,topic0,dataHash?}]}. With `execution` `kernel` it must name at least one event '
             + '(topic0 is the keccak256 of e.g. "Paid(bytes32,address)"), or it is refused with EFFECT_REQUIRED before anything is opened; ask the person which event shows that the call worked, never invent one.',
         },
@@ -1523,6 +1524,7 @@ const WRITE_TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
     run: async (c, a) => {
+      assertLegAmounts(a.intent);
       await assertIntentChains(c, a.intent);
       const created = await c.transaction.create({
         identityId: s(a, 'identityId'),

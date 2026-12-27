@@ -4,6 +4,7 @@ import type {
   AddressBalanceResponse, CertenClient, ChainDripResponse, CreditTopUpResponse, IdentityReadinessResponse, TransactionQuoteParams, TransactionQuoteResponse,
 } from '@certen.io/sdk';
 import { chainName, given, onlyKnown, refuse, uuid } from './agent-tools.js';
+import { assertLegAmounts } from './amounts.js';
 import { assertChainUsable, assertIntentChains } from './chains.js';
 
 /**
@@ -58,7 +59,7 @@ export async function runIdentityReadinessTool(client: CertenClient, args: Recor
 export async function runIntentQuoteTool(client: CertenClient, args: Record<string, unknown>, env: Env): Promise<TransactionQuoteResponse> {
   onlyKnown('certen_intent_quote', 'arguments', args, ['intent', 'proof_class', 'execution', 'identity_id'], 'The estimate is the gateway\'s; there is no node to name.');
   if (!isRecord(args.intent)) {
-    throw refuse(`intent must be the object you would pass to certen_transaction_open ({fromChain,toChain,amount,...} or {adiUrl,legs:[...]}), got ${show(args.intent)}. Nothing was sent.`, 'INVALID_INTENT');
+    throw refuse(`intent must be the object you would pass to certen_transaction_open ({legs:[...]}), got ${show(args.intent)}. Nothing was sent.`, 'INVALID_INTENT');
   }
   let proofClass: TransactionQuoteParams['proofClass'];
   if (given(args.proof_class)) {
@@ -70,6 +71,7 @@ export async function runIntentQuoteTool(client: CertenClient, args: Record<stri
   if (given(args.execution) && args.execution !== 'kernel') throw refuse(`execution must be "kernel" or left out, got ${show(args.execution)}. Nothing was sent.`, 'INVALID_EXECUTION');
   const identityId = given(args.identity_id) ? uuid(args, 'identity_id', 'INVALID_IDENTITY_ID', 'the identity\'s id (an acc:// URL is not accepted: certen_portfolio_get lists the ids)') : undefined;
   // The same rule as certen_transaction_open: an estimate for a chain this server would refuse to open on is an estimate of something that cannot happen here.
+  assertLegAmounts(args.intent);
   await assertIntentChains(client, args.intent, env);
   return client.transaction.quote({ intent: args.intent as unknown as TransactionQuoteParams['intent'], proofClass, ...(args.execution === 'kernel' ? { execution: 'kernel' as const } : {}), ...(identityId ? { identityId } : {}) });
 }
