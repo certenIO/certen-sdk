@@ -199,8 +199,8 @@ export function registerWebhookCommands(program: Command): void {
       if (machineOutput()) return;
       human('');
       human(result.verified
-        ? `  ${result.url} responded correctly.`
-        : `  ${result.url} did not verify${result.verification_error ? `: ${result.verification_error}` : '.'}`);
+        ? `  ${id} responded correctly.`
+        : `  ${id} did not verify${result.error ? `: ${result.error}` : '.'}`);
     });
 
   webhooks

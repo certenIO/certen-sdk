@@ -105,7 +105,8 @@ export function registerAgentCommands(program: Command): void {
         headline: `Write the ${kind} of ${principal} to ${preview.account}`,
         rows: [['account', preview.account], ['payload', `${preview.tag} ${preview.hash}`], ['signed by', `${page} (${signer.publicKey.slice(0, 16)}...)`]],
         keyName: opts.signWith,
-      } as never, { yes: opts.yes });
+        fromContext: [],
+      }, { yes: opts.yes });
       const client = new CertenClient({ apiKey: await getApiKey(), baseUrl: getApiUrl() });
       const r = await writePrincipalEntry(client, { kind, principal, page, document, signer: { publicKey: signer.publicKey, sign: (h: string) => signer.sign(h) } });
       printOutput({ account: r.entry.account, payloadTag: r.entry.tag, payloadHash: r.entry.hash, accountCreated: r.accountCreated, createTx: r.createTx ?? null, writeTx: r.writeTx ?? null, writeOperationId: r.writeOperationId });
@@ -131,6 +132,12 @@ export function registerAgentCommands(program: Command): void {
   const readDoc = (file: string, what: string): unknown => {
     try { return JSON.parse(readFileSync(file, 'utf8')); } catch (e) { throw new UsageError(`the ${what} is unreadable: ${(e as Error).message}`, 'PRINCIPAL_DOCUMENT_UNREADABLE'); }
   };
+  /** A member of a document as the card shows it. The document is judged later, by the core, so here it can still be anything. */
+  const stated = (doc: unknown, ...path: string[]): string => {
+    const value = path.reduce<unknown>((o, k) => (o as Record<string, unknown> | null | undefined)?.[k], doc);
+    return typeof value === 'string' ? value : '(not stated)';
+  };
+  const held = (o: { seat: string; reason: string }): Array<[string, string]> => [['seat', o.seat], ['reason', o.reason], ['exposure', EXPOSURE_WINDOW_STATEMENT]];
   const asUsage = (e: unknown): never => {
     if (e instanceof CertenError && e.code === 'INTERVENTION_MALFORMED') throw new UsageError(e.message, 'INTERVENTION_MALFORMED');
     throw e;
@@ -153,7 +160,7 @@ export function registerAgentCommands(program: Command): void {
       const principal = opts.identity.toLowerCase().replace(/\/+$/, '');
       const page = (opts.signerKeyPage ?? `${principal}/book/1`).toLowerCase();
       const signer = await resolveSigner(opts.signWith!);
-      await confirmBeforeSigning({ headline: `Revoke the agent Grant of ${principal}`, rows: [['seat', opts.seat], ['reason', opts.reason], ['exposure', EXPOSURE_WINDOW_STATEMENT]], keyName: opts.signWith } as never, { yes: opts.yes });
+      await confirmBeforeSigning({ headline: `Revoke the agent Grant of ${principal}`, rows: [['grant', `${stated(head, 'grantId')} of ${stated(head, 'subject', 'adi')}: its validity becomes empty`], ...(opts.agentPage ? [['key', `on ${opts.agentPage}: add ${opts.revocationKeyHash}, remove ${opts.agentKeyHash}`] as [string, string]] : []), ['signed by', page], ...held(opts)], keyName: opts.signWith!, fromContext: [] }, { yes: opts.yes });
       const client = await clientNow();
       const sign = { publicKey: signer.publicKey, sign: (h: string) => signer.sign(h) };
       const grant = await revokeGrant(client, { principal, page, head, signer: sign, seat: opts.seat, reason: opts.reason }).catch(asUsage);
@@ -187,7 +194,7 @@ export function registerAgentCommands(program: Command): void {
     .action(async (tx: string, opts: { identity: string; subject: string; signerUrl: string; seat: string; reason: string; signWith?: string; yes?: boolean }) => {
       needKey('cancel', opts.signWith);
       const signer = await resolveSigner(opts.signWith!);
-      await confirmBeforeSigning({ headline: `Cast a REJECT vote on pending transaction ${tx}`, rows: [['seat', opts.seat], ['reason', opts.reason], ['exposure', EXPOSURE_WINDOW_STATEMENT]], keyName: opts.signWith } as never, { yes: opts.yes });
+      await confirmBeforeSigning({ headline: `Cast a REJECT vote on pending transaction ${tx}`, rows: [['agent', opts.subject], ['signed by', opts.signerUrl], ...held(opts)], keyName: opts.signWith!, fromContext: [] }, { yes: opts.yes });
       const r = await cancelByRejectVote(await clientNow(), { identity: opts.identity, subject: opts.subject, txHash: tx, signerUrl: opts.signerUrl, signer: { publicKey: signer.publicKey, sign: (h: string) => signer.sign(h) }, seat: opts.seat, reason: opts.reason }).catch(asUsage);
       printOutput(r as unknown as Record<string, unknown>);
     });
@@ -206,7 +213,7 @@ export function registerAgentCommands(program: Command): void {
       const principal = opts.identity.toLowerCase().replace(/\/+$/, '');
       const page = (opts.signerKeyPage ?? `${principal}/book/1`).toLowerCase();
       const signer = await resolveSigner(opts.signWith!);
-      await confirmBeforeSigning({ headline: `Replace an agent of ${principal}`, rows: [['seat', opts.seat], ['reason', opts.reason], ['exposure', EXPOSURE_WINDOW_STATEMENT]], keyName: opts.signWith } as never, { yes: opts.yes });
+      await confirmBeforeSigning({ headline: `Replace an agent of ${principal}`, rows: [['retire', stated(retiredRegistration, 'adi')], ['register', stated(newRegistration, 'adi')], ['grant', `${stated(newGrant, 'grantId')} to ${stated(newGrant, 'subject', 'adi')}`], ['signed by', page], ...held(opts)], keyName: opts.signWith!, fromContext: [] }, { yes: opts.yes });
       const r = await replaceAgent(await clientNow(), { principal, page, signer: { publicKey: signer.publicKey, sign: (h: string) => signer.sign(h) }, retiredRegistration, newRegistration, newGrant, seat: opts.seat, reason: opts.reason }).catch(asUsage);
       printOutput({ retired: r.retired.entry.hash, registered: r.registered.entry.hash, grant: r.grant.entry.hash, seat: r.seat, reason: r.reason, exposureWindow: r.exposureWindow, seatRecord: r.seatRecord, recordedAtSeat: r.recordedAtSeat, seatRecordStatement: r.seatRecordStatement });
     });

@@ -29,6 +29,12 @@ Requires `@certen.io/sdk` `^0.20.0`.
   name the kernel account and what to run, or `certen kernel create`. The error codes are as before.
 - `certen proof verify <id, hash or share link>` of a kernel payment with an option for a downloaded file (`--require`, `--payment`, `--expect-slot`, `--segment`, `--release-list`) says how to get the file. It said that this was no such payment.
 
+### Fixed
+- **`certen agent register`, `issue-grant`, `issue-mandate`, `revoke`, `cancel` and `replace` work.** Each stopped with "Cannot read properties of undefined" where it shows what will be signed, before anything was signed. The card
+  now also names the Grant, the agent, the key change and the page that signs, and says that the transaction is opened and checked after the yes.
+- `certen webhooks rotate-secret` works: it sent no body, which the gateway refuses with 400.
+- `certen webhooks verify` names the endpoint and says why it did not answer. For a person it said "undefined responded correctly."
+
 ## 0.20.0 — `kernel create` and `setup` make a second key book; `kernel separate-control` (unreleased; tag cli-v0.20.0 publishes it)
 
 Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.

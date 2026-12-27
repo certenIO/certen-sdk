@@ -48,7 +48,11 @@ export interface SigningCard {
   estimate?: string[];
   /** Values the person did NOT type. */
   fromContext: CardContextValue[];
-  summary: SigningSummary;
+  /**
+   * What was rebuilt from the gateway's bytes. Absent for the acts of `certen agent`, where the SDK opens, checks and signs each transaction after the
+   * yes: the card then says that, and does not claim a check that has not been made.
+   */
+  summary?: SigningSummary;
   /** The local key that will sign. */
   keyName: string;
 }
@@ -90,6 +94,10 @@ export function renderSigningCard(card: SigningCard): string[] {
     lines.push(`    ${'context'.padEnd(width)}  not typed by you: ${card.fromContext.map((c) => `${c.field} ${c.value} (${c.source})`).join('; ')}`);
   }
   lines.push('');
+  if (!card.summary) {
+    lines.push('  Not opened yet, and nothing has been signed yet. What the gateway returns is rebuilt here, and gets no signature unless it is exactly this.');
+    return lines;
+  }
   for (const line of card.summary.text) lines.push(`  ${line}`);
   lines.push('');
   lines.push('  The signature authorises exactly this: it was rebuilt from the gateway\'s bytes and matched to your request.');
