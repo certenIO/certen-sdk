@@ -211,7 +211,7 @@ account is in exactly one state:
 | `sign` | the change can be made now, nobody has begun; `move/<chain>-<kernel>.change.json` and `.context.json` go to `kernel build` and `kernel send` as above |
 | `signing`, `running` | it waits for more signatures; it is signed and has not run |
 | `waiting` | something else has to end first, for example Accumulate's update |
-| `refused` | this account cannot be moved as it is, and why; `KERNEL_UPDATE_PASSED` means that nobody can move it any more |
+| `refused` | this account cannot be moved as it is, and why; `KERNEL_UPDATE_PASSED` means that nobody can move it any more, `KERNEL_PARTITION_MOVED` that Accumulate has it on a partition which none of its verifiers reads |
 | `unread` | it could not be looked at, has no `--rpc`, or was there at the last look and is gone from the list. Exit 1, `KERNEL_FLEET_UNREAD` |
 | `done` | nothing is left |
 

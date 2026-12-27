@@ -7,7 +7,7 @@
  * | `control_change` | any CONTROL leg: what changes, and table 3.4 for the resulting set | warn |
  * | `verifier_not_released` | a verifier being added is not on the release list for that chain (address and code hash) | refuse |
  * | `helper_not_released` | a helper being set is not on that list (`helpers`): it can say yes to any signature question in the account's name | refuse |
- * | `verifier_partition` | a light-client verifier being added reads another partition of Accumulate than the account is on (partition.ts) | refuse |
+ * | `verifier_partition` | a light-client verifier being added reads another partition of Accumulate than the account is on (partition.ts), or all that the kernel has (of a change: all that stay) do | refuse |
  * | `verifier_partition_unknown` | the list does not say which partition it reads, or the account's is not known | refuse |
  * | `kernel_two_partitions` | a light-client verifier is added, and the kernel's payment account is on another partition than its control account | refuse |
  * | `payment_partition_unknown` | a light-client verifier is added, and nobody said which partition the payment account is on | warn |
@@ -47,7 +47,7 @@ import {
 import { KERNEL_MIDNIGHT_MAX_SHIELDED, type KernelMidnightPayload } from './midnight.js';
 import { decodeKernelIntent, type KernelIntent, type KernelIntentCall } from './build.js';
 import { kernelOwnAuthorityProblem } from './lightclient.js';
-import { KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, isPaired, isValidatorVerifier, changeProof, patchName, verifierProblems } from './partition.js';
+import { KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, isPaired, isValidatorVerifier, changeProof, patchName, readsElsewhere, verifierProblems } from './partition.js';
 import { describeKernelOrder, kernelOrderOf, kernelOrderProblem, type KernelLegOrder } from './order.js';
 import { chainInfo } from '../chains.js';
 import { keccak256 } from '../execution-proof.js';
@@ -378,6 +378,15 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
     if (left <= 0n) out.push({ rule: 'window', level: 'refuse', leg: i, message: `leg ${i}'s window ended at ${leg.notAfter}; no signature may be added after notAfter` });
     else if (left < 3600n) out.push({ rule: 'window', level: 'warn', leg: i, message: `leg ${i} has ${left} s of its window left (less than 1 h)` });
 
+    // An account that Accumulate has moved: what the kernel has reads the blocks of the partition where it was.
+    const rowsHere = release?.chains?.[leg.chainId.toString()]?.verifiers ?? [], goes = new Set((leg.ops ?? []).filter((o) => o.kind === KERNEL_OP_REMOVE).map((o) => o.addr.toLowerCase()));
+    const stays = (context.currentVerifiers?.[key] ?? []).map((a) => a.toLowerCase()).filter((a) => a !== '0x' + '00'.repeat(20) && !goes.has(a));
+    const away = context.partition === undefined || leg.midnight ? [] : readsElsewhere(rowsHere, stays, context.partition);
+    const moved = away.length > 0 && away.length === stays.length;
+    if (moved) {
+      out.push({ rule: 'verifier_partition', level: 'refuse', leg: i, message: `this account is on partition ${context.partition}, and ${away.map((v) => `${v.name} reads ${v.partition}`).join(', ')}: nothing that kernel ${leg.kernel} has${goes.size ? ' after this change' : ''} can prove this ${leg.kind === KERNEL_KIND_CONTROL ? 'change' : 'payment'}, so it can never run` });
+    }
+
     if (leg.midnight?.kind === KERNEL_KIND_EXECUTE && leg.midnight.payment.kind === 'shielded' && leg.midnight.payment.amount > KERNEL_MIDNIGHT_MAX_SHIELDED) {
       out.push({ rule: 'shielded_amount', level: 'refuse', leg: i, message: `leg ${i} pays ${leg.midnight.payment.amount}, more than one shielded coin can hold (2^64 - 1); Midnight never runs it` });
     }
@@ -409,7 +418,7 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
         const level = context.updateLevel, on = context.partition === undefined ? '' : ` on partition ${context.partition}`;
         // Those that prove at every level: what the validators sign for, and what is not on the list.
         const always = stay?.some((a) => [KERNEL_V4_ENDS_AT_LEVEL - 1, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL].every((n) => changeProof(rows, [a], n) === 'proves'));
-        const can = level !== null && stay ? changeProof(rows, stay, level) : null;
+        const can = level !== null && stay && !moved ? changeProof(rows, context.partition === undefined ? stay : stay.filter((a) => readsElsewhere(rows, [a], context.partition!).length === 0), level) : null;
         if (level === null && !always) {
           out.push({ rule: 'update_level_unknown', level: stay ? 'refuse' : 'warn', leg: i, message: `it could not be read which level of Accumulate runs${on}, and on that hangs whether anything can prove this change. Ask again` });
         } else if (level !== null && can === 'special') {

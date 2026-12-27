@@ -6,6 +6,11 @@
 - **`kernelFleet`**: `kernelNext` for a list of kernel accounts. Each account comes out in one state (`sign`, `signing`, `running`, `waiting`, `refused`, `unread`, `done`), also one that cannot be read, cannot be moved or is
   gone from the list since the last look; with since when its change is due, the change for `buildKernelIntent`, and the words for its owner. Reads only.
 
+### Fixed
+- **An account that Accumulate has moved to another partition.** `kernelNext` offered a change that adds the pair of the new partition and said that the account's verifiers prove it. They read the old partition and prove nothing
+  there. It now refuses with `KERNEL_PARTITION_MOVED` when nothing the account has can prove the change, and otherwise says who can. `reviewKernelIntent` refuses a payment or a change that no verifier of the kernel can prove for
+  this reason (`verifier_partition`), when it is given the partition and the current verifiers.
+
 ## 0.20.1 — `webhooks.rotateSecret` and `webhooks.verify` (unreleased; tag sdk-v0.20.1 publishes it)
 
 Requires `@certen.io/proof-verify` `^0.8.0`.
