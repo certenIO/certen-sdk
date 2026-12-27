@@ -53,7 +53,7 @@ async function main(args: string[]): Promise<number> {
     } else if (a === '--json') json = true;
     else if (a === '--trusted-block') {
       const m = /^([1-9]\d*):(0x[0-9a-f]{64})$/.exec(value(a));
-      if (m === null) throw new RangeError('--trusted-block needs CHAIN:0x…, with 64 small hex digits');
+      if (m === null) throw new RangeError('--trusted-block needs CHAIN:0x..., with 64 small hex digits');
       o.trustedBlocks = [...o.trustedBlocks, { chainId: m[1]!, hash: m[2] as `0x${string}` }];
     } else if (a === '--require') o.require = [...o.require, value(a) as NonNullable<ZkevOptions['require']>[number]];
     else if (a === '--expect-slot') {

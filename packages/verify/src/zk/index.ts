@@ -74,7 +74,7 @@ function headline({ actionKey: k, outcome: o }: Verdict): string {
   return `NOT SHOWN: that anyone signed transaction ${k!.txHash}, or that Accumulate holds it. Leg ${k!.legIndex} of the file's transaction with this hash ${end}`;
 }
 
-const short = (key: string): string => `${key.slice(2, 10)}…`;
+const short = (key: string): string => `${key.slice(2, 10)}...`;
 const signers = (d: Decided): string =>
   `page ${d.page}, version ${d.version}, ${d.signers.length} of the needed ${d.threshold}: ${d.signers.map((s) => ('key' in s ? `${s.type} ${short(s.key)}` : `${s.delegate} (${signers(s)})`)).join(', ')}`;
 /** One line for each authority. */
