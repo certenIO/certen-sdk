@@ -88,7 +88,7 @@ export async function senderBalance(client: CertenClient, identityId: string, ch
 }
 
 function decorate(err: CliError, receipt: Receipt, path: string | null, resume: string, destination: TransactionDestination | null): CliError {
-  return new CliError(err.message, err.code, err.exitCode, err.retryable, {
+  return new CliError(err.lines, err.code, err.exitCode, err.retryable, {
     ...(err.details ?? {}), intent_id: receipt.intent_id, receipt, receipt_path: path, resume, ...(destination ? { destination } : {}),
   });
 }

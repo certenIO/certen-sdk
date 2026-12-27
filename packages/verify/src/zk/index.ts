@@ -7,13 +7,16 @@ import { hex, sha256, unhex, type Hex } from './bytes.js';
 import { RISC0_KEY_DIGEST, SP1_VERIFIER_HASH } from './groth16/index.js';
 import { builtInFinality } from './finality.js';
 import { canonical } from './json.js';
+import { ASKED, chainWords, SAID, instructionLines, instructionOf, type Instruction } from './instruction.js';
 import { checkReleaseList } from './release.js';
 import { RELEASE_LIST_TEXT } from './release-list.js';
+import { oneLine } from './refusal.js';
 import { verifyZkev, type Options, type Verdict } from './run.js';
 import { slotLines } from './slots.js';
 import { decodeTransaction } from './statement/transaction.js';
 
 export type { Approvers, Signer } from './authority/index.js';
+export type { AskedCall, Instruction } from './instruction.js';
 export { slotLines, slotsMet, slotsNotShown, withoutSlots, type ExpectedSlot, type SlotAnswer } from './slots.js';
 
 export interface ZkevOptions {
@@ -35,6 +38,12 @@ export interface ZkevAnswer extends Verdict {
   release: { id: string; sha256: Hex; source: 'embedded' | 'caller' } | null;
   releaseList: { readAt: string; sha256: Hex };
   verifyingKeys: { risc0: Hex; sp1: Hex };
+  /**
+   * What the leg asks its account to do: the chain by name, and each call with its target, its value and, for the three common token functions, amount and payee.
+   * Null when the answer has no outcome, or when the payload is not in the file. `outcome.status` says whether it ran. That a called contract then did what its
+   * function is named for is not shown here.
+   */
+  instruction: Instruction | null;
   /** Sentences for people. The first says what is proven, and no more. */
   summary: string[];
 }
@@ -59,23 +68,43 @@ export const isZkev = (v: unknown): boolean => {
 
 /** The first sentence. It claims no more than what is proven. */
 function headline({ actionKey: k, outcome: o }: Verdict): string {
-  const where = `account ${k!.kernel}, chain ${k!.chainId}`;
+  const where = `account ${k!.kernel}, ${chainWords(k!.chainId)}`;
   const end = o!.status === 'executed' ? `ran on ${where}.` : `did not run on ${where}, and can no longer run (${o!.reason}).`;
   if (o!.authorization === 'proven_on_chain') return `Leg ${k!.legIndex} of Accumulate transaction ${k!.txHash} ${end}`;
   return `NOT SHOWN: that anyone signed transaction ${k!.txHash}, or that Accumulate holds it. Leg ${k!.legIndex} of the file's transaction with this hash ${end}`;
 }
 
-const short = (key: string): string => `${key.slice(2, 10)}…`;
+const short = (key: string): string => `${key.slice(2, 10)}...`;
 const signers = (d: Decided): string =>
   `page ${d.page}, version ${d.version}, ${d.signers.length} of the needed ${d.threshold}: ${d.signers.map((s) => ('key' in s ? `${s.type} ${short(s.key)}` : `${s.delegate} (${signers(s)})`)).join(', ')}`;
 /** One line for each authority. */
 export const approvedBy = (a: Approvers): string[] => a.authorities.map((x) => `${APPROVED}${x.authority}: ${signers(x)}.`);
 const APPROVED = 'Approved by ';
-/** The lines of an answer that turned out to be no more than partly established: who approved is said of a verified one only. */
-export const withoutApproval = (summary: readonly string[]): string[] => summary.filter((x) => !x.startsWith(APPROVED));
+/** The lines of an answer that turned out to be no more than partly established: who approved is said of a verified one only, and so is that what was asked for ran. */
+export const withoutApproval = (summary: readonly string[]): string[] => summary.filter((x) => !x.startsWith(APPROVED)).map((x) => x.replace(ASKED_AND, 'The file asks for'));
+const ASKED_AND = new RegExp(`^(${ASKED}(run|not done)|${SAID}(not )?run)(?=:)`);
+/** Seconds since 1970, with the date that a person can read. */
+const when = (s: string): string => (/^\d{1,11}$/.test(s) ? `${s} (${new Date(Number(s) * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC)` : s);
+/** What a refusal means for the reader: its name alone tells a person nothing. */
+const failed = (reason: string): string => reason === 'block_authentication' ? 'You gave the hash of this block with another chain number than the file does. Look at the number that you gave first: with a wrong one a right file is refused too. If yours is right, the file is wrong.' : `So a check on the file failed: it was changed, or put together wrongly${/release|deployment/.test(reason) ? ', or it is newer or older than the release list in use' : ''}. It proves nothing. Ask for the original.`;
 
-export function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseList']): string[] {
-  if (v.verdict === 'refused') return [`Refused: ${v.reason}. ${v.detail}`, ...slotLines(v.expectedState)];
+/** What to do about the blocks that nothing speaks for: all of them at once, each with the option that is missing. */
+function ownSource(v: Verdict): string[] {
+  const open = v.blocks.filter((b) => b.basis === 'none');
+  if (open.length === 0 || v.actionKey === null) return []; // without an outcome something else is missing, and these blocks do not settle it
+  const chain = v.actionKey.chainId;
+  const more = v.checks.some((c) => c.verdict === 'unverifiable' && c.id !== 'block_authentication' && c.reason !== 'block_authentication');
+  return [
+    `${more ? 'First' : 'To settle this'}, look up ${open.length === 1 ? 'this block' : `these ${open.length} blocks`} on ${chainWords(chain)} in a block explorer or at a node of your own choice, not of whoever gave you the file. If a hash is another one there, the file is wrong. If ${open.length === 1 ? 'it is' : 'all are'} the same, run this again with:`,
+    ...open.map((b) => `--trusted-block ${chain}:${b.hash}   (block ${b.number})`),
+    ...(more ? ['More than these blocks is missing or was asked for. The next answer says what is left.'] : []),
+  ];
+}
+
+/** Every line is one line of printable ASCII, whatever the file holds. */
+export const summaryOf = (v: Verdict, own: boolean, list: ZkevAnswer['releaseList'], asked: Instruction | null = null): string[] => linesOf(v, own, list, asked).map(oneLine);
+function linesOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseList'], asked: Instruction | null): string[] {
+  if (v.verdict === 'refused') return [`Refused: ${v.reason}. ${v.detail === '' ? 'The parts of the file do not fit together.' : v.detail}`, failed(v.reason!), ...slotLines(v.expectedState)];
   const notShown: Record<string, string> = {
     authority_not_given: 'who approved. The file carries no signature of a key holder.',
     authority_unverifiable: `who approved. The file has a part for that, and it is not enough: ${v.checks.find((c) => c.id === 'authority')?.detail ?? 'the headers of the evidence are not all there'}.`,
@@ -83,14 +112,14 @@ export function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseLis
     accumulate_not_proven: 'That Accumulate holds this transaction, or that anyone signed it. What the account did does not depend on it.',
     finality_not_judged: 'Whether a finality proof in the file holds: this verifier has no module, no rule or no pins for it. It was not counted.',
     leg_time_unproven: 'The time at which Accumulate took the leg. It is only stated.',
-    release_list_older_than_block: `Whether a newer release list refuses this. The one used here was read at ${list.readAt}, before the deciding block.`,
+    release_list_older_than_block: `Whether a newer release list refuses this. The one used here was read at ${when(list.readAt)}, before the deciding block.`,
     slot_writer: 'Which transaction wrote these storage slots. A value is that after the whole deciding block, and another transaction of the block may have written it. It is as final as that block, and may have changed since.',
     verifier_not_in_release: 'Who let this leg pass, or could have. A verifier of the account is not in the release list.',
   };
   const trust: Record<string, string> = {
     accumulate_votes: "That Accumulate's executor took and counted these votes by its own rules. Its state root holds the contents of its chains, not their names. The keys' signatures were checked here. A page on another partition rests also on the validators of that partition and of the directory. Assumed, as no hash shows it: that these accounts have the chains that Accumulate gives them, and that an address lives on one partition only.",
     accumulate_consensus: "Accumulate's own validators, for what is on Accumulate.",
-    release_list: `The release list ${own ? 'in this verifier' : 'that you gave'}, ${list.sha256}, read at ${list.readAt}: the addresses, programs and checkpoints ${own ? 'in it' : 'in it are only as good as your source for them'}. A newer list may refuse what this one accepts.`,
+    release_list: `The release list ${own ? 'in this verifier' : 'that you gave'}, ${list.sha256}, read at ${when(list.readAt)}: the addresses, programs and checkpoints ${own ? 'in it' : 'in it are only as good as your source for them'}. A newer list may refuse what this one accepts.`,
     target_chain_consensus: `The target chain's consensus.${consensusOf(v.actionKey?.chainId)}`,
     proof_systems: `That nobody can forge a proof of both SP1 and RISC Zero: their Groth16 circuits, the setups behind them and the curve BN254. That the two programs in the release list do what their specification says. That the two verifying keys built into this verifier are the right ones: SP1 ${KEYS.sp1}, RISC Zero ${KEYS.risc0}. Both proofs are checked here with the same curve code and the same SHA-256, so a mistake there would count for both.`,
     block_from_caller: 'You gave the hash of one or more blocks. This answer is only as good as your source for them.',
@@ -99,7 +128,11 @@ export function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseLis
     rules_not_examined: "The rules by which Accumulate ran this transaction are not shown to be ones that the release list names: the proof found others, or none, or left out the block's results, or the ledger held a part that it did not read. What it says of the execution then rests on those rules giving the parts it read the same meaning.",
     proof_checked_by_contract: 'The zero-knowledge proof of the intent is not in a form that can be checked here. The anchor contract checked it.',
   };
-  const said = v.verdict === 'verified' ? [headline(v), `Deciding block: ${v.outcome!.block.number}.`] : [`Not established: ${v.reason}. ${v.detail}`];
+  const said = v.verdict === 'verified' ? [
+    headline(v), ...instructionLines(asked, v.outcome!.status === 'executed', v.intentProven === true),
+    `Deciding block: ${v.outcome!.block.number}, ${v.outcome!.block.hash}.${v.outcome!.transaction === null ? '' : ` The transaction there, to look up in a block explorer: ${v.outcome!.transaction}.`}`,
+    ...(v.intentProven === true ? ['Shown: Accumulate executed this transaction, which it does only once the authorities of the account have signed as their rules ask. Who they were is another question: see below.'] : []),
+  ] : [`Not established: ${v.reason}. ${v.detail}`, ...ownSource(v), ...(asked === null ? [] : instructionLines(asked, null))];
   if (v.effects?.verdict === 'no_effect_declared') said.push('The leg declares no effect, so none was checked: what its calls did inside other contracts is not shown.');
   return [
     ...said,
@@ -111,13 +144,17 @@ export function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseLis
   ];
 }
 
+function intentOf(file: unknown): Hex {
+  const doc = (file instanceof Uint8Array ? JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(file)) : file) as { core?: unknown };
+  return ((doc.core ?? doc) as { intent: { transaction: Hex } }).intent.transaction;
+}
+
 /**
  * What the payment in an evidence file says, read from the bytes of its Accumulate transaction: the hash of them, the data account they write to, and the items of the
  * entry (the index, then one payload for each leg). It judges nothing: `verifyZkevFile` says whether the file holds. Throws where there is no such transaction.
  */
 export function zkevEntry(file: unknown): { txHash: Hex; account: string; items: Hex[] } {
-  const doc = (file instanceof Uint8Array ? JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(file)) : file) as { core?: unknown };
-  const t = decodeTransaction(unhex(((doc.core ?? doc) as { intent: { transaction: Hex } }).intent.transaction));
+  const t = decodeTransaction(unhex(intentOf(file)));
   return { txHash: t.hash, account: t.principal, items: t.items.map((i) => hex(i)) };
 }
 
@@ -127,8 +164,10 @@ export async function verifyZkevFile(raw: Uint8Array, options: ZkevOptions = {})
   const list = checkReleaseList(own ? JSON.parse(RELEASE_LIST_TEXT) : options.releaseList);
   const { trustedBlocks, require, expectedState, segments = [] } = options;
   const v = verifyZkev(raw, list, { trustedBlocks, require, expectedState, segments: new Map(segments.map((b) => [sha256(b), b])), finality: await builtInFinality() });
+  const instruction = v.actionKey === null ? null : instructionOf(intentOf(raw), v.actionKey.legIndex);
   const releaseList = { readAt: list.readAt, sha256: sha256(canonical(list)) };
   return {
-    ...v, release: v.release && { ...v.release, source: own ? 'embedded' : 'caller' }, releaseList, verifyingKeys: KEYS, summary: summaryOf(v, own, releaseList),
+    ...v, release: v.release && { ...v.release, source: own ? 'embedded' : 'caller' }, releaseList, verifyingKeys: KEYS, instruction,
+    summary: summaryOf(v, own, releaseList, instruction),
   };
 }

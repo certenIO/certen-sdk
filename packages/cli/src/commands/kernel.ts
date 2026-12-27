@@ -230,7 +230,7 @@ export function registerKernelCommands(program: Command): void {
       const done = await client.kernelAccounts.register({
         chainId, kernel: opts.kernel, keyPage: opts.keyPage, ...(opts.principal ? { principal: opts.principal } : {}), ...(opts.control ? { control: opts.control } : {}), publicKey: signer.publicKey, sign: (h) => signer.sign(h),
         beforeSign: async (text) => {
-          human(text.split('\n').map((l) => `  ${l}`).join('\n'));
+          human(text.split('\n').map((l) => `  ${l}`));
           if (!(await confirmed(opts.yes === true, { text }, 'Sign this?', prompter))) throw signingDeclined();
           return true;
         },
@@ -306,7 +306,7 @@ export function registerKernelCommands(program: Command): void {
       if (opts.contextOut) isOwn(opts.contextOut, '--context-out');
       if (opts.specOut) dropOwn(opts.specOut, '--spec-out');
       let step = await ask();
-      const tell = (now: string): void => { if (now !== told && !isJsonMode()) human(now.split('\n').map((l) => `  ${l}`).join('\n')); told = now; };
+      const tell = (now: string): void => { if (now !== told && !isJsonMode()) human(now.split('\n').map((l) => `  ${l}`)); told = now; };
       let told = '';
       while (step.waits.length && Date.now() < until) {
         tell(step.say.slice(0, step.waits.length).join('\n'));
@@ -375,7 +375,7 @@ export function registerKernelCommands(program: Command): void {
             `It is held by ${authorities.filter((x) => !x.disabled).map((x) => x.url).join(', ')}, and runs only when each has signed.`,
             `With this key: ${signer.publicKey} on ${opts.keyPage}`, ...findings.map((f) => `${f.rule}: ${f.message}`),
           ];
-          hint(['', ...lines, ''].map((l) => `  ${l}`).join('\n'));
+          hint(['', ...lines, ''].map((l) => `  ${l}`));
           if (!(await confirmed(opts.yes === true, { text: lines.join('\n'), changes: text, findings }, 'Sign this?', prompter))) throw signingDeclined();
           return true;
         },

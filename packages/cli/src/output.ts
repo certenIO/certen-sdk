@@ -12,6 +12,7 @@ import {
 import { getOutputFormat } from './config.js';
 import { CliError, EXIT, type ExitCode } from './errors.js';
 import { nextStepFor } from './next-step.js';
+import { plain, plainLine } from './screen.js';
 
 /**
  * Two output modes with different audiences and different guarantees.
@@ -79,7 +80,7 @@ export function printOutput(
 
   const format = opts?.forceJson ? 'json' : getOutputFormat();
   if (format === 'json') {
-    console.log(JSON.stringify(data, null, 2));
+    console.log(plain(JSON.stringify(data, null, 2)));
     return;
   }
 
@@ -93,14 +94,16 @@ export function printOutput(
  * In JSON mode this goes to stderr, because stdout is reserved for the single envelope. In table
  * mode it is ordinary output and goes to stdout.
  */
-export function human(message: string): void {
-  if (jsonMode) console.error(message);
-  else console.log(message);
+/** A text is ONE line, whatever a gateway or a file put into it, so that it cannot begin another. A text of our own with several lines is given as a list. */
+export function human(message: string | readonly string[]): void {
+  const said = typeof message === 'string' ? plainLine(message) : message.map(plainLine).join('\n');
+  if (jsonMode) console.error(said);
+  else console.log(said);
 }
 
 /** A hint or warning. Always stderr — it is never the result of the command. */
-export function hint(message: string): void {
-  console.error(message);
+export function hint(message: string | readonly string[]): void {
+  console.error(typeof message === 'string' ? plainLine(message) : message.map(plainLine).join('\n'));
 }
 
 /**
@@ -144,7 +147,7 @@ export function flushSuccess(): void {
   if (!jsonMode || flushed) return;
   flushed = true;
   const data = collected.length === 0 ? null : collected.length === 1 ? collected[0] : collected;
-  process.stdout.write(`${JSON.stringify({ ok: true, data })}\n`);
+  process.stdout.write(`${plain(JSON.stringify({ ok: true, data }))}\n`);
 }
 
 interface ErrorLike {
@@ -199,7 +202,7 @@ export function emitFailure(err: unknown): ExitCode {
   if (jsonMode) {
     flushed = true;
     process.stdout.write(
-      `${JSON.stringify({
+      `${plain(JSON.stringify({
         ok: false,
         error: {
           code,
@@ -225,18 +228,20 @@ export function emitFailure(err: unknown): ExitCode {
             }
             : {}),
         },
-      })}\n`,
+      }))}\n`,
     );
   } else {
-    console.error(code === 'UNKNOWN_ERROR' ? `Error: ${message}` : `Error [${code}]: ${message}`);
+    // What an error quotes from a gateway, a library or a file cannot begin a line: only this program's own list of lines does.
+    const said = (e instanceof CliError ? e.lines : [message]).map(plainLine).join('\n');
+    console.error(code === 'UNKNOWN_ERROR' ? `Error: ${said}` : `Error [${plainLine(code)}]: ${said}`);
     if (payment) emitPaymentFix(payment);
     if (guidance) {
       console.error('');
-      console.error(`  ${guidance}`);
+      console.error(`  ${plain(guidance)}`);
       if (code === HEADER_AUTHORITY_NOT_EXECUTABLE) console.error('  Nothing was opened, signed or charged.');
     }
     // The LAST line, whatever else was said above it: the thing to type.
-    console.error(`  next: ${next}`);
+    console.error(`  next: ${plainLine(next)}`);
   }
 
   return exitCode;
@@ -252,22 +257,22 @@ export function emitFailure(err: unknown): ExitCode {
  */
 function emitPaymentFix(payment: CertenPaymentRequiredError): void {
   console.error('');
-  console.error(`  ${payment.summary}`);
+  console.error(plainLine(`  ${payment.summary}`));
 
   const r = payment.resolution;
   if (r) {
     console.error('');
-    console.error(`  Send exactly ${r.amount_usd} USD on ${r.chain} to:`);
-    console.error(`      ${r.to_address}`);
-    console.error(`  Reference ${r.payment_intent}`);
+    console.error(plainLine(`  Send exactly ${r.amount_usd} USD on ${r.chain} to:`));
+    console.error(plainLine(`      ${r.to_address}`));
+    console.error(plainLine(`  Reference ${r.payment_intent}`));
     console.error('');
-    console.error(`  Or run:  ${r.cli_command}`);
-    console.error(`  Portal:  ${r.portal_url}`);
+    console.error(plainLine(`  Or run:  ${r.cli_command}`));
+    console.error(plainLine(`  Portal:  ${r.portal_url}`));
   }
 
   if (payment.quoteId) {
     console.error('');
-    console.error(`  Then retry with --quote-id ${payment.quoteId} to keep this price.`);
+    console.error(plainLine(`  Then retry with --quote-id ${payment.quoteId} to keep this price.`));
   }
 
   console.error('');
@@ -317,7 +322,7 @@ function printTable(data: Record<string, unknown>[] | Record<string, unknown>): 
     const maxKeyLen = Math.max(...entries.map(([k]) => k.length));
     for (const [key, value] of entries) {
       const displayValue = typeof value === 'object' ? JSON.stringify(value) : String(value ?? '');
-      console.log(`${key.padEnd(maxKeyLen + 2)}${displayValue}`);
+      console.log(plainLine(`${key.padEnd(maxKeyLen + 2)}${displayValue}`));
     }
     return;
   }
@@ -344,7 +349,7 @@ function printTable(data: Record<string, unknown>[] | Record<string, unknown>): 
 
   // Header
   const header = columns.map((c) => c.toUpperCase().padEnd(widths[c])).join('  ');
-  console.log(header);
+  console.log(plainLine(header));
   console.log(columns.map((c) => '-'.repeat(widths[c])).join('  '));
 
   // Rows
@@ -356,6 +361,5 @@ function printTable(data: Record<string, unknown>[] | Record<string, unknown>): 
 
 function formatCell(value: unknown): string {
   if (value === null || value === undefined) return '-';
-  if (typeof value === 'object') return JSON.stringify(value);
-  return String(value);
+  return plainLine(typeof value === 'object' ? JSON.stringify(value) : String(value));
 }

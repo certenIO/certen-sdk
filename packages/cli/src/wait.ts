@@ -265,7 +265,7 @@ export async function waitForTransaction(
       // It rides in `details`, which is additive to the envelope.
       const reason = describeReasonCode(err.reasonCode);
       throw new CliError(
-        `${message.replace(/^certen: /, '')}${reason ? `\n  ${reason}` : ''}`,
+        [message.replace(/^certen: /, ''), ...(reason ? [`  ${reason}`] : [])],
         'TX_FAILED',
         EXIT.FAILED,
         false,

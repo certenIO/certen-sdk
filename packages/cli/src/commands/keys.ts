@@ -128,7 +128,7 @@ export function registerKeysCommands(program: Command): void {
       // Offline and with nothing to compare it with: every hash is recomputed and must agree, the signature metadata must name THIS key, and the
       // summary says what the signature would authorise. Whether that is what you meant is for the person reading it.
       const summary = await inspectSigningData(sd, { signerPublicKey: info.publicKey, ...(opts.existing ? { existing: true } : {}), ...controlVoteOptions(opts) });
-      hint(summary.text.join(String.fromCharCode(10)));
+      hint(summary.text);
       // A key unlocked for a while signs without a prompt (only with the experimental switch on); the summary above was shown either way.
       const session = await sessionSigner(opts.name, info);
       const signature = session

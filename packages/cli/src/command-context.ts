@@ -84,13 +84,13 @@ export async function noAbstractAccount(
   chain: string,
   old: string,
   withKernel: (address: string) => { message: string; next: string },
-): Promise<{ message: string; next: string }> {
+): Promise<{ message: string | string[]; next: string }> {
   const kernel = (identity.kernels ?? []).find((k) => normalizeChain(k.chain) === chain && k.state === 'deployed' && k.address);
   if (kernel) return withKernel(kernel.address!);
   const open = `certen kernel create ${uuidArg(identity.id)} --chain ${chainArg(chain)} --sign-with <key> --control-sign-with <key> --control-key <key>`;
   // A registry that cannot be read says nothing: then both ways are named.
   const required = await client.chains.list().then((r) => r.chains.find((c) => normalizeChain(c.id) === chain)?.kernel?.required, () => undefined);
-  if (required) return { message: `Identity ${identity.adi_url} has no account on ${chain}, and this gateway takes payments there only from kernel accounts. Open one:\n  ${open}`, next: open };
+  if (required) return { message: [`Identity ${identity.adi_url} has no account on ${chain}, and this gateway takes payments there only from kernel accounts. Open one:`, `  ${open}`], next: open };
   const link = `certen identity link-chain ${uuidArg(identity.id)} --chain ${chainArg(chain)}`;
-  return { message: `${old} Link the chain: ${link}\nWhere the gateway takes only kernel accounts (the hosted one), open one instead: ${open}`, next: link };
+  return { message: [`${old} Link the chain: ${link}`, `Where the gateway takes only kernel accounts (the hosted one), open one instead: ${open}`], next: link };
 }

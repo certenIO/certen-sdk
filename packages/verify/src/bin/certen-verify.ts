@@ -5,6 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { isLegEntry, withStanding } from '../entries.js';
+import { oneLine } from '../zk/refusal.js';
 import { isZkev, slotsMet, verifyZkevFile, type ZkevOptions } from '../zk/index.js';
 import { judgeOld, type Told } from './old.js';
 
@@ -52,7 +53,7 @@ async function main(args: string[]): Promise<number> {
     } else if (a === '--json') json = true;
     else if (a === '--trusted-block') {
       const m = /^([1-9]\d*):(0x[0-9a-f]{64})$/.exec(value(a));
-      if (m === null) throw new RangeError('--trusted-block needs CHAIN:0x…, with 64 small hex digits');
+      if (m === null) throw new RangeError('--trusted-block needs CHAIN:0x..., with 64 small hex digits');
       o.trustedBlocks = [...o.trustedBlocks, { chainId: m[1]!, hash: m[2] as `0x${string}` }];
     } else if (a === '--require') o.require = [...o.require, value(a) as NonNullable<ZkevOptions['require']>[number]];
     else if (a === '--expect-slot') {
@@ -78,12 +79,12 @@ async function main(args: string[]): Promise<number> {
   else if (isLegEntry(doc)) throw new RangeError(`this is an entry of the results account (${(doc as { format: string }).format}) and proves nothing by itself: verify the file that its evidence names`);
   else if (args.length > (json ? 2 : 1)) throw new RangeError('these options are for a file of zkev/1, and this is none');
   else told = await judgeOld(doc);
-  if (json) console.log(JSON.stringify(told.json, (_, v: unknown) => (typeof v === 'bigint' ? String(v) : v), 1));
-  else console.log([WORD[told.exit], ...told.lines.map((l) => '  ' + l)].join('\n'));
+  if (json) console.log(JSON.stringify(told.json, (_, v: unknown) => (typeof v === 'bigint' ? String(v) : v), 1).split('\n').map(oneLine).join('\n')); // still the same JSON
+  else console.log([WORD[told.exit], ...told.lines.map((l) => '  ' + oneLine(l))].join('\n'));
   return told.exit;
 }
 
 main(process.argv.slice(2)).then((code) => (process.exitCode = code), (e: unknown) => {
-  console.error(`No answer: ${e instanceof Error ? e.message : String(e)}\n\n${USAGE}`);
+  console.error(`No answer: ${oneLine(e instanceof Error ? e.message : String(e))}\n\n${USAGE}`);
   process.exitCode = 3;
 });

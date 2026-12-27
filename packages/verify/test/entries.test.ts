@@ -61,6 +61,7 @@ describe('a file against the account', () => {
       const r = withStanding(names, read);
       expect([r.verdict, said(r)]).toEqual(['unverifiable', 0]);
       expect(r.summary.length).toBe(names.summary.length - 1);
+      expect(r.summary.some((x) => /^(Asked for, and|The file's transaction says)/.test(x))).toBe(false);
     }
   });
   it('corrected later: refused by name, with what holds now and what was written first', () => {

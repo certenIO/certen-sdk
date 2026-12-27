@@ -1,5 +1,43 @@
 # @certen.io/proof-verify
 
+Checks evidence of CERTEN payments on your own computer. It asks no server, and it contains no key of CERTEN.
+
+## Somebody gave you an evidence file
+
+```sh
+npm install @certen.io/proof-verify
+npx certen-verify evidence.json --require proven
+```
+
+Node 22 or 24. A check takes some seconds, and up to minutes for a payment on a chain whose light client was behind. The first line is the verdict, and the exit code says the same:
+
+| Exit | First line | What to do |
+|---|---|---|
+| 0 | `VERIFIED` | The lines below say what was asked for, whether it ran, on which chain and in which transaction, and what you still have to trust. Compare payee and amount with your own books. |
+| 1 | `REFUSED` | A check failed. The file proves nothing. `spec/REFUSALS.md` in this package explains the name. |
+| 2 | `NOT ESTABLISHED` | Nothing is wrong, but something is missing. The next line says what. |
+| 3 | `No answer` | Wrong use, or a fault here. It says nothing about the file. |
+| 4 | `OUTCOME VERIFIED, INTENT NOT SHOWN` | The account did it, but nobody showed that its owners asked for it. |
+| 5 | `OUTCOME VERIFIED, BUT NOT THE STATE THAT YOU EXPECT` | Only with `--expect-slot`. |
+
+`--require proven` turns exit 4 into exit 2, and adds nothing to a file that is `VERIFIED` without it.
+
+**When it asks for `--trusted-block`:** the file has no proof yet that a block is final, so you have to look for yourself. Open the block's number in a block explorer of the chain, or ask a node of your choice, for example
+`curl -s -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"eth_getBlockByNumber","params":["0x4979A91",false]}' https://your-node` (the number is in hexadecimal there), and compare the hash with the one
+that `certen-verify` prints. Never take the hash from whoever gave you the file: that would only repeat what the file says.
+
+**Test networks.** Every chain in this version's release list is a test network, and the answer says so. Coins and tokens there have no value.
+
+Words in the answer: an *intent* is one transaction on Accumulate that says what one or more accounts shall do; a *leg* is its part for one account on one chain; the *kernel* is the contract that is this account; the
+*deciding block* is the block of the target chain in which the leg ran, or after which it can no longer run; *level* 1 is a block that you vouch for, 2 and 3 are proofs in the file that it is final, 3 the stronger one; the
+*release list* names the contracts, programs and checkpoints that count; a *segment* is one step of the light client that follows Accumulate; a *slot* is one place in the storage of a contract.
+
+`npm audit` reports `axios`, an HTTP library that Accumulate's own SDK brings along. This package takes only the encodings from that SDK and never makes a request.
+
+The rest of this page is for programs, and for evidence of before the kernels. For a file whose `format` begins with `zkev`, read "Evidence of a kernel account".
+
+## Proof v2
+
 An independent verifier for CERTEN proof v2 (the Accumulate side): it checks a proof offline, with no network, no
 database and no CERTEN code in the trust path. It is the second implementation the proof v2 design requires
 (certen-validator `docs/proof/PROOF_V2.md` §9); the first is the Go verifier in certen-validator `pkg/proof/v2`.
@@ -116,9 +154,9 @@ plain sentences what is proven, what is not shown, and what is still trusted. As
 `verified` alone is about what happened on the target chain, not about who signed.
 
 **On a server, give it a worker or a process of its own, and a time limit.** `verifyZkevFile` returns a promise but does its work in one piece: until it is done, the thread that called it does nothing else. A proven payment
-takes about 0.25 seconds for each step of its light client that the file holds. At most 4,096 steps are taken, which is up to 20 minutes; a file with more is `unverifiable` with `too_large`.
+takes about 0.25 seconds for each step of its light client that the file holds. At most 4,096 steps are taken, which is up to 20 minutes for the steps; a file with more is `unverifiable` with `too_large`.
 
-`r.approvers` names who approved: for each authority the page, its version and threshold, and the keys or delegates that signed. No file has the part for it yet, so today it is `not_shown`, and `require: ['authority']` makes an otherwise verified file `unverifiable`.
+`r.approvers` names who approved: for each authority the page, its version and threshold, and the keys or delegates that signed. The format has a part for that (`authority`). No file has it yet, so today it is `not_shown`, and `require: ['authority']` makes an otherwise verified file `unverifiable`.
 
 `expectedState: [{ account, slot, value }]` (`--expect-slot ACCOUNT:SLOT:VALUE`) checks storage slots after the block in which the leg ran, when the file has their proof: `r.expectedState` says `met`,
 `not_met` with the value `found`, or `not_shown`. The verdict does not depend on it: read it, or use `slotsMet`.
@@ -126,7 +164,10 @@ takes about 0.25 seconds for each step of its light client that the file holds. 
 `certen proof verify <file>` of `@certen.io/cli` gives the same verdict and the same exit code for such a file.
 
 A block counts when the file proves it final, or when you name it (`trustedBlocks`, `--trusted-block CHAIN:HASH`) from a source of your own.
-The format is in `spec/ZKEV1.md` of the repository.
+The format is in `spec/ZKEV1.md`, in this package too.
+
+`r.instruction` says what the leg asks for: the chain by name, and each call with its target, its value and, for `transfer`, `approve` and `transferFrom`, payee and amount in the token's smallest unit (for `approve` and `transferFrom` the number of one item, if the token is an NFT). `r.outcome.status` says
+whether it ran. It is what the owners asked for only when `r.intentProven` is true. That the called contract then did what its function is named for is not checked, and the contract need not be a token.
 
 An outcome can be corrected later. That stands on CERTEN's results account on Accumulate, and `verifyZkevFile` and `certen-verify` do not read it. Bring its entries to `withStanding(answer, read)`:
 a file whose outcome was corrected is then refused as `outcome_corrected`, and `standing` says what holds now and what was written first (`spec/ENTRIES.md`). `certen proof verify --results-account` and

@@ -1,4 +1,5 @@
 import { isInteractive } from './passphrase.js';
+import { plainLine } from './screen.js';
 
 /**
  * Asking the person a question, from one place.
@@ -86,7 +87,7 @@ export function terminalPrompter(
 
   const ask = async (question: string, fallback: string): Promise<string> => {
     if (!interactive()) return fallback;
-    out.write(`${question} [${fallback}]: `);
+    out.write(`${plainLine(question)} [${plainLine(fallback)}]: `);
     const answer = await readLine();
     return answer.length > 0 ? answer : fallback;
   };
@@ -96,7 +97,7 @@ export function terminalPrompter(
     ask,
     async confirm(question, defaultYes) {
       if (!interactive()) return defaultYes;
-      out.write(`${question} [${defaultYes ? 'Y/n' : 'y/N'}]: `);
+      out.write(`${plainLine(question)} [${defaultYes ? 'Y/n' : 'y/N'}]: `);
       const answer = (await readLine()).toLowerCase();
       if (answer === '') return defaultYes;
       return answer === 'y' || answer === 'yes';
@@ -104,11 +105,11 @@ export function terminalPrompter(
     async choose(question, options, tries = 3) {
       if (!interactive()) return undefined;
       for (let attempt = 0; attempt < tries; attempt += 1) {
-        out.write(`${question}\n${options.map((o) => `    ${o.key.padEnd(10)} ${o.label}`).join('\n')}\n  Which? `);
+        out.write(`${plainLine(question)}\n${options.map((o) => plainLine(`    ${o.key.padEnd(10)} ${o.label}`)).join('\n')}\n  Which? `);
         const answer = (await readLine()).toLowerCase();
         const hit = options.find((o) => o.key === answer || o.aliases?.includes(answer));
         if (hit) return hit.key;
-        out.write(`  "${answer}" is not one of: ${options.map((o) => o.key).join(', ')}.\n`);
+        out.write(`  "${plainLine(answer)}" is not one of: ${options.map((o) => o.key).join(', ')}.\n`);
       }
       return undefined;
     },

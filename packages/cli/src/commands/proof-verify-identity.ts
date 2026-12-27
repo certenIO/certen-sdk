@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { Command } from 'commander';
 import { identity } from '@certen.io/proof-verify';
 import { EXIT } from '../errors.js';
+import { plain } from '../screen.js';
 
 /**
  * `certen proof verify-identity <@document> --outcome-file <file>`: the contract identity (S8) of a leg, judged from a portable proof document and the
@@ -37,7 +38,7 @@ export function registerProofVerifyIdentity(proof: Command): void {
     .addHelpText('after', `\n${VERIFY_IDENTITY_HELP}\n`)
     .action(async (target: string, opts: { outcomeFile: string }) => {
       const write = (text: string, code: number): void => {
-        process.stdout.write(text);
+        process.stdout.write(plain(text));
         process.exitCode = code;
       };
       if (!target.startsWith('@')) {
