@@ -26,6 +26,7 @@ export function controlVoteOptions(o: { release?: string; acceptUnlistedVerifier
     ...(o.release === undefined ? {} : { release: fileOf<KernelReleaseList>(o.release, 'release list') }),
     ...(partition ? { partition } : reads ? { partitionOf: (account: string) => readAccountPartition(account, { rpc }) } : {}),
     ...(context?.paymentPartition ? { paymentPartition: context.paymentPartition } : {}),
+    ...(context?.movingTo ? { movingTo: context.movingTo } : {}),
     ...(context?.currentVerifiers ? { currentVerifiers: context.currentVerifiers } : {}),
   };
 }

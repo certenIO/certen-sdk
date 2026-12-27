@@ -106,6 +106,8 @@ export interface KernelReviewContext {
   partition?: string;
   /** The partition of the kernel's account for payments. `kernelContext` reads both. */
   paymentPartition?: string;
+  /** The partition that Accumulate will move the account to, by your word: a pair for it is then no error, and you are told what it rests on. */
+  movingTo?: string;
   /** Which account that is, for a tool that reads the partitions again. */
   paymentAccount?: string;
   /** Whether each kernel holds code, keyed `${chainId}:${kernel}` (lowercase). Unknown kernels are not judged. */
@@ -457,7 +459,7 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
         }
       }
       if (!leg.midnight && release) {
-        for (const p of verifierProblems({ ops, rows: release.chains?.[leg.chainId.toString()]?.verifiers ?? [], current, partition: context.partition, paymentPartition: context.paymentPartition })) out.push({ ...p, leg: i });
+        for (const p of verifierProblems({ ops, rows: release.chains?.[leg.chainId.toString()]?.verifiers ?? [], current, partition: context.partition, paymentPartition: context.paymentPartition, movingTo: context.movingTo })) out.push({ ...p, leg: i });
       }
       const pending = (context.pendingControlIntents ?? []).filter((p) => legKey(p.chainId, p.kernel) === key);
       if (pending.length) {

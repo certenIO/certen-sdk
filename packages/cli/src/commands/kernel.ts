@@ -325,12 +325,13 @@ export function registerKernelCommands(program: Command): void {
     .option('--control-adapter <address>', 'Its adapter for changes of control; needed when the anchor has more than one')
     .option('--accumulate-rpc <url>', 'The Accumulate node that says which partition the account is on. Default: the public Kermit node')
     .option('--second-accumulate-rpc <url>', 'An Accumulate node of somebody else: which level of Accumulate runs then has to be the same at both. Without it no answer tells you to give an account up')
+    .option('--moving-to <partition>', 'The partition that Accumulate will move the account to, when the people who run it have said so, e.g. BVN2: adds the pair for it beside the one that works now, while that one can still prove it')
     .option('--void-payments', 'Go on although payments that have not run are lost by the change')
     .option('--wait <minutes>', 'When it is not yet time for the next change, ask again until it is, at most this long')
     .option('--every <seconds>', 'How often to ask while waiting', '30')
     .option('--spec-out <file>', 'Write the change for `kernel build --spec`: a new file, or the one this command wrote the last time')
     .option('--context-out <file>', 'Write what was read for `--context` of `kernel build`, `kernel send`, `pending sign` and `keys sign`: a new file, or the one this command wrote the last time')
-    .action(async (address: string, opts: { control: string; account?: string; chainId: string; rpc: string; release: string; voidPayments?: boolean; wait?: string; every: string; anchor?: string; paymentsAdapter?: string; controlAdapter?: string; accumulateRpc?: string; secondAccumulateRpc?: string; specOut?: string; contextOut?: string }) => {
+    .action(async (address: string, opts: { control: string; account?: string; chainId: string; rpc: string; release: string; voidPayments?: boolean; wait?: string; every: string; anchor?: string; paymentsAdapter?: string; controlAdapter?: string; accumulateRpc?: string; secondAccumulateRpc?: string; movingTo?: string; specOut?: string; contextOut?: string }) => {
       if (!/^\d+$/.test(opts.chainId)) throw new UsageError('--chain-id takes a number, e.g. 84532', 'INVALID_ARGUMENT');
       const chainId = String(BigInt(opts.chainId));
       const release = readJson(opts.release, 'release list') as KernelReleaseList;
@@ -340,7 +341,7 @@ export function registerKernelCommands(program: Command): void {
       if (!(every > 0 && every <= 3600)) throw new UsageError('--every takes seconds, at most 3600', 'INVALID_ARGUMENT');
       const ask = () => kernelNext({
         chainId, kernel: address, control: opts.control, ...(opts.account ? { account: opts.account } : {}), evm: kernelEvmReaderFromRpc({ [chainId]: opts.rpc }), release,
-        accumulateRpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC, ...(opts.anchor ? { anchor: opts.anchor } : {}), voidPayments: opts.voidPayments === true, ...(second ? { secondAccumulateRpc: second } : {}),
+        accumulateRpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC, ...(opts.anchor ? { anchor: opts.anchor } : {}), voidPayments: opts.voidPayments === true, ...(second ? { secondAccumulateRpc: second } : {}), ...(opts.movingTo ? { movingTo: opts.movingTo } : {}),
         ...(opts.paymentsAdapter ? { paymentsAdapter: opts.paymentsAdapter } : {}), ...(opts.controlAdapter ? { controlAdapter: opts.controlAdapter } : {}),
       });
       // A spec of the change before must not be built once more, so it goes before anything is asked. The context stays until there is a new one: while a change waits, its other signers check it with this file.
@@ -367,7 +368,7 @@ export function registerKernelCommands(program: Command): void {
       }
       if (spec && opts.specOut) writeOwn(opts.specOut, '--spec-out', spec);
       if (opts.contextOut) { dropOwn(opts.contextOut, '--context-out'); writeOwn(opts.contextOut, '--context-out', context); }
-      if (!isJsonMode()) { human(`  ${CHANGE[state]}`); step.say.forEach((l, i) => human(`  ${i + 1}. ${l}`)); human(''); }
+      if (!isJsonMode()) { human(`  ${context.movingTo === undefined ? CHANGE[state] : state === 'done' ? `Ready for the move to ${context.movingTo}` : `Before the move to ${context.movingTo}: add`}`); step.say.forEach((l, i) => human(`  ${i + 1}. ${l}`)); human(''); }
       printOutput({ ...step, current, partition } as unknown as Record<string, unknown>, { forceJson: true });
     });
 

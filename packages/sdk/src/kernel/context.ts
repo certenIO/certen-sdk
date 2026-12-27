@@ -35,6 +35,8 @@ export interface KernelContext {
   /** The partition of the control account, and that of the payment account: the same one, or `kernelContext` refuses. */
   partition: string;
   paymentPartition: string;
+  /** The partition that Accumulate will move the account to, as whoever asked has said (`kernelNext`). Whoever signs with this context is told. */
+  movingTo?: string;
   controlAccount: string;
   paymentAccount: string;
 }
@@ -164,6 +166,8 @@ export interface KernelNextParams extends KernelContextParams, Pick<NextAdapterP
   voidPayments?: boolean;
   /** A second Accumulate node, of somebody else. Which partition the account is on, and what level Accumulate runs at, has to be the same at both; without it, that rests on one node, and no answer tells anybody to give an account up. */
   secondAccumulateRpc?: string;
+  /** The partition that Accumulate will move the account to, when its operators have said so (`NextAdapterParams.movingTo`). It has to be one that Accumulate has. */
+  movingTo?: string;
   /** Unix seconds; default the local clock. */
   now?: number;
 }
@@ -199,13 +203,15 @@ export async function kernelNext(p: KernelNextParams): Promise<KernelNext> {
 }
 
 async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext> {
-  const context = await kernelContext(p);
+  const read = await kernelContext(p);
+  const context: KernelContext = p.movingTo !== undefined && !samePartition(p.movingTo, read.partition) ? { ...read, movingTo: p.movingTo } : read;
   const chainId = BigInt(p.chainId), kernel = p.kernel.toLowerCase(), now = p.now ?? clock();
   const node = accumulateNode(p.accumulateRpc, p.fetch ? { fetch: p.fetch } : {});
   const where = await alsoThere(p, node, context);
   const reading = await levelOf(p, node, context.partition, now);
   const step = nextAdapterStep({
     chainId, kernel, current: Object.values(context.currentVerifiers)[0]!, release: p.release, partition: context.partition, updateLevel: reading.level, levelFrom: reading.from, partitionFrom: where.from,
+    ...(context.movingTo !== undefined ? { movingTo: context.movingTo } : {}),
     ...(p.anchor ? { anchor: p.anchor } : {}), ...(p.anchors ? { anchors: p.anchors } : {}), ...(p.paymentsAdapter ? { paymentsAdapter: p.paymentsAdapter } : {}), ...(p.controlAdapter ? { controlAdapter: p.controlAdapter } : {}),
   });
 

@@ -512,7 +512,7 @@ async function checkKernelEntry(signingData: unknown, check: (v: Verifier) => Si
   }
   let findings: KernelReviewFinding[];
   try {
-    findings = reviewKernelIntent(intent, { release: list.release ?? null, ...(partition ? { partition } : {}), ...(list.paymentPartition ? { paymentPartition: list.paymentPartition } : {}), ...(list.currentVerifiers ? { currentVerifiers: list.currentVerifiers } : {}) });
+    findings = reviewKernelIntent(intent, { release: list.release ?? null, ...(partition ? { partition } : {}), ...(list.paymentPartition ? { paymentPartition: list.paymentPartition } : {}), ...(list.movingTo ? { movingTo: list.movingTo } : {}), ...(list.currentVerifiers ? { currentVerifiers: list.currentVerifiers } : {}) });
   } catch (e) {
     // A list of the wrong shape names nobody. It must not keep anybody from a no.
     if (yes) return asSigningError(new CertenError(`refusing to sign: the release list cannot be read: ${e instanceof Error ? e.message : String(e)}. Nothing was signed.`, 0, 'kernel_release_list_missing'));
@@ -579,6 +579,8 @@ export interface ControlVoteOptions {
   partition?: string;
   /** That of the kernel's account for payments (`kernelContext`): a kernel with its two accounts on two partitions gets no light-client verifier. */
   paymentPartition?: string;
+  /** The partition that Accumulate will move the account to, by your word: a pair for it is then no reason to refuse. */
+  movingTo?: string;
   /** Reads it when it is needed and not given: `(account) => readAccountPartition(account, { rpc })`. */
   partitionOf?: (account: string) => Promise<string>;
   /** The verifiers that each kernel has now, keyed `<chain id>:<kernel>` (`readKernelVerifiers`). Without it a change to one half of a pair is refused. */

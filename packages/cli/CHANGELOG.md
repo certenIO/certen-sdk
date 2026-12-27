@@ -5,6 +5,8 @@
 ### Added
 - **`certen kernel fleet`** says for a list of kernel accounts who still has to move to the next pair of adapters and since when, and writes the spec and context files for each change that can be made now. It signs nothing.
   Exit 1 with `KERNEL_FLEET_UNREAD` as long as one account could not be read.
+- **`certen kernel next --moving-to <partition>`** gets an account ready before Accumulate moves it to another partition: the pair for that one is added beside the one that works. `kernel send`, `pending sign` and `keys sign` take the
+  word from `--context` and say it to whoever signs.
 
 ### Changed
 - The card of `certen agent replace` says that it is three writes one after the other, and what is not compared with Accumulate.

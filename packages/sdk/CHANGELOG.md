@@ -8,6 +8,10 @@
 - **`kernelFleet`**: `kernelNext` for a list of kernel accounts. Each account comes out in one state (`sign`, `signing`, `running`, `waiting`, `refused`, `unread`, `done`), also one that cannot be read, cannot be moved or is
   gone from the list since the last look; with since when its change is due, the change for `buildKernelIntent`, and the words for its owner. Reads only.
 
+- **An account can be got ready before Accumulate moves it to another partition** (`movingTo` of `kernelNext`, `nextAdapterStep`, `reviewKernelIntent` and the options for a yes to a change of control; `certen kernel next
+  --moving-to`). The pair of adapters for the new partition is added beside the one that works. Without that word such a pair is refused as before (`verifier_partition`); with it, whoever signs is told what it rests on. The step that
+  removes a pair for another partition says to keep it when a move is coming.
+
 ### Fixed
 - `replaceAgent` and `reviewReplacement` refuse a new registration that is itself `retired` and a new Grant that has already ended, and `replaceAgent` writes the documents as they were when it was called.
 - **An account that Accumulate has moved to another partition.** `kernelNext` offered a change that adds the pair of the new partition and said that the account's verifiers prove it. They read the old partition and prove nothing

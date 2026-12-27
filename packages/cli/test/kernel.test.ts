@@ -425,6 +425,22 @@ describe('certen kernel next', () => {
     w.silent = 1;
     expect(envelope(await next(...to, '--wait', '1', '--every', '0.1')).error!.code).toMatch(/^KERNEL_(ACCOUNT_UNREADABLE|PARTITION_UNKNOWN)$/);
   }, 90_000);
+  it('--moving-to: adds the pair of the partition that the account will be moved to; without that word in the context the review refuses it', async () => {
+    const { A9, C9 } = PAIRS;
+    const r = await next('--moving-to', 'BVN2', ...files);
+    expect(r.code, r.stdout + r.stderr).toBe(0);
+    expect(envelope(r).data).toMatchObject({ state: 'add', ready: true, partition: 'BVN1', context: { movingTo: 'BVN2' }, ops: [A9, C9].map((v) => ({ kind: 'add', addr: v.address })) });
+    const build = () => certen(['--json', 'kernel', 'build', '--spec', 'spec.json', '--context', 'context.json', '--rpc', `84532=${w.url}`, '--release', 'release.json'], { home });
+    const built = await build();
+    expect(built.code, built.stdout + built.stderr).toBe(0);
+    expect(envelope(built).data!.findings.map((f: { rule: string; level: string }) => [f.rule, f.level])).toEqual(expect.arrayContaining([['verifier_partition', 'warn']]));
+    const { movingTo: _word, ...context } = JSON.parse(readFileSync(join(home, 'context.json'), 'utf8')) as Record<string, unknown>;
+    writeFileSync(join(home, 'context.json'), JSON.stringify(context));
+    const refused = await build();
+    expect([refused.code, envelope(refused).error!.code]).toEqual([1, 'KERNEL_REVIEW_REFUSED']);
+    w.has = [A, C, A2, C2];
+    expect(envelope(await next('--moving-to', 'BVN2')).error).toMatchObject({ code: 'KERNEL_NEXT_PAIR' });
+  }, 90_000);
   it('names the entry of a stranger and goes on', async () => {
     const evil = await w.suggested([{ kind: 'add', addr: `0x${'66'.repeat(20)}`, codeHash: `0x${'66'.repeat(32)}` }], 3650 * 86_400);
     w.waiting = [evil];

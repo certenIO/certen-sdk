@@ -93,6 +93,8 @@ export interface VerifierChange {
   partition?: string | undefined;
   /** Where its account for payments is, when that is known. */
   paymentPartition?: string | undefined;
+  /** Where Accumulate is about to move them, by the word of whoever signs. A pair for that partition may then be added beside the one for this. */
+  movingTo?: string | undefined;
 }
 export interface VerifierProblem { rule: KernelReviewRule; level: 'refuse' | 'warn'; message: string }
 
@@ -126,7 +128,9 @@ export function verifierProblems(c: VerifierChange): VerifierProblem[] {
     if (!row || !readsOnePartition(row)) continue;
     if (!row.partition) refuse('verifier_partition_unknown', `the release list does not say which partition of Accumulate ${word(a)} reads; with another one than the account's own the account could never pay through it`);
     else if (!home) refuse('verifier_partition_unknown', `${word(a)} reads partition ${row.partition}, and it is not known whether the account is on it; read it from Accumulate (readAccountPartition) and give it as partition`);
-    else if (!samePartition(row.partition, home.is)) refuse('verifier_partition', `${word(a)} reads partition ${row.partition}, but ${c.partition ? 'the data accounts of the kernel account are' : `${home.why} is`} on ${home.is}: it can prove nothing that the account writes`);
+    else if (!samePartition(row.partition, home.is) && c.movingTo && samePartition(row.partition, c.movingTo)) {
+      out.push({ rule: 'verifier_partition', level: 'warn', message: `${word(a)} reads partition ${row.partition}, and the account is on ${home.is}. It proves nothing until Accumulate has moved the account to ${row.partition}; that it will is not on any chain, and you say it (movingTo). Sign it only if you know that from the people who run Accumulate` });
+    } else if (!samePartition(row.partition, home.is)) refuse('verifier_partition', `${word(a)} reads partition ${row.partition}, but ${c.partition ? 'the data accounts of the kernel account are' : `${home.why} is`} on ${home.is}: it can prove nothing that the account writes`);
   }
 
   // Four places. The kernel does the operations one after the other.
@@ -221,6 +225,14 @@ export function changeProof(rows: readonly KernelReleaseVerifier[], held: readon
   return BEST.find((b) => can.includes(b)) ?? 'never';
 }
 
+/** Of `held`, the whole pairs that read this partition. */
+function partnersIn(rows: readonly KernelReleaseVerifier[], held: readonly string[], partition: string): Set<string> {
+  return new Set(held.filter((x) => {
+    const r = rows.find((y) => low(y.address) === x);
+    return r?.partition !== undefined && samePartition(r.partition, partition) && partnersOf(rows, r).some((y) => held.includes(low(y.address)));
+  }));
+}
+
 /** Those of `held` that read another partition than the account is on, and so prove nothing that it does there. One whose row names no partition is not judged. */
 export function readsElsewhere(rows: readonly KernelReleaseVerifier[], held: readonly string[], partition: string): KernelReleaseVerifier[] {
   return held.flatMap((x) => rows.filter((r) => low(r.address) === low(x) && readsOnePartition(r) && r.partition !== undefined && !samePartition(r.partition, partition)).slice(0, 1));
@@ -247,6 +259,11 @@ export interface NextAdapterParams {
   levelFrom?: readonly string[];
   /** Which nodes gave the partition: their hosts. */
   partitionFrom?: readonly string[];
+  /**
+   * The partition that Accumulate will move the account to, when its operators have said so. The step is then the one that gets the account ready for it: the pair of that partition is added beside the one that
+   * works now, while that one can still prove it. Once the account is there, this changes nothing any more.
+   */
+  movingTo?: string;
 }
 export interface NextAdapterStep {
   /** `add`: the first change, `remove`: the second, `done`: nothing is left to do. `clear`: before the first, adapters that read another partition go, because an account has room for four. */
@@ -268,11 +285,50 @@ export interface NextAdapterStep {
   say: string[];
 }
 
+/** The step before a move to another partition: the pair of that one is added beside what works now. Nothing is removed: until the move, what is there pays, and after it the new pair does. */
+function beforeMove({ p, rows, held, able, missing, a, c, target, stop }: { p: NextAdapterParams; rows: readonly KernelReleaseVerifier[]; held: readonly string[]; able: readonly string[]; missing: readonly KernelReleaseVerifier[]; a: KernelReleaseVerifier; c: KernelReleaseVerifier; target: string; stop: (m: string) => never }): NextAdapterStep {
+  const row = (x: string): KernelReleaseVerifier | undefined => rows.find((r) => low(r.address) === x);
+  const nameOf = (x: string): string => (row(x) ? `${row(x)!.name} (${x})` : x);
+  const strangers = held.filter((x) => !row(x)), others = held.filter((x) => { const r = row(x); return r === undefined || !readsOnePartition(r); });
+  const level = p.updateLevel ?? null, begins = patchName(KERNEL_V5_BEGINS_AT_LEVEL), both = missing.map((v) => v.name).join(' and ');
+  const rest = { pair: { payments: a.name, control: c.name }, others: others.map(nameOf), unknown: strangers };
+  const known = strangers.length ? [`The account has ${strangers.join(' and ')} too, which the release list does not name. Find out what it is: whoever stands behind it can move what the account holds.`] : [];
+  const late = `It has to have RUN before Accumulate moves the account: signed is not enough. After the move nothing that reads ${p.partition} proves it, and then only Accumulate can help, by moving the account back.`;
+  if (missing.length === 0) {
+    return { state: 'done', ...rest, deadline: null, waitsFor: null, ops: [], say: [
+      `Ready for the move: the account has ${a.name} and ${c.name}, which read partition ${target}. Until it is there they prove nothing, and what it has for ${p.partition} pays as before.`,
+      'Before the move, let the payments that are signed run: one that is written before it and not proven by then may never run. Sign none while Accumulate moves the account.',
+      ...(level === null || level < KERNEL_V5_BEGINS_AT_LEVEL ? [`${a.name} and ${c.name} prove nothing before ${begins} runs on partition ${target}: do not let the account be moved before that.`] : []),
+      `When it is on ${target}, ask again without a partition to move to: the next change removes what reads ${p.partition}.`, ...known] };
+  }
+  if (held.length + missing.length > 4) {
+    // What still pays or proves on this partition stays: the newest whole pair, or whatever is alone in being able to.
+    const home = partnersIn(rows, held, p.partition);
+    const spare = held.filter((x) => !home.has(x) && changeProof(rows, able.filter((y) => y !== x), level ?? 0) === 'proves' && (home.size > 0 || row(x) === undefined));
+    return stop(`the account has ${held.length} verifiers and room for four, so ${both} for partition ${target} do not fit beside them. ${spare.length ? `Remove one of these in a change of its own first, and nothing else: ${spare.map(nameOf).join(' and ')}.` : 'None of them can go now without leaving the account with nothing that works until the move.'} ${late}`);
+  }
+  const can = level === null ? null : changeProof(rows, able, level);
+  if (can === 'never') return kernelFail(KERNEL_UPDATE_PASSED, `Accumulate runs ${patchName(level!)} on partition ${p.partition}, and nothing that the account has proves a change there any more. So nobody can prove the one that adds ${both}. Do not sign it, and do not let the account be moved.`, { partition: p.partition, level, verifiers: [...held], nodes: [...new Set(p.levelFrom ?? [])] });
+  const waitsFor = can === null ? 'update_unknown' as const : can === 'special' ? 'special_proof' as const : can === 'later' ? 'update' as const : null;
+  return {
+    state: 'add', ...rest, deadline: late, waitsFor, ops: missing.map((v) => ({ kind: 'add' as const, addr: v.address, codeHash: v.codeHash })),
+    say: [
+      ...(waitsFor === 'update_unknown' ? [`Not yet: it could not be read which level of Accumulate runs on partition ${p.partition}, and what can be proven hangs on that. Ask again.`]
+        : waitsFor === 'special_proof' ? [`Not yet in the usual way: Accumulate runs ${patchName(level!)} on partition ${p.partition}, and what the account has proves this change only by a proof that gives no results. Have such a proof made for it, or ask again from the level after this one on.`]
+          : waitsFor === 'update' ? [`Not yet: nothing that the account has proves a change before ${begins} runs on partition ${p.partition}, and it does not yet. Ask again when it is on.`] : []),
+      'Let the payments that are signed and have not run finish first: every change of control voids them.',
+      `This change adds ${both}, which read${missing.length > 1 ? '' : 's'} partition ${target}, beside what the account has for ${p.partition}. Make it only if the people who run Accumulate have told you that they move the account there: no chain says so.`,
+      late, 'Remove nothing in this change. When it has run, ask again.', ...known],
+  };
+}
+
 /** Moving a kernel account on to the next pair of adapters: which of the two changes comes now, and what to do before and after it. Nothing is read or sent. */
 export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
   const stop = (m: string): never => kernelFail(KERNEL_NEXT_PAIR, m);
   const rows = p.release?.chains?.[BigInt(p.chainId).toString()]?.verifiers ?? [];
-  const pairs = rows.filter((r) => r.role === 'payments' && r.partition && samePartition(r.partition, p.partition)).flatMap((a) => partnersOf(rows, a).map((c) => ({ a, c })));
+  const target = p.movingTo !== undefined && !samePartition(p.movingTo, p.partition) ? p.movingTo : null;
+  const goal = target ?? p.partition;
+  const pairs = rows.filter((r) => r.role === 'payments' && r.partition && samePartition(r.partition, goal)).flatMap((a) => partnersOf(rows, a).map((c) => ({ a, c })));
   const picked = (given: string | undefined, is: string): boolean => !given || low(is) === low(given);
   const held = p.current.map(low).filter((x) => x !== NOBODY);
   // Those that read another partition prove nothing here, whatever the level: they count as held and never as able.
@@ -288,11 +344,12 @@ export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
   }
   const meant = p.anchor ? [low(p.anchor)] : (p.anchors ?? []).map(low).filter((x) => pairs.some((y) => low(y.a.anchor!) === x));
   const wanted = pairs.filter((x) => (meant.length === 0 || meant.includes(low(x.a.anchor!))) && picked(p.paymentsAdapter, x.a.address) && picked(p.controlAdapter, x.c.address));
-  if (wanted.length === 0) return stop(`the release list has no pair of adapters for partition ${p.partition} on chain ${p.chainId}${[p.anchor && ` with the anchor ${p.anchor}`, p.paymentsAdapter && ` with ${p.paymentsAdapter} for payments`, p.controlAdapter && ` with ${p.controlAdapter} for changes of control`].filter(Boolean).join(',')}`);
-  if (wanted.length > 1) return stop(`the release list has ${wanted.length} pairs for partition ${p.partition}; name the anchor of the one to move to, or its adapters where they share the anchor (paymentsAdapter, controlAdapter): ${wanted.map((x) => `${x.a.anchor} (${x.a.name} ${x.a.address}, ${x.c.name} ${x.c.address})`).join(', ')}`);
+  if (wanted.length === 0) return stop(`the release list has no pair of adapters for partition ${goal} on chain ${p.chainId}${[p.anchor && ` with the anchor ${p.anchor}`, p.paymentsAdapter && ` with ${p.paymentsAdapter} for payments`, p.controlAdapter && ` with ${p.controlAdapter} for changes of control`].filter(Boolean).join(',')}`);
+  if (wanted.length > 1) return stop(`the release list has ${wanted.length} pairs for partition ${goal}; name the anchor of the one to move to, or its adapters where they share the anchor (paymentsAdapter, controlAdapter): ${wanted.map((x) => `${x.a.anchor} (${x.a.name} ${x.a.address}, ${x.c.name} ${x.c.address})`).join(', ')}`);
   const { a, c } = wanted[0]!;
   const pair = { payments: a.name, control: c.name };
   const missing = [a, c].filter((v) => !held.includes(low(v.address)));
+  if (target !== null) return beforeMove({ p, rows, held, able, missing, a, c, target, stop });
   const old = held.filter((x) => { const r = rows.find((y) => low(y.address) === x); return x !== low(a.address) && x !== low(c.address) && r !== undefined && readsOnePartition(r); });
   const strangers = held.filter((x) => !rows.some((r) => low(r.address) === x));
   const nameOf = (x: string): string => { const r = rows.find((y) => low(y.address) === x); return r ? `${r.name} (${x})` : x; };
@@ -365,7 +422,8 @@ export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
       state, ...rest, waitsFor: wait ? 'update' : null, ops,
       say: [
         ...(wait ? [`Not yet: ${between ? `${neither} Make no change now.` : `${a.name} and ${c.name} prove nothing before ${begins} runs ${here}, and it does not yet.${old.some(isOld) ? ` Until ${ends} comes, ${list(old.filter(isOld))} is what works: do not remove it.` : ''}`} Ask again when ${begins} is on.`] : []),
-        first, `This change removes ${names} together.${old.some(isOld) ? ` There is no hurry: ${list(old.filter(isOld))} proves nothing any more from ${ends} on.` : ''} ${others.length === 0
+        first, ...(old.some((x) => away.has(x)) ? [`If Accumulate is about to move the account to the partition that ${list(old.filter((x) => away.has(x)))} ${old.filter((x) => away.has(x)).length > 1 ? 'read' : 'reads'}, do not make this change: they are what it will pay through there. Ask again and name that partition (movingTo, --moving-to).`] : []),
+        `This change removes ${names} together.${old.some(isOld) ? ` There is no hurry: ${list(old.filter(isOld))} proves nothing any more from ${ends} on.` : ''} ${others.length === 0
           ? `It has to be proven through ${a.name}: a verifier cannot prove its own removal, and ${c.name} takes a change with an ordinary proof only under rules that ${a.name} does not know.`
           : `${others.map(nameOf).join(' and ')} stays too and can prove it in the place of ${a.name}, so that it runs does not show that ${a.name} works. Let one payment from this account run through ${a.name} first, and see in its receipt that it did.`}`, ...newer, ...known],
     };

@@ -195,6 +195,23 @@ The payment account is taken to be `kernel` under the same identity; name anothe
 For an agent, `certen_kernel_next` says the same and gives the `intent` and the `context` that `certen_kernel_control_open` takes. Two adapters of one role on one anchor are allowed: name the one to use with `--payments-adapter` or `--control-adapter`. In code: `kernelNext`, `kernelContext`, `readKernelChangeFacts`. A further signer without
 the context is refused a change to one half of a pair.
 
+### When Accumulate moves your account to another partition
+
+A pair of adapters reads the blocks of one partition of Accumulate. If the operators of Accumulate move your identity to another one, the pair that you have proves nothing there: the account can neither pay nor be changed.
+So get it ready **before** the move, as soon as they tell you the partition:
+
+```bash
+certen kernel next 0x<kernel> --control acc://harbor.acme/control --chain-id 84532 --rpc <your node> --release release.json \
+  --moving-to BVN2 --spec-out change.json --context-out context.json
+```
+
+It adds the pair for the new partition beside the one that works, and that change has to have run before the move. Whoever signs it with `--context context.json` is told that it rests on your word: no chain says that a move is coming.
+Asked again, it says that the account is ready. Until the move the old pair pays, after it the new one does, and nothing stands still but the payments that were signed and not proven when the account was moved. Then ask without
+`--moving-to`: the next change removes the old pair. Do not make that one before the move.
+
+An account that was moved without this is refused with `KERNEL_PARTITION_MOVED`. Only Accumulate can help it, by moving it back; then get it ready as above. In code: `kernelNext({ ..., movingTo })`. The tools for agents do not take it:
+whether a move is coming is for a person to say.
+
 ### Many accounts at once
 
 `certen kernel fleet` asks the same for a whole list and says who is left. It signs nothing: each change needs the keys of its owner.
