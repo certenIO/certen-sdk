@@ -164,7 +164,7 @@ export function registerGovernanceCommands(program: Command): void {
       }
       const summary = await inspectSigningData(op.signing_data, { signerPublicKey: opts.signerPublicKey });
       printOutput({ governance_op_id: id, signing: summary } as unknown as Record<string, unknown>);
-      hint(summary.text.join('\n'));
+      hint(summary.text);
       hint('Every hash was recomputed and agrees. This shows what the change is; whether it is the change you meant is for you to read above.');
     });
 

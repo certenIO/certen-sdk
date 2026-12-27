@@ -4,6 +4,7 @@ import { CliError, EXIT, type ExitCode } from './errors.js';
 import { uuidArg } from './next-step.js';
 import { hint, human, isJsonMode } from './output.js';
 import { parseSpanMs } from './duration.js';
+import { plainLine } from './screen.js';
 
 /**
  * Waiting for asynchronous work to finish.
@@ -252,7 +253,7 @@ export async function waitForTransaction(
     const message = err instanceof Error ? err.message : String(err);
     if (err instanceof CertenError && err.code === 'WAIT_ABORTED') {
       throw new CliError(
-        `${message.replace(/^certen: /, '')}`,
+        `${plainLine(message.replace(/^certen: /, ''))}`,
         'INTERRUPTED',
         EXIT.INTERRUPTED,
         false,
@@ -265,7 +266,7 @@ export async function waitForTransaction(
       // It rides in `details`, which is additive to the envelope.
       const reason = describeReasonCode(err.reasonCode);
       throw new CliError(
-        `${message.replace(/^certen: /, '')}${reason ? `\n  ${reason}` : ''}`,
+        `${plainLine(message.replace(/^certen: /, ''))}${reason ? `\n  ${plainLine(reason)}` : ''}`,
         'TX_FAILED',
         EXIT.FAILED,
         false,
@@ -275,7 +276,7 @@ export async function waitForTransaction(
     // A timeout is not a failed intent — it may still complete — and conflating the two would tell a user their work was lost.
     if (err instanceof CertenWaitTimeoutError) {
       throw new CliError(
-        `${message.replace(/^certen: /, '')}. It may yet complete. Check with: certen tx status ${intentId}`,
+        `${plainLine(message.replace(/^certen: /, ''))}. It may yet complete. Check with: certen tx status ${intentId}`,
         'TX_WAIT_TIMEOUT',
         EXIT.FAILED,
         false,

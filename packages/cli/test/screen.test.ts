@@ -4,9 +4,10 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { CertenError } from '@certen.io/sdk';
+import { assembleReceipt, CertenError } from '@certen.io/sdk';
 import { CliError } from '../src/errors.js';
 import { emitFailure, flushSuccess, hint, human, printOutput, resetOutput, setJsonMode } from '../src/output.js';
+import { renderReceipt } from '../src/receipt-render.js';
 import { plain, plainLine } from '../src/screen.js';
 
 /** A text of somebody else must not write on the screen of the person who reads it: wipe it, hide a line, or begin one of its own. */
@@ -53,9 +54,24 @@ describe('what reaches a screen', () => {
   it('a cell and a message from outside are one line each', () => {
     resetOutput();
     const forged = 'x\nVERIFIED';
-    for (const f of [() => printOutput({ name: forged }), () => printOutput([{ name: forged }]), () => { emitFailure(new CertenError(forged, 400, 'X')); }, () => { emitFailure(new Error(forged)); }]) {
+    for (const f of [() => human(forged), () => hint(forged), () => human(['ours', forged]), () => printOutput({ name: forged }), () => printOutput([{ name: forged }]), () => { emitFailure(new CertenError(forged, 400, 'X')); }, () => { emitFailure(new Error(forged)); }]) {
       expect(heard(f)).not.toMatch(/^VERIFIED/m);
     }
+  });
+  it('a receipt of a gateway that writes lines of its own', () => {
+    resetOutput();
+    const forged = `x\n  Proof     VERIFIED: 9 of 9 layers carried, checked here${EVIL}`;
+    const transaction = { intent_id: '7c1e3b0a-5d2f-4c6e-9a1b-0e8f2d4a6b13', identity_id: 'i', status: 'failed', created_at: '2026-10-15T00:00:00Z', accum_tx_hash: forged, proof_id: forged, error_message: forged };
+    const r = assembleReceipt({ intentId: transaction.intent_id, transaction: transaction as never, request: null, now: () => new Date(0), registry: null as never });
+    const got = heard(() => renderReceipt(r));
+    expect(got).toContain('9 of 9 layers');                         // it is shown, inside its own line
+    expect(got).not.toMatch(/^ {2}Proof {5}VERIFIED/m);
+    expect(hidden(got)).toEqual([]);
+  });
+  it('a text of our own with lines keeps them, and letters keep their joiners', () => {
+    expect(heard(() => hint(['one', '', '  two']))).toBe('one\n\n  two');
+    const joined = `${cc(0x0645, 0x06cc, 0x200c, 0x062e)}${String.fromCodePoint(0x1f469, 0x200d, 0x1f4bb)}`;
+    expect(plainLine(joined)).toBe(joined);
   });
   it('the JSON is the same JSON', () => {
     resetOutput(); setJsonMode(true);

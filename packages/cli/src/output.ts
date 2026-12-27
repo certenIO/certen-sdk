@@ -94,14 +94,16 @@ export function printOutput(
  * In JSON mode this goes to stderr, because stdout is reserved for the single envelope. In table
  * mode it is ordinary output and goes to stdout.
  */
-export function human(message: string): void {
-  if (jsonMode) console.error(plain(message));
-  else console.log(plain(message));
+/** A text is ONE line, whatever a gateway or a file put into it, so that it cannot begin another. A text of our own with several lines is given as a list. */
+export function human(message: string | readonly string[]): void {
+  const said = typeof message === 'string' ? plainLine(message) : message.map(plainLine).join('\n');
+  if (jsonMode) console.error(said);
+  else console.log(said);
 }
 
 /** A hint or warning. Always stderr — it is never the result of the command. */
-export function hint(message: string): void {
-  console.error(plain(message));
+export function hint(message: string | readonly string[]): void {
+  console.error(typeof message === 'string' ? plainLine(message) : message.map(plainLine).join('\n'));
 }
 
 /**

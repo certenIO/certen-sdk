@@ -437,7 +437,7 @@ export function registerTransactionCommands(program: Command): void {
         summary = await inspectSigningData(sd, { signerPublicKey: opts.signerPublicKey });
       }
       printOutput({ intent_id: id, matched_to_request: Boolean(opts.intent), signing: summary } as unknown as Record<string, unknown>);
-      hint(summary.text.join('\n'));
+      hint(summary.text);
       if (!opts.intent) hint('Every hash was recomputed and agrees. Without --intent this cannot say whether it is what you meant: read the lines above.');
     });
 

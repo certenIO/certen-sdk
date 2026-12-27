@@ -5,13 +5,11 @@ import {
   verifyEvidence, loadProofEvidence, intentOf, loadPaymentEvidence, sharedEvidenceOf, verifyPaymentEvidence, readEvidenceFileKind, transactionHashOf, verifyEvidenceFile, slotsMet, type EvidenceFileVerdict, type BundleVerification, type PaymentEvidenceSource, type PaymentEvidenceVerdict,
 } from '@certen.io/sdk/verify';
 import { getApiKey, getApiUrl } from '../config.js';
-import { printOutput, human as print, isJsonMode } from '../output.js';
+import { printOutput, human, isJsonMode } from '../output.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
 import { parseRpc } from '../flag-parsers.js';
 import { plainLine } from '../screen.js';
 
-/** Whatever a file or a gateway put into it, a line here is one line. */
-const human = (line: string): void => print(plainLine(line));
 const reasonOf = (err: unknown): string => plainLine((err instanceof Error ? err.message : String(err)).replace(/^certen: /, ''));
 
 /**
