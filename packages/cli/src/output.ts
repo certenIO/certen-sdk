@@ -232,7 +232,7 @@ export function emitFailure(err: unknown): ExitCode {
     );
   } else {
     // Only a message of this program has lines of its own. One of a gateway, a library or a file is one line, so that it cannot write another.
-    const said = e instanceof CliError ? plain(message) : plainLine(message);
+    const said = e instanceof CliError && e.hasLines ? plain(message) : plainLine(message);
     console.error(code === 'UNKNOWN_ERROR' ? `Error: ${said}` : `Error [${plainLine(code)}]: ${said}`);
     if (payment) emitPaymentFix(payment);
     if (guidance) {

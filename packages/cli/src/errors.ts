@@ -61,6 +61,8 @@ export class CliError extends Error {
    * anything but a plain token on a line someone may paste into a shell (or an agent may run).
    */
   readonly next?: string;
+  /** The message has lines of our own. Only `inLines` sets it: any other message is printed as one line, as it may quote a gateway or a file. */
+  hasLines = false;
 
   constructor(
     message: string,
@@ -86,4 +88,10 @@ export class UsageError extends CliError {
     super(message, code, EXIT.USAGE, false, undefined, next);
     this.name = 'UsageError';
   }
+}
+
+/** An error whose message has lines of our own. What it quotes from outside goes through `plainLine` first. */
+export function inLines(err: CliError): CliError {
+  err.hasLines = true;
+  return err;
 }
