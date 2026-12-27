@@ -528,7 +528,7 @@ describe('replace: what stands on Accumulate, a stop in the middle, and what is 
         expect(e).toMatchObject({ outcomeUnknown: true, isRetryable: false });
         names.forEach((name, i) => expect(e.guidance).toMatch(new RegExp(i + 1 < at ? `Out: ${name}, which stands on Accumulate \\(governance operation gov-${i + 1}, transaction` : i + 1 === at ? `Not known: ${name}` : `Not made: [^.]*${name}`)));
         expect(e.sent.map((s: any) => s.id)).toEqual(Array.from({ length: at }, (_, i) => `gov-${i + 1}`));
-        expect(e.guidance).toMatch(/run the same command again, with the same files: certen agent replace --again\./);
+        expect(e.guidance).toMatch(/run the same command again, with the same files\..*The command that goes on: certen agent replace --again$/);
         dead = false;
         const r = await w.replace();
         expect(r.oldAgentRetired).toBe(true);

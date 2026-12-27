@@ -434,8 +434,8 @@ export function registerKernelCommands(program: Command): void {
       writeFileSync(join(opts.dir, 'fleet.json'), JSON.stringify({ writtenBy: FLEET_BY, under, files, ...f, givenUp, notLookedAt }, null, 2) + '\n');
       if (!isJsonMode()) {
         for (const r of f.rows) {
-          human(`  ${r.state.padEnd(8)} ${r.chainId.padEnd(9)} ${r.kernel}  ${r.control}${r.change ? `  ${CHANGE[r.change].toLowerCase()}` : ''}${r.since === null ? '' : `, due since ${new Date(r.since * 1000).toISOString().slice(0, 10)}`}`);
-          if (r.state !== 'sign' && r.state !== 'done') human(`           ${r.say[0] ?? ''}`);
+          human(`  ${r.state.padEnd(8)} ${printable(r.chainId, 40).padEnd(9)} ${printable(r.kernel, 80)}  ${printable(r.control, 200)}${r.change ? `  ${CHANGE[r.change].toLowerCase()}` : ''}${r.since === null ? '' : `, due since ${new Date(r.since * 1000).toISOString().slice(0, 10)}`}`);
+          if (r.state !== 'sign' && r.state !== 'done') human(`           ${printable(r.say[0] ?? '', 1200)}`);
           if (r.unknown?.length) human(`           It has ${r.unknown.join(' and ')} too, which the release list does not name: whoever stands behind it can move what the account holds.`);
           if (r.others?.length) human(`           It trusts ${r.others.join(' and ')} too, for which the validators sign: whoever has their keys can move what the account holds.`);
           for (const n of r.notes ?? []) human(`           ${printable(n, 600)}`);

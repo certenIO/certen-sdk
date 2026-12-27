@@ -289,7 +289,7 @@ describe('agent: the acts of the principal', () => {
     const docs = [{ ...registration, version: 2, priorHash: documentOf('registration').hash, status: 'retired' }, { ...registration, adi: NEXT_AGENT },
       { ...documentOf('grant').document, grantId: 'agent8-vendor-pay', subject: { type: 'agent', adi: NEXT_AGENT }, validity: { notBefore: now + 86_400, notAfter: now + 2 * 86_400 } }];
     let down = true;
-    const g = await start(PRINCIPAL, { existing, submit: (n) => (down && n === 2 ? { status: 503, body: { error: 'down', code: 'UPSTREAM_UNAVAILABLE' } } : { body: { governance_op_id: OP, status: down ? 'completed' : 'pending_signatures', tx_hash: TX } }) });
+    const g = await start(PRINCIPAL, { existing, submit: (n) => (down && n % 2 === 0 ? { status: 503, body: { error: 'down', code: 'UPSTREAM_UNAVAILABLE' } } : { body: { governance_op_id: OP, status: down ? 'completed' : 'pending_signatures', tx_hash: TX } }) });
     const node = await accumulate(registration);
     const args = ['agent', 'replace', '--identity', PRINCIPAL, '--retire', g.save('old.json', docs[0]), '--register', g.save('new.json', docs[1]), '--grant', g.save('the grant.json', docs[2]), ...SEAT, '--sign-with', 'dev', '--accumulate-rpc', `${node.url}/key-in-the-path`];
     const stopped = await g.run(['--json', ...args]);
@@ -297,8 +297,11 @@ describe('agent: the acts of the principal', () => {
     const { guidance } = envelope(stopped).error!;
     expect(guidance).toMatch(/Out: the retirement of the old agent, which stands on Accumulate.*Not known: the registration of the new agent.*Not made: the Grant of the new agent/);
     expect(guidance).toContain(`certen agent replace --identity ${PRINCIPAL} --retire `);
-    expect(guidance).toMatch(/--grant "[^"]*the grant\.json" --seat seat:harbor-supervisor --reason "Agent compromised in the lab drill\." --sign-with dev --accumulate-rpc "<the same node>"/);
+    expect(guidance).toMatch(/--grant "[^"]*the grant\.json" --seat seat:harbor-supervisor --reason "Agent compromised in the lab drill\." --sign-with dev --accumulate-rpc "<the same node>"$/);
     expect(stopped.stdout + stopped.stderr).not.toContain('key-in-the-path');
+    // An address with nothing in it that could be a key is said, so the command can be run as it stands.
+    const plain = await g.run(['--json', ...args.slice(0, -1), node.url]);
+    expect(envelope(plain).error!.guidance).toMatch(new RegExp(`--sign-with dev --accumulate-rpc ${node.url}$`));
     expect(stopped.stderr).toMatch(/note +The new Grant begins only at/);
 
     down = false;
@@ -308,7 +311,7 @@ describe('agent: the acts of the principal', () => {
     expect(on.stderr).toMatch(/there already +retire \(transaction [0-9a-f]{64}\): not written again/);
     expect(on.stderr).toMatch(/order +left to write: register, grant, one after the other/);
     expect(on.stdout).toMatch(new RegExp(`${AGENT} is retired[^]*The registration of the new agent \\(${NEXT_AGENT}\\) waits for more signatures[^]*The Grant of the new agent[^]*stay valid`));
-    expect(g.built.slice(2).map((b) => entryOf(b, g.publicKey))).toEqual([docs[1], docs[2]]);
+    expect(g.built.slice(4).map((b) => entryOf(b, g.publicKey))).toEqual([docs[1], docs[2]]);
 
     // Made anew with a further version, it is refused before anything is asked of the gateway.
     const before = g.gateway.seen.length;

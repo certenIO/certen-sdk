@@ -410,8 +410,10 @@ function stopWords(done: Partial<Record<Step, ReplaceWrite>>, at: Step, open: bo
     ...STEPS.flatMap((s) => (done[s] ? [`Out: ${STEP_NAMES[s]}, which ${farAs(done[s]!)}.`] : [])),
     ...(open ? [`Not known: ${STEP_NAMES[at]}, which may have been sent.`] : []),
     ...(left.length ? [`Not made: ${left.map((s) => STEP_NAMES[s]).join(' and ')}.`] : []),
-    `To go on, ${command ? `run the same command again, with the same files: ${command}` : 'make the same call again, with the same three documents and the same signer'}. It reads Accumulate first, writes nothing that is there, and meets what may be on its way under the same key.`,
+    `To go on, ${command ? 'run the same command again, with the same files' : 'make the same call again, with the same three documents and the same signer'}. It reads Accumulate first, writes nothing that is there, and meets what may be on its way under the same key.`,
     'Do not make new versions of the documents for it. If an operation has failed for good, write what is missing on its own when Accumulate does not show it: certen agent register, certen agent issue-grant (registerAgent, issueGrant).',
+    // Last, with nothing behind it that would be copied with it.
+    ...(command ? [`The command that goes on: ${command}`] : []),
   ].join(' ');
 }
 

@@ -245,9 +245,10 @@ export function registerAgentCommands(program: Command): void {
         ['order', `${left.length === 3 ? 'three writes' : `left to write: ${left.map(([name]) => name).join(', ')}`}, one after the other${left.length === 3 ? ': retire, register, grant' : ''}. After a stop in between, the same command goes on: it reads Accumulate first and writes nothing twice`],
         ['compared', `with what stands on Accumulate, by ${new URL(accumulateRpc).host}: the retirement follows the registration that stands, and neither the new agent nor the grantId has another entry`],
         ['signatures', accountFirst([`${principal}/certen-subjects`, `${principal}/certen-grants`])], ['signed by', page], ...held(opts)], keyName: opts.signWith!, fromContext: [], summary: 'opened after the yes' }, { yes: opts.yes });
-      // The address of the node can hold a key, so it is not said again.
+      // An address of a node that can hold a key is not said again; a plain one is, so that the command can be run as it stands.
+      const at = new URL(accumulateRpc), plainNode = !at.username && !at.password && !at.search && !at.hash && /^\/(v\d+\/?)?$/.test(at.pathname);
       const command = commandOf(['certen', 'agent', 'replace', '--identity', opts.identity, '--retire', opts.retire, '--register', opts.register, '--grant', opts.grant, '--seat', opts.seat, '--reason', opts.reason, '--sign-with', opts.signWith!,
-        ...(opts.accumulateRpc ? ['--accumulate-rpc', '<the same node>'] : []), ...(opts.signerKeyPage ? ['--signer-key-page', opts.signerKeyPage] : [])]);
+        ...(opts.accumulateRpc ? ['--accumulate-rpc', plainNode ? opts.accumulateRpc : '<the same node>'] : []), ...(opts.signerKeyPage ? ['--signer-key-page', opts.signerKeyPage] : [])]);
       const r = await replaceAgent(await clientNow(), { ...documents, signer: { publicKey: signer.publicKey, sign: (h: string) => signer.sign(h) }, accumulateRpc, reviewed: plan, command }).catch(asUsage);
       if (!isJsonMode()) for (const line of r.say) human(`  ${line}`);
       const write = (w: ReplaceWrite) => ({ payloadHash: w.entry.hash, status: w.status, alreadyThere: w.alreadyThere, writeTx: w.writeTx ?? null, writeOperationId: w.writeOperationId ?? null });

@@ -105,6 +105,12 @@ describe('certen kernel fleet', () => {
     expect([r.code, envelope(r).error!.code]).toEqual([1, 'KERNEL_FLEET_REFUSED']);
     expect(envelope(r).error!.details.refused).toEqual([expect.objectContaining({ kernel: KERNELS[1], code: 'KERNEL_FLEET_LIST', why: expect.stringMatching(/given up \(y\).*0x14a34/) }), expect.objectContaining({ kernel: KERNELS[0], code: 'KERNEL_FLEET_LIST', why: expect.stringMatching(/twice.*given up \(x\)/) })]);
     expect(report()).toMatchObject({ files: [], givenUp: [], notLookedAt: [{ chainId: '84532', kernel: KERNELS[2], verdict: 'no-code' }] });
+    // What the list says is another's: it does not steer the terminal.
+    const esc = String.fromCharCode(27);
+    put('kernels.json', { kernels: [entry(`${esc}[2Jkernel`, { verdict: 'given-up', reason: `${esc}[2Jreason` })] });
+    const shown = await fleet();
+    expect(shown.stdout).toContain('is given up (');
+    expect(shown.stdout + shown.stderr).not.toContain(esc);
   }, 60_000);
 
   it('a look that ends in an error leaves no change file of the look before, and does not forget since when', async () => {
