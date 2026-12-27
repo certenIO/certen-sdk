@@ -145,10 +145,9 @@ export interface ProvisionParams {
 /** Common knobs on every proof-gated action. */
 interface ActionOpts {
   /**
-   * Extra header authorities (`acc://` key books, at most 8). Not for a payment from a kernel account, which refuses it
-   * (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`): there,
-   * add the key book to the payment account (`<adi>/kernel`),
-   * and every payment waits for it. See `HeaderFields`.
+   * Further key books (`acc://`, at most 8) that must approve this one payment. For a payment from a kernel account a gateway
+   * whose proofs cannot carry them yet refuses it (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`). To make every payment wait for a key
+   * book, add it to the payment account (`<adi>/kernel`). See `HeaderFields`.
    */
   additionalAuthorities?: string[];
   /** Deadline: a Date or RFC 3339 string. Unsigned past it, the intent ends `failed/expired`. */

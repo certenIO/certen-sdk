@@ -3,6 +3,8 @@
 ## Unreleased — many kernel accounts at once
 
 ### Added
+- **Further approvers of one kernel payment** (`additionalAuthorities`). `encodeKernelHeader` writes them, `checkKernelSigningData` takes the ones that were asked for and refuses a transaction that names others, fewer or none, and
+  the text before signing lists them ("also requires"). It needs a gateway whose proofs carry them; until then the answer is `KERNEL_AUTHORITIES_ON_ACCOUNT`, as before.
 - **`kernelFleet`**: `kernelNext` for a list of kernel accounts. Each account comes out in one state (`sign`, `signing`, `running`, `waiting`, `refused`, `unread`, `done`), also one that cannot be read, cannot be moved or is
   gone from the list since the last look; with since when its change is due, the change for `buildKernelIntent`, and the words for its owner. Reads only.
 

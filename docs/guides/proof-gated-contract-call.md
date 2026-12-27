@@ -122,8 +122,8 @@ in the same way, beside at least one event.
 - **The call reverts:** nothing of that chain's calls happened. The payment is not used up: whoever has its proof can run it again until its window ends. Do not sign a second one before that.
 - **The window ends:** 24 hours after you opened it unless you say otherwise (`--expires-in 2h`, or `expires_at`; 7 days at most). A payment that has not run by then never runs, also when
   a signature was missing or the proof came too late. Leave room for the proof.
-- **A further signer:** add its key book to the payment account, see [co-authority-approval.md](co-authority-approval.md). `additional_authorities` (`--authority`) is
-  not for a payment from a kernel account, which refuses it (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`).
+- **A further signer:** add its key book to the payment account, see [co-authority-approval.md](co-authority-approval.md). For this one payment
+  only, name it in `additional_authorities` (`--authority`); a gateway whose proofs cannot carry that yet refuses it (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`).
 
 ---
 

@@ -114,8 +114,8 @@ that evidence. `certen watch` ends in the same states, with the exit code of its
 #### Refused header authorities carry guidance
 
 `HEADER_AUTHORITY_NOT_EXECUTABLE` (HTTP 422, from `--authority`) adds an additive `guidance` string saying
-what to do instead: put the co-signer on the authorities of the account that pays (`<adi>/kernel`). Not retryable. A payment
-from a kernel account refuses `--authority` on every gateway (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`).
+what to do instead: put the co-signer on the authorities of the account that pays (`<adi>/kernel`). Not retryable. For a payment
+from a kernel account a gateway whose proofs cannot carry the field yet refuses `--authority` with 422 `KERNEL_AUTHORITIES_ON_ACCOUNT`.
 
 #### Payment failures carry the fix
 

@@ -333,7 +333,7 @@ books, at most 8). Both are validated before anything is sent.
 
 - **`expiresAt`** — unsigned past the deadline, the intent ends `failed` with `reason_code: 'expired'`:
   nothing executes, no fee or gas.
-- **`additionalAuthorities`** — key books written into the transaction header. Not for a payment from a kernel account, which refuses it (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`): there, add the key book to the payment account (`<adi>/kernel`), and every payment waits for it.
+- **`additionalAuthorities`** — key books written into the transaction header: each must approve this one payment too. For a payment from a kernel account a gateway whose proofs cannot carry them yet refuses it (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`). To make every payment wait for a key book, add it to the payment account (`<adi>/kernel`).
   (`governance` `add_authority` with `account_url` the payment account.) A gateway whose operator has opted out of the field throws
   `CertenHeaderAuthorityNotExecutableError`.
 - **`execute.wait()` throws `CertenIntentFailedError`** on a failed intent, with `reasonCode`

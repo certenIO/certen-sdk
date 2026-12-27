@@ -294,7 +294,7 @@ certen governance add-authority --identity acc://you.acme --account acc://you.ac
 ```
 
 `--authority` on `call` and `tx create` is repeatable, up to 8 `acc://` key books, added to the Accumulate transaction header as authorities
-that must also sign. Not for a payment from a kernel account, which refuses it (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`): there, add the key book to the payment account (`<adi>/kernel`), and every payment waits for it.
+that must also sign this one payment. For a payment from a kernel account a gateway whose proofs cannot carry them yet refuses it (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`). To make every payment wait for a key book, add it to the payment account (`<adi>/kernel`).
 `certen governance add-authority --account <adi>/kernel --authority <book>` does that; see [the guide](../../docs/guides/co-authority-approval.md).
 A payment that is not from a kernel account is in the format of before 2026-12-26, which the hosted gateway refuses.
 
