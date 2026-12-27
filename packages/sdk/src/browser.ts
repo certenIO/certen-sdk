@@ -9,7 +9,7 @@
  */
 export { CertenClient, paginate, paginateWithTotal, DEFAULT_BASE_URL } from './client.js';
 export * from './types.js';
-export type { SignFn, ProofGatedCallParams, TransferParams, SendParams, SentIntent, OpenedIntent, WaitUntil, IntentStateEvent } from './resources/execute.js';
+export type { SignFn, ClaimFields, ProofGatedCallParams, TransferParams, SendParams, SentIntent, OpenedIntent, WaitUntil, IntentStateEvent } from './resources/execute.js';
 export { wholeUnitAmountProblem } from './resources/execute.js';
 // EVM addresses (EIP-55), the caller's own node, and the receipt: what happened, whether the proof holds, whether the value arrived. The pure
 // assembly is here; reading and verifying (`buildReceipt`) needs the verifier and is in `@certen.io/sdk/verify`. See receipt.ts.

@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { encodeKernelCalls, encodeKernelIndex } from '../../sdk/src/kernel/wire.js';
 import { hex, keccak, unhex, word } from '../src/zk/bytes.js';
 import { chainWords, instructionLines, instructionOf, readCalls, type AskedCall, type Instruction } from '../src/zk/instruction.js';
-import { verifyZkevFile, withoutApproval, zkevEntry } from '../src/zk/index.js';
+import { claimsText, claimsWords, readClaims } from '../src/claims.js';
+import { summaryOf, verifyZkevFile, withoutApproval, zkevEntry } from '../src/zk/index.js';
+import { decodeTransaction } from '../src/zk/statement/transaction.js';
 import { oneLine, quoted } from '../src/zk/refusal.js';
 import { makeTransaction } from './helpers/zkev-byte-cases.js';
 import { canonicalText } from './helpers/zkev-files.js';
@@ -151,5 +153,41 @@ describe('what a reader is told to do next', () => {
     const [bare, more] = [await verifyZkevFile(file), await verifyZkevFile(file, { require: ['proven', 'finality:3'] })];
     expect([bare.summary[1]!.split(',')[0], more.summary[1]!.split(',')[0]]).toEqual(['To settle this', 'First']);
     expect([bare, more].map((a) => a.summary.some((x) => x.startsWith('More than these blocks is missing')))).toEqual([false, true]);
+  });
+});
+
+describe('what the payment claims in its header', () => {
+  const claims = { policyHash: `0x${'c'.repeat(64)}` };
+  /** The same transaction with field 4 in its header. */
+  const withMetadata = (raw: string, text: string): string => {
+    const b = Buffer.from(raw.slice(2), 'hex');
+    const varint = (n: number): number[] => (n < 128 ? [n] : [(n % 128) + 128, ...varint(Math.floor(n / 128))]);
+    let [at, length, scale] = [1, 0, 1];
+    for (;; scale *= 128) { const c = b[at++]!; length += (c & 127) * scale; if (c < 128) break; }
+    const m = Buffer.from(text, 'utf8');
+    const header = Buffer.concat([b.subarray(at, at + length), Buffer.from([4, ...varint(m.length)]), m]);
+    return `0x${Buffer.concat([Buffer.from([1, ...varint(header.length)]), header, b.subarray(at + length)]).toString('hex')}`;
+  };
+  const real = (): any => JSON.parse(readFileSync(new URL('./fixtures/zk/bases/executed-7c69d584.json', import.meta.url), 'utf8'));
+  const answer = async (text: string | null) => {
+    const f = real();
+    const core = f.core ?? f;
+    if (text !== null) core.intent.transaction = withMetadata(core.intent.transaction, text);
+    core.leg.txHash = zkevEntry(f).txHash;
+    return verifyZkevFile(new TextEncoder().encode(canonicalText(f)));
+  };
+  it('is told as claims, and a payment without them says nothing about it', async () => {
+    const plain = await answer(null);
+    expect(plain.claims).toEqual({ state: 'none' });
+    expect(plain.summary.join(' ')).not.toMatch(/says of itself|claims/);
+    expect(decodeTransaction(unhex(withMetadata(real().intent.transaction, 'a note') as `0x${string}`)).metadata).toBe(`0x${Buffer.from('a note').toString('hex')}`);
+    expect(decodeTransaction(unhex(real().intent.transaction)).metadata).toBeNull();
+  });
+  it('is read from the hashed bytes: another transaction hash, which the chain never ran, so the file is refused', async () => {
+    const a = await answer(claimsText(claims));
+    expect(a.verdict).toBe('refused');
+    const v = { ...(await answer(null)), claims: null };
+    expect(summaryOf(v, true, v.releaseList, v.instruction, { state: 'claims', claims, text: claimsText(claims) })).toContain(`The payment says of itself, and nobody checked it here: ${claimsWords(claims)[0]}`);
+    expect(summaryOf(v, true, v.releaseList, v.instruction, readClaims(Buffer.from('certen-claims/9;').toString('hex'))).join(' ')).toMatch(/carries claims that cannot be read/);
   });
 });

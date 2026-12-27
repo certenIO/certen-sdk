@@ -113,6 +113,15 @@
       "action": "List valid chains with GET /v1/chains."
     },
     {
+      "code": "CLAIMS_UNREADABLE",
+      "status": 503,
+      "nothing_done": true,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "The Grant, the mandate or an account they stand on cannot be read on Accumulate now, so what the payment claims was not checked and nothing was prepared or sent.",
+      "action": "Try again."
+    },
+    {
       "code": "COMMITMENT_EXCEEDED",
       "status": 402,
       "retryable": false,
@@ -354,6 +363,14 @@
       "meaning": "No signed FX observation is available, so a gas-priced charge cannot be converted to USD."
     },
     {
+      "code": "GRANT_REFUSED",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The Grant named by intent.grantRef does not allow this payment, read on Accumulate before it was prepared, or again before its signature was sent. `reason` says why. The version: grant_version_unknown, grant_hash_mismatch, grant_superseded, grant_revoked, grant_expired, grant_not_yet_valid, or a rule of the lineage (lineage_empty: there is no such Grant). The parties: grant_subject_mismatch, grant_payer_not_agent_subject, grantor_not_overseer_of_payer. The payment: action_not_in_scope, source_not_in_scope, beneficiary_not_in_scope, asset_not_in_scope, raw_requires_exception, limit_per_transaction_exceeded, limit_cumulative_exceeded and limit_count_exceeded (the calls of this one payment together), condition_failed.",
+      "action": "Name the newest version of the Grant, or change the payment. For a payment above the limit of one payment that waits for a signed exception, send intent.exceptionRequested."
+    },
+    {
       "code": "GRANT_REF_MALFORMED",
       "status": 422,
       "retryable": false,
@@ -523,7 +540,15 @@
       "status": 422,
       "retryable": false,
       "audience": "caller",
-      "meaning": "subject, grantRef and policyHash cannot be carried in a kernel payment yet."
+      "meaning": "intent.subject: the subject of a kernel payment is named beside intent, not in it."
+    },
+    {
+      "code": "KERNEL_CLAIMS_WITH_ORDER",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "A payment whose legs run one after the other cannot carry claims (subject, grantRef, mandateRef, policyHash): both stand in the same field of the header.",
+      "action": "Leave the order out, or send each leg as a payment of its own."
     },
     {
       "code": "KERNEL_DEPLOY_LIMIT",
@@ -857,6 +882,21 @@
       "retryable": false,
       "audience": "platform",
       "meaning": "A stored transparency-log tree node needed for this proof is missing. No proof is served rather than one that could not be built."
+    },
+    {
+      "code": "MANDATE_REFUSED",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The mandate named by intent.mandateRef does not allow this payment. `reason` says why: mandate_missing, mandate_not_of_grant, mandate_hash_mismatch, mandate_superseded, mandate_withdrawn, mandate_expired, mandate_not_yet_valid, mandate_grant_not_head, mandate_exceeds_grant, mandate_asset_mismatch, mandate_beneficiary_not_listed, mandate_per_payment_exceeded, mandate_cumulative_exceeded, or a rule of its account.",
+      "action": "Name the newest version of the mandate, or change the payment."
+    },
+    {
+      "code": "MANDATE_REF_MALFORMED",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "intent.mandateRef is not exactly {mandateId, version, mandateHash}, or is sent without subject and intent.grantRef."
     },
     {
       "code": "MIDNIGHT_CONTRACT_RECIPIENT",

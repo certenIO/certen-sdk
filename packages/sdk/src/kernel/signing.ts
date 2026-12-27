@@ -8,6 +8,7 @@ import { KERNEL_ERROR_CODES, KERNEL_INDEX_MAGIC, KERNEL_KIND_EXECUTE, KERNEL_MEM
 import { KERNEL_DEFAULT_CHECK_RETURN, KERNEL_DEFAULT_MIN_GAS, decodeKernelIntent, type KernelIntent } from './build.js';
 
 import type { KernelMidnightPayment } from './midnight.js';
+import { claimsText, readClaims, type KernelClaims } from './claims.js';
 import { KERNEL_ORDER_TEXT, kernelOrderOf, kernelOrderProblem, type KernelLegOrder } from './order.js';
 
 type Rec = Record<string, unknown>;
@@ -110,6 +111,8 @@ export interface KernelPaymentRequest {
    * at the request's end and each other leg before the one after it. Without one, the header carries no order.
    */
   order?: KernelLegOrder;
+  /** The claims that the request makes (kernel/claims.ts). Then the header's metadata must be exactly their text. Without them it carries no claims. */
+  claims?: KernelClaims;
   /** Unix seconds; default the local clock. */
   now?: number;
 }
@@ -144,6 +147,9 @@ export function matchKernelPayment(signingData: unknown, r: KernelPaymentRequest
   try { order = kernelOrderOf(metadata); } catch (e) { return differs('the order of the legs', r.order ?? 'none', e instanceof Error ? e.message : String(e)); }
   if (metadata) intent.header = { ...intent.header, metadata: (metadata.startsWith('0x') ? metadata : `0x${metadata}`) as Hex };
   if ((r.order ?? null) !== order) differs('the order of the legs', r.order ? KERNEL_ORDER_TEXT[r.order] : 'none', order ? KERNEL_ORDER_TEXT[order] : 'none');
+  const claims = readClaims(metadata);
+  const [asked, there] = [r.claims ? claimsText(r.claims) : null, claims.state === 'claims' ? claims.text : null];
+  if (claims.state === 'unreadable' || asked !== there) differs('what it claims (Grant, subject, mandate, policy)', asked ?? 'nothing', claims.state === 'unreadable' ? claims.why : there ?? 'nothing');
   if (order && intent.legs.length > 1) {
     const problem = kernelOrderProblem(intent.legs);
     if (problem) differs('the windows of the legs', 'each leg ending after the one before it, on chains of their own', problem);

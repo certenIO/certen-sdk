@@ -34,7 +34,21 @@ export interface SignFn {
   (hashToSign: string): string | Promise<string>;
 }
 
-export interface ProofGatedCallParams extends HeaderFields {
+/** Under what a payment from a kernel account is made. Signed with it, in the header; the gateway holds each to Accumulate before it prepares anything. */
+export interface ClaimFields {
+  /** Whom the payment is for or about, e.g. the agent. Needs `grantRef`. `grantor` is needed when it is not the identity that pays. */
+  subject?: { adi: string; type: 'agent' | 'merchant' | 'client'; grantor?: { adi: string; key_book: string }; key_book?: string; id?: string };
+  /** The Grant version it is made under: the newest one. */
+  grantRef?: { grantId: string; version: number; grantHash: string };
+  /** The mandate version it is made under: the newest one. Needs `grantRef` and `subject`. */
+  mandateRef?: { mandateId: string; version: number; mandateHash: string };
+  /** The hash of the policy that you evaluated. Your word: nobody compares it. */
+  policyHash?: string;
+  /** The payment is above a limit for one payment, or calls something nobody can value, and waits for a signed exception. */
+  exceptionRequested?: boolean;
+}
+
+export interface ProofGatedCallParams extends HeaderFields, ClaimFields {
   /** `kernel`: pay from the identity's kernel account. `fromAddress` is then the kernel, and may be left out where only one account can pay. */
   execution?: TransactionExecution;
   identityId: string;
@@ -79,7 +93,7 @@ export interface ProofGatedCallParams extends HeaderFields {
   beforeSign?: BeforeSign;
 }
 
-export interface TransferParams extends HeaderFields {
+export interface TransferParams extends HeaderFields, ClaimFields {
   /** `kernel`: pay from the identity's kernel account. `fromAddress` is then the kernel, and may be left out where only one account can pay. */
   execution?: TransactionExecution;
   identityId: string;
@@ -152,7 +166,7 @@ export interface TransferParams extends HeaderFields {
  * should not have to look both up; `call` has always derived them and `send` is the same idea for a transfer. Everything else is a
  * `transfer` parameter and means the same thing.
  */
-export interface SendParams extends HeaderFields {
+export interface SendParams extends HeaderFields, ClaimFields {
   /** `kernel`: pay from the identity's kernel account. `fromAddress` is then the kernel, and may be left out where only one account can pay. */
   execution?: TransactionExecution;
   identityId: string;
@@ -291,6 +305,7 @@ export class ExecuteResource {
       // No `amount`: a leg's amount is in whole units, and the value of a call is in wei, inside the call.
       return this.openKernel(p, { legId: 'leg-1', chain: p.chain, chainId: p.chainId, fromAddress: p.fromAddress, contractCall: p.contractCall }, header);
     }
+    refuseClaims('contractCall', p);
     if (!p.fromAddress) throw new Error('contractCall: fromAddress is required (the identity\'s abstract account on the chain)');
 
     // Before the intent exists, not after: an intent that can never execute should never be
@@ -349,6 +364,7 @@ export class ExecuteResource {
         tokenSymbol: p.tokenSymbol, tokenAddress: p.tokenAddress, tokenDecimals: p.tokenDecimals, targetKind: p.targetKind,
       }, header);
     }
+    refuseClaims('transfer', p);
     if (!p.fromAddress) throw new Error('transfer: fromAddress is required (the identity\'s abstract account on the chain)');
 
     if (!p.skipFundingCheck) {
@@ -451,6 +467,7 @@ export class ExecuteResource {
       toChain: info.slug,
       fromAddress,
       account: p.account,
+      ...claimFields(p),
       toAddress,
       amount: p.amount,
       sign: p.sign,
@@ -661,8 +678,10 @@ export class ExecuteResource {
   private openKernel(p: ProofGatedCallParams | TransferParams, leg: Record<string, unknown>, header: Record<string, unknown>): Promise<OpenedIntent> {
     const publicKey = p.signerPublicKey ?? p.publicKey;
     assertCallEffects({ legs: [leg] });
+    const { subject, ...inIntent } = claimFields(p);
     return this.open({
-      identity_id: p.identityId, execution: 'kernel', intent: { adiUrl: p.adiUrl, ...(p.account ? { account: p.account } : {}), legs: [omitUndefined(leg)] },
+      identity_id: p.identityId, execution: 'kernel', intent: { adiUrl: p.adiUrl, ...(p.account ? { account: p.account } : {}), legs: [omitUndefined(leg)], ...inIntent },
+      ...(subject ? { subject } : {}),
       signer_public_key: publicKey, signer_key_page: p.signerKeyPage, proof_class: p.proofClass, ...header,
     }, p.sign, publicKey, p.idempotencyKey, p.beforeSign);
   }
@@ -710,6 +729,7 @@ export class ExecuteResource {
       signerKeyPage: body.signer_key_page as string | undefined,
       additionalAuthorities: body.additional_authorities as string[] | undefined,
       expiresAt: body.expires_at as string | undefined,
+      subject: body.subject,
       ...(kernel ? { execution: 'kernel' as const } : {}),
     });
     const opened: OpenedIntent = {
@@ -728,6 +748,16 @@ export class ExecuteResource {
     const { data: done } = await this.http.post(submitUrl, { signature, public_key: publicKey });
     return kernel ? { ...opened, status: (done as { status?: string } | undefined)?.status ?? 'submitted' } : opened;
   }
+}
+
+const CLAIM_FIELDS = ['subject', 'grantRef', 'mandateRef', 'policyHash', 'exceptionRequested'] as const;
+/** The claims among the parameters of an action, and nothing else of them. */
+export const claimFields = (p: ClaimFields): ClaimFields => Object.fromEntries(CLAIM_FIELDS.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
+
+/** Claims are never dropped without a word: only a payment from a kernel account has the place for them. */
+function refuseClaims(where: string, p: ClaimFields): void {
+  const [named] = Object.keys(claimFields(p));
+  if (named) throw new Error(`${where}: ${named} goes with a payment from a kernel account (execution: 'kernel')`);
 }
 
 /** The caller's last word: it sees what the signature authorises, and may decline. */

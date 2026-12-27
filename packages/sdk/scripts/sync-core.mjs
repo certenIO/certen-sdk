@@ -28,6 +28,7 @@ export const FILES = {
   'src/core/grant-profile.ts': 'packages/core/src/grant-profile.ts',
   'src/core/registry-profile.ts': 'packages/core/src/registry-profile.ts',
   'src/core/hashes.ts': 'packages/core/src/hashes.ts',
+  'src/core/grant.ts': 'packages/core/src/grant.ts',
   'src/agent/mandate.ts': 'packages/agent/src/mandate.ts',
 };
 

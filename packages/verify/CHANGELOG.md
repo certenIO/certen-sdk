@@ -10,6 +10,8 @@ Update from every earlier version that reads `zkev/1`: see the first line under 
 - A made-up file with a very large account value and many storage slots kept the caller busy for minutes to hours. Each value is read once now.
 
 ### Added
+- **What the payment claims.** The answer on a `zkev/1` file has `claims`: the Grant, the subject, the mandate and the policy hash that the payer signed with the payment, and `summary` says that nobody checked
+  them here. The verdict does not depend on it.
 - **What was asked for.** The answer on a `zkev/1` file has `instruction`: the chain by name, and every call with its target, value and, for the three common token functions, payee and amount. `certen-verify` prints it, with the
   transaction to look up in a block explorer, the name of the chain, and that it is a test network. The verdict does not depend on it.
 - When blocks need your word, all of them are named at once, each with the option to give. A refusal says what it means for the reader. Times have a date.

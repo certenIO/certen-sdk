@@ -1,7 +1,7 @@
 {
   "source": "api-gateway src/utils/error-codes.ts, ERROR_CODES",
-  "gateway_commit": "c13b90d",
-  "sha256": "78169714ed409877ac4b5d0279bbb62c8e6d132a19374a5f05142b6f32e4c670",
+  "gateway_commit": "c5b76f1",
+  "sha256": "6fe0a23d060b73f3d53f2d2c8a80399e8c44c76d22ee01fb977e2bf3379ce266",
   "codes": {
     "ACCOUNT_BUSY": {
       "status": 409,
@@ -78,6 +78,12 @@
       "status": 400,
       "retryable": false,
       "audience": "caller"
+    },
+    "CLAIMS_UNREADABLE": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform",
+      "nothing_done": true
     },
     "COMMITMENT_EXCEEDED": {
       "status": 402,
@@ -236,6 +242,11 @@
       "audience": "platform",
       "nothing_done": true
     },
+    "GRANT_REFUSED": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
     "GRANT_REF_MALFORMED": {
       "status": 422,
       "retryable": false,
@@ -343,6 +354,11 @@
       "audience": "caller"
     },
     "KERNEL_CLAIMS_UNSUPPORTED": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_CLAIMS_WITH_ORDER": {
       "status": 422,
       "retryable": false,
       "audience": "caller"
@@ -568,6 +584,16 @@
       "status": 500,
       "retryable": false,
       "audience": "platform"
+    },
+    "MANDATE_REFUSED": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "MANDATE_REF_MALFORMED": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
     },
     "MIDNIGHT_CONTRACT_RECIPIENT": {
       "status": 422,

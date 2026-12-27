@@ -9,6 +9,9 @@ Requires `@certen.io/sdk` `^0.20.0` and `@certen.io/proof-verify` `^0.8.1`. 0.21
   in its place. Every line of every command, and the JSON, now shows such characters, and marks that turn the direction of a text, as `\u001b`. The JSON has the same content as before. A line end
   inside a value (a receipt, a share link, a signing card, a table, a question) is shown too, so that it cannot begin a line of its own. Every earlier version is affected.
 
+### Added
+- `certen transaction create` and `inspect` take `--subject <json|@file>`, for a payment that names a Grant (`grantRef`, `mandateRef` and `policyHash` are members of the intent).
+
 ## 0.21.0 — `certen kernel next` (unreleased; tag cli-v0.21.0 publishes it)
 
 Requires `@certen.io/sdk` `^0.20.0`.

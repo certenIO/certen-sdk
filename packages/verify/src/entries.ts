@@ -204,7 +204,7 @@ export function withStanding<A extends ZkevAnswer>(v: A, read?: AccountRead): A 
   const expectedState = slotsNotShown(v.expectedState);
   const unsaid = slotLines(expectedState);
   if (standing?.state === 'corrected') {
-    return { ...v, standing, verdict: 'refused', reason: OUTCOME_CORRECTED, detail: standing.text, intentProven: null, outcome: null, instruction: null, effects: null, approvers: 'not_shown', expectedState, trust: [], notShown: [], summary: [`Refused: ${OUTCOME_CORRECTED}. ${standing.text}`, ...unsaid] };
+    return { ...v, standing, verdict: 'refused', reason: OUTCOME_CORRECTED, detail: standing.text, intentProven: null, outcome: null, instruction: null, claims: null, effects: null, approvers: 'not_shown', expectedState, trust: [], notShown: [], summary: [`Refused: ${OUTCOME_CORRECTED}. ${standing.text}`, ...unsaid] };
   }
   const missing = v.verdict === 'verified' || standing?.state === 'differs' ? standingMissing(standing, read) : null;
   if (standing && missing) return { ...v, standing, verdict: 'unverifiable', reason: missing, detail: standing.text, expectedState, summary: [`Not established: ${missing}. ${standing.text}`, ...withoutSlots(withoutApproval(v.summary.slice(1))), ...unsaid] };

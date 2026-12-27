@@ -32,6 +32,7 @@
  * | `window` | less than 1 h of a leg's window left: warn; after notAfter: refuse | warn / refuse |
  * | `header_forbidden` | header fields D-2 forbids | refuse |
  * | `index_rules` | the index, the item shape or a payload breaks a rule (an item of exactly 64 bytes included) | refuse |
+ * | `claims` | the header claims a Grant, a subject, a mandate or a policy: in words / it begins like claims and cannot be read | warn / refuse |
  * | `own_authority` | the data account's own authority list, when supplied, is empty (inherited) or has no enabled entry | refuse |
  *
  * A change of attestors of a Midnight kernel is judged the same way, by the ids of the records. A payment of more than one shielded coin
@@ -48,6 +49,7 @@ import { KERNEL_MIDNIGHT_MAX_SHIELDED, type KernelMidnightPayload } from './midn
 import { decodeKernelIntent, type KernelIntent, type KernelIntentCall } from './build.js';
 import { kernelOwnAuthorityProblem } from './lightclient.js';
 import { KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, isPaired, isValidatorVerifier, changeProof, patchName, verifierProblems } from './partition.js';
+import { claimsWords, readClaims } from './claims.js';
 import { describeKernelOrder, kernelOrderOf, kernelOrderProblem, type KernelLegOrder } from './order.js';
 import { chainInfo } from '../chains.js';
 import { keccak256 } from '../execution-proof.js';
@@ -57,7 +59,7 @@ import { CertenError } from '../errors.js';
 export type KernelReviewRule =
   | 'control_change' | 'verifier_not_released' | 'helper_not_released' | 'release_list_missing' | 'call_defaults' | 'control_pending' | 'moment_sensitive'
   | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules' | 'account_busy' | 'own_authority' | 'shielded_amount'
-  | 'leg_order' | 'zero_target' | 'verifier_partition' | 'verifier_partition_unknown' | 'kernel_two_partitions' | 'payment_partition_unknown' | 'verifier_there' | 'verifier_not_there' | 'epoch_passed' | 'control_after_payment' | 'update_level' | 'update_level_unknown' | 'control_pair_incomplete' | 'control_pair_order' | 'verifier_set_full';
+  | 'leg_order' | 'claims' | 'zero_target' | 'verifier_partition' | 'verifier_partition_unknown' | 'kernel_two_partitions' | 'payment_partition_unknown' | 'verifier_there' | 'verifier_not_there' | 'epoch_passed' | 'control_after_payment' | 'update_level' | 'update_level_unknown' | 'control_pair_incomplete' | 'control_pair_order' | 'verifier_set_full';
 
 export interface KernelReviewFinding {
   rule: KernelReviewRule;
@@ -339,6 +341,10 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
     if (problem) out.push({ rule: 'leg_order', level: 'refuse', message: `the legs have an order, and ${problem}` });
     else out.push({ rule: 'leg_order', level: 'warn', message: describeKernelOrder(order, it.legs.map((l) => chainInfo(Number(l.chainId))?.slug ?? `chain ${l.chainId}`)) });
   }
+  // claims (VF-26): what the header claims, in words, for whoever signs. Nothing here says that they are true.
+  const claimed = readClaims(header.metadata);
+  if (claimed.state === 'unreadable') out.push({ rule: 'claims', level: 'refuse', message: claimed.why });
+  if (claimed.state === 'claims') out.push({ rule: 'claims', level: 'warn', message: claimsWords(claimed.claims).join(' ') });
   // account_busy: the validators judge D-7 from the account as they read it after the fact; a write sharing its block with
   // another, or followed by an authority change before they read it, is refused and lost (validator kernel/v1-intents).
   const open = context.openWritesOnAccount ?? [];
