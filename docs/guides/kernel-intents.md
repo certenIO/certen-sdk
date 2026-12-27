@@ -211,11 +211,11 @@ account is in exactly one state:
 | `sign` | the change can be made now, nobody has begun; `move/<chain>-<kernel>.change.json` and `.context.json` go to `kernel build` and `kernel send` as above |
 | `signing`, `running` | it waits for more signatures; it is signed and has not run |
 | `waiting` | something else has to end first, for example Accumulate's update |
-| `refused` | this account cannot be moved as it is, and why; `KERNEL_UPDATE_PASSED` means that nobody can move it any more, `KERNEL_PARTITION_MOVED` that Accumulate has it on a partition which none of its verifiers reads |
-| `unread` | it could not be looked at, has no `--rpc`, or was there at the last look and is gone from the list. Exit 1, `KERNEL_FLEET_UNREAD` |
+| `refused` | this account cannot be moved as it is, and why; `KERNEL_UPDATE_PASSED` means that nobody can move it any more, `KERNEL_PARTITION_MOVED` that Accumulate has it on a partition which none of its verifiers reads, `KERNEL_FLEET_LIST` that the list is wrong about it. No failure of the command: look at `count.refused` |
+| `unread` | it could not be looked at, has no `--rpc`, or was there at the last look and is gone from the list (`--gone 84532:0x...` when that is right). Exit 1, `KERNEL_FLEET_UNREAD` |
 | `done` | nothing is left |
 
-No account is left out, whatever happens to it. Run it again with the same `--dir`: it reads everything anew, replaces its files, and says since when each change is due, so an owner who does not sign is seen. `notices` in
+With more than one pair for a partition name the anchor to move to, `--anchor`, once for each partition and chain: each is used where it fits. No account is left out, whatever happens to it. Run it again with the same `--dir`: it reads everything anew, replaces its files, and says since when each change is due, so an owner who does not sign is seen. `notices` in
 `move/fleet.json` has the words to send to each owner. In code: `kernelFleet`.
 
 ## Verifier A, the ZK light client

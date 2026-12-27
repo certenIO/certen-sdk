@@ -29,7 +29,8 @@ describe('certen kernel fleet', () => {
     const second = await fleet();
     expect(second.code, second.stdout + second.stderr).toBe(0);
     expect(second.stdout).toContain('second change: remove');
-    expect(second.stdout).toContain('0 of 3 done, 3 left, at most 3 changes to go');
+    expect(second.stdout).toContain('1 entries of the list are no kernel account by its own verdict');
+    expect(second.stdout).toContain('0 of 3 done, 3 left, 3 changes to go');
     expect(JSON.parse(readFileSync(join(home, 'move', `84532-${KERNELS[0]}.change.json`), 'utf8')).legs[0].ops).toEqual([{ kind: 'remove', addr: A.address }, { kind: 'remove', addr: C.address }]);
     ran(w, [A2, C2]);
     const done = await fleet('--json');
@@ -53,6 +54,12 @@ describe('certen kernel fleet', () => {
     expect(r.code).toBe(1);
     expect(envelope(r).error).toMatchObject({ code: 'KERNEL_FLEET_UNREAD', details: { count: { sign: 1, unread: 3 } } });
     expect(report().rows.map((x: { code?: string }) => x.code).sort()).toEqual(['KERNEL_FLEET_GONE', 'KERNEL_FLEET_GONE', 'KERNEL_NODE_MISSING', undefined].sort());
+    // The two that are gone may be gone, and so may the entry that the second look alone saw on another chain; one entry without a control account is a line, and not the end.
+    put('kernels.json', { kernels: [entry(KERNELS[0]!), entry(KERNELS[1]!, { controlURL: '' })] });
+    const known = await fleet('--json', '--gone', `84532:${KERNELS[2]}`, '--gone', `84532:${KERNELS[1]}`, '--gone', `421614:${KERNELS[1]}`);
+    expect(known.code, known.stdout).toBe(0);
+    expect(envelope(known).data).toMatchObject({ count: { sign: 1, refused: 1, unread: 0 }, notKernels: 0 });
+    expect((await fleet('--json', '--gone', 'nothing')).code).toBe(2);
   }, 60_000);
 
   it('leaves a folder of somebody else, and one of another choice of accounts, as it is', async () => {

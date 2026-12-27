@@ -6,6 +6,7 @@
 import { CertenError } from '../errors.js';
 import { kernelNext, type KernelNext, type KernelNextParams } from './context.js';
 import { isKernelMidnightChain } from './midnight.js';
+import { usualAccount } from './context.js';
 import { checkKernelUrl, kernelFail } from './wire.js';
 import type { KernelEvmReader } from './build.js';
 
@@ -30,13 +31,17 @@ export interface KernelFleetRow {
   control: string;
   account?: string;
   state: KernelFleetState;
-  /** Which of the two changes is due. Null when all is done, or when that is not known. */
-  change: 'add' | 'remove' | null;
+  /** Which change is due (`NextAdapterStep.state`). Null when all is done, or when that is not known. */
+  change: 'clear' | 'add' | 'remove' | null;
   /** Unix seconds: since when this change is due, as far as the looks before this one know. */
   since: number | null;
   /** In plain words, the first line first. */
   say: string[];
   code?: string;
+  /** Verifiers that the account has and the release list does not name: whoever stands behind one can move what it holds. Also when all is done. */
+  unknown?: string[];
+  /** By when the change has to have run, in words, when there is an end. */
+  deadline?: string;
   waits: KernelNext['waits'];
   /** The change for `buildKernelIntent`, in state `sign`. */
   spec: KernelNext['spec'];
@@ -52,17 +57,21 @@ export interface KernelFleet {
   count: Record<KernelFleetState, number>;
   /** The accounts that are not done, whatever the reason. */
   left: number;
-  /** How many changes of control still have to run at most, over the accounts that could be read: each needs a proof of its own. */
+  /** How many changes of control still have to run, over the accounts whose next change is known: each needs a proof of its own. */
   changesLeft: number;
+  /** The accounts that are not done and whose next change is not known: `changesLeft` says nothing about them. */
+  changesUnknown: number;
   /** One per owner who has something to sign, to be sent as it is. */
   notices: { control: string; text: string }[];
 }
 
-export interface KernelFleetParams extends Omit<KernelNextParams, 'chainId' | 'kernel' | 'control' | 'account' | 'evm'> {
+export interface KernelFleetParams extends Omit<KernelNextParams, 'chainId' | 'kernel' | 'control' | 'account' | 'evm' | 'anchor'> {
   accounts: readonly KernelFleetAccount[];
   evm: KernelEvmReader;
   /** For which chains there is a node; default all. An account on another chain is `unread`, not left out. */
   hasNode?: (chainId: string) => boolean;
+  /** Accounts of the look before this one that may be missing from the list, as `<chain id>:<kernel>`: they are left out from now on. */
+  gone?: readonly string[];
   /** The rows of the look before this one. */
   before?: readonly Pick<KernelFleetRow, 'chainId' | 'kernel' | 'control' | 'account' | 'state' | 'change' | 'since'>[];
   /** How many accounts are read at a time; default 3. */
@@ -77,17 +86,21 @@ const day = (s: number): string => new Date(s * 1000).toISOString().slice(0, 10)
 
 /** Where every account of a list is on its way to the next pair of adapters. Nothing is signed or sent. */
 export async function kernelFleet(p: KernelFleetParams): Promise<KernelFleet> {
-  const { accounts, before = [], atOnce = 3, hasNode, ...rest } = p;
+  const { accounts, before = [], gone = [], atOnce = 3, hasNode, ...rest } = p;
   const now = p.now ?? Math.floor(Date.now() / 1000);
   const earlier = new Map(before.map((r) => [keyOf(r), r]));
-  const wanted = new Map<string, KernelFleetAccount>();
+  // An anchor that no pair has is a slip, and would else be passed over in silence for every account.
+  const known = new Set(Object.values(p.release?.chains ?? {}).flatMap((c) => (c?.verifiers ?? []).flatMap((v) => (v.anchor ? [v.anchor.toLowerCase()] : []))));
+  for (const a of p.anchors ?? []) if (!known.has(a.toLowerCase())) kernelFail('KERNEL_NEXT_PAIR', `the release list has no pair of adapters with the anchor ${a}`);
+  const wanted = new Map<string, KernelFleetAccount>(), twice = new Map<string, string>();
+  const named = (a: KernelFleetAccount): string => {
+    try { return `${a.control.toLowerCase()} and ${(a.account ?? usualAccount(a.control)).toLowerCase()}`; } catch { return `${a.control} and ${a.account ?? '(no payment account)'}`; }
+  };
   for (const a of accounts) {
     const k = keyOf(a), other = wanted.get(k);
-    // Two entries for one kernel that name two owners: one of them would vanish.
-    if (other && (other.control !== a.control || other.account !== a.account)) {
-      kernelFail('KERNEL_FLEET_LIST', `the list names ${a.kernel} on chain ${a.chainId} twice, with different accounts (${other.control} and ${a.control})`);
-    }
-    wanted.set(k, a);
+    // Two entries for one kernel that name two owners: one of them would vanish. The others are looked at all the same.
+    if (other && named(other) !== named(a)) twice.set(k, `The list names this kernel twice, with different accounts: ${named(other)}, and ${named(a)}. Find out which is right.`);
+    if (!other) wanted.set(k, a);
   }
   const rows: KernelFleetRow[] = [];
   const list = [...wanted.values()];
@@ -97,6 +110,8 @@ export async function kernelFleet(p: KernelFleetParams): Promise<KernelFleet> {
     const base = { chainId: String(a.chainId), kernel: a.kernel.toLowerCase(), control: a.control, ...(a.account ? { account: a.account } : {}), waits: [], spec: null };
     // What was due stays due, and since when, although it cannot be seen today.
     const blind = (state: 'refused' | 'unread', code: string, why: string): KernelFleetRow => ({ ...base, state, code, say: [why], change: was?.change ?? null, since: was?.since ?? null });
+    if (twice.has(keyOf(a))) return blind('refused', 'KERNEL_FLEET_LIST', twice.get(keyOf(a))!);
+    if (!a.control) return blind('refused', 'KERNEL_FLEET_LIST', 'The list names no control account for this kernel, so nobody can be asked. Find out which data account it obeys.');
     if (!/^\d+$/.test(base.chainId)) return blind('refused', 'KERNEL_FLEET_LIST', `${base.chainId} is no chain id`);
     if (isKernelMidnightChain(BigInt(a.chainId))) return blind('refused', 'KERNEL_FLEET_MIDNIGHT', 'An account on Midnight has attestors and no adapters: its change is made with `change`, not with this.');
     if (hasNode && !hasNode(base.chainId)) return blind('unread', 'KERNEL_NODE_MISSING', `No node was named for chain ${base.chainId}, so this account was not looked at.`);
@@ -106,7 +121,7 @@ export async function kernelFleet(p: KernelFleetParams): Promise<KernelFleet> {
       const state: KernelFleetState = n.state === 'done' ? (n.waits.length ? 'waiting' : 'done') : n.ready ? 'sign'
         : whys.every((w) => w === 'signatures') ? 'signing' : whys.every((w) => w === 'signatures' || w === 'execution') ? 'running' : 'waiting';
       const change = n.state === 'done' ? null : n.state;
-      return { ...base, state, change, since: change === null ? null : was?.change === change && was.since !== null ? was.since : now, say: n.say, waits: n.waits, spec: n.spec, context: n.context };
+      return { ...base, state, change, since: change === null ? null : was?.change === change && was.since !== null ? was.since : now, say: n.say, ...(n.unknown.length ? { unknown: n.unknown } : {}), ...(n.deadline ? { deadline: n.deadline } : {}), waits: n.waits, spec: n.spec, context: n.context };
     } catch (e) {
       const code = e instanceof CertenError ? e.code : 'KERNEL_FLEET_UNREAD', why = e instanceof Error ? e.message : String(e);
       return blind(e instanceof CertenError && !LATER.has(code) ? 'refused' : 'unread', code, why);
@@ -116,17 +131,19 @@ export async function kernelFleet(p: KernelFleetParams): Promise<KernelFleet> {
   const worker = async (): Promise<void> => { while (at < list.length) { const i = at++; rows[i] = await look(list[i]!); } };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(atOnce, list.length)) }, worker));
 
+  const letGo = new Set(gone.map((k) => k.toLowerCase()));
   for (const [k, r] of earlier) {
-    if (wanted.has(k)) continue;
+    if (wanted.has(k) || letGo.has(k)) continue;
     rows.push({
       chainId: r.chainId, kernel: r.kernel, control: r.control, ...(r.account ? { account: r.account } : {}), state: 'unread', code: 'KERNEL_FLEET_GONE', change: r.change, since: r.since,
-      say: ['The list no longer names this account, and an earlier look did. Find out why before you leave it out.'], waits: [], spec: null,
+      say: ['The list no longer names this account, and an earlier look did. Find out why. When it is right that it is gone, say so (gone, --gone), and it is left out from then on.'], waits: [], spec: null,
     });
   }
   rows.sort((x, y) => STATES.indexOf(x.state) - STATES.indexOf(y.state) || (x.since ?? Infinity) - (y.since ?? Infinity) || (keyOf(x) < keyOf(y) ? -1 : 1));
   const count = Object.fromEntries(STATES.map((s) => [s, rows.filter((r) => r.state === s).length])) as Record<KernelFleetState, number>;
   return {
-    at: now, rows, count, left: rows.length - count.done, changesLeft: rows.reduce((n, r) => n + (r.change === 'add' ? 2 : r.change === 'remove' ? 1 : 0), 0), notices: noticesOf(rows, now),
+    at: now, rows, count, left: rows.length - count.done, changesLeft: rows.reduce((n, r) => n + (r.change === 'clear' ? 3 : r.change === 'add' ? 2 : r.change === 'remove' ? 1 : 0), 0),
+    changesUnknown: rows.filter((r) => r.state !== 'done' && r.change === null).length, notices: noticesOf(rows, now),
   };
 }
 
@@ -143,7 +160,8 @@ function noticesOf(rows: readonly KernelFleetRow[], now: number): KernelFleet['n
     control,
     text: [
       `The way payments of your account are checked changes. ${mine.length > 1 ? `${mine.length} changes wait` : 'One change waits'} for the signatures of ${control}. Nobody else can make ${mine.length > 1 ? 'them' : 'it'}, CERTEN included.`,
-      ...mine.map((r) => `- ${r.kernel} on chain ${r.chainId}: ${r.change === 'add' ? 'add the new adapters (the first of two changes)' : 'remove the old adapters (the second change)'}${r.state === 'signing' ? `; begun, more signatures are missing (${r.waits[0]?.txHash ?? ''})` : ''}${r.since !== null && now - r.since >= 86400 ? `; asked for since ${day(r.since)}` : ''}`),
+      ...mine.map((r) => `- ${r.kernel} on chain ${r.chainId}: ${r.change === 'clear' ? 'remove the adapters that read another partition, to make room (then two more changes)' : r.change === 'add' ? 'add the new adapters (the first of two changes)' : 'remove the old adapters (the second change)'}${r.state === 'signing' ? `; begun, more signatures are missing (${r.waits[0]?.txHash ?? ''})` : ''}${r.since !== null && now - r.since >= 86400 ? `; asked for since ${day(r.since)}` : ''}${r.deadline ? `. ${r.deadline}` : ''}`),
+      'Every change of control voids the payments that are signed and have not run: let them finish first.',
       'Check each change yourself before you sign: `certen kernel next` reads it from your own nodes. This message is not a reason to sign anything.',
     ].join('\n'),
   }));

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { kernelEvmReaderFromRpc, kernelFleet, type KernelFleetParams, type KernelFleetRow } from '../src/index.js';
+import { kernelEvmReaderFromRpc, kernelFleet, kernelKeccak, type KernelFleetParams, type KernelFleetRow } from '../src/index.js';
 import { MOVING, Moving, PAIRS, RELEASE, ran } from './helpers/kernel-moving.js';
 
 /** C03 WP4: many accounts to the next pair of adapters. None is ever left out, whatever happens to it. */
-const { A, C, A2, C2 } = PAIRS;
+const { A, C, A2, C2, A9, C9, OLD, V1 } = PAIRS;
 const CHAIN = String(MOVING.chainId), DAY = 86400;
 /** Accounts of several owners: one world each, asked through one node per kind. */
 let worlds: Record<string, Moving>;
@@ -19,7 +19,7 @@ const route: typeof fetch = (_url, init) => {
   return fetch(w.url, init);
 };
 const fleet = (more: Partial<KernelFleetParams> = {}) => kernelFleet({
-  accounts: Object.entries(worlds).map(([kernel, w]) => ({ chainId: CHAIN, kernel, control: w.control, account: w.account })), evm, fetch: route, accumulateRpc: 'http://127.0.0.1:1', release: RELEASE, anchor: A2.anchor, ...more,
+  accounts: Object.entries(worlds).map(([kernel, w]) => ({ chainId: CHAIN, kernel, control: w.control, account: w.account })), evm, fetch: route, accumulateRpc: 'http://127.0.0.1:1', release: RELEASE, anchors: [A2.anchor], ...more,
 });
 /** Accumulate is so many days further too: an answer older than the question counts for nothing. */
 const days = (n: number) => { Object.values(worlds).forEach((w) => { w.age = 5 - n * DAY; }); };
@@ -83,7 +83,7 @@ describe('kernelFleet', () => {
     const f = await fleet({ accounts: [...accounts, { ...of(5), chainId: 2017 }, { chainId: 2400000002, kernel: `0x${'77'.repeat(32)}`, control: 'acc://m.acme/control' }], hasNode: (c) => c !== '2017', before: first.rows });
     expect(f.rows).toHaveLength(7);
     expect(row(f.rows, of(1).kernel)).toMatchObject({ state: 'unread', change: 'add', since: first.at });
-    expect(row(f.rows, of(2).kernel)).toMatchObject({ state: 'refused', code: 'KERNEL_NEXT_PAIR' });
+    expect(row(f.rows, of(2).kernel)).toMatchObject({ state: 'refused', code: 'KERNEL_PARTITION_MOVED' });
     expect(row(f.rows, of(4).kernel)).toMatchObject({ state: 'refused', code: 'KERNEL_ACCOUNT_DIFFERS' });
     expect(row(f.rows, of(5).kernel)).toMatchObject({ state: 'unread', code: 'KERNEL_NODE_MISSING', change: null });
     expect(row(f.rows, of(3).kernel).state).toBe('sign');
@@ -97,9 +97,62 @@ describe('kernelFleet', () => {
     expect(f.rows.filter((r) => r.code === 'KERNEL_FLEET_GONE')).toMatchObject([{ kernel: all[0]!.kernel, state: 'unread', change: 'add' }]);
   });
 
-  it('refuses a list that names one kernel for two owners, and takes the same entry twice as one', async () => {
+  it('one that is known to be gone is left out from then on', async () => {
+    const first = await fleet(), all = Object.entries(worlds).map(([kernel, w]) => ({ chainId: CHAIN, kernel, control: w.control, account: w.account }));
+    const f = await fleet({ accounts: all.slice(1), before: first.rows, gone: [`${CHAIN}:${all[0]!.kernel.toUpperCase().replace('0X', '0x')}`] });
+    expect([f.rows.length, f.count.unread]).toEqual([4, 0]);
+  });
+
+  it('accounts on two partitions: each anchor is used where it fits, and one that no pair has is refused', async () => {
+    byKernel(MOVING.kernel).partitions['acc://owner-2.acme'] = 'BVN2';
+    worlds[of(2).kernel]!.partitions['acc://owner-2.acme'] = 'BVN2';
+    ran(byKernel(of(2).kernel), [V1]);
+    for (const anchors of [[A2.anchor, A9.anchor], [A2.anchor]]) {
+      const f = await fleet({ anchors });
+      expect(row(f.rows, of(2).kernel)).toMatchObject({ state: 'sign', spec: { legs: [{ ops: [{ addr: A9.address }, { addr: C9.address }] }] } });
+      expect(row(f.rows, of(1).kernel)).toMatchObject({ state: 'sign', spec: { legs: [{ ops: [{ addr: A2.address }, { addr: C2.address }] }] } });
+    }
+    await expect(fleet({ anchors: [A2.anchor, `0x${'44'.repeat(20)}`] })).rejects.toMatchObject({ code: 'KERNEL_NEXT_PAIR' });
+  });
+
+  it('the notice has the deadline, and that payments under way are lost', async () => {
+    Object.values(worlds).forEach((w) => { w.level = 0; });
+    ran(byKernel(of(1).kernel), [OLD]);
+    const { text } = (await fleet()).notices.find((n) => n.control === of(1).control)!;
+    expect(text).toMatch(/It has to have RUN before KourouPatch1 comes[^]*voids the payments/);
+  });
+
+  it('a verifier that nobody knows is said also when all is done, and something that waits keeps an account from being done', async () => {
+    const X = { address: `0x${'5e'.repeat(20)}` };
+    ran(byKernel(of(1).kernel), [A2, C2, X]);
+    expect(row((await fleet()).rows, of(1).kernel)).toMatchObject({ state: 'done', unknown: [X.address] });
+    Object.values(worlds).forEach((w) => { w.level = null; });
+    const f = await fleet();
+    expect(row(f.rows, of(1).kernel)).toMatchObject({ state: 'waiting', waits: [{ why: 'update_unknown' }] });
+    expect(f).toMatchObject({ changesLeft: 8, changesUnknown: 1, count: { done: 0 } });
+  });
+
+  it('a node that lost its answer makes an account unread, not refused; a name that is none gets no notice', async () => {
+    const accounts = [{ chainId: CHAIN, kernel: of(1).kernel, control: of(1).control, account: of(1).account }];
+    const lost = (what: string): KernelFleetParams['evm'] => ({ ...evm, call: async (c, to, data) => (data.startsWith(what) ? '0x' : evm.call(c, to, data)) });
+    const epoch = `0x${String(kernelKeccak(new TextEncoder().encode('epoch()'))).replace(/^0x/, '').slice(0, 8)}`;
+    expect((await fleet({ accounts, evm: lost(epoch) })).rows[0]).toMatchObject({ state: 'unread' });
+    byKernel(of(1).kernel).empty = 'pending'; byKernel(MOVING.kernel).empty = 'pending';
+    expect((await fleet({ accounts })).rows[0]).toMatchObject({ state: 'unread', code: 'KERNEL_ACCOUNT_UNREADABLE' });
+    byKernel(of(1).kernel).empty = ''; byKernel(MOVING.kernel).empty = '';
+    const f = await fleet({ accounts: [...accounts, { ...of(5), chainId: CHAIN, control: '' }] });
+    expect(row(f.rows, of(5).kernel)).toMatchObject({ state: 'refused', code: 'KERNEL_FLEET_LIST' });
+    expect(f.notices.map((n) => n.control)).toEqual([of(1).control]);
+    expect(row(f.rows, of(1).kernel).state).toBe('sign');
+  });
+
+  it('one kernel for two owners is a line of its own and ends no look at the others; the same entry twice is one', async () => {
     const one = { chainId: CHAIN, kernel: of(1).kernel, control: of(1).control, account: of(1).account };
-    await expect(fleet({ accounts: [one, { ...one, control: 'acc://thief.acme/control' }] })).rejects.toMatchObject({ code: 'KERNEL_FLEET_LIST' });
+    const two = { chainId: CHAIN, kernel: of(2).kernel, control: of(2).control, account: of(2).account };
+    const f = await fleet({ accounts: [one, two, { ...one, control: 'acc://thief.acme/control' }] });
+    expect(row(f.rows, of(1).kernel)).toMatchObject({ state: 'refused', code: 'KERNEL_FLEET_LIST', say: [expect.stringMatching(/thief/)] });
+    expect([f.rows.length, row(f.rows, of(2).kernel).state]).toEqual([2, 'sign']);
+    expect((await fleet({ accounts: [one, { chainId: CHAIN, kernel: one.kernel, control: one.control.replace('owner', 'OWNER') }] })).rows).toMatchObject([{ state: 'sign' }]);
     expect((await fleet({ accounts: [one, { ...one }] })).rows).toHaveLength(1);
   });
 });

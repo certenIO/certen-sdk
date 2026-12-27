@@ -8,7 +8,8 @@
 
 ### Fixed
 - **An account that Accumulate has moved to another partition.** `kernelNext` offered a change that adds the pair of the new partition and said that the account's verifiers prove it. They read the old partition and prove nothing
-  there. It now refuses with `KERNEL_PARTITION_MOVED` when nothing the account has can prove the change, and otherwise says who can. `reviewKernelIntent` refuses a payment or a change that no verifier of the kernel can prove for
+  there. It now refuses with `KERNEL_PARTITION_MOVED` when nothing the account has can prove the change, and otherwise says who can. Where there is no room for the
+  new pair it first removes the adapters of the old partition (`state: 'clear'`), and never the verifier that can still prove. `secondAccumulateRpc` is asked for the partition too. `reviewKernelIntent` refuses a payment or a change that no verifier of the kernel can prove for
   this reason (`verifier_partition`), when it is given the partition and the current verifiers.
 
 ## 0.20.1 — `webhooks.rotateSecret` and `webhooks.verify` (unreleased; tag sdk-v0.20.1 publishes it)
