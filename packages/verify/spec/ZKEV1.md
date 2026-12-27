@@ -226,14 +226,14 @@ The statement is put together and judged by the tables of 6.1 and 6.1a, in the o
 | 3, 7, 8, 9, 10, 11, 12 | leaf words 4, 1, 0, 2, 7, 8, 9, in a direct call; from `IntentProven` in a wrapped one |
 | 4 | leaf word 5, or `headerHash` of `IntentInBatch` |
 | 14 | leaf word 3; not shown in a wrapped call |
-| 15, 16 | section words 9 and 8. They must be those of `IntentLedgerHeader`, else `batch_section` |
+| 15, 16 | section words 9 and 8. Those of `IntentLedgerHeader` are the same (check 2) |
 | 0, 1, 2, 5, 6, 13 | not of this statement: the section is judged instead |
 
 Word 12 may also have bit 6 (64): the transaction names more authorities than the account has. It says nothing against the payment, and a later record keeps it.
 
-Checks of the leaf and the section, after the event of the proof and before the words:
+Checks, in this order, after the event of the proof and before the words of the table:
 1. `batch` opens as every event does (7.3); its log is `BatchSectionAccepted` with one topic after the first and as data exactly the ABI encoding of 416 bytes; their SHA-256 is the topic, and that is `sectionHash` in `IntentInBatch`. It stands before the event of the core: in an earlier block, or earlier in the same one. Else `batch_section`. Its block is one that the answer rests on, with the role `batch`.
-2. The section: word 0 is the row's `chainIdHash` (`chain_id_hash`), word 1 the row's anchor, left padded (`statement_anchor`), words 2, 5, 8 and 10 below 2^64, word 6 below 10^9, word 10 at least 1 and at most 64 (`batch_section`).
+2. The section: word 0 is the row's `chainIdHash` (`chain_id_hash`), word 1 the row's anchor, left padded (`statement_anchor`), words 2, 5, 8 and 10 below 2^64, word 6 below 10^9, word 10 at least 1 and at most 64, and words 8 and 9 those of `IntentLedgerHeader` (`batch_section`).
 3. *`recordLeaf` is direct* when 6.2 holds for it with the canonical encoding of `recordLeaf(bytes,bytes,bytes32[],uint256)`, a section of 416 bytes, a leaf of 320, at most 6 steps, and a last argument below 2^(number of steps). Then its section is the one of the event, the leaf leads to word 11 (`sha256(0x00 || leaf)`, then `sha256(0x01 || left || right)`; bit i of the last argument says that the other hash stands on the right), the leaf says the same as `IntentProven` by the rule of 6.1a, and its words 5 and 6 are those of `IntentInBatch`. Else `batch_leaf`. Otherwise it is wrapped, the words are those of the events, the anchor's code vouches for the path, and the answer has the trust line `proof_checked_by_contract`.
 4. *`proveBatch` is direct* when 6.2 holds for it with the canonical encoding of `proveBatch(bytes,uint256[],bytes,uint256,bytes,bytes)`, public values of 96 bytes, 1 to 8 sections of 416 bytes, an index below their number, proof A of 356 and proof B of 260 bytes. Then: public word 0 is `sha256("ZKLC/P_batch/v1")` (`statement_id`), word 1 is 1 (`guest_version`), word 2 is the SHA-256 of the sections, and the section at the index is the one of the event (`batch_section`); the list of chains is judged as word 5 in 6.1a, against section word 12 (`statement_chain`); both proofs verify with the batch programs of the row (6.3). Otherwise it is wrapped: `proof_checked_by_contract`.
 

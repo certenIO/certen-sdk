@@ -107,7 +107,7 @@ def generate(folder, plan):
                 check("requiredFlags" not in r and "allowedExecutorVersions" not in r, d["record"] + ": fields of version 4 in a record for version 5")
                 check(a["AccumulateLightClient"] in systems, "no record names the proof systems' verifiers of the light client " + a["AccumulateLightClient"])
                 anchor, adapters = a["CertenAnchorZKV5"], [(a["KernelAdapterV9"], "payments"), (a["KernelAdapterV9Control"], "control")]
-                says = {"rules": rules_of(r, d["record"]), "statementVersion": 5}
+                says = {"rules": rules_of(r, d["record"]), "statementVersion": 5, "batchProgramA": r["programIds"]["batchA"], "batchProgramB": r["programIds"]["batchB"]}
             else:
                 anchor, adapters = a["CertenAnchorZK"], [(a["KernelAdapter"], None)]
                 says = {"allowedExecutorVersions": r["allowedExecutorVersions"], "requiredFlags": r["requiredFlags"]}

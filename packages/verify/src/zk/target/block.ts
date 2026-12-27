@@ -98,6 +98,9 @@ export const EVENT = {
   ledger: topic('IntentLedgerHeaders(bytes32,uint64,bytes32,uint64,bytes32)'),
   /** version 5: directly after every IntentProven, of which a hash can have several. Its last word says whether that one was the first */
   ledgerV5: topic('IntentLedgerHeader(bytes32,uint64,bytes32,bool)'),
+  /** 6.1b: a section of a batch was taken, and a payment was recorded out of one */
+  section: topic('BatchSectionAccepted(bytes32,bytes)'),
+  inBatch: topic('IntentInBatch(bytes32,bytes32,bytes32,uint64)'),
   executed: topic('Executed(bytes32,bytes32,address)'),
   control: topic('ControlApplied(bytes32,bytes32,address,bytes32)'),
   created: topic('KernelCreated(string,string,bytes32,bytes32)'),
@@ -105,11 +108,13 @@ export const EVENT = {
   removed: topic('VerifierRemoved(address)'),
 };
 
+/** 6.1b: what the anchor says of a payment that it recorded out of a batch: the section, and the header under which the payment was proven. */
+export interface InBatch { section: Hex; header: Hex; seconds: bigint }
 /**
  * An IntentProven of this row's anchor for this hash, and the event of the ledger headers that follows it: in version 4 only the first one has that. In version 5 every proof that
  * made or changed the record has it, and it says which one made it (`first`).
  */
-export function firstProof(event: Inclusion, row: Row, txHash: Hex, chain: bigint, reason: string, S: Session): Found & { account: Hex; proven: Hex[]; ledger: Hex[]; first: boolean } {
+export function firstProof(event: Inclusion, row: Row, txHash: Hex, chain: bigint, reason: string, S: Session): Found & { account: Hex; proven: Hex[]; ledger: Hex[]; first: boolean; batch: InBatch | null } {
   const what = isV5(row) ? 'the proof' : 'the first proof';
   const f = included(event, what);
   const { log } = f;
@@ -124,11 +129,17 @@ export function firstProof(event: Inclusion, row: Row, txHash: Hex, chain: bigin
   need(first || said[2] === ZERO, reason, 'neither the first proof nor a later one');
   ofChain(f.transaction, chain, what);
   S.restsOn(what, f.block);
-  return { ...f, account: log.topics[2]!, proven: words(log.data), ledger: said, first };
+  const third = isV5(row) ? f.logs[event.logIndex + 2] : undefined;
+  const isInBatch = third !== undefined && third.address === anchor && third.topics.length === 3 && third.topics[0] === EVENT.inBatch && third.topics[1] === txHash && third.data.length === 64;
+  const batch = isInBatch ? { section: third.topics[2]!, header: hex(third.data.subarray(0, 32)), seconds: big(third.data.subarray(32)) } : null;
+  return { ...f, batch, account: log.topics[2]!, proven: words(log.data), ledger: said, first };
 }
 
 /** h is D or a block before it, if its number is true. */
 export const isBy = (h: BlockName, D: BlockName): boolean => h.number < D.number || h.hash === D.hash;
+/** Whether an event stands before another one: in an earlier block, or earlier in the same one. */
+export const isBefore = (a: { block: BlockName; at: Inclusion }, b: { block: BlockName; at: Inclusion }): boolean =>
+  (a.block.hash === b.block.hash ? a.at.index < b.at.index || (a.at.index === b.at.index && a.at.logIndex < b.at.logIndex) : a.block.number < b.block.number);
 /** h comes after D and not after W, if its number is true. */
 export const isLater = (h: BlockName, D: BlockName, W: BlockName): boolean => (D.number < h.number && h.number < W.number) || (h.hash === W.hash && W.hash !== D.hash);
 

@@ -186,7 +186,7 @@ class Release(unittest.TestCase):
             old = json.load(open(os.path.join(SPEC, "records", "testnet-v4.json" if n == "1" else "testnet-v4-bvn%s.json" % n)))
             at = {"CertenAnchorZKV5": "0x" + "5A" * 19 + "0" + n, "KernelAdapterV9": "0x" + "a5" * 19 + "0" + n, "KernelAdapterV9Control": "0x" + "c5" * 19 + "0" + n}
             v = {"version": "ZKLC/testnet/v5", "name": name[:-5], "partition": "DevNet.BVN" + n, "statementVersion": 5, "stepStatementVersion": 3, "rules": [131081, 196617], "minHeaderHeight": "7",
-                 "programIds": {"intentA": "0x" + "a0" * 32, "intentB": "0x" + "b0" * 32}, "addresses": {"AccumulateLightClient": old["addresses"]["AccumulateLightClient"], **at},
+                 "programIds": {"intentA": "0x" + "a0" * 32, "intentB": "0x" + "b0" * 32, "batchA": "0x" + "ca" * 32, "batchB": "0x" + "cb" * 32}, "addresses": {"AccumulateLightClient": old["addresses"]["AccumulateLightClient"], **at},
                  "chains": {c: {"deployTx": {k: None for k in at}} for c in old["chains"]}}
             edit(v)
 
@@ -218,7 +218,7 @@ class Release(unittest.TestCase):
                   "aggProgramA", "aggProgramB", "checkpoint")                          # the light client is the one of version 4
         for i, r in enumerate(old):
             n, both = r["partition"][-1], {k: r[k] for k in shared}
-            both.update(anchor="0x" + "5a" * 19 + "0" + n, anchorCodeHash="0x" + (n + "0") * 32, intentProgramA="0x" + "a0" * 32, intentProgramB="0x" + "b0" * 32, statementVersion=5, minHeaderHeight="7",
+            both.update(anchor="0x" + "5a" * 19 + "0" + n, anchorCodeHash="0x" + (n + "0") * 32, intentProgramA="0x" + "a0" * 32, intentProgramB="0x" + "b0" * 32, batchProgramA="0x" + "ca" * 32, batchProgramB="0x" + "cb" * 32, statementVersion=5, minHeaderHeight="7",
                         rules=[{"version": 9, "level": 2}, {"version": 9, "level": 3}])
             self.assertEqual(new[12 + 2 * i:14 + 2 * i], [dict(both, role="payments", adapter="0x" + "a5" * 19 + "0" + n, adapterCodeHash="0x" + (n + "1") * 32),
                                                           dict(both, role="control", adapter="0x" + "c5" * 19 + "0" + n, adapterCodeHash="0x" + (n + "2") * 32)])
@@ -547,9 +547,10 @@ class Version5(unittest.TestCase):
         real, slot = ref.both_stacks, State.slot
 
         def stand_in(a, b, pv, proof_a, proof_b, where):
-            if where != "intent":
+            if where not in ("intent", "batch"):
                 return real(a, b, pv, proof_a, proof_b, where)
-            need(good and (a, b, len(proof_a), len(proof_b)) == (b"\xa5" * 32, b"\xb5" * 32, 356, 260), "proof_invalid")
+            pair = (b"\xa5" * 32, b"\xb5" * 32) if where == "intent" else (b"\xba" * 32, b"\xbb" * 32)
+            need(good and (a, b, len(proof_a), len(proof_b)) == (*pair, 356, 260), "proof_invalid")
 
         def read_zero(st, acc, key):  # anvil keeps a slot that was cleared, with the value 0; no real chain does
             try:
@@ -582,9 +583,10 @@ class Version5(unittest.TestCase):
         real = ref.both_stacks
 
         def stand_in(a, b, pv, proof_a, proof_b, where):  # nobody can prove an intent of version 5 here
-            if where != "intent":
+            if where not in ("intent", "batch"):
                 return real(a, b, pv, proof_a, proof_b, where)
-            need(good and (a, b, len(proof_a), len(proof_b)) == (b"\xa5" * 32, b"\xb5" * 32, 356, 260), "proof_invalid")
+            pair = (b"\xa5" * 32, b"\xb5" * 32) if where == "intent" else (b"\xba" * 32, b"\xbb" * 32)
+            need(good and (a, b, len(proof_a), len(proof_b)) == (*pair, 356, 260), "proof_invalid")
         ref.both_stacks = stand_in
         try:
             for x in self.DATA["files"]:
@@ -605,7 +607,7 @@ class Version5(unittest.TestCase):
         rows = lst["releases"][0]["deployments"]
         old = rows[0]
         five = {**{k: v for k, v in old.items() if k not in ("requiredFlags", "allowedExecutorVersions")}, "statementVersion": 5, "role": "payments", "rules": [{"version": 9, "level": 2}],
-                "intentProgramA": "0x" + "a5" * 32, "intentProgramB": "0x" + "b5" * 32}
+                "intentProgramA": "0x" + "a5" * 32, "intentProgramB": "0x" + "b5" * 32, "batchProgramA": "0x" + "ba" * 32, "batchProgramB": "0x" + "bb" * 32}
         control = {**five, "adapter": "0x" + "77" * 20, "role": "control"}
         pairs = lambda *l: {**five, "rules": [{"version": a, "level": b} for a, b in l]}
         for good, new in ((True, [five]), (True, [five, control]), (False, [five, {**control, "adapter": five["adapter"]}]), (False, [five, {**control, "lightClient": "0x" + "77" * 20}]),
@@ -613,7 +615,9 @@ class Version5(unittest.TestCase):
                           (False, [pairs((9, 2), (9, 2))]), (True, [pairs((9, 2), (9, 3), (10, 0), (11, 0))]), (False, [pairs((9, 2), (9, 3), (10, 0), (11, 0), (12, 0))]), (False, [pairs((65535, 0))]),
                           (False, [{**five, "intentProgramB": five["intentProgramA"]}]), (False, [{**five, "minHeaderHeight": "0"}]), (True, [{**five, "minHeaderHeight": "1"}]),
                           (False, [{**five, "lightClient": five["anchor"]}]), (True, [{**old, "intentProgramB": old["intentProgramA"], "minHeaderHeight": "0", "lightClient": old["anchor"]}]),
-                          *((False, [{**five, a: rows[-1][b]}]) for a in ("intentProgramA", "intentProgramB") for b in ("intentProgramA", "intentProgramB"))):
+                          *((False, [{**five, a: rows[-1][b]}]) for a in ("intentProgramA", "intentProgramB") for b in ("intentProgramA", "intentProgramB")),
+                          *((False, [{**five, a: rows[-1]["intentProgramA"]}]) for a in ("batchProgramA", "batchProgramB")),
+                          *((False, [{**five, a: five["batchProgramB"]}]) for a in ("intentProgramA", "intentProgramB", "batchProgramA"))):
             lst["releases"][0]["deployments"] = new + rows[1:]
             try:
                 plist.check_list(lst)

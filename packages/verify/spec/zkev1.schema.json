@@ -451,105 +451,214 @@
      }
     },
     "authorization": {
-     "type": "object",
-     "additionalProperties": false,
-     "required": [
-      "accumulateReceipt",
-      "adapter",
-      "anchor",
-      "event",
-      "lightClient",
-      "status",
-      "steps"
-     ],
-     "properties": {
-      "status": {
-       "enum": [
-        "proven_on_chain",
-        "not_proven_on_chain",
-        "verifier_not_in_release"
-       ]
-      },
-      "adapter": {
-       "anyOf": [
-        {
-         "type": "null"
+     "oneOf": [
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "accumulateReceipt",
+        "adapter",
+        "anchor",
+        "event",
+        "lightClient",
+        "status",
+        "steps"
+       ],
+       "properties": {
+        "status": {
+         "enum": [
+          "proven_on_chain",
+          "not_proven_on_chain",
+          "verifier_not_in_release"
+         ]
         },
-        {
-         "type": "string",
-         "pattern": "^0x[0-9a-f]{40}$"
+        "adapter": {
+         "anyOf": [
+          {
+           "type": "null"
+          },
+          {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{40}$"
+          }
+         ]
+        },
+        "anchor": {
+         "anyOf": [
+          {
+           "type": "null"
+          },
+          {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{40}$"
+          }
+         ]
+        },
+        "lightClient": {
+         "anyOf": [
+          {
+           "type": "null"
+          },
+          {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{40}$"
+          }
+         ]
+        },
+        "event": {
+         "anyOf": [
+          {
+           "type": "null"
+          },
+          {
+           "$ref": "#/$defs/inclusion"
+          }
+         ]
+        },
+        "steps": {
+         "anyOf": [
+          {
+           "type": "null"
+          },
+          {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "backfills",
+            "updates"
+           ],
+           "properties": {
+            "backfills": {
+             "type": "array",
+             "items": {
+              "$ref": "#/$defs/path"
+             }
+            },
+            "updates": {
+             "$ref": "#/$defs/path"
+            }
+           }
+          }
+         ]
+        },
+        "accumulateReceipt": {
+         "anyOf": [
+          {
+           "type": "null"
+          },
+          {
+           "$ref": "#/$defs/receipt"
+          }
+         ]
         }
-       ]
+       }
       },
-      "anchor": {
-       "anyOf": [
-        {
-         "type": "null"
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "accumulateReceipt",
+        "adapter",
+        "anchor",
+        "batch",
+        "event",
+        "lightClient",
+        "status",
+        "steps"
+       ],
+       "properties": {
+        "status": {
+         "enum": [
+          "proven_on_chain",
+          "not_proven_on_chain",
+          "verifier_not_in_release"
+         ]
         },
-        {
-         "type": "string",
-         "pattern": "^0x[0-9a-f]{40}$"
-        }
-       ]
-      },
-      "lightClient": {
-       "anyOf": [
-        {
-         "type": "null"
+        "adapter": {
+         "anyOf": [
+          {
+           "type": "null"
+          },
+          {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{40}$"
+          }
+         ]
         },
-        {
-         "type": "string",
-         "pattern": "^0x[0-9a-f]{40}$"
-        }
-       ]
-      },
-      "event": {
-       "anyOf": [
-        {
-         "type": "null"
+        "anchor": {
+         "anyOf": [
+          {
+           "type": "null"
+          },
+          {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{40}$"
+          }
+         ]
         },
-        {
+        "lightClient": {
+         "anyOf": [
+          {
+           "type": "null"
+          },
+          {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{40}$"
+          }
+         ]
+        },
+        "event": {
+         "anyOf": [
+          {
+           "type": "null"
+          },
+          {
+           "$ref": "#/$defs/inclusion"
+          }
+         ]
+        },
+        "steps": {
+         "anyOf": [
+          {
+           "type": "null"
+          },
+          {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "backfills",
+            "updates"
+           ],
+           "properties": {
+            "backfills": {
+             "type": "array",
+             "items": {
+              "$ref": "#/$defs/path"
+             }
+            },
+            "updates": {
+             "$ref": "#/$defs/path"
+            }
+           }
+          }
+         ]
+        },
+        "accumulateReceipt": {
+         "anyOf": [
+          {
+           "type": "null"
+          },
+          {
+           "$ref": "#/$defs/receipt"
+          }
+         ]
+        },
+        "batch": {
          "$ref": "#/$defs/inclusion"
         }
-       ]
-      },
-      "steps": {
-       "anyOf": [
-        {
-         "type": "null"
-        },
-        {
-         "type": "object",
-         "additionalProperties": false,
-         "required": [
-          "backfills",
-          "updates"
-         ],
-         "properties": {
-          "backfills": {
-           "type": "array",
-           "items": {
-            "$ref": "#/$defs/path"
-           }
-          },
-          "updates": {
-           "$ref": "#/$defs/path"
-          }
-         }
-        }
-       ]
-      },
-      "accumulateReceipt": {
-       "anyOf": [
-        {
-         "type": "null"
-        },
-        {
-         "$ref": "#/$defs/receipt"
-        }
-       ]
+       }
       }
-     }
+     ]
     },
     "outcome": {
      "type": "object",
