@@ -14,6 +14,8 @@ export interface AskedCall {
   /** What the call data means, when it has exactly the form of one of three token functions. The contract at `to` need not be a token. */
   token: { function: 'transfer' | 'approve' | 'transferFrom'; from: Hex | null; to: Hex; amount: string } | null;
   data: Hex;
+  /** Whether the call had to answer `true` or nothing. Without it, a token that answered `false` was not noticed. */
+  checkReturn: boolean;
 }
 export interface Instruction {
   /** The chain by name, when this verifier knows it. */
@@ -43,7 +45,7 @@ const w32 = (x: bigint | number): Uint8Array => unhex(word(x));
 const pad = (b: Uint8Array): Uint8Array => concat(b, new Uint8Array((32 - (b.length % 32)) % 32));
 
 /** `abi.encode(Call[])`, only in the form that Solidity writes: read, written anew, and compared. Null for anything else. */
-export function readCalls(b: Uint8Array): { to: Hex; value: bigint; data: Uint8Array }[] | null {
+export function readCalls(b: Uint8Array): { to: Hex; value: bigint; data: Uint8Array; checkReturn: boolean }[] | null {
   const at = (p: number): Uint8Array => b.subarray(p, p + 32);
   const small = (p: number): number => {
     const x = p + 32 <= b.length ? big(at(p)) : MAX;
@@ -52,7 +54,7 @@ export function readCalls(b: Uint8Array): { to: Hex; value: bigint; data: Uint8A
   if (small(0) !== 32) return null;
   const n = small(32);
   if (n < 0 || n * 192 > b.length) return null;
-  const calls: { to: Hex; value: bigint; data: Uint8Array }[] = [];
+  const calls: { to: Hex; value: bigint; data: Uint8Array; checkReturn: boolean }[] = [];
   const parts: Uint8Array[] = [];
   let next = 32 * n;
   for (let i = 0; i < n; i++) {
@@ -66,7 +68,7 @@ export function readCalls(b: Uint8Array): { to: Hex; value: bigint; data: Uint8A
     const part = concat(to, at(p + 32), w32(160), at(p + 96), at(p + 128), w32(length), pad(data));
     parts.push(part);
     next += part.length;
-    calls.push({ to: tail20(hex(to)), value: big(at(p + 32)), data });
+    calls.push({ to: tail20(hex(to)), value: big(at(p + 32)), data, checkReturn: check === 1n });
   }
   return equal(b, concat(w32(32), w32(n), b.subarray(64, 64 + 32 * n), ...parts)) ? calls : null;
 }
@@ -93,7 +95,7 @@ export function instructionOf(transaction: Hex, legIndex: number): Instruction |
   const chain = { id, name: c?.name ?? null, testNetwork: c === undefined ? null : true };
   if (leg.kind !== 1) return { chain, kind: 'control', calls: null };
   const calls = readCalls(payload);
-  return { chain, kind: 'calls', calls: calls && calls.map((x) => ({ to: x.to, value: String(x.value), token: tokenCall(x.data), data: hex(x.data) })) };
+  return { chain, kind: 'calls', calls: calls && calls.map((x) => ({ to: x.to, value: String(x.value), token: tokenCall(x.data), data: hex(x.data), checkReturn: x.checkReturn })) };
 }
 
 const SHOWN = 16;
@@ -102,15 +104,20 @@ function callWords(c: AskedCall, coin: string): string {
   if (c.data === '0x') return c.value === '0' ? `an empty call to ${c.to}.` : `send ${c.value} of the smallest unit of ${coin} to ${c.to}.`;
   const t = c.token;
   if (t === null) return `call ${c.to} with ${c.data.length / 2 - 1} bytes of data${c.data.length >= 10 ? `, function ${c.data.slice(0, 10)}` : ''}.${value}`;
-  const what = t.function === 'approve' ? `allow ${t.to} to take up to ${t.amount} units` : `send ${t.amount} units${t.from === null ? '' : ` from ${t.from}`} to ${t.to}`;
-  return `${what} of the token at ${c.to}, in the token's smallest unit.${value}`;
+  const unnoticed = c.checkReturn ? '' : ' Had the token answered "false", the leg would not have noticed.';
+  // approve and transferFrom have the same form for a token of single items (an NFT), where the last word is the number of one item
+  if (t.function === 'transfer') return `send ${t.amount} units to ${t.to} of the token at ${c.to}, in the token's smallest unit.${unnoticed}${value}`;
+  const what = t.function === 'approve' ? `allow ${t.to} to take up to ${t.amount}` : `send ${t.amount} from ${t.from} to ${t.to}`;
+  return `${what}, of the token at ${c.to}. The number is an amount in the token's smallest unit, or the number of one item if the token is an NFT.${unnoticed}${value}`;
 }
 export const ASKED = 'Asked for, and ';
-/** Lines for people. `ran`: whether the leg ran; null when that is not established. */
-export function instructionLines(x: Instruction | null, ran: boolean | null): string[] {
-  const asks = ran === null ? 'The file asks for' : `${ASKED}${ran ? 'run' : 'not done'}`;
+/** The same where nobody showed that anyone signed. */
+export const SAID = "The file's transaction says, and it was ";
+/** Lines for people. `ran`: whether the leg ran; null when that is not established. `signed`: whether it is shown that Accumulate executed the transaction. */
+export function instructionLines(x: Instruction | null, ran: boolean | null, signed = true): string[] {
+  const asks = ran === null ? 'The file asks for' : signed ? `${ASKED}${ran ? 'run' : 'not done'}` : `${SAID}${ran ? '' : 'not '}run`;
   if (x === null) return ['What the leg asks for is not in this file.'];
-  if (x.kind === 'control') return [`${asks}: a change of who may move this account (a CONTROL).`];
+  if (x.kind === 'control') return [`${asks}: a CONTROL. It can change who may move this account.`];
   if (x.calls === null) return ['What the leg asks for has a form that this verifier cannot read.'];
   if (x.calls.length === 0) return [`${asks}: nothing. The list of calls is empty.`];
   const coin = known(x.chain.id)?.coin ?? "the chain's coin";

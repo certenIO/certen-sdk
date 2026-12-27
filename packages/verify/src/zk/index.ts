@@ -7,9 +7,10 @@ import { hex, sha256, unhex, type Hex } from './bytes.js';
 import { RISC0_KEY_DIGEST, SP1_VERIFIER_HASH } from './groth16/index.js';
 import { builtInFinality } from './finality.js';
 import { canonical } from './json.js';
-import { ASKED, chainWords, instructionLines, instructionOf, type Instruction } from './instruction.js';
+import { ASKED, chainWords, SAID, instructionLines, instructionOf, type Instruction } from './instruction.js';
 import { checkReleaseList } from './release.js';
 import { RELEASE_LIST_TEXT } from './release-list.js';
+import { oneLine } from './refusal.js';
 import { verifyZkev, type Options, type Verdict } from './run.js';
 import { slotLines } from './slots.js';
 import { decodeTransaction } from './statement/transaction.js';
@@ -81,24 +82,28 @@ export const approvedBy = (a: Approvers): string[] => a.authorities.map((x) => `
 const APPROVED = 'Approved by ';
 /** The lines of an answer that turned out to be no more than partly established: who approved is said of a verified one only, and so is that what was asked for ran. */
 export const withoutApproval = (summary: readonly string[]): string[] => summary.filter((x) => !x.startsWith(APPROVED)).map((x) => x.replace(ASKED_AND, 'The file asks for'));
-const ASKED_AND = new RegExp(`^${ASKED}(run|not done)`);
+const ASKED_AND = new RegExp(`^(${ASKED}(run|not done)|${SAID}(not )?run)(?=:)`);
 /** Seconds since 1970, with the date that a person can read. */
 const when = (s: string): string => (/^\d{1,11}$/.test(s) ? `${s} (${new Date(Number(s) * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC)` : s);
 /** What a refusal means for the reader: its name alone tells a person nothing. */
-const failed = (reason: string): string => `So a check on the file failed: it was changed, or put together wrongly${/release|deployment/.test(reason) ? ', or it is newer or older than the release list in use' : ''}. It proves nothing. Ask for the original.`;
+const failed = (reason: string): string => reason === 'block_authentication' ? 'You gave the hash of this block with another chain number than the file does. Look at the number that you gave first: with a wrong one a right file is refused too. If yours is right, the file is wrong.' : `So a check on the file failed: it was changed, or put together wrongly${/release|deployment/.test(reason) ? ', or it is newer or older than the release list in use' : ''}. It proves nothing. Ask for the original.`;
 
 /** What to do about the blocks that nothing speaks for: all of them at once, each with the option that is missing. */
 function ownSource(v: Verdict): string[] {
   const open = v.blocks.filter((b) => b.basis === 'none');
   if (open.length === 0 || v.actionKey === null) return []; // without an outcome something else is missing, and these blocks do not settle it
   const chain = v.actionKey.chainId;
+  const more = v.checks.some((c) => c.verdict === 'unverifiable' && c.id !== 'block_authentication' && c.reason !== 'block_authentication');
   return [
-    `To settle this, look up ${open.length === 1 ? 'this block' : `these ${open.length} blocks`} on ${chainWords(chain)} in a block explorer or at a node of your own choice, not of whoever gave you the file. If a hash is another one there, the file is wrong. If ${open.length === 1 ? 'it is' : 'all are'} the same, run this again with:`,
+    `${more ? 'First' : 'To settle this'}, look up ${open.length === 1 ? 'this block' : `these ${open.length} blocks`} on ${chainWords(chain)} in a block explorer or at a node of your own choice, not of whoever gave you the file. If a hash is another one there, the file is wrong. If ${open.length === 1 ? 'it is' : 'all are'} the same, run this again with:`,
     ...open.map((b) => `--trusted-block ${chain}:${b.hash}   (block ${b.number})`),
+    ...(more ? ['More than these blocks is missing or was asked for. The next answer says what is left.'] : []),
   ];
 }
 
-export function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseList'], asked: Instruction | null = null): string[] {
+/** Every line is one line of printable ASCII, whatever the file holds. */
+export const summaryOf = (v: Verdict, own: boolean, list: ZkevAnswer['releaseList'], asked: Instruction | null = null): string[] => linesOf(v, own, list, asked).map(oneLine);
+function linesOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseList'], asked: Instruction | null): string[] {
   if (v.verdict === 'refused') return [`Refused: ${v.reason}. ${v.detail === '' ? 'The parts of the file do not fit together.' : v.detail}`, failed(v.reason!), ...slotLines(v.expectedState)];
   const notShown: Record<string, string> = {
     authority_not_given: 'who approved. The file carries no signature of a key holder.',
@@ -124,7 +129,7 @@ export function summaryOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseLis
     proof_checked_by_contract: 'The zero-knowledge proof of the intent is not in a form that can be checked here. The anchor contract checked it.',
   };
   const said = v.verdict === 'verified' ? [
-    headline(v), ...instructionLines(asked, v.outcome!.status === 'executed'),
+    headline(v), ...instructionLines(asked, v.outcome!.status === 'executed', v.intentProven === true),
     `Deciding block: ${v.outcome!.block.number}, ${v.outcome!.block.hash}.${v.outcome!.transaction === null ? '' : ` The transaction there, to look up in a block explorer: ${v.outcome!.transaction}.`}`,
     ...(v.intentProven === true ? ['Shown: Accumulate executed this transaction, which it does only once the authorities of the account have signed as their rules ask. Who they were is another question: see below.'] : []),
   ] : [`Not established: ${v.reason}. ${v.detail}`, ...ownSource(v), ...(asked === null ? [] : instructionLines(asked, null))];

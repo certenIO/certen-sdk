@@ -166,8 +166,8 @@ takes about 0.25 seconds for each step of its light client that the file holds. 
 A block counts when the file proves it final, or when you name it (`trustedBlocks`, `--trusted-block CHAIN:HASH`) from a source of your own.
 The format is in `spec/ZKEV1.md`, in this package too.
 
-`r.instruction` says what the leg asks for: the chain by name, and each call with its target, its value and, for `transfer`, `approve` and `transferFrom`, payee and amount in the token's smallest unit. `r.outcome.status` says
-whether it ran. It is what the owners asked for: that the called contract then did what its function is named for is not checked, and the contract need not be a token.
+`r.instruction` says what the leg asks for: the chain by name, and each call with its target, its value and, for `transfer`, `approve` and `transferFrom`, payee and amount in the token's smallest unit (for `approve` and `transferFrom` the number of one item, if the token is an NFT). `r.outcome.status` says
+whether it ran. It is what the owners asked for only when `r.intentProven` is true. That the called contract then did what its function is named for is not checked, and the contract need not be a token.
 
 An outcome can be corrected later. That stands on CERTEN's results account on Accumulate, and `verifyZkevFile` and `certen-verify` do not read it. Bring its entries to `withStanding(answer, read)`:
 a file whose outcome was corrected is then refused as `outcome_corrected`, and `standing` says what holds now and what was written first (`spec/ENTRIES.md`). `certen proof verify --results-account` and

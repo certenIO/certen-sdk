@@ -154,7 +154,7 @@ export async function doorCases(read: (path: string) => string, bytes: ReadBytes
   add('what a reader is told of a leg that ran', [`Leg 0 of Accumulate transaction ${L} ran on account K, ${base}.`, asked('run', 1000), place(ran), shown, noEffect, nobody, ...older(ran), accumulate, yours, contract, proof, given, chain], () => plain(ran));
   add('of one that did not', [`Leg 0 of Accumulate transaction ${L} did not run on account K, ${base}, and can no longer run (window_passed).`, asked('not done', 1), place(notRun), shown, nobody, ...older(notRun), accumulate, yours, other, proof, given, chain], () => plain(notRun));
   add('of one that nobody showed to be signed', [
-    `NOT SHOWN: that anyone signed transaction ${L}, or that Accumulate holds it. Leg 0 of the file's transaction with this hash ran on account K, ${base}.`, asked('run', 1), place(unsigned), noEffect,
+    `NOT SHOWN: that anyone signed transaction ${L}, or that Accumulate holds it. Leg 0 of the file's transaction with this hash ran on account K, ${base}.`, asked('run', 1).replace('Asked for, and run', "The file's transaction says, and it was run"), place(unsigned), noEffect,
     'Not shown: That Accumulate holds this transaction, or that anyone signed it. What the account did does not depend on it.', nobody, 'Not shown: The time at which Accumulate took the leg. It is only stated.', ...older(unsigned),
     'Not shown: Who let this leg pass, or could have. A verifier of the account is not in the release list.', accumulate, yours, contract, given, chain,
   ], () => plain(unsigned));

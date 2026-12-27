@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hex, keccak } from '../src/zk/bytes.js';
+import { State } from '../src/zk/target/block.js';
 import { MissingNode, Nodes } from '../src/zk/target/trie.js';
 import { rlpOf, Trie } from './helpers/zkev-trie.js';
 
@@ -28,6 +29,20 @@ describe('1,024 walks over one node of 2 MB', () => {
     expect([...answers]).toEqual([null]);
     expect(ms).toBeLessThan(10_000);
   });
+});
+
+it('1,024 slots of an account with a value of 2 MB', () => {
+  const address = `0x${'a1'.repeat(20)}` as const;
+  const at = Buffer.from(keccak(Uint8Array.from(Buffer.from(address.slice(2), 'hex'))).slice(2), 'hex');
+  const wide = Array.from({ length: 500 }, () => Array.from({ length: 600 }, () => [new Uint8Array(1), new Uint8Array(1)]));
+  const none = Uint8Array.from(Buffer.from(keccak(Uint8Array.of(0x80)).slice(2), 'hex'));
+  const leaf = rlpOf([Uint8Array.from([0x20, ...at]), rlpOf([wide, new Uint8Array(), none, none] as never)]);
+  const nodes = new Nodes([hex(leaf)], 'here');
+  const s = new State(keccak(leaf), nodes);
+  const start = performance.now();
+  for (const k of keys) expect(s.slot(address, k)).toBe(`0x${'0'.repeat(64)}`);
+  expect(performance.now() - start).toBeLessThan(10_000);
+  expect(nodes.allUsed).toBe(true);
 });
 
 describe('what a walk says is as before', () => {

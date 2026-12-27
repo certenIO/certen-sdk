@@ -1,6 +1,13 @@
 # Changelog — @certen.io/proof-verify
 
-## Unreleased
+## 0.8.1 (unreleased; tag verify-v0.8.1 publishes it)
+
+Update from every earlier version that reads `zkev/1`: see the first line under Security.
+
+### Security
+- **A false file could write on the screen of its reader.** It was refused, with exit code 1, but the reason held text of the file with its line ends and terminal codes, so it could clear the screen and
+  print a verdict of its own. The reason quotes such text now, and every line of `summary` and of `certen-verify` is one line of printable ASCII. `detail` can still be long: treat it as text, not as markup.
+- A made-up file with a very large account value and many storage slots kept the caller busy for minutes to hours. Each value is read once now.
 
 ### Added
 - **What was asked for.** The answer on a `zkev/1` file has `instruction`: the chain by name, and every call with its target, value and, for the three common token functions, payee and amount. `certen-verify` prints it, with the
@@ -9,7 +16,7 @@
 - The README begins with how to check a file, and `spec/ZKEV1.md`, `spec/ENTRIES.md` and `spec/REFUSALS.md` are in the package.
 
 ### Fixed
-- A made-up file with very large trie nodes and many storage slots kept the caller busy for minutes to hours. Each node is read once now, so the work grows with the size of the file. No verdict changes.
+- A made-up file with very large trie nodes and many storage slots kept the caller busy for minutes to hours. Each node is read once now. No verdict changes.
 
 ## 0.8.0 — evidence of payments that statement version 5 proves (unreleased; tag verify-v0.8.0 publishes it)
 

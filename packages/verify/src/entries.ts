@@ -7,7 +7,7 @@
  */
 import { sha256, unhex, type Hex } from './zk/bytes.js';
 import { bytes, canonicalText, leaf, list, num, obj, oneOf, orNull, parse, plain, small, type Of } from './zk/json.js';
-import { need, Refusal } from './zk/refusal.js';
+import { need, oneLine, Refusal } from './zk/refusal.js';
 import { withoutApproval, type ZkevAnswer } from './zk/index.js';
 import { slotLines, slotsNotShown, withoutSlots } from './zk/slots.js';
 
@@ -128,7 +128,7 @@ export interface Standing {
   text: string;
 }
 
-const unknownStanding = (why: string): Standing => ({ state: 'not_known', corrections: null, ruled: false, first: null, now: null, text: `Not known: whether this outcome was corrected later. ${why}` });
+const unknownStanding = (why: string): Standing => ({ state: 'not_known', corrections: null, ruled: false, first: null, now: null, text: `Not known: whether this outcome was corrected later. ${oneLine(why)}` });
 const NOT_READ = "That stands on CERTEN's results account on Accumulate, which was not read here.";
 const words = (x: StandingOutcome): string => (x.status === 'executed' ? `it ran, in transaction ${x.transaction}, block ${x.block.number}` : `it did not run and no longer can (${x.reason}), block ${x.block.number}`);
 const lower = (u: string): string => u.toLowerCase().replace(/\/+$/, '');
