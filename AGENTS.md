@@ -202,18 +202,15 @@ output shape is a contract change — `packages/cli/test/conformance.test.ts` en
 - **`DEFAULT_BASE_URL` must be a host that actually serves the API.** It was once
   `https://api.certen.io`, which resolves to the marketing site, so every call returned HTML and the
   failure read as a broken SDK. Point it only at a host whose `/v1/health` answers.
-- **A proof cycle takes minutes, not seconds.** Measured on the hosted gateway, recent `on_demand` intents took a
-  median of about 26 minutes and a p90 of about an hour; `execute.wait()` budgets 90 minutes. This is not a delay
+- **A payment takes about half an hour for each proof, one after the other.** `execute.wait()` budgets 90 minutes. This is not a delay
   that can be tuned away — do not "fix" a slow test by shortening the wait, and do not wrap the call in a short
   timeout. A wait that runs out is `CertenWaitTimeoutError`, not a failed intent: check it again, never open a second.
 - **`identity.create` returns `202` and keeps provisioning.** Poll until the status is terminal and
   `can_sign` is true before relying on the identity.
 - **`vote` is `approve` | `reject` | `abstain`** — lowercase string, not a number, not `accept`.
-- **Amounts are base units as strings.** A JSON number loses precision past 2^53.
-- **A fresh identity's abstract account has a zero balance.** A value transfer from it is accepted,
-  signed and submitted, then parks at `anchoring` forever because the execution leg cannot run on
-  chain. Fund it first. This is the most likely reason a hand-rolled end-to-end test "hangs" — the
-  API layer is behaving correctly and nothing reports the real cause.
+- **Amounts are strings.** A leg's `amount` is in whole units, `contractCall.value` in base units (wei). A JSON number loses precision past 2^53.
+- **The hosted gateway takes payments only from kernel accounts** (`execution: 'kernel'`; else `LEGACY_INTAKE_CLOSED`). CERTEN's validators and the
+  abstract accounts they paid from were stopped on 2026-12-26. A fresh kernel account holds nothing: it must hold what it is to send, and needs no gas.
 - **`contract_addresses` is an object keyed by role**, not a list of addresses, and it identifies the
   CERTEN deployment rather than your call target. Omit it; the gateway defaults it correctly.
 - **The contract fixture pins property TYPES as well as names.** A name-only contract answers "may I

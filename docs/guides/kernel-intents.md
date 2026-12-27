@@ -6,7 +6,8 @@ account**. The SDK builds those writes, reviews them the way every signing tool 
 route the principal's own entries use. Authority for the format: certen-contracts `kernel-spec/derivation/DERIVATION_V1.md` and
 `kernel-spec/launch/INTENT_WIRE.md`.
 
-Nothing here touches the legacy `CERTEN_INTENT` path (`client.execute`), which is unchanged.
+The payments and calls of an identity from its kernel account need none of this: `certen send`, `certen call` and `client.execute` with `execution: 'kernel'` do it
+([first-proof-in-three-commands.md](first-proof-in-three-commands.md)). `client.execute` without it uses the format of before 2026-12-26, which the hosted gateway refuses.
 
 ## What it builds
 

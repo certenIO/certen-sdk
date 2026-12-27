@@ -59,7 +59,7 @@ export function registerInitCommands(program: Command): void {
     .description('Set up everything: credential, signing key, identity — and check it works. `certen setup` also waits for gas and exits 0 only when ready')
     .option('--name <name>', 'Identity name (prompted, or generated with --yes)')
     .option('--key <name>', 'Local signing key name to use or create', 'dev')
-    .option('--chains <chains>', 'Chains to link', 'base-sepolia')
+    .option('--chains <chains>', 'Chains to link. Where the gateway takes only kernel accounts none is linked, and `certen setup` opens the account', 'base-sepolia')
     .option('--yes', 'Accept every default without prompting (for CI)')
     .option(
       '--payer <address>',

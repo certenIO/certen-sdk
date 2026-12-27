@@ -14,20 +14,20 @@ metadata:
 
 # CERTEN for agents
 
-CERTEN gives an agent an on-chain identity it does not custody a key for, accounts on any supported
-chain that only execute what a validator quorum has proved, and a receipt a stranger can verify
+CERTEN gives an agent an on-chain identity it does not custody a key for, accounts on the supported
+chains that only execute what a zero-knowledge proof shows the identity signed, and a receipt a stranger can verify
 without trusting the agent or its owner. Use it for anything where money is at stake and more than
 one party has to agree: escrow legs, settlement, arbitration, insurance, a regulator's seat.
 
-Do NOT use it for chat, discovery, or small per-message fees. A proof costs money (about $0.35 on
-Base, about $1 to $4 on Ethereum) and takes minutes. Putting that in front of a $3 fee
+Do NOT use it for chat, discovery, or small per-message fees. A proof costs money (`certen pricing --json` and the quote say how much)
+and takes about half an hour. Putting that in front of a $3 fee
 makes everything slow and proves nothing anyone needs proved.
 
 Every command below prints JSON with `--json`, wrapped as `{"ok": true, "data": ...}` on success
 and `{"ok": false, "error": {"code": ..., "message": ..., "retryable": ..., "next": ...}}` on failure. Read `data`, never the prose.
 
 **The path is three commands: `certen setup`, `certen send`, `certen receipt`** (and `certen status` whenever you want to know what is in the way).
-On a failure, branch on `error.code`, and read **`error.next`**: the one command that moves forward (`certen status`, `certen gas --chain base-sepolia --wait`,
+On a failure, branch on `error.code`, and read **`error.next`**: the one command that moves forward (`certen status`,
 `certen setup`, `certen watch <intent-id>`, `certen <command> --help`). It is a single `certen ...` line built by the CLI itself, never copied from the gateway,
 and `<angle>` tokens are values for the owner to choose. It is a hint, not a licence: **a `next` that creates, spends or signs (`setup`, `fund`, `send`, `call`) still needs the
 owner's yes, exactly as the consent rules below say**; one that only reads (`status`, `watch`, `receipt`, `errors <CODE>`, `--help`) you may run.
@@ -53,15 +53,19 @@ Adiri testnet, whose gas is TEL rather than ETH; use it only when the owner asks
 ## One-time setup (owner runs this, or you run it with consent)
 
 ```bash
-certen setup --yes --json --new-account --org-name <owner>-<handle> --name <handle> --key agent --no-passphrase --no-keyring --chain base-sepolia
+certen setup --yes --json --new-account --org-name <owner>-<handle> --name <handle> --key agent --no-passphrase --no-keyring --chain base-sepolia --control-sign-with owner-1 --control-key owner-2
 certen status --json      # is this identity, on this chain, with this key, ready? exit 0 only when it is
-certen gas --json         # the abstract account's gas: address, what to send, an EIP-681 link; exit 0 only when enough
 ```
 
+The two control keys are the **owner's**, made by the owner with `certen keys generate --name owner-1` and `--name owner-2`, and never the agent's own: they can change how the agent's kernel account is
+verified, and so who can take it; they must not be able to pay; and nobody can replace them when they are lost. Never make them for the owner, and tell the owner to keep one elsewhere. `--yes` also
+says yes to opening the account, so show the owner this paragraph first.
+
 `setup` is one resumable command: the signing key first (an Ed25519 key that never leaves this machine), then an organization created **by that key** (`--new-account`: it
-proves you hold the key, with a $10 trial; no browser, nothing to copy), then the identity, then the on-chain checks and the gas. Run the same line again and it continues. It
+proves you hold the key, with a $10 trial; no browser, nothing to copy), then the identity, then its kernel account on the chain (several minutes), then the on-chain checks. Run the same line again and it continues. It
 exits `0` only when the identity can act; otherwise the envelope carries `error.details.readiness` with the first blocker, and `error.next` is the command to run (`certen status`, or the
-blocker's own fix; for missing gas that is `certen gas --chain base-sepolia --wait`, which needs testnet gas sent to the address it prints: the owner's step, or yours with consent). With `--json` it never waits for funds.
+blocker's own fix).
+**Then the owner fills the account**: the chain's coin, to the kernel account's address in `certen status --json`, once it is deployed. It needs only what it is to send; CERTEN pays the gas. `certen status --amount <n> --json` says whether it is enough.
 An owner who already has an organization uses `--existing-account` instead (a person approves this machine in the portal), or `--token <registration token>`.
 `--no-passphrase` stores the key unencrypted (file permissions only), which an unattended agent needs; a person with a passphrase should say so instead. The API key is stored in
 `~/.certen/config.json`, and only its prefix is printed. Nothing goes into this skill's environment, and nothing needs to.
@@ -91,18 +95,15 @@ shortfalls but refuses nothing (testnet today); `true` means a run short of fund
 ## Get an identity
 
 ```bash
-certen identity create --name <handle> --sign-with agent --chains base-sepolia --wait --json
+certen identity create --name <handle> --sign-with agent --wait --json
+certen kernel create <id> --chain base-sepolia --sign-with agent --control-sign-with owner-1 --control-key owner-2 --yes --json
 ```
 
 The result carries `id` (a uuid: use it in every later command), `adi_url` (the identity itself,
-`acc://<handle>.acme`), and `chain_accounts[]` with an `address` per chain. That address is this
-agent's `msg.sender` on that chain.
+`acc://<handle>.acme`). `kernel create` opens its account on a chain; that address is this
+agent's `msg.sender` there. `setup` does both.
 
-One identity, many chains — no new identity, no new key:
-
-```bash
-certen identity link-chain <id> --chain arbitrum-sepolia --json
-```
+One identity, many chains, no new identity and no new key: the same `kernel create` with another `--chain`.
 
 ## Send value, and keep the receipt
 
@@ -120,14 +121,14 @@ certen watch <intent_id> --json                                # pick a wait bac
   the same `--yes` exists on `call`, `tx create`, `governance` and `pending sign`, which print what the signature authorises and then sign.
 - The amount is **whole units** (`0.0001` is a ten-thousandth of an ETH, never wei). `send` moves the chain's **native** token only and refuses any other asset by name; for a token use `certen call` with
   `transfer(address,uint256)`. A recipient with a bad EIP-55 checksum is refused (`INVALID_ADDRESS`): fix the address, do not retry.
-- It checks readiness before it unlocks anything. `NOT_READY` carries `error.details.readiness`: read `first_blocker` and its `fix`. Gas missing is `certen gas --json`; do not use `--force` to get past it
+- It checks readiness before it unlocks anything. `NOT_READY` carries `error.details.readiness`: read `first_blocker` and its `fix`. An account that holds too little is `KERNEL_ACCOUNT_UNDERFUNDED`, with the `shortfall`: the owner sends it. Do not use `--force` to get past it
   unless the owner asks, and do not treat `unknown` as ready.
-- **Report the receipt's `verdict`, never "it went through".** Exit `0` means **verified** (the proof checked here, and the value arrived); `4` means **partial** or still pending, and `data.receipt.gaps` says what is not
-  established; `5` means no proof evidence is served yet; `1` means failed (`TX_FAILED`, or a proof layer that does not hold); `130` means the wait was stopped and the intent is still running (`error.details.resume`).
-  Never describe a `partial` receipt as verified. If the owner gave you a node they trust on the chain, pass `--rpc <url>` (or set `CERTEN_RPC_URL`): without one the proof's execution layer is the validators' own
-  statement, and the verdict stays `partial` naming it. That is the honest answer, not an error to work around.
+- **Report the receipt's `verdict`, never "it went through".** Exit `0` means **verified** (the evidence checked here, and the value arrived); `4` means **partial** or still pending, and `data.receipt.gaps` says what is not
+  established; `5` means no evidence is served; `1` means failed (`TX_FAILED`, or evidence that does not hold); `130` means the wait was stopped and the intent is still running (`error.details.resume`).
+  Never describe a `partial` receipt as verified. If the owner gave you a node they trust on the chain, pass `--rpc <url>` (or set `CERTEN_RPC_URL`): without one the block in which the payment ran is mostly
+  not confirmed, and the verdict stays `partial` naming it. That is the honest answer, not an error to work around.
 - `--wait` is off by default with `--json`: pass it, or the command returns once the signature is in (`send` exits `0`, the receipt reads `pending`) and you follow with `certen watch <intent_id> --json`.
-  The proof cycle takes minutes (about 26 at the median, up to an hour); do not shorten the wait.
+  A payment takes about half an hour for each proof; do not shorten the wait.
 - The receipt is saved to `~/.certen/receipts/<intent_id>.json` (no secret in it). `certen receipt --share` makes a link a counterparty can verify with no key.
 
 ## Execute something, proof-gated
@@ -149,9 +150,6 @@ certen call --identity <id> --chain base-sepolia --to <contract> \
 - `--value <wei>` forwards native value with the call. Wei, as a string.
 - An ERC-20 move is a call on the token contract: `--to <token> --fn "transfer(address,uint256)"
   --arg <to> --arg <amount in the token's base units> --expect-event "Transfer(address,address,uint256)"`. USDC has 6 decimals.
-- `--proof-class on_cadence` batches the proof (cheaper, default in most kits); `on_demand` is
-  immediate and costs more on Ethereum.
-
 - `--expires-in 30m` (s, m, h, d) sets a deadline. Unsigned past it, the intent ends failed.
 - Do not use `--authority acc://…` (header authority). A payment from a kernel account refuses it
   (`KERNEL_AUTHORITIES_ON_ACCOUNT`): the owner adds the key book to the payment account (`<adi>/kernel`), and every payment waits for it.
@@ -171,16 +169,16 @@ things — read `reason_code`:
 ## Hand the counterparty a proof, not a promise
 
 ```bash
-certen proof get <intent_id> --json                 # the proof artifact, once it has anchored
-certen proof share <proof_id> --hours 72 --json     # a link that resolves with NO API key
+certen proof verify <intent_id> --rpc <node> --json   # every leg, checked here from its own evidence
+certen proof share <intent_id> --hours 72 --json      # a link that resolves with NO API key
 ```
 
-The artifact anchors 60 to 120 seconds after the leg completes. If `proof get` says there is none
-yet, wait and retry; do not send the counterparty a bare transaction hash instead. They open the
-link with `certen proof open <link>` and verify it against CERTEN, not against you.
+The evidence is there some minutes after the payment ran. Until then wait and retry; do not send the counterparty a
+bare transaction hash instead. They open the link with `certen proof open <link> --out evidence` and check the files
+themselves, trusting neither you nor CERTEN.
 
-`certen proof verify <intent_id> --json` checks the proof here, layer by layer, and exits `0` only when every layer
-the proof carries checked; `4` means a named layer is not established, `5` that no proof document is served yet.
+`certen proof verify` exits `0` only when every leg is verified, and `4` when something is not established, which it names. Ask by the hash
+of the transaction that was signed when you have it. (Payments of before 2026-12-26 have a `proof_id` and a proof of layers instead; the same command reads them.)
 `certen proof verify <file> --payment <hash>` checks a downloaded evidence file of a kernel payment offline, with the codes of `certen-verify`
 (`2`: not established, `4`: the outcome holds, but not that the intent was signed; neither is a verified payment).
 Never report a proof as verified because a bundle says `verified`; report the verdict this command prints.
@@ -212,7 +210,8 @@ error. `certen pending list --json` shows what is waiting.
 - `CHAIN_SUSPENDED`: the chain is paused while costs are investigated. Wait `retry_after_sec`.
 - `402` / `INSUFFICIENT_BALANCE`: only when `enforcing` is true. `certen fund <usd> --chain
   <chain> --json` prints where to send testnet USDC.
-- `no proof artifact yet`: normal for about two minutes after a leg completes. Wait.
+- `LEGACY_INTAKE_CLOSED`: the payment does not say `--execution kernel`, or the identity has no kernel account there. `certen status --json` says which.
+- Evidence that is still `pending`: normal for some minutes after a leg ran. Wait.
 - Anything else: read `error.code`, then `error.next` (for a code the gateway publishes it is `certen errors <CODE>`, which says whose side it is and whether retrying can help).
   Retry only when `error.retryable` is true.
 

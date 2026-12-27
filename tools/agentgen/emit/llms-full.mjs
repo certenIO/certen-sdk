@@ -89,13 +89,14 @@ export function emitLlmsFull({ spec, ops, map, sdkVersion }) {
   L.push('- **Every POST needs an Idempotency-Key.** The SDK adds one automatically. A network error is');
   L.push('  otherwise indistinguishable from success, and a blind retry opens a SECOND intent — on a value');
   L.push('  transfer that means paying twice.');
-  L.push('- **A proof cycle takes minutes, not seconds.** Measured on the hosted gateway, recent `on_demand` intents took a median of');
-  L.push('  about 26 minutes and a p90 of about an hour. `execute.wait()` defaults to a 90-minute budget. A short timeout around it will fire on a healthy intent.');
+  L.push('- **`execution: \'kernel\'` on every payment and call.** Without it the hosted gateway answers 422 `LEGACY_INTAKE_CLOSED`.');
+  L.push('- **A payment takes about half an hour for each proof, one after the other.**');
+  L.push('  `execute.wait()` defaults to a 90-minute budget. A short timeout around it will fire on a healthy intent.');
   L.push('- **Identity creation is asynchronous.** `identity.create` returns `202` and provisioning continues.');
   L.push('  Poll `identity.get` until the status is terminal and `can_sign` is true before relying on it.');
   L.push('- **`vote` is `approve` | `reject` | `abstain`** — a lowercase string, not a number, and not `accept`.');
   L.push('  It is folded into the signature preimage, so it is fixed when signing data is created.');
-  L.push('- **Amounts are base units as STRINGS.** A JSON number silently loses precision past 2^53.');
+  L.push('- **Amounts are STRINGS.** A leg\'s `amount` is in whole units, `contractCall.value` in base units (wei). A JSON number silently loses precision past 2^53.');
   L.push('- **Retry only the retryable codes below.** Every other code is a condition that will not change on');
   L.push('  its own, so retrying it just burns turns.');
   L.push('');

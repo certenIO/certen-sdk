@@ -30,13 +30,14 @@ for SDK calls — OAuth2 (`/v1/oauth/token`) exists on the gateway for portal cl
 - **Every POST needs an Idempotency-Key.** The SDK adds one automatically. A network error is
   otherwise indistinguishable from success, and a blind retry opens a SECOND intent — on a value
   transfer that means paying twice.
-- **A proof cycle takes minutes, not seconds.** Measured on the hosted gateway, recent `on_demand` intents took a median of
-  about 26 minutes and a p90 of about an hour. `execute.wait()` defaults to a 90-minute budget. A short timeout around it will fire on a healthy intent.
+- **`execution: 'kernel'` on every payment and call.** Without it the hosted gateway answers 422 `LEGACY_INTAKE_CLOSED`.
+- **A payment takes about half an hour for each proof, one after the other.**
+  `execute.wait()` defaults to a 90-minute budget. A short timeout around it will fire on a healthy intent.
 - **Identity creation is asynchronous.** `identity.create` returns `202` and provisioning continues.
   Poll `identity.get` until the status is terminal and `can_sign` is true before relying on it.
 - **`vote` is `approve` | `reject` | `abstain`** — a lowercase string, not a number, and not `accept`.
   It is folded into the signature preimage, so it is fixed when signing data is created.
-- **Amounts are base units as STRINGS.** A JSON number silently loses precision past 2^53.
+- **Amounts are STRINGS.** A leg's `amount` is in whole units, `contractCall.value` in base units (wei). A JSON number silently loses precision past 2^53.
 - **Retry only the retryable codes below.** Every other code is a condition that will not change on
   its own, so retrying it just burns turns.
 

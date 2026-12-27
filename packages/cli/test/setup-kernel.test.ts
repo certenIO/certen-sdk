@@ -85,6 +85,27 @@ describe('a gateway that takes only kernel accounts', () => {
     expect([unpaid.code, unpaid.details.readiness.first_blocker.code]).toEqual(['NOT_READY', 'KERNEL_NOT_REGISTERED']);
   }, 120_000);
 
+  it('gas, quote and tx create name the kernel account or how to open one, never a link to a chain, which is refused there', async () => {
+    const g = await gateway();
+    const home = await home2();
+    const commands = [['gas'], ['quote', '0.0001', 'ETH', '--to', TO], ['tx', 'create', '--to', TO, '--amount', '0.0001']];
+    const refusals = async () => {
+      const seen = [];
+      for (const c of commands) seen.push(envelope(await certen(['--json', ...c], { home, apiUrl: g.url })).error! as any);
+      return seen;
+    };
+    // The identity is there and its kernel account is not: setup stopped for want of control keys.
+    expect((await certen([...NEW, ...node(), '--key', 'dev'], { home, apiUrl: g.url })).code).toBe(1);
+    for (const e of await refusals()) expect(e.next, e.message).toMatch(/^certen kernel create \S+ --chain base-sepolia .*--control-key/);
+    expect((await certen(['--json', 'setup', ...node(), '--yes', '--no-keyring', '--poll-interval', '0.1', ...CONTROL], { home, apiUrl: g.url })).code).toBe(0);
+    const there = await refusals();
+    for (const e of there) expect(e.message + e.next).toContain(FAKE.kernel);
+    for (const e of there) expect(e.message + e.next).not.toContain('link-chain');
+    expect(there[0].message).toContain('CERTEN pays the gas');
+    expect(there[1].next).toBe(`certen send 0.0001 ETH --to ${TO} --chain base-sepolia --dry-run`);
+    expect(there[2].message).toContain('--execution kernel');
+  }, 240_000);
+
   it('without control keys it stops there by name, with everything before it saved; the same command with them goes on', async () => {
     const g = await gateway();
     const home = await home2();

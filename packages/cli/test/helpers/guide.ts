@@ -35,6 +35,8 @@ export function fences(md: string): Fence[] {
 
 const ID = '396f863c-879c-4046-8591-3f0405c5f6bd';
 const HASH = '7c'.repeat(32);
+/** A public key that no test signs with: only a payment's hash is made with it. */
+const PUBLIC_KEY = '11'.repeat(32);
 const WORD = `0x${'01'.repeat(32)}`;
 const TARGET = `0x${'11'.repeat(20)}`;
 
@@ -43,9 +45,11 @@ function filled(name: string, key: string, url: string): string {
   if (/^(your |the )?(identity[ -]?id|id|uuid|intent[ -]id)$/i.test(name)) return ID;
   if (/hash/i.test(name)) return HASH;
   if (/public.key|key, 64 hex|^B's key$/i.test(name)) return key;
+  if (/^chain$/i.test(name)) return 'base-sepolia';
+  if (/^(owner|handle|name)$/i.test(name)) return 'probe';
   if (/node/i.test(name)) return `${url}/node`;
   if (/key/i.test(name)) return 'dev';
-  if (/contract|kernel|emitter|target/i.test(name)) return TARGET;
+  if (/contract|kernel|emitter|target|recipient/i.test(name)) return TARGET;
   if (/^topic0$/i.test(name)) return HASH.replace(/^/, '0x');
   if (/^anchor/i.test(name)) return TARGET;
   if (/^file$/i.test(name)) return 'evidence.json';
@@ -56,11 +60,11 @@ function filled(name: string, key: string, url: string): string {
 /**
  * The arguments of each `certen` command in a shell block, placeholders filled. With `at` (the key and the address of the gateway that they will run against)
  * a placeholder that is not known throws; without it any word stands for it, which is enough to see whether the CLI has such a command.
- * `only`: the commands that begin with this word.
+ * ``only`: the commands that begin with this (a pattern).
  */
 export function commandsOf(f: Fence, at?: { key: string; url: string }, only = ''): string[][] {
   if (!['bash', 'sh', 'shell'].includes(f.lang)) return [];
-  const text = f.body.replace(/\\\n/g, ' ').split('\n').filter((l) => l.trim().startsWith(`certen ${only}`)).join('\n')
+  const text = f.body.replace(/\\\n/g, ' ').split('\n').filter((l) => new RegExp(`^certen ${only}`).test(l.trim())).join('\n')
     .replace(/<([^<>\n]+)>/g, (_m, n: string) => (at ? filled(n, at.key, at.url) : 'word'))
     .replace(/(--arg\s+)["']?0x(…|\.\.\.)["']?/g, `$1${WORD}`).replace(/0x(…|\.\.\.|[A-Z][A-Za-z]+)/g, TARGET);
   const out: string[][] = [];
@@ -130,10 +134,15 @@ export function paymentsOf(md: string): Array<{ line: number; json: boolean; bod
   const out: Array<{ line: number; json: boolean; body: any }> = [];
   for (const f of fences(md)) {
     for (const m of f.body.matchAll(/curl [^]*?\/v1\/transaction(?=[\s"'])([^]*?)-d '([^]*?)'\s*(?:\n|$)/g)) {
-      out.push({ line: f.line, json: /content-type:\s*application\/json/i.test(m[0]), body: JSON.parse(m[2]!.replace(/<keccak256\((?:\\")?([^)]*\))(?:\\")?\)>/g, HASH.replace(/^/, '0x')).replace(/0x<\w+>/g, WORD).replace(/<your kernel account>/g, KERNEL).replace(/<contract>|0xRecipient|0xYourContract/g, TARGET).replace(/<[^<>]*id[^<>]*>/g, ID)) });
+      out.push({ line: f.line, json: /content-type:\s*application\/json/i.test(m[0]), body: JSON.parse(m[2]!.replace(/<keccak256\((?:\\")?([^)]*\))(?:\\")?\)>/g, HASH.replace(/^/, '0x')).replace(/0x<\w+>/g, WORD).replace(/<your kernel account>/g, KERNEL).replace(/<contract>|0xRecipient|0xYourContract/g, TARGET).replace(/<[^<>]*public key[^<>]*>/g, PUBLIC_KEY).replace(/<[^<>]*id[^<>]*>/g, ID)) });
     }
   }
   return out;
+}
+
+/** The same for `curl ... /v1/identity -d '{...}'`, which makes an identity. */
+export function identitiesOf(md: string): any[] {
+  return fences(md).flatMap((f) => [...f.body.matchAll(/curl [^]*?\/v1\/identity(?=[\s"'])[^]*?-d '([^]*?)'\s*(?:\n|$)/g)].map((m) => JSON.parse(m[1]!)));
 }
 
 /** The gateway as far as a payment needs it, with its own rules; everything else ends in STAND_IN_STOP, which is where a network would have been asked. */
@@ -141,7 +150,9 @@ export async function guideGateway() {
   const asked: string[] = [];
   let last: unknown = null;
   let publicKey = '';
-  const s = http.createServer(async (q, r) => {
+  // A request that the stand-in cannot read is answered, or the one who asked would wait for ever.
+  const s = http.createServer((q, r) => void answer(q, r).catch((e: unknown) => r.writeHead(500, { 'content-type': 'application/json' }).end(JSON.stringify({ error: String(e), code: 'STAND_IN_FAILED' }))));
+  const answer = async (q: http.IncomingMessage, r: http.ServerResponse) => {
     let raw = '';
     for await (const c of q) raw += c;
     const path = q.url!.split('?')[0]!;
@@ -152,13 +163,14 @@ export async function guideGateway() {
     const old = { error: 'the format of before 2026-12-26', code: 'LEGACY_INTAKE_CLOSED' };
     if (path === '/v1/identity' && q.method === 'POST') return JSON.parse(raw).chains?.length ? send(422, old) : send(202, { identity, status_url: `/v1/identity/${ID}` });
     if (path === '/v1/identity') return send(200, { identities: [identity], pagination: { limit: 100, offset: 0, total: 1 } });
+    if (path === `/v1/identity/${ID}` && q.method === 'PATCH') return JSON.parse(raw).link_chains?.length ? send(422, old) : send(200, identity);
     if (path === `/v1/identity/${ID}`) return send(200, identity);
     if (path === '/v1/chains') return send(200, { chains: [{ id: 'base-sepolia', chainId: 84532, family: 'evm', displayName: 'Base Sepolia', environment: 'testnet', explorer: 'https://x', status: 'live', contracts: {}, enabled: true, kernel: { partitions: ['bvn1'], required: true } }] });
     if (path.endsWith('/balance')) return send(200, { balance: '1', currency: 'USD', available_usd: '5', spendable_usd: '5', status: 'active' });
     if (path === '/v1/transaction' && q.method === 'POST') {
       const body = JSON.parse(raw);
       if (body.execution !== 'kernel') return send(422, old);
-      const no = gatewayEffectRefusal(body.intent);
+      const no = gatewayEffectRefusal(body.intent, KERNEL);
       if (no) return send(no.status, no.body);
       const a = await honestKernel(body, { publicKey: body.signer_public_key ?? publicKey });
       last = { ...a.body, intent_id: ID };
@@ -166,7 +178,7 @@ export async function guideGateway() {
     }
     if (path.endsWith('/signature')) return send(200, { status: 'submitted' });
     return send(501, { error: 'the stand-in gateway ends here', code: 'STAND_IN_STOP' });
-  });
+  };
   await new Promise<void>((ok) => { s.listen(0, '127.0.0.1', ok); });
   const url = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
   const home = newHome();
@@ -212,6 +224,7 @@ export async function guideGateway() {
   };
   return { asked, url, home, reaches, key, publicKey: () => publicKey,
     pay: async (body: unknown) => { const r = await fetch(`${url}/v1/transaction`, { method: 'POST', body: JSON.stringify(body) }); return { status: r.status, body: await r.json() as any }; },
+    open: async (body: unknown) => { const r = await fetch(`${url}/v1/identity`, { method: 'POST', body: JSON.stringify(body) }); return { status: r.status, body: await r.json() as any }; },
     file: (name: string, body: string) => writeFileSync(join(home, name), body),
     close: () => { s.closeAllConnections(); s.close(); } };
 }

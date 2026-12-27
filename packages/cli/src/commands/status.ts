@@ -146,7 +146,7 @@ async function runAll(a: AllArgs): Promise<void> {
 
   const pairs = recorded.flatMap((r) => (r.chains ?? []).map((chain) => ({ r, chain: assertChain(chain, 'a chain recorded for this identity') })));
   if (pairs.length === 0) {
-    throw new UsageError('The identities recorded on this machine have no linked chain on record. Link one: certen identity link-chain <id> --chain <chain>', 'NO_CHAINS');
+    throw new UsageError('The identities recorded on this machine have no linked chain on record. Name one: certen status --identity <ref> --chain <chain>', 'NO_CHAINS');
   }
 
   const contexts: Array<{ identity_id: string; adi_url: string; chain: string; readiness: Readiness }> = [];

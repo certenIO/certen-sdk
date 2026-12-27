@@ -44,6 +44,16 @@ certen tx create --identity <identity id> --execution kernel --intent @buy.json 
 
 It shows what the signature will authorise, read back from the bytes, asks, signs and waits.
 
+The same call without a file. `--expect-event` names the event that shows that it worked, here `Paid(bytes32,address)` of the called contract (for another contract write its address before it, `0x…:Paid(bytes32,address)`):
+
+```bash
+certen call --identity <identity id> --chain base-sepolia --to 0x9F452b98e33fF3F973a12ee9333B33082D824816 \
+  --fn 'buy(bytes32)' --arg 0x4d7953686f704f7264657200000000000000000000000000000000000000002a --value 1500000000000000 \
+  --expect-event 'Paid(bytes32,address)' --sign-with dev --wait
+```
+
+`certen call` finds the kernel account by itself; `tx create` needs `--execution kernel`. A call that names no event is refused before anything is signed (`EFFECT_REQUIRED`).
+
 | Field | Notes |
 |---|---|
 | `functionSignature` | Human-readable, e.g. `buy(bytes32)`, `note(bytes32,string)`. Not a selector. |

@@ -9,7 +9,6 @@ import { EXPECT_EVENT_HELP, effectRequired, parseExpectEvent, parseExpectedEvent
 import { renderReceipt } from '../receipt-render.js';
 import { printTransaction } from '../destination.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
-import { chainArg, uuidArg } from '../next-step.js';
 import { resolveSigner } from '../signer.js';
 import { assertChain, chainIdFor, enabledChains, normalizeChain } from '../chains.js';
 import { parseSignature, checkArgs } from '../solidity-args.js';
@@ -18,7 +17,7 @@ import { getKeyInfo, keyExists } from '../keystore.js';
 import { finishReadiness, refuseUnlessReady } from '../readiness-render.js';
 import { assertFundedForValue } from '../funding-guard.js';
 import { resolveContext, requireIdentity, requireChain, echoFromContext, sourceLabel } from '../context.js';
-import { resolveCommandIdentity, abstractAccountFor, assertContextKeyExists } from '../command-context.js';
+import { resolveCommandIdentity, abstractAccountFor, assertContextKeyExists, noAbstractAccount } from '../command-context.js';
 import {
   AUTHORITY_HELP, EXPIRES_IN_HELP, HEADER_FIELDS_HELP, collect, parseAuthorityFlags, parseExpiresIn,
   withOutcomeFields, emitOutcomeHints,
@@ -193,16 +192,10 @@ export function registerCallCommands(program: Command): void {
 
       if (!fromAddress) {
         // Naming the fix precisely: the identity exists, it simply has no account on this chain.
-        throw new CliError(
-          `Identity ${identity.adi_url} has no abstract account on ${chain}, so it has no `
-          + 'msg.sender there. Link the chain first:\n'
-          + `  certen identity link-chain ${identity.id} --chain ${chain}`,
-          'NO_ABSTRACT_ACCOUNT',
-          EXIT.FAILED,
-          false,
-          undefined,
-          `certen identity link-chain ${uuidArg(identity.id)} --chain ${chainArg(chain)}`,
-        );
+        const no = await noAbstractAccount(client, identity, chain,
+          `Identity ${identity.adi_url} has no abstract account on ${chain}, so it has no msg.sender there.`,
+          (kernel) => ({ message: `Identity ${identity.adi_url} calls from its kernel account ${kernel} on ${chain}. Add --execution kernel to the same command.`, next: 'certen call --help' }));
+        throw new CliError(no.message, 'NO_ABSTRACT_ACCOUNT', EXIT.FAILED, false, undefined, no.next);
       }
 
       const contractCall = {

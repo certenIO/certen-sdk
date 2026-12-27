@@ -8,7 +8,7 @@ import { CliError, UsageError, EXIT } from '../errors.js';
 import { chainArg, uuidArg } from '../next-step.js';
 import { assertChain } from '../chains.js';
 import { resolveContext, requireIdentity, requireChain, echoFromContext, sourceLabel } from '../context.js';
-import { resolveCommandIdentity } from '../command-context.js';
+import { noAbstractAccount, resolveCommandIdentity } from '../command-context.js';
 import { trapSigint } from '../interrupt.js';
 import { gasGapIsFundable, parseWaitBudget, waitForGas, GAS_WAIT } from '../wait.js';
 import { parseGasReserve } from '../flag-parsers.js';
@@ -86,7 +86,7 @@ function describeDrip(r: ChainDripResponse): string[] {
 export function registerGasCommands(program: Command): void {
   program
     .command('gas')
-    .description("Gas for the identity's abstract account on a chain: where to send it, and (with --wait) when it arrives. Not `fund`, which is the gateway balance")
+    .description("Gas for the identity's abstract account on a chain: where to send it, and (with --wait) when it arrives. Not `fund`, which is the gateway balance. A kernel account needs none: CERTEN pays its gas")
     .option('--chain <chain>', 'Chain to check, e.g. base-sepolia (default: your context)')
     .option('--identity <ref>', 'Identity: UUID, ADI URL or name (default: your context, see `certen context`)')
     .option('--amount <amount>', 'The amount you mean to send, in whole units, so the gas asked for covers it as well')
@@ -134,11 +134,13 @@ export function registerGasCommands(program: Command): void {
 
       const address = typeof check.data?.abstract_account === 'string' ? check.data.abstract_account : undefined;
       if (!address) {
-        throw new CliError(
-          `This identity has no abstract account on ${chain}, so there is nowhere to send gas. Link the chain: certen identity link-chain ${who.id} --chain ${chain}`,
-          'CHAIN_NOT_LINKED', EXIT.FAILED, false, undefined,
-          `certen identity link-chain ${uuidArg(who.id)} --chain ${chainArg(chain)}`,
-        );
+        const no = await noAbstractAccount(client, await client.identity.get(who.id!, { include: [] }), chain,
+          `This identity has no abstract account on ${chain}, so there is nowhere to send gas.`,
+          (kernel) => ({
+            message: `No gas is needed: CERTEN pays the gas of a payment from the kernel account ${kernel} on ${chain}. The account needs only what it is to send: send the coin to that address.`,
+            next: `certen status --chain ${chainArg(chain)} --amount <amount>`,
+          }));
+        throw new CliError(no.message, 'CHAIN_NOT_LINKED', EXIT.FAILED, false, undefined, no.next);
       }
 
       const plan = (c: ReadinessCheck): GasFundingPlan | undefined => gasFundingPlan({

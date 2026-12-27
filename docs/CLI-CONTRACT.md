@@ -486,7 +486,8 @@ key. No CERTEN credential is sent to that node, and no redirect is followed. It 
 | `KEY_PAGE_NOT_INDEPENDENTLY_CHECKED` | `warn` | no key was given to compare |
 | `KEY_PAGE_MISSING` | `fail` | the identity has no key page on record |
 
-**Gas.** `gas` judges the abstract account's native balance (whole units, as the gateway reports it) against `--amount` plus a per-chain
+**Gas.** For a kernel account `gas` judges only whether it holds `--amount`: CERTEN pays the gas (`data.gas_paid_by: "certen"`; `KERNEL_ACCOUNT_UNDERFUNDED` with `data.shortfall`). For an abstract account
+(the format of before 2026-12-26, which the hosted gateway refuses) `gas` judges the abstract account's native balance (whole units, as the gateway reports it) against `--amount` plus a per-chain
 **estimate** of what one execution costs. The gateway publishes no per-execution gas figure, so the estimate is a planning figure held in
 the chain catalogue, labelled as an estimate in `detail` and in `data.gas_reserve_is_estimate`; `--gas-reserve <amount>` replaces it and
 `--gas-reserve none` removes it. A chain with no estimate is checked on the amount alone and says so (`GAS_NOT_ESTIMATED`, `warn`). Codes:
@@ -526,11 +527,15 @@ it is ready**: every readiness check (section 8) is `ok` or `warn`. Nothing cras
 
 ```
 certen setup [--name <name>] [--identity <ref>] [--key <name>] [--chain <chain> | --chains <a,b>] [--yes]
+             [--execution kernel] [--control-sign-with <key>] [--control-key <key>] [--control-threshold <n>]
              [--existing-account | --new-account | --token <registration token>] [--org-name <name>]
              [--no-passphrase] [--no-keyring] [--no-browser] [--payer <address>]
              [--wait-for-funds | --no-wait-for-funds] [--amount <whole units>] [--gas-reserve <amount|none>] [--accumulate-rpc <url>]
              [--timeout <duration>] [--funds-timeout <duration>] [--poll-interval <interval>]
 ```
+
+Where the gateway takes payments only from kernel accounts (`kernel.required` of the chain in `GET /v1/chains`, as the hosted one), or with `--execution kernel`, no chain is linked: `setup` opens the kernel account itself,
+as `certen kernel create` does, after the identity is there. It needs the control keys: without them it stops with `KERNEL_CONTROL_KEYS_MISSING`, everything before is saved, and the same command with them goes on.
 
 Steps, in this order, each skipped when already satisfied: the gateway (reachable, serves the chain); the signing key (**before** the account,
 because a new account is created by it); the sign-in; the identity; the context (written as soon as identity, key and chain are settled);
@@ -577,7 +582,7 @@ On success, one envelope:
   "created": { "key": true, "account": true, "identity": true },
   "readiness": { "ready": true, "state": "ready", "first_blocker": null, "context": { }, "checks": [ ] },
   "steps": [ { "step": "gateway", "status": "done", "detail": "registry v2026-10-15, 3 chains" } ],
-  "next_command": "certen tx create --to 0xRecipient --amount 0.0001 --sign-with dev --wait"
+  "next_command": "certen tx create --execution kernel --to 0xRecipient --amount 0.0001 --sign-with dev --wait"
 } }
 ```
 
@@ -602,7 +607,8 @@ gas is the only gap:
 `suggested` when the balance is unknown); `least` is the least to send now to clear `minimum` (`"0"` when it is already cleared). A chain with no estimate has `null` for the three and `estimated: false`: no number is invented.
 `payment_uri` is an EIP-681 request with the network, the account and the amount set, in **integer wei**. Nothing in `funding` is a quote.
 
-**`certen gas`** is the abstract account's gas on one chain: what it holds, what to send where, and (with `--wait`) the moment it arrives. It
+**`certen gas`** is for an abstract account. An identity that has a kernel account there needs no gas: the command then exits `1` with `CHAIN_NOT_LINKED`, says so, and `error.next` is `certen status --chain <chain> --amount <amount>`.
+It is the abstract account's gas on one chain: what it holds, what to send where, and (with `--wait`) the moment it arrives. It
 is not `certen fund`, which tops up the organization's gateway balance (the stablecoin that pays CERTEN's fees). It signs nothing and takes no
 key; `--from-wallet` prints the transfer to make from a wallet you control.
 
@@ -717,7 +723,7 @@ order:
    independent check should not discover it was not made after the value has gone.
 5. **Unlock, open, check, confirm, sign.** The passphrase is read now; the intent is opened; the SDK rebuilds and matches the signing data (`SIGNING_DATA_MISMATCH` and friends,
    exit `1`); the card is shown; a person says yes (or `--yes` / `--json` did).
-6. **The outcome.** Unless `--no-wait` (and with `--json` the default is `--no-wait`, as for `tx create`; pass `--wait`), it waits for the proof cycle (minutes, not seconds: about 26 at the median; the budget is
+6. **The outcome.** Unless `--no-wait` (and with `--json` the default is `--no-wait`, as for `tx create`; pass `--wait`), it waits for the proof and the payment (about half an hour for each proof; the budget is
    `--timeout`, default 90 minutes, never shortened), verifies the proof **here**, checks the value arrived, writes the receipt and prints it.
 
 **Exit codes of `send`, `receipt` and `watch` come from the receipt** (and are the same for all three):
@@ -965,10 +971,10 @@ ends with exactly one**:
 
 ```json
 { "ok": false, "error": {
-  "code": "ABSTRACT_ACCOUNT_UNFUNDED",
-  "message": "The abstract account 0x7a3…c91 on base-sepolia holds no testnet gas. …",
+  "code": "TX_WAIT_TIMEOUT",
+  "message": "…",
   "retryable": false,
-  "next": "certen gas --chain base-sepolia --wait"
+  "next": "certen watch 7c1e3b0a-…"
 } }
 ```
 
@@ -994,7 +1000,7 @@ Rules, each of them held by a test:
 
   | | Where `next` comes from | Example |
   |:--:|---|---|
-  | 1 | **The error itself**, when the code that raised it holds the chain, key or id | `NOT_READY` from `send`/`status` is the first failing check's own fix command; `CHAIN_NOT_LINKED` is `certen identity link-chain <that id> --chain <that chain>` |
+  | 1 | **The error itself**, when the code that raised it holds the chain, key or id | `NOT_READY` from `send`/`status` is the first failing check's own fix command; `CHAIN_NOT_LINKED` is `certen kernel create <that id> --chain <that chain> …` where the gateway takes only kernel accounts, `certen identity link-chain …` elsewhere |
   | 2 | **The code's entry** in the CLI's table, one for every code the CLI itself raises, and for the SDK's client-side codes | `NO_API_KEY` → `certen setup`; `IDENTITY_CANNOT_SIGN` → `certen status`; `ABSTRACT_ACCOUNT_UNFUNDED` → `certen gas --chain <chain> --wait` |
   | 3 | **The gateway's catalogue**, for a code it publishes that the table does not cover: `certen errors <CODE>` says what it means, whose side it is and whether retrying can help | `RATE_LIMIT_EXCEEDED` → `certen errors RATE_LIMIT_EXCEEDED` |
   | 4 | **The HTTP class**, for a gateway code nobody has catalogued | 401 → `certen setup --existing-account`; 403 → `certen whoami`; 402 → `certen fund <usd>`; 5xx → `certen doctor`; other 4xx → the command's `--help` |

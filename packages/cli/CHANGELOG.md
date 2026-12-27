@@ -20,6 +20,13 @@ Requires `@certen.io/sdk` `^0.20.0`.
   the context (`--context-out`) are only ever written as new files.
 - `kernel next` takes `--payments-adapter` and `--control-adapter` where an anchor has two adapters of one role; `kernel send` reads the partition for a removal too.
 
+### Changed
+- The README and the guides teach the kernel account: control keys at `certen setup`, coin to send and no gas, `--execution kernel` on `tx create`, evidence files. CERTEN's validators were stopped on 2026-12-26, and
+  the hosted gateway refuses the format before it (`LEGACY_INTAKE_CLOSED`).
+- `certen gas`, `certen quote <amount> <asset>`, `certen tx create` and `certen call`, for an identity with no abstract account, no longer send you to `identity link-chain` where the gateway takes only kernel accounts: they
+  name the kernel account and what to run, or `certen kernel create`. The error codes are as before.
+- `certen proof verify <id, hash or share link>` of a kernel payment with an option for a downloaded file (`--require`, `--payment`, `--expect-slot`, `--segment`, `--release-list`) says how to get the file. It said that this was no such payment.
+
 ## 0.20.0 — `kernel create` and `setup` make a second key book; `kernel separate-control` (unreleased; tag cli-v0.20.0 publishes it)
 
 Requires `@certen.io/sdk` `^0.19.0` and `@certen.io/proof-verify` `^0.7.0`.

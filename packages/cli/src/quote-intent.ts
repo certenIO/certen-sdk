@@ -3,9 +3,9 @@ import { getApiKey, getApiUrl } from './config.js';
 import { printOutput, human } from './output.js';
 import { CliError, UsageError, EXIT } from './errors.js';
 import { assertChain } from './chains.js';
-import { chainArg, uuidArg } from './next-step.js';
+import { chainArg } from './next-step.js';
 import { resolveContext, requireIdentity, requireChain, echoFromContext, sourceLabel } from './context.js';
-import { resolveCommandIdentity, abstractAccountFor } from './command-context.js';
+import { resolveCommandIdentity, abstractAccountFor, noAbstractAccount } from './command-context.js';
 import { assertTransferInputs, estimateLines, nativeAssetFor, transferIntent } from './estimate.js';
 
 /**
@@ -51,11 +51,13 @@ export async function runIntentQuote(amount: string | undefined, asset: string |
   const identity = await client.identity.get(who.id!, { include: [] });
   const fromAddress = abstractAccountFor(identity, chain);
   if (!fromAddress) {
-    throw new CliError(
-      `This identity has no abstract account on ${chain}, so there is no sender to quote. Link the chain: certen identity link-chain ${who.id} --chain ${chain}`,
-      'CHAIN_NOT_LINKED', EXIT.FAILED, false, undefined,
-      `certen identity link-chain ${uuidArg(who.id)} --chain ${chainArg(chain)}`,
-    );
+    const no = await noAbstractAccount(client, identity, chain,
+      `This identity has no abstract account on ${chain}, so there is no sender to quote.`,
+      (kernel) => ({
+        message: `This identity pays from its kernel account ${kernel} on ${chain}, and this command estimates only a send from an abstract account. \`certen send\` with --dry-run shows the estimate, and signs nothing.`,
+        next: `certen send ${amount} ${symbol} --to ${flags.to} --chain ${chainArg(chain)} --dry-run`,
+      }));
+    throw new CliError(no.message, 'CHAIN_NOT_LINKED', EXIT.FAILED, false, undefined, no.next);
   }
 
   // Errors are the command's own here: this is the question that was asked, not a convenience on something else, so a refusal or a gateway

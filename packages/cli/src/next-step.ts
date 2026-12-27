@@ -197,7 +197,7 @@ const STEPS: Record<string, Step> = {
   UNKNOWN_CHAIN: 'certen chains',
   CHAIN_NOT_ENABLED: 'certen chains',
   CHAIN_UNRESOLVED: 'certen chains',
-  NO_CHAINS: 'certen identity link-chain <id> --chain <chain>',
+  NO_CHAINS: 'certen status --chain <chain>',
   // A chain that came from a default is refused for a command that moves value unless it is a known testnet. Listing the chains is how a person
   // finds the exact slug to spell out.
   MAINNET_DEFAULT_REFUSED: 'certen chains',
