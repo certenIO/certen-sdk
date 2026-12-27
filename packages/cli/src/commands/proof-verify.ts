@@ -5,9 +5,14 @@ import {
   verifyEvidence, loadProofEvidence, intentOf, loadPaymentEvidence, sharedEvidenceOf, verifyPaymentEvidence, readEvidenceFileKind, transactionHashOf, verifyEvidenceFile, slotsMet, type EvidenceFileVerdict, type BundleVerification, type PaymentEvidenceSource, type PaymentEvidenceVerdict,
 } from '@certen.io/sdk/verify';
 import { getApiKey, getApiUrl } from '../config.js';
-import { printOutput, human, isJsonMode } from '../output.js';
+import { printOutput, human as print, isJsonMode } from '../output.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
 import { parseRpc } from '../flag-parsers.js';
+import { plainLine } from '../screen.js';
+
+/** Whatever a file or a gateway put into it, a line here is one line. */
+const human = (line: string): void => print(plainLine(line));
+const reasonOf = (err: unknown): string => plainLine((err instanceof Error ? err.message : String(err)).replace(/^certen: /, ''));
 
 /**
  * `certen proof verify`: check a proof, layer by layer, from its own bytes.
@@ -171,11 +176,11 @@ async function verifyKernelFile(raw: Uint8Array, opts: Options): Promise<void> {
   } catch (err) {
     // A RangeError is the verifier's word for a requirement or a release list that is none.
     const code = err instanceof CliError || err instanceof CertenError ? err.code : err instanceof RangeError ? 'INVALID_ARGUMENT' : 'UNKNOWN_ERROR';
-    throw new CliError(`No answer: ${(err instanceof Error ? err.message : String(err)).replace(/^certen: /, '')}`, code, FILE_EXIT.noAnswer);
+    throw new CliError(`No answer: ${reasonOf(err)}`, code, FILE_EXIT.noAnswer);
   }
   const exit = v.verdict === 'refused' ? FILE_EXIT.refused : v.verdict !== 'verified' ? FILE_EXIT.notEstablished : !slotsMet(v.expectedState) ? FILE_EXIT.slotNotShown : v.intentProven === true ? FILE_EXIT.verified : FILE_EXIT.intentNotShown;
   if (isJsonMode()) printOutput(JSON.parse(JSON.stringify(v, (_, x: unknown) => (typeof x === 'bigint' ? String(x) : x))) as Record<string, unknown>);
-  else human([FILE_WORD[exit], ...v.summary.map((l) => '  ' + l)].join('\n'));
+  else for (const l of [FILE_WORD[exit]!, ...v.summary.map((x) => '  ' + x)]) human(l);
   process.exitCode = exit;
 }
 
@@ -197,7 +202,7 @@ async function verifyPayment(target: string, src: PaymentEvidenceSource, opts: O
   try {
     v = await verifyPaymentEvidence(src, { rpc: opts.rpc, trustedBlocks, midnightRelease: opts.midnightRelease, ...resultsOf(opts) });
   } catch (err) {
-    if (err instanceof CertenError && err.status === 0) throw new CliError(err.message.replace(/^certen: /, ''), err.code, EXIT.FAILED);
+    if (err instanceof CertenError && err.status === 0) throw new CliError(reasonOf(err), err.code, EXIT.FAILED);
     throw err;
   }
   if (isJsonMode()) printOutput(v as unknown as Record<string, unknown>);
@@ -254,14 +259,14 @@ Everything else ends with 0 verified, 1 failed, 2 usage error, 3 gateway unreach
         try {
           raw = readFileSync(path);
         } catch (err) {
-          throw new UsageError(`Could not read ${path}: ${err instanceof Error ? err.message : String(err)}`, 'UNREADABLE_BUNDLE');
+          throw new UsageError(`Could not read ${path}: ${reasonOf(err)}`, 'UNREADABLE_BUNDLE');
         }
         let file;
         try {
           file = readEvidenceFileKind(raw);
         } catch (err) {
-          if (err instanceof CertenError && err.code === 'UNREADABLE_BUNDLE') throw new UsageError(`Could not read ${path} as a JSON bundle: ${err.message.replace(/^certen: /, '')}`, 'UNREADABLE_BUNDLE');
-          if (err instanceof CertenError) throw new CliError(`${path}: ${err.message.replace(/^certen: /, '')}`, 'EVIDENCE_FILE_UNKNOWN', EXIT.FAILED);
+          if (err instanceof CertenError && err.code === 'UNREADABLE_BUNDLE') throw new UsageError(`Could not read ${path} as a JSON bundle: ${reasonOf(err)}`, 'UNREADABLE_BUNDLE');
+          if (err instanceof CertenError) throw new CliError(`${path}: ${reasonOf(err)}`, 'EVIDENCE_FILE_UNKNOWN', EXIT.FAILED);
           throw err;
         }
         if (file.kind === 'kernel') return verifyKernelFile(raw, opts);
@@ -278,8 +283,8 @@ Everything else ends with 0 verified, 1 failed, 2 usage error, 3 gateway unreach
         if (intent?.execution_mode === 'kernel') return verifyPayment(intent.intent_id, await loadPaymentEvidence(client!, intent.intent_id, target, intent), opts);
         // The intent was read above. An id that names none is a proof id.
         const loaded = await loadProofEvidence(client!, hash ?? target, hash ? undefined : intent ?? { proof_id: target }).catch((err) => {
-          if (err instanceof CertenError && err.status === 0 && err.code === 'INVALID_PROOF_TARGET') throw new UsageError(err.message, err.code);
-          if (err instanceof CertenError && err.status === 0 && err.code === 'NOTHING_TO_VERIFY') throw new CliError(err.message, err.code, EXIT.FAILED);
+          if (err instanceof CertenError && err.status === 0 && err.code === 'INVALID_PROOF_TARGET') throw new UsageError(reasonOf(err), err.code);
+          if (err instanceof CertenError && err.status === 0 && err.code === 'NOTHING_TO_VERIFY') throw new CliError(reasonOf(err), err.code, EXIT.FAILED);
           throw err;
         });
         if (denied && !loaded.bundle && !loaded.portable) throw denied;
@@ -305,10 +310,10 @@ Everything else ends with 0 verified, 1 failed, 2 usage error, 3 gateway unreach
       } catch (err) {
         // A node that was named and cannot answer for this block (unreachable, or without the block) is not a verdict: an independent check
         // that was asked for and not made must not come back looking like one that passed. The URL is never repeated, it can carry a key.
-        if (err instanceof CertenError && err.code.startsWith('EVM_RPC_')) throw new CliError(err.message.replace(/^certen: /, ''), err.code, EXIT.FAILED);
+        if (err instanceof CertenError && err.code.startsWith('EVM_RPC_')) throw new CliError(reasonOf(err), err.code, EXIT.FAILED);
         // The same for your Midnight indexer and node; naming only one of them, or one with a credential in its URL, is a usage error.
-        if (err instanceof CertenError && (err.code === 'MIDNIGHT_SOURCE_INCOMPLETE' || err.code === 'MIDNIGHT_SOURCE_INVALID')) throw new UsageError(err.message.replace(/^certen: /, ''), err.code);
-        if (err instanceof CertenError && err.code.startsWith('MIDNIGHT_')) throw new CliError(err.message.replace(/^certen: /, ''), err.code, EXIT.FAILED);
+        if (err instanceof CertenError && (err.code === 'MIDNIGHT_SOURCE_INCOMPLETE' || err.code === 'MIDNIGHT_SOURCE_INVALID')) throw new UsageError(reasonOf(err), err.code);
+        if (err instanceof CertenError && err.code.startsWith('MIDNIGHT_')) throw new CliError(reasonOf(err), err.code, EXIT.FAILED);
         throw err;
       }
 

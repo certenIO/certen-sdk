@@ -7,6 +7,7 @@ import { registerProofVerify } from './proof-verify.js';
 import { registerProofVerifyIdentity } from './proof-verify-identity.js';
 import { getApiKey, getApiUrl } from '../config.js';
 import { printOutput, hint, human, isJsonMode } from '../output.js';
+import { plain } from '../screen.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
 import { uuidArg } from '../next-step.js';
 
@@ -367,7 +368,7 @@ export function registerProofCommands(program: Command): void {
       human(`  Proof ${shared.proof_id}`);
       human(`  Link expires ${shared.expires_at} - viewed ${shared.view_count} time(s).`);
       human('');
-      process.stdout.write(`${JSON.stringify(decoded, null, 2)}\n`);
+      process.stdout.write(`${plain(JSON.stringify(decoded, null, 2))}\n`);
       hint('certen proof open <link> --out proof.json   # keep a copy');
       hint('certen proof verify <link>                  # check the receipt against the block, locally');
     });
