@@ -22,6 +22,9 @@
   },
   "files": [
     "dist/",
+    "spec/ZKEV1.md",
+    "spec/ENTRIES.md",
+    "spec/REFUSALS.md",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"

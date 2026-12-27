@@ -1,5 +1,16 @@
 # Changelog — @certen.io/proof-verify
 
+## Unreleased
+
+### Added
+- **What was asked for.** The answer on a `zkev/1` file has `instruction`: the chain by name, and every call with its target, value and, for the three common token functions, payee and amount. `certen-verify` prints it, with the
+  transaction to look up in a block explorer, the name of the chain, and that it is a test network. The verdict does not depend on it.
+- When blocks need your word, all of them are named at once, each with the option to give. A refusal says what it means for the reader. Times have a date.
+- The README begins with how to check a file, and `spec/ZKEV1.md`, `spec/ENTRIES.md` and `spec/REFUSALS.md` are in the package.
+
+### Fixed
+- A made-up file with very large trie nodes and many storage slots kept the caller busy for minutes to hours. Each node is read once now, so the work grows with the size of the file. No verdict changes.
+
 ## 0.8.0 — evidence of payments that statement version 5 proves (unreleased; tag verify-v0.8.0 publishes it)
 
 ### Added

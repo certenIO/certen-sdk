@@ -117,7 +117,7 @@ import types  # noqa: E402
 ALTERED = [
     ("the deciding block need not be known", 'S.rests_on("the deciding block", D)', "pass"),
     ("the block of the state need not be known", 'S.rests_on("the block of the state", W)', "pass"),
-    ("the block of the first proof need not be known", 'S.rests_on("the first proof", h)', "pass"),
+    ("the block of the first proof need not be known", 'S.rests_on("the proof" if new else "the first proof", h)', "pass"),
     ("the block of a kernel event need not be known", "    S.rests_on(where, h)\n", ""),
     ("a wrapped step without a hop is believed", '        S.unver("headers", "step_hop_missing", "nothing proves the way from %s to %s" % (s["from"], s["to"]))\n', ""),
     ("a wrapped step without a record is believed", 'S.unver("headers", "step_record_missing", "nothing shows that the light client holds header " + s["to"])', "pass"),
@@ -324,8 +324,8 @@ REVIEWED = [
      'min(a["level"], final.get(h["hash"], 9))'),
     ('the first sentence does not say what is not shown', 'zkev_ref.py', '    if o["authorization"] == "proven_on_chain":\n        return',
      '    if True:\n        return'),
-    ('every verified intent counts as proven', 'zkev_ref.py', 'if not proven(S, basis):',
-     'if S.outcome is None:'),
+    ('every verified intent counts as proven', 'zkev_ref.py', 'if not proven(S, basis) or',
+     'if S.outcome is None or'),
     ('the age of the list is not looked at', 'zkev_ref.py', 'if D["timestamp"] > int(lst["readAt"]):',
      'if False:'),
     ('segments of a leg without steps are passed over', 'zkev_ref.py', 'not files["hop"] and not S.given',
@@ -354,8 +354,8 @@ REVIEWED = [
      'need(asks or run is None or out["reason"] == "epoch_moved" and leg["afterTx"] != ZERO, "state_events", "no use for `afterRun`")'),
     ('a made-up block still counts as proven', 'zkev_ref.py', 'None if S.outcome is None or basis == "none" else',
      'None if S.outcome is None else'),
-    ('require proven looks at the file only', 'zkev_ref.py', 'if not proven(S, basis):',
-     'if S.outcome is None or S.outcome["authorization"] != "proven_on_chain":'),
+    ('require proven looks at the file only', 'zkev_ref.py', 'if not proven(S, basis) or',
+     'if S.outcome is None or S.outcome["authorization"] != "proven_on_chain" or'),
 ]
 source = {n: open(os.path.join(HERE, n), encoding="utf-8").read() for n in ("zkev_ref.py", "zkev_lib.py")}
 
