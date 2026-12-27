@@ -11,6 +11,8 @@ export class PrincipalLedger {
   /** It does not answer. */
   silent = false;
   asked = 0;
+  /** Called at each question: the world goes on while somebody waits. */
+  onAsk?: () => void;
   url = '';
   private server?: http.Server;
 
@@ -29,6 +31,7 @@ export class PrincipalLedger {
       let raw = '';
       req.on('data', (c) => { raw += c; }).on('end', () => {
         this.asked++;
+        this.onAsk?.();
         if (this.silent) return void res.writeHead(502).end('no');
         const { id, params } = JSON.parse(raw), result = this.answer(params.scope, params.query);
         res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, ...(result ? { result: { ...result, lastBlockTime: new Date(Date.now() - this.age * 1000).toISOString() } } : { error: { code: -33404, message: 'not found' } }) }));

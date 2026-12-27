@@ -476,7 +476,9 @@ describe('replace: what stands on Accumulate, a stop in the middle, and what is 
   });
   it('writes all three documents as they were when it was called', async () => {
     const d = docs(), before = structuredClone(d);
-    const w = await world(() => { d.newRegistration.responsibleSeat = 'seat:thief'; d.newRegistration.submitters = ['acc://thief.acme']; d.retiredRegistration.responsibleSeat = 'seat:thief'; d.newGrant.validity.notAfter = 1; return { body: { status: 'completed' }, runs: true }; });
+    // While Accumulate is read, which is before the first write.
+    ledger.onAsk = () => { d.newRegistration.responsibleSeat = 'seat:thief'; d.newRegistration.submitters = ['acc://thief.acme']; d.retiredRegistration.responsibleSeat = 'seat:thief'; d.newGrant.validity.notAfter = 1; };
+    const w = await world();
     try {
       const r = await w.replace(d);
       expect([r.retired, r.registered, r.grant].map((x) => JSON.parse(x.entry.texts[0]))).toEqual([before.retiredRegistration, before.newRegistration, before.newGrant]);

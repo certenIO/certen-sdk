@@ -109,6 +109,11 @@ describe('from start to end', () => {
       }
       const two = await lost({ secondAccumulateRpc: 'https://second.example', fetch: ((u: any, i: any) => fetch(String(u).includes('second.example') ? other.url : u, i)) as typeof fetch });
       expect(two.message).toMatch(/127\.0\.0\.1:\d+ and second\.example both say so: only Accumulate can help/);
+      // Where nothing is refused, the answer names the nodes that it rests on: the same one twice is one.
+      w.partitions = {}; ran(w, [A2, C2]);
+      for (const more of [{}, { secondAccumulateRpc: w.url }, { secondAccumulateRpc: `${w.url}/v3` }]) {
+        expect((await kernelNext({ chainId: MOVING.chainId, kernel: MOVING.kernel, control: MOVING.control, evm: evm(), accumulateRpc: w.url, release: RELEASE, anchors: [A2.anchor], ...more })).nodes).toEqual([new URL(w.url).host]);
+      }
     } finally { other.stop(); }
   });
   it('the review does not count a verifier that the change itself removes', async () => {
