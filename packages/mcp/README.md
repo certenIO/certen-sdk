@@ -164,7 +164,7 @@ operator listed in `CERTEN_SHARE_ORIGINS`, and refuses to be redirected off it.
   organization section is `not_permitted` without `billing:read`. It differs from `certen_readiness`, which judges (`ready` | `blocked` | `unconfirmed`, a `fix` in words, and the key
   page compared with Accumulate itself) from several reads: use this one to look, and to read credits or a balance back after a top-up or a drip; use `certen_readiness` before
   signing or sending. `certen_platform_ready` is about CERTEN itself.
-- **`certen_intent_quote { intent, proof_class? }`** is the gateway's **estimate** of what an intent would cost and whether it would be admitted *now*, with nothing created, charged,
+- **`certen_intent_quote { execution: "kernel", identity_id, intent, proof_class? }`** is the gateway's **estimate** of what an intent would cost and whether it would be admitted *now*, with nothing created, charged,
   held or signed. It is not a quote: there is no `quote_id`, it promises nothing, and `evaluated_at` is the moment it is true. `estimate` is always `true`, `checked` lists the gates
   evaluated and `not_checked` what was not (the identity and its key page, destination-chain gas, quota, header conditions, the bridge's own validation): relay both. A funds shortfall is a
   fact in `billing.funds`, not an error. It differs from `certen_quote`, which is a price-book quote for one sku on one chain and returns the **binding** `quote_id` you open the transaction

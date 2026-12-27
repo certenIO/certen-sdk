@@ -1182,14 +1182,14 @@ const READ_TOOLS: ToolDef[] = [
           type: 'object',
           description:
             'The intent you would pass to certen_transaction_open: {legs:[{chain,toAddress,amount}]}, or a leg with `contractCall` '
-            + '({fromChain,toChain,...} is the format of before 2026-12-26, which the hosted gateway refuses). `amount` is in WHOLE units ("0.001" ETH), `contractCall.value` in base units (wei), both STRINGS. Every chain it names must be one this server enables.',
+            + '({fromChain,toChain,...} without `execution` `kernel` is the format of before 2026-12-26, which the hosted gateway refuses; with it that shape reads `amount` in base units, so state `legs`). In `legs`, `amount` is in WHOLE units ("0.001" ETH), `contractCall.value` in base units (wei), both STRINGS. Every chain it names must be one this server enables.',
         },
         execution: {
           type: 'string',
           enum: ['kernel'],
           description:
-            'OPTIONAL. `kernel`: price a payment that runs from the identity\'s kernel account. State it as `legs` (amounts in WHOLE units, e.g. "0.5"; a call\'s value in wei); '
-            + 'the legs of one chain run together or not at all, each chain on its own. Omit for the usual way.',
+            '`kernel`: price a payment that runs from the identity\'s kernel account. Needed on the hosted gateway: without it the format is the one of before 2026-12-26, which it refuses with LEGACY_INTAKE_CLOSED; leave it out only on a gateway of your own that still takes that. State it as `legs` (amounts in WHOLE units, e.g. "0.5"; a call\'s value in wei); '
+            + 'the legs of one chain run together or not at all, each chain on its own.',
         },
         proof_class: {
           type: 'string',
@@ -1468,7 +1468,7 @@ const WRITE_TOOLS: ToolDef[] = [
           type: 'object',
           description:
             'A payment: {legs:[{chain,toAddress,amount}]}, with `execution` `kernel` '
-            + '({fromChain,toChain,...} without it is the format of before 2026-12-26, which the hosted gateway refuses with LEGACY_INTAKE_CLOSED). `amount` is in WHOLE units ("0.001" ETH), `contractCall.value` in base units (wei), both STRINGS. A contract call is `contractCall` on a leg: '
+            + '({fromChain,toChain,...} without it is the format of before 2026-12-26, which the hosted gateway refuses with LEGACY_INTAKE_CLOSED; with `execution` `kernel` that shape means base units and is refused here, so state `legs`). In `legs`, `amount` is in WHOLE units ("0.001" ETH), `contractCall.value` in base units (wei), both STRINGS. A contract call is `contractCall` on a leg: '
             + '{target,functionSignature,args,value,expectedEvents:[{contract,topic0,dataHash?}]}. With `execution` `kernel` it must name at least one event '
             + '(topic0 is the keccak256 of e.g. "Paid(bytes32,address)"), or it is refused with EFFECT_REQUIRED before anything is opened; ask the person which event shows that the call worked, never invent one.',
         },
@@ -1511,11 +1511,11 @@ const WRITE_TOOLS: ToolDef[] = [
           type: 'string',
           enum: ['kernel'],
           description:
-            'OPTIONAL. `kernel`: the payment or call runs from the identity\'s kernel account; the only way where the chain takes nothing else (certen_readiness then has `context.kernel_account`). State it as `legs` (amounts in WHOLE units, e.g. "0.5"; a call\'s value in wei); '
+            '`kernel`: the payment or call runs from the identity\'s kernel account (certen_readiness has it as `context.kernel_account`). Needed on the hosted gateway: without it the format is the one of before 2026-12-26, which it refuses with LEGACY_INTAKE_CLOSED; leave it out only on a gateway of your own that still takes that. State it as `legs` (amounts in WHOLE units, e.g. "0.5"; a call\'s value in wei); '
             + 'the legs of one chain run together or not at all, each chain on its own unless the intent asks for an order: `executionMode` `sequential` '
             + '(or `rollbackPolicy` `stop`) runs the chains one after the other in the order of the legs, held back after one that cannot run; with '
             + '`rollbackPolicy` `continue_on_failure` the later ones run all the same. The order is signed (the header\'s metadata) and is SERVICED, not '
-            + 'enforced: a third party who proves a later leg himself can run it early. The signing check names it in words. Omit for the usual way.',
+            + 'enforced: a third party who proves a later leg himself can run it early. The signing check names it in words.',
         },
         idempotencyKey: str('Idempotency key. One is generated if omitted — do not omit it on a retry.'),
         confirm: CONFIRM,

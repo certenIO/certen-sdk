@@ -5,6 +5,8 @@ import { CertenError } from '@certen.io/sdk';
  * number of base units (wei) put where whole units belong; 10^13 wei are 0.00001 ETH, so nearly every such mix-up is above it.
  */
 const NO_COIN_HAS = 10n ** 13n;
+/** The whole part of an amount without a fraction, or with one of zeros: "5.0" is 5 to the gateway. */
+const whole = (v: string): bigint | null => { const m = /^([0-9]+)(?:\.0*)?$/.exec(v); return m ? BigInt(m[1]!) : null; };
 const given = (v: unknown): boolean => v !== undefined && v !== null;
 
 /**
@@ -17,11 +19,12 @@ export function assertLegAmounts(intent: unknown): void {
   if (!Array.isArray(legs)) return;
   for (const [i, leg] of (legs as Array<Record<string, unknown> | null>).entries()) {
     const amount = String(leg?.amount ?? '');
-    if (!leg || !/^[0-9]+$/.test(amount) || BigInt(amount) === 0n) continue;
+    const units = whole(amount);
+    if (!leg || units === null || units === 0n) continue;
     const call = (leg.contractCall ?? leg.contract_call) as { value?: unknown } | null | undefined;
     const token = given(leg.tokenAddress) || given((leg.asset as { address?: unknown } | null | undefined)?.address);
-    const repeatsValue = given(call) && /^[0-9]+$/.test(String(call!.value ?? '')) && BigInt(String(call!.value)) === BigInt(amount);
-    if (!repeatsValue && (token || BigInt(amount) < NO_COIN_HAS)) continue;
+    const repeatsValue = given(call) && /^[0-9]+$/.test(String(call!.value ?? '')) && BigInt(String(call!.value)) === units;
+    if (!repeatsValue && (token || units < NO_COIN_HAS)) continue;
     throw new CertenError(`intent.legs[${i}].amount is ${amount}. An amount is in WHOLE units ("0.001" is a thousandth of an ETH), and this can only be base units (wei). `
       + (repeatsValue ? 'Beside a contract call leave it out or write "0": `contractCall.value` says, in wei, what the call sends. ' : 'Ask the person which sum is meant. ') + 'Nothing was opened.', 0, 'INVALID_AMOUNT');
   }
