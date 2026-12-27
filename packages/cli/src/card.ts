@@ -78,7 +78,9 @@ export function documentRows(value: unknown, label = ''): Array<[string, string]
     const inside = Object.entries(value);
     if (!plain && inside.length > 0) return inside.flatMap(([k, v]) => documentRows(v, Array.isArray(value) ? `${label}[${k}]` : label ? `${label}.${k}` : k));
   }
-  return [[label, typeof value === 'string' ? value : JSON.stringify(value)]];
+  // The documents give times in seconds, which nobody reads by eye.
+  const time = /(^|\.)(not(Before|After)|[a-z]+At)$/.test(label) && typeof value === 'number' && Number.isSafeInteger(value) && value >= 1e9 && value < 1e11;
+  return [[label, typeof value === 'string' ? value : `${JSON.stringify(value)}${time ? ` (${new Date((value as number) * 1000).toISOString().replace('.000Z', 'Z')})` : ''}`]];
 }
 
 /** One line for the fee, saying what it is. A figure that is not known is "not available", never a number. */

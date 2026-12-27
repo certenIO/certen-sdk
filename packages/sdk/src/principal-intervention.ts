@@ -24,7 +24,7 @@ import { CertenError } from './errors.js';
 import { asOneWrite, governanceSent, type Left } from './send-state.js';
 import { checkCosigning, checkGovernanceSigning } from './signing-check.js';
 import { hashGrant } from './core/hashes.js';
-import { issueGrant, registerAgent, type PrincipalSigner, type PrincipalWriteResult } from './principal-entries.js';
+import { buildPrincipalEntry, issueGrant, PRINCIPAL_ENTRY_REFUSED_BY_CORE, registerAgent, type PrincipalEntry, type PrincipalEntryKind, type PrincipalSigner, type PrincipalWriteResult } from './principal-entries.js';
 import type { CertenClient } from './client.js';
 import { resolveSignTarget } from './sign-target.js';
 import type { SignResponse } from './types.js';
@@ -122,7 +122,37 @@ export function revocationOf(head: unknown, issuedAt: number): Record<string, un
   if (!isObj(head) || !isObj(head.validity) || typeof head.version !== 'number') refuse('the current Grant head is required');
   const h = head as Record<string, any>;
   if (!Number.isSafeInteger(issuedAt) || issuedAt <= 0) refuse('issuedAt must be Unix seconds');
-  return { ...h, version: h.version + 1, priorHash: hashGrant(h), issuedAt, validity: { notBefore: h.validity.notBefore, notAfter: h.validity.notBefore } };
+  let priorHash = '';
+  try { priorHash = hashGrant(h); } catch (e) {
+    throw new CertenError(`the core refuses the current Grant head: ${(e as Error).message}`, 0, PRINCIPAL_ENTRY_REFUSED_BY_CORE);
+  }
+  return { ...h, version: h.version + 1, priorHash, issuedAt, validity: { notBefore: h.validity.notBefore, notAfter: h.validity.notBefore } };
+}
+
+/** Signs nothing: for judging an entry before a key is used. */
+const NO_KEY: PrincipalSigner = { publicKey: '00'.repeat(32), sign: () => '00'.repeat(64) };
+const judge = (kind: PrincipalEntryKind, a: { principal: string; page: string }, document: unknown): PrincipalEntry =>
+  buildPrincipalEntry({ kind, principal: a.principal, page: a.page, document, signer: NO_KEY });
+
+/**
+ * Everything about a revocation in two halves that can be judged without a request or a key: the Grant's superseding version by the core, the key
+ * change, and that both halves are about ONE agent. Throws what the halves would throw. Call it before revokeGrant when revokeAgentKey follows:
+ * else a mistyped key is refused only when the Grant has already ended. Returns the Grant entry that will be written, for a person to read
+ * (its `issuedAt` is the time of this call).
+ */
+export function reviewRevocation(a: { principal: string; page: string; head: unknown; issuedAt?: number; key?: { agentPage: string; keyHash: string; revocationKeyHash: string }; seat: string; reason: string }): { grant: PrincipalEntry } {
+  act(a);
+  const grant = revocationOf(a.head, a.issuedAt ?? Math.floor(Date.now() / 1000));
+  const subject = agentAdi((grant.subject as { adi?: unknown } | undefined)?.adi, 'the Grant head\'s subject');
+  const entry = judge('grant', a, grant);
+  if (a.key !== undefined) {
+    const agentPage = typeof a.key.agentPage === 'string' ? a.key.agentPage.toLowerCase() : '';
+    if (!PAGE.test(agentPage)) refuse('the agent key page must be a key page URL');
+    agentKeyRemoval(a.key.keyHash, a.key.revocationKeyHash);
+    const of = agentPage.split('/').slice(0, 3).join('/');
+    if (of !== subject) refuse(`the two halves revoke different agents (${subject}, ${of})`);
+  }
+  return { grant: entry };
 }
 
 export interface RevokeGrantResult extends PrincipalWriteResult, SeatRecordPart { seat: string; reason: string; exposureWindow: string }
@@ -260,13 +290,21 @@ export interface ReplaceResult extends SeatRecordPart { retired: PrincipalWriteR
 
 /**
  * Replace: the old agent's registration goes to `retired` (its next version), the new agent is registered under the same principal, and
- * its own Grant is issued (a new grantId: GR-22 keeps a lineage's subject). Each document is judged by the core before anything is signed.
+ * its own Grant is issued (a new grantId: GR-22 keeps a lineage's subject). All three documents are judged by the core before anything is signed or sent.
  * `seatRecord`: act replace, subject the retired agent, txHash the retirement's write, replacedBy the new agent ADI.
  */
 export function replaceAgent(client: CertenClient, a: { principal: string; page: string; signer: PrincipalSigner; retiredRegistration: unknown; newRegistration: unknown; newGrant: unknown; seat: string; reason: string }): Promise<ReplaceResult> {
   return asOneWrite((left) => replaceAgentSteps(client, a, left));
 }
-async function replaceAgentSteps(client: CertenClient, a: { principal: string; page: string; signer: PrincipalSigner; retiredRegistration: unknown; newRegistration: unknown; newGrant: unknown; seat: string; reason: string }, left: Left): Promise<ReplaceResult> {
+/**
+ * Everything about a replacement that can be judged without a request or a key: the act, and all three documents by the core. Throws what
+ * replaceAgent would throw; returns the three entries that will be written, for a person to read.
+ */
+export function reviewReplacement(a: { principal: string; page: string; retiredRegistration: unknown; newRegistration: unknown; newGrant: unknown; seat: string; reason: string }): { retired: PrincipalEntry; registered: PrincipalEntry; grant: PrincipalEntry } {
+  replacementParties(a);
+  return { retired: judge('registration', a, a.retiredRegistration), registered: judge('registration', a, a.newRegistration), grant: judge('grant', a, a.newGrant) };
+}
+function replacementParties(a: { retiredRegistration: unknown; newRegistration: unknown; newGrant: unknown; seat: string; reason: string }) {
   const who = act(a);
   if (!isObj(a.retiredRegistration) || a.retiredRegistration.status !== 'retired') refuse('the old agent\'s registration must be its next version with status retired');
   if (!isObj(a.newRegistration) || !isObj(a.newGrant)) refuse('the new registration and the new Grant are required');
@@ -277,6 +315,12 @@ async function replaceAgentSteps(client: CertenClient, a: { principal: string; p
   const replacedBy = agentAdi(nr.adi, 'the new registration\'s ADI');
   if (replacedBy === subject) refuse('the new agent must be another ADI than the retired one');
   if (!isObj(ng.subject) || ng.subject.adi !== nr.adi) refuse('the new Grant must name the new agent as its subject');
+  return { who, nr, ng, old, subject, replacedBy };
+}
+async function replaceAgentSteps(client: CertenClient, a: { principal: string; page: string; signer: PrincipalSigner; retiredRegistration: unknown; newRegistration: unknown; newGrant: unknown; seat: string; reason: string }, left: Left): Promise<ReplaceResult> {
+  const { who, nr, ng, old, subject, replacedBy } = replacementParties(a);
+  // All of it before the first write: a Grant refused after the old agent is retired would leave the principal without one.
+  reviewReplacement(a);
   const retired = await registerAgent(client, { principal: a.principal, page: a.page, registration: old, signer: a.signer });
   left(governanceSent(retired.writeOperationId, retired.writeTx));
   const registered = await registerAgent(client, { principal: a.principal, page: a.page, registration: nr, signer: a.signer });

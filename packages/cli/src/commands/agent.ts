@@ -1,6 +1,6 @@
 import { Command } from 'commander';
 import { readFileSync } from 'node:fs';
-import { agentBookDisableOperation, cancelByRejectVote, replaceAgent, revokeAgentKey, revokeGrant, revokeSeatRecord, EXPOSURE_WINDOW_STATEMENT } from '@certen.io/sdk';
+import { agentBookDisableOperation, cancelByRejectVote, replaceAgent, reviewReplacement, reviewRevocation, revokeAgentKey, revokeGrant, revokeSeatRecord, EXPOSURE_WINDOW_STATEMENT } from '@certen.io/sdk';
 import { CertenClient, CertenError, agentEnrollmentState, agentAuthorityOperation, buildPrincipalEntry, writePrincipalEntry, type AgentEnrollmentFacts, type PrincipalEntryKind } from '@certen.io/sdk';
 import { getApiKey, getApiUrl } from '../config.js';
 import { confirmBeforeSigning, documentRows } from '../card.js';
@@ -69,7 +69,15 @@ export function registerAgentCommands(program: Command): void {
   // when the account is absent, then write_data). Every signature is the principal's key on the principal's page: the command signs
   // ONLY with an explicit --sign-with key. --json, --yes, a pipe or a key in the environment never make it sign without one (F9).
   /** The SDK makes an account that is not there, in a transaction of its own that needs a signature too. */
-  const accountFirst = (accounts: string[]): string => `for each document one for itself and one for its transaction; one more first for each account that is not there yet and is made: ${accounts.join(', ')}`;
+  /** Judge what will be written before a key is opened or a request made; a refusal is the caller's input. */
+  const judged = <T>(make: () => T): T => {
+    try { return make(); } catch (e) {
+      if (!(e instanceof CertenError)) throw e;
+      const known = ['PRINCIPAL_ENTRY_NOT_PRINCIPALS', 'PRINCIPAL_PAGE_INVALID', 'PRINCIPAL_ENTRY_REFUSED_BY_CORE', 'INTERVENTION_MALFORMED'];
+      throw new UsageError(e.message, known.includes(e.code) ? e.code : 'PRINCIPAL_ENTRY_MALFORMED');
+    }
+  };
+  const accountFirst = (accounts: string[]): string => `up to: for each document one for itself and one for its transaction; one more first for each account that is not there yet and is made: ${accounts.join(', ')}`;
   const principalCommand = (name: string, kind: PrincipalEntryKind, what: string) => agent
     .command(name)
     .description(`The principal ${what} (signs only with --sign-with)`)
@@ -90,18 +98,7 @@ export function registerAgentCommands(program: Command): void {
       const principal = opts.identity.toLowerCase().replace(/\/+$/, '');
       const page = (opts.signerKeyPage ?? `${principal}/book/1`).toLowerCase();
       // The entry is built (and refused) before any key is opened or request made: the person then reads the account and the payload hash.
-      let preview: ReturnType<typeof buildPrincipalEntry>;
-      try {
-        preview = buildPrincipalEntry({ kind, principal, page, document, signer: { publicKey: '00'.repeat(32), sign: () => '00'.repeat(64) } });
-      } catch (e) {
-        if (e instanceof CertenError) {
-          if (e.code === 'PRINCIPAL_ENTRY_NOT_PRINCIPALS') throw new UsageError(e.message, 'PRINCIPAL_ENTRY_NOT_PRINCIPALS');
-          if (e.code === 'PRINCIPAL_PAGE_INVALID') throw new UsageError(e.message, 'PRINCIPAL_PAGE_INVALID');
-          if (e.code === 'PRINCIPAL_ENTRY_REFUSED_BY_CORE') throw new UsageError(e.message, 'PRINCIPAL_ENTRY_REFUSED_BY_CORE');
-          throw new UsageError(e.message, 'PRINCIPAL_ENTRY_MALFORMED');
-        }
-        throw e;
-      }
+      const preview = judged(() => buildPrincipalEntry({ kind, principal, page, document, signer: { publicKey: '00'.repeat(32), sign: () => '00'.repeat(64) } }));
       const signer = await resolveSigner(opts.signWith);
       await confirmBeforeSigning({
         headline: `Write the ${kind} of ${principal} to ${preview.account}`,
@@ -165,8 +162,11 @@ export function registerAgentCommands(program: Command): void {
       const head = readDoc(opts.grant, 'Grant');
       const principal = opts.identity.toLowerCase().replace(/\/+$/, '');
       const page = (opts.signerKeyPage ?? `${principal}/book/1`).toLowerCase();
+      // Both halves are judged before the first is written: a mistyped key would else be refused when the Grant has already ended.
+      const keyChange = opts.agentPage ? { agentPage: opts.agentPage, keyHash: opts.agentKeyHash!, revocationKeyHash: opts.revocationKeyHash! } : undefined;
+      judged(() => reviewRevocation({ principal, page, head, key: keyChange, seat: opts.seat, reason: opts.reason }));
       const signer = await resolveSigner(opts.signWith!);
-      await confirmBeforeSigning({ headline: `Revoke the agent Grant of ${principal}`, rows: [['grant', `${stated(head, 'grantId')} of ${stated(head, 'subject', 'adi')}: its validity becomes empty`], ...(opts.agentPage ? [['key', `on ${opts.agentPage}: add ${opts.revocationKeyHash}, remove ${opts.agentKeyHash}`] as [string, string]] : []), ['signed by', page], ...held(opts)], keyName: opts.signWith!, fromContext: [], summary: 'opened after the yes' }, { yes: opts.yes });
+      await confirmBeforeSigning({ headline: `Revoke the agent Grant of ${principal}`, rows: [['grant', `${stated(head, 'grantId')} of ${stated(head, 'subject', 'adi')}: its validity becomes empty`], ...(opts.agentPage ? [['key', `on ${opts.agentPage}: add ${opts.revocationKeyHash}, remove ${opts.agentKeyHash}`] as [string, string]] : []), ['signatures', `up to: one for the ended Grant and one for its transaction${opts.agentPage ? ', then one for the key change' : ''}; one more first if ${principal}/certen-grants is not there yet and is made`], ['signed by', page], ...held(opts)], keyName: opts.signWith!, fromContext: [], summary: 'opened after the yes' }, { yes: opts.yes });
       const client = await clientNow();
       const sign = { publicKey: signer.publicKey, sign: (h: string) => signer.sign(h) };
       const grant = await revokeGrant(client, { principal, page, head, signer: sign, seat: opts.seat, reason: opts.reason }).catch(asUsage);
@@ -218,6 +218,8 @@ export function registerAgentCommands(program: Command): void {
       const [retiredRegistration, newRegistration, newGrant] = [readDoc(opts.retire, 'retired registration'), readDoc(opts.register, 'new registration'), readDoc(opts.grant, 'new Grant')];
       const principal = opts.identity.toLowerCase().replace(/\/+$/, '');
       const page = (opts.signerKeyPage ?? `${principal}/book/1`).toLowerCase();
+      // All three documents are judged before the card and the first write: a Grant refused later would leave the old agent retired and the new one without a Grant.
+      judged(() => reviewReplacement({ principal, page, retiredRegistration, newRegistration, newGrant, seat: opts.seat, reason: opts.reason }));
       const signer = await resolveSigner(opts.signWith!);
       await confirmBeforeSigning({ headline: `Replace an agent of ${principal}`, rows: [['retire', stated(retiredRegistration, 'adi')], ['register', stated(newRegistration, 'adi')], ['grant', `${stated(newGrant, 'grantId')} to ${stated(newGrant, 'subject', 'adi')}`], ...documentRows(retiredRegistration, 'retired'), ...documentRows(newRegistration, 'registration'), ...documentRows(newGrant, 'grant'), ['signatures', accountFirst([`${principal}/certen-subjects`, `${principal}/certen-grants`])], ['signed by', page], ...held(opts)], keyName: opts.signWith!, fromContext: [], summary: 'opened after the yes' }, { yes: opts.yes });
       const r = await replaceAgent(await clientNow(), { principal, page, signer: { publicKey: signer.publicKey, sign: (h: string) => signer.sign(h) }, retiredRegistration, newRegistration, newGrant, seat: opts.seat, reason: opts.reason }).catch(asUsage);

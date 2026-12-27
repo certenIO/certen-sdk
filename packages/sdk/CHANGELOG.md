@@ -4,7 +4,11 @@
 
 Requires `@certen.io/proof-verify` `^0.8.0`.
 
+### Added
+- `reviewReplacement` and `reviewRevocation`: all that can be judged about `replaceAgent`, and about `revokeGrant` followed by `revokeAgentKey`, without a request or a key.
+
 ### Fixed
+- `replaceAgent` judges all three documents before the first write. A new Grant that the core refuses was found only after the old agent had been retired.
 - `webhooks.rotateSecret(id)` without a secret sends `{}`. It sent no body, which the gateway refuses with 400.
 - The type of `webhooks.verify(id)` has `error`, why the endpoint did not answer. The gateway sends `verified` and `error` and no other field of the endpoint; the type still has those, so nothing that compiles stops compiling.
 
