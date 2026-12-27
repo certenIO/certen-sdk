@@ -156,7 +156,7 @@ plain sentences what is proven, what is not shown, and what is still trusted. As
 **On a server, give it a worker or a process of its own, and a time limit.** `verifyZkevFile` returns a promise but does its work in one piece: until it is done, the thread that called it does nothing else. A proven payment
 takes about 0.25 seconds for each step of its light client that the file holds. At most 4,096 steps are taken, which is up to 20 minutes for the steps; a file with more is `unverifiable` with `too_large`.
 
-`r.approvers` names who approved: for each authority the page, its version and threshold, and the keys or delegates that signed. The format has a part for that (`authority`), and CERTEN does not write it into its files yet, so today it is `not_shown`, and `require: ['authority']` makes an otherwise verified file `unverifiable`.
+`r.approvers` names who approved: for each authority the page, its version and threshold, and the keys or delegates that signed. The format has a part for that (`authority`). No file has it yet, so today it is `not_shown`, and `require: ['authority']` makes an otherwise verified file `unverifiable`.
 
 `expectedState: [{ account, slot, value }]` (`--expect-slot ACCOUNT:SLOT:VALUE`) checks storage slots after the block in which the leg ran, when the file has their proof: `r.expectedState` says `met`,
 `not_met` with the value `found`, or `not_shown`. The verdict does not depend on it: read it, or use `slotsMet`.
