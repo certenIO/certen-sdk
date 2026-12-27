@@ -195,6 +195,11 @@ describe('agent: the acts of the principal', () => {
     // The card says what will be signed, and claims no check that has not been made yet.
     expect(r.stderr).toContain(`Write the ${kind} of ${PRINCIPAL} to ${account}`);
     expect(r.stderr).toContain(hash);
+    // Every member of the document has its row, whatever the document is.
+    const leaves = (v: any): any[] => (v !== null && typeof v === 'object' ? Object.values(v).flatMap(leaves) : [v]);
+    const names = (v: any): string[] => (v !== null && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => [...(Array.isArray(v) ? [] : [k]), ...names(x)]) : []);
+    for (const leaf of [...leaves(document), ...names(document)]) expect(r.stderr).toContain(String(leaf));
+    expect(r.stderr).toContain(`one more first for each account that is not there yet and is made: ${account}`);
     expect(r.stderr).toContain('nothing has been signed yet');
     expect(r.stderr).not.toContain('it was rebuilt from the gateway');
   });
@@ -246,7 +251,7 @@ describe('agent: the acts of the principal', () => {
     expect(g.built.map((b) => b.op.account_url)).toEqual([existing[0], existing[0], existing[1]]);
     expect(g.built.map((b) => entryOf(b, g.publicKey))).toEqual(docs);
     g.held();
-    for (const part of [`Replace an agent of ${PRINCIPAL}`, AGENT, NEXT_AGENT, 'agent8-vendor-pay', SEAT[1]!, 'nothing has been signed yet']) expect(r.stderr).toContain(part);
+    for (const part of [`Replace an agent of ${PRINCIPAL}`, AGENT, NEXT_AGENT, 'agent8-vendor-pay', `${grant.validity.notAfter}`, SEAT[1]!, 'nothing has been signed yet']) expect(r.stderr).toContain(part);
   });
 
   it('a gateway that writes something else gets no signature for it', async () => {

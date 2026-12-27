@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { agentBookDisableOperation, cancelByRejectVote, replaceAgent, revokeAgentKey, revokeGrant, revokeSeatRecord, EXPOSURE_WINDOW_STATEMENT } from '@certen.io/sdk';
 import { CertenClient, CertenError, agentEnrollmentState, agentAuthorityOperation, buildPrincipalEntry, writePrincipalEntry, type AgentEnrollmentFacts, type PrincipalEntryKind } from '@certen.io/sdk';
 import { getApiKey, getApiUrl } from '../config.js';
-import { confirmBeforeSigning } from '../card.js';
+import { confirmBeforeSigning, documentRows } from '../card.js';
 import { resolveSigner } from '../signer.js';
 import { printOutput } from '../output.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
@@ -68,6 +68,8 @@ export function registerAgentCommands(program: Command): void {
   // Each writes one entry to the principal's own data account through the gateway's two-phase governance route (create_data_account
   // when the account is absent, then write_data). Every signature is the principal's key on the principal's page: the command signs
   // ONLY with an explicit --sign-with key. --json, --yes, a pipe or a key in the environment never make it sign without one (F9).
+  /** The SDK makes an account that is not there, in a transaction of its own that needs a signature too. */
+  const accountFirst = (accounts: string[]): string => `for each document one for itself and one for its transaction; one more first for each account that is not there yet and is made: ${accounts.join(', ')}`;
   const principalCommand = (name: string, kind: PrincipalEntryKind, what: string) => agent
     .command(name)
     .description(`The principal ${what} (signs only with --sign-with)`)
@@ -103,9 +105,13 @@ export function registerAgentCommands(program: Command): void {
       const signer = await resolveSigner(opts.signWith);
       await confirmBeforeSigning({
         headline: `Write the ${kind} of ${principal} to ${preview.account}`,
-        rows: [['account', preview.account], ['payload', `${preview.tag} ${preview.hash}`], ['signed by', `${page} (${signer.publicKey.slice(0, 16)}...)`]],
+        rows: [
+          ['account', preview.account], ...documentRows(document), ['payload', `${preview.tag} ${preview.hash}`],
+          ['signatures', accountFirst([preview.account])], ['signed by', `${page} (${signer.publicKey.slice(0, 16)}...)`],
+        ],
         keyName: opts.signWith,
         fromContext: [],
+        summary: 'opened after the yes',
       }, { yes: opts.yes });
       const client = new CertenClient({ apiKey: await getApiKey(), baseUrl: getApiUrl() });
       const r = await writePrincipalEntry(client, { kind, principal, page, document, signer: { publicKey: signer.publicKey, sign: (h: string) => signer.sign(h) } });
@@ -160,7 +166,7 @@ export function registerAgentCommands(program: Command): void {
       const principal = opts.identity.toLowerCase().replace(/\/+$/, '');
       const page = (opts.signerKeyPage ?? `${principal}/book/1`).toLowerCase();
       const signer = await resolveSigner(opts.signWith!);
-      await confirmBeforeSigning({ headline: `Revoke the agent Grant of ${principal}`, rows: [['grant', `${stated(head, 'grantId')} of ${stated(head, 'subject', 'adi')}: its validity becomes empty`], ...(opts.agentPage ? [['key', `on ${opts.agentPage}: add ${opts.revocationKeyHash}, remove ${opts.agentKeyHash}`] as [string, string]] : []), ['signed by', page], ...held(opts)], keyName: opts.signWith!, fromContext: [] }, { yes: opts.yes });
+      await confirmBeforeSigning({ headline: `Revoke the agent Grant of ${principal}`, rows: [['grant', `${stated(head, 'grantId')} of ${stated(head, 'subject', 'adi')}: its validity becomes empty`], ...(opts.agentPage ? [['key', `on ${opts.agentPage}: add ${opts.revocationKeyHash}, remove ${opts.agentKeyHash}`] as [string, string]] : []), ['signed by', page], ...held(opts)], keyName: opts.signWith!, fromContext: [], summary: 'opened after the yes' }, { yes: opts.yes });
       const client = await clientNow();
       const sign = { publicKey: signer.publicKey, sign: (h: string) => signer.sign(h) };
       const grant = await revokeGrant(client, { principal, page, head, signer: sign, seat: opts.seat, reason: opts.reason }).catch(asUsage);
@@ -194,7 +200,7 @@ export function registerAgentCommands(program: Command): void {
     .action(async (tx: string, opts: { identity: string; subject: string; signerUrl: string; seat: string; reason: string; signWith?: string; yes?: boolean }) => {
       needKey('cancel', opts.signWith);
       const signer = await resolveSigner(opts.signWith!);
-      await confirmBeforeSigning({ headline: `Cast a REJECT vote on pending transaction ${tx}`, rows: [['agent', opts.subject], ['signed by', opts.signerUrl], ...held(opts)], keyName: opts.signWith!, fromContext: [] }, { yes: opts.yes });
+      await confirmBeforeSigning({ headline: `Cast a REJECT vote on pending transaction ${tx}`, rows: [['agent', opts.subject], ['signed by', opts.signerUrl], ...held(opts)], keyName: opts.signWith!, fromContext: [], summary: 'opened after the yes' }, { yes: opts.yes });
       const r = await cancelByRejectVote(await clientNow(), { identity: opts.identity, subject: opts.subject, txHash: tx, signerUrl: opts.signerUrl, signer: { publicKey: signer.publicKey, sign: (h: string) => signer.sign(h) }, seat: opts.seat, reason: opts.reason }).catch(asUsage);
       printOutput(r as unknown as Record<string, unknown>);
     });
@@ -213,7 +219,7 @@ export function registerAgentCommands(program: Command): void {
       const principal = opts.identity.toLowerCase().replace(/\/+$/, '');
       const page = (opts.signerKeyPage ?? `${principal}/book/1`).toLowerCase();
       const signer = await resolveSigner(opts.signWith!);
-      await confirmBeforeSigning({ headline: `Replace an agent of ${principal}`, rows: [['retire', stated(retiredRegistration, 'adi')], ['register', stated(newRegistration, 'adi')], ['grant', `${stated(newGrant, 'grantId')} to ${stated(newGrant, 'subject', 'adi')}`], ['signed by', page], ...held(opts)], keyName: opts.signWith!, fromContext: [] }, { yes: opts.yes });
+      await confirmBeforeSigning({ headline: `Replace an agent of ${principal}`, rows: [['retire', stated(retiredRegistration, 'adi')], ['register', stated(newRegistration, 'adi')], ['grant', `${stated(newGrant, 'grantId')} to ${stated(newGrant, 'subject', 'adi')}`], ...documentRows(retiredRegistration, 'retired'), ...documentRows(newRegistration, 'registration'), ...documentRows(newGrant, 'grant'), ['signatures', accountFirst([`${principal}/certen-subjects`, `${principal}/certen-grants`])], ['signed by', page], ...held(opts)], keyName: opts.signWith!, fromContext: [], summary: 'opened after the yes' }, { yes: opts.yes });
       const r = await replaceAgent(await clientNow(), { principal, page, signer: { publicKey: signer.publicKey, sign: (h: string) => signer.sign(h) }, retiredRegistration, newRegistration, newGrant, seat: opts.seat, reason: opts.reason }).catch(asUsage);
       printOutput({ retired: r.retired.entry.hash, registered: r.registered.entry.hash, grant: r.grant.entry.hash, seat: r.seat, reason: r.reason, exposureWindow: r.exposureWindow, seatRecord: r.seatRecord, recordedAtSeat: r.recordedAtSeat, seatRecordStatement: r.seatRecordStatement });
     });
