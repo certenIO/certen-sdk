@@ -64,7 +64,7 @@ function describeHeld(plan: GasFundingPlan | undefined, check: ReadinessCheck): 
 /** The same error with the plan attached, so a script gets the address and the manual steps whatever the drip said. Other errors are left alone. */
 function withPlan(err: unknown, plan: Record<string, unknown>): unknown {
   if (!(err instanceof CliError)) return err;
-  const failure = new CliError(err.message, err.code, err.exitCode, err.retryable, { ...plan, ...(err.details ?? {}) }, err.next);
+  const failure = new CliError(err.lines, err.code, err.exitCode, err.retryable, { ...plan, ...(err.details ?? {}) }, err.next);
   return Object.assign(failure, { status: (err as { status?: number }).status, requestId: (err as { requestId?: string }).requestId });
 }
 

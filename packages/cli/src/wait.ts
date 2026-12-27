@@ -1,10 +1,9 @@
 import type { CertenClient, Identity, ReadinessCheck, TransactionResponse } from '@certen.io/sdk';
 import { CertenError, CertenIntentFailedError, CertenWaitTimeoutError, checkGas, describeKernelEnd, describeReasonCode, intentOutcome, kernelEffectsOpen } from '@certen.io/sdk';
-import { CliError, inLines, EXIT, type ExitCode } from './errors.js';
+import { CliError, EXIT, type ExitCode } from './errors.js';
 import { uuidArg } from './next-step.js';
 import { hint, human, isJsonMode } from './output.js';
 import { parseSpanMs } from './duration.js';
-import { plainLine } from './screen.js';
 
 /**
  * Waiting for asynchronous work to finish.
@@ -253,7 +252,7 @@ export async function waitForTransaction(
     const message = err instanceof Error ? err.message : String(err);
     if (err instanceof CertenError && err.code === 'WAIT_ABORTED') {
       throw new CliError(
-        `${plainLine(message.replace(/^certen: /, ''))}`,
+        `${message.replace(/^certen: /, '')}`,
         'INTERRUPTED',
         EXIT.INTERRUPTED,
         false,
@@ -265,18 +264,18 @@ export async function waitForTransaction(
       // wants the target investigated, `target_reverted` wants neither a retry nor a support ticket.
       // It rides in `details`, which is additive to the envelope.
       const reason = describeReasonCode(err.reasonCode);
-      throw inLines(new CliError(
-        `${plainLine(message.replace(/^certen: /, ''))}${reason ? `\n  ${plainLine(reason)}` : ''}`,
+      throw new CliError(
+        [message.replace(/^certen: /, ''), ...(reason ? [`  ${reason}`] : [])],
         'TX_FAILED',
         EXIT.FAILED,
         false,
         { intent_id: intentId, reason_code: err.reasonCode, reason: reason ?? null },
-      ));
+      );
     }
     // A timeout is not a failed intent — it may still complete — and conflating the two would tell a user their work was lost.
     if (err instanceof CertenWaitTimeoutError) {
       throw new CliError(
-        `${plainLine(message.replace(/^certen: /, ''))}. It may yet complete. Check with: certen tx status ${intentId}`,
+        `${message.replace(/^certen: /, '')}. It may yet complete. Check with: certen tx status ${intentId}`,
         'TX_WAIT_TIMEOUT',
         EXIT.FAILED,
         false,

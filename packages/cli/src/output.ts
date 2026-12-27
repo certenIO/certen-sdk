@@ -231,8 +231,8 @@ export function emitFailure(err: unknown): ExitCode {
       }))}\n`,
     );
   } else {
-    // Only a message of this program has lines of its own. One of a gateway, a library or a file is one line, so that it cannot write another.
-    const said = e instanceof CliError && e.hasLines ? plain(message) : plainLine(message);
+    // What an error quotes from a gateway, a library or a file cannot begin a line: only this program's own list of lines does.
+    const said = (e instanceof CliError ? e.lines : [message]).map(plainLine).join('\n');
     console.error(code === 'UNKNOWN_ERROR' ? `Error: ${said}` : `Error [${plainLine(code)}]: ${said}`);
     if (payment) emitPaymentFix(payment);
     if (guidance) {

@@ -61,18 +61,20 @@ export class CliError extends Error {
    * anything but a plain token on a line someone may paste into a shell (or an agent may run).
    */
   readonly next?: string;
-  /** The message has lines of our own. Only `inLines` sets it: any other message is printed as one line, as it may quote a gateway or a file. */
-  hasLines = false;
+  /** The message as it was given: a text is one line, whatever it quotes, and a message of ours with several lines is given as a list. A copy of an error takes these. */
+  readonly lines: readonly string[];
 
   constructor(
-    message: string,
+    message: string | readonly string[],
     code: string,
     exitCode: ExitCode = EXIT.FAILED,
     retryable = false,
     details?: Record<string, unknown>,
     next?: string,
   ) {
-    super(message);
+    const lines = typeof message === 'string' ? [message] : message;
+    super(lines.join('\n'));
+    this.lines = lines;
     this.name = 'CliError';
     this.code = code;
     this.exitCode = exitCode;
@@ -84,14 +86,8 @@ export class CliError extends Error {
 
 /** A wrong invocation: exits 2, never retryable. */
 export class UsageError extends CliError {
-  constructor(message: string, code = 'USAGE_ERROR', next?: string) {
+  constructor(message: string | readonly string[], code = 'USAGE_ERROR', next?: string) {
     super(message, code, EXIT.USAGE, false, undefined, next);
     this.name = 'UsageError';
   }
-}
-
-/** An error whose message has lines of our own. What it quotes from outside goes through `plainLine` first. */
-export function inLines(err: CliError): CliError {
-  err.hasLines = true;
-  return err;
 }

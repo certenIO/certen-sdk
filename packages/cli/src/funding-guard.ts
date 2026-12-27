@@ -2,8 +2,7 @@ import {
   chainInfo, faucetForChain, nativeSymbolFor, readNativeBalance, describeUnverifiable, assessGas, nativeAmountOf,
   type CertenClient, type NativeBalanceReading,
 } from '@certen.io/sdk';
-import { CliError, inLines, EXIT } from './errors.js';
-import { plainLine } from './screen.js';
+import { CliError, EXIT } from './errors.js';
 import { chainArg } from './next-step.js';
 import { normalizeChain } from './chains.js';
 
@@ -182,7 +181,7 @@ export async function assertFundedForValue(
 
   const assessment = assessGas({ chain: named, reading, amount: nativeAmountOfIntent(named, intent), reserve: gasReserve });
   const faucet = faucetFor(named);
-  const fundIt = `  Fund it first${faucet ? `: ${faucet}` : '.'}\n  Then run this command again. Pass --force to submit anyway.`;
+  const fundIt = [`  Fund it first${faucet ? `: ${faucet}` : '.'}`, '  Then run this command again. Pass --force to submit anyway.'];
   switch (assessment.state) {
     case 'sufficient':
       return;
@@ -190,48 +189,46 @@ export async function assertFundedForValue(
       // `readNativeBalance` called it funded but it is not a plain decimal ("1e-7"): unreadable, and named as such.
       throw unverifiable(funding.address, named, assessment.reading);
     case 'empty':
-      throw inLines(new CliError(
-        `The abstract account ${funding.address} on ${named} holds no ${chainInfo(named)?.environment === 'testnet' ? 'testnet ' : ''}`
+      throw new CliError(
+        [`The abstract account ${funding.address} on ${named} holds no ${chainInfo(named)?.environment === 'testnet' ? 'testnet ' : ''}`
         + 'gas. This intent would be accepted, signed and submitted, and would then park at "anchoring" '
-        + 'forever, because the execution leg cannot run on chain.\n'
-        + fundIt,
+        + 'forever, because the execution leg cannot run on chain.', ...fundIt],
         'ABSTRACT_ACCOUNT_UNFUNDED',
         EXIT.FAILED,
         false,
         undefined,
         `certen gas --chain ${chainArg(named)} --wait`,
-      ));
+      );
     case 'short':
-      throw inLines(new CliError(
-        (assessment.kind === 'amount'
+      throw new CliError(
+        [assessment.kind === 'amount'
           ? `The abstract account ${funding.address} on ${named} holds ${assessment.balance} ${assessment.symbol}, less than the `
-            + `${assessment.amount} ${assessment.symbol} this intent moves. It would be accepted, signed and submitted, and would then never execute.\n`
+            + `${assessment.amount} ${assessment.symbol} this intent moves. It would be accepted, signed and submitted, and would then never execute.`
           : assessment.reserve === '0'
             ? `The abstract account ${funding.address} on ${named} holds ${assessment.balance} ${assessment.symbol}, which is all of the `
-              + `${assessment.amount} ${assessment.symbol} this intent moves: nothing would be left to pay for gas, and without gas it parks at "anchoring" forever.\n`
+              + `${assessment.amount} ${assessment.symbol} this intent moves: nothing would be left to pay for gas, and without gas it parks at "anchoring" forever.`
             : `The abstract account ${funding.address} on ${named} holds ${assessment.balance} ${assessment.symbol}; moving ${assessment.amount} ${assessment.symbol} `
               + `and paying for the execution needs about ${assessment.needed} ${assessment.symbol} (the gas share, ${assessment.reserve} ${assessment.symbol}, is an `
-              + 'estimate, not a quote). Without gas it parks at "anchoring" forever.\n')
-        + fundIt,
+              + 'estimate, not a quote). Without gas it parks at "anchoring" forever.', ...fundIt],
         'ABSTRACT_ACCOUNT_UNDERFUNDED',
         EXIT.FAILED,
         false,
         undefined,
         `certen gas --chain ${chainArg(named)} --wait`,
-      ));
+      );
   }
 }
 
 function unverifiable(address: string | undefined, chain: string, reading: NativeBalanceReading): CliError {
-  return inLines(new CliError(
-    `Cannot verify that the abstract account${address ? ` ${address}` : ''} on ${chain} holds gas: `
-    + `${plainLine(String(describeUnverifiable(chain, reading)))}. An intent from an unfunded account is accepted, signed `
-    + 'and submitted, and then parks at "anchoring" forever.\n'
-    + '  Check the account\'s gas yourself, then pass --force to submit anyway.',
+  return new CliError(
+    [`Cannot verify that the abstract account${address ? ` ${address}` : ''} on ${chain} holds gas: `
+    + `${describeUnverifiable(chain, reading)}. An intent from an unfunded account is accepted, signed `
+    + 'and submitted, and then parks at "anchoring" forever.',
+    '  Check the account\'s gas yourself, then pass --force to submit anyway.'],
     'ABSTRACT_ACCOUNT_FUNDING_UNVERIFIABLE',
     EXIT.FAILED,
     false,
     undefined,
     `certen status --chain ${chainArg(chain)}`,
-  ));
+  );
 }

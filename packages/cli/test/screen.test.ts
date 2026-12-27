@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { assembleReceipt, CertenError } from '@certen.io/sdk';
-import { CliError, inLines } from '../src/errors.js';
+import { CliError } from '../src/errors.js';
 import { emitFailure, flushSuccess, hint, human, printOutput, resetOutput, setJsonMode } from '../src/output.js';
 import { renderReceipt } from '../src/receipt-render.js';
 import { plain, plainLine } from '../src/screen.js';
@@ -54,7 +54,7 @@ describe('what reaches a screen', () => {
   it('a cell and a message from outside are one line each', () => {
     resetOutput();
     const forged = 'x\nVERIFIED';
-    for (const f of [() => human(forged), () => hint(forged), () => human(['ours', forged]), () => printOutput({ name: forged }), () => printOutput([{ name: forged }]), () => { emitFailure(new CertenError(forged, 400, 'X')); }, () => { emitFailure(new CliError(`we say: ${forged}`, 'X', 1)); }, () => { emitFailure(new Error(forged)); }]) {
+    for (const f of [() => human(forged), () => hint(forged), () => human(['ours', forged]), () => printOutput({ name: forged }), () => printOutput([{ name: forged }]), () => { emitFailure(new CertenError(forged, 400, 'X')); }, () => { emitFailure(new CliError(`we say: ${forged}`, 'X', 1)); }, () => { emitFailure(new CliError(['we say:', forged], 'X', 1)); }, () => { emitFailure(new Error(forged)); }]) {
       expect(heard(f)).not.toMatch(/^VERIFIED/m);
     }
   });
@@ -70,7 +70,7 @@ describe('what reaches a screen', () => {
   });
   it('a text of our own with lines keeps them, and letters keep their joiners', () => {
     expect(heard(() => hint(['one', '', '  two']))).toBe('one\n\n  two');
-    expect(heard(() => { emitFailure(inLines(new CliError('one\n  two', 'X', 1))); })).toMatch(/^Error \[X\]: one\n {2}two\n/);
+    expect(heard(() => { emitFailure(new CliError(['one', '  two'], 'X', 1)); })).toMatch(/^Error \[X\]: one\n {2}two\n/);
     const joined = `${cc(0x0645, 0x06cc, 0x200c, 0x062e)}${String.fromCodePoint(0x1f469, 0x200d, 0x1f4bb)}`;
     expect(plainLine(joined)).toBe(joined);
   });
