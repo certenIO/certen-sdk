@@ -545,13 +545,6 @@ export const ERROR_CODES = [
     fix: 'Choose a chain on which `chains.list()` shows kernel accounts.',
   },
   {
-    code: 'KERNEL_CLAIMS_WITH_ORDER',
-    status: 422,
-    retryable: false,
-    meaning: 'A payment whose legs run one after the other cannot carry claims.',
-    fix: 'Leave the order out, or send each leg as a payment of its own.',
-  },
-  {
     code: 'GRANT_REFUSED',
     status: 422,
     retryable: false,

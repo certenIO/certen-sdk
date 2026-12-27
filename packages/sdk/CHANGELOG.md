@@ -22,8 +22,11 @@ Requires `@certen.io/proof-verify` `^0.8.0`.
 ### Added
 - **A kernel payment can say under which Grant, for whom, by which mandate and after which policy it was made**: `subject`, `grantRef`, `mandateRef`, `policyHash` and `exceptionRequested` in `execute.send`,
   `transaction.create` and `CertenAgent`. They are signed in the header of the payment. The SDK signs only exactly the claims that were asked for and says them in words, also to a further signer, who gives
-  no approval to claims that cannot be read. The gateway checks them on Accumulate (`GRANT_REFUSED`, `MANDATE_REFUSED`, `CLAIMS_UNREADABLE`); a kernel account does not. `checkClaims` and
-  `checkClaimsOfFile` (`@certen.io/sdk/verify`) hold the Grant and the mandate to a payment afterwards. Before, such a payment was refused.
+  no approval to claims that cannot be read. The gateway checks them on Accumulate (`GRANT_REFUSED`, `MANDATE_REFUSED`, `CLAIMS_UNREADABLE`); a kernel account does not.
+  They can stand behind an order of the legs (`certen-order/1;on-failure=stop;certen-claims/1;{...}`); an SDK before this one refuses such a payment. `checkClaims` and
+  `checkClaimsOfFile` (`@certen.io/sdk/verify`) hold the Grant and the mandate to a payment afterwards, and the subject's registration and key books when they are given. They never say `agrees` on the producer's word: above
+  the limit for one payment (each call, and all calls of one asset together) with an exception that the producer claims it is `needs_exception`; the subject's `id`, and a key book without `subjectBooks`, are `not_compared`; and
+  a file that shows one leg of several is at most `partial`, with the legs that were seen in `legs`. Before, such a payment was refused.
 - `kernelNext` waits only for an entry that a page of the account has accepted, whatever is in it; the others are in `notYours` and hold up nothing. An accepted change that is not exactly this one is in `differing`, with what
   is different. It reads the level of Accumulate on the partition (`updateLevel`): statement version 4 proves nothing from KourouPatch1 on (`KERNEL_V4_ENDS_AT_LEVEL`), version 5 nothing before KourouPatch2
   (`KERNEL_V5_BEGINS_AT_LEVEL`). Coming from version 4 the first change has to run before the one and the second waits for the other (`update`); a level that cannot be read is a wait of its own (`update_unknown`). An account that

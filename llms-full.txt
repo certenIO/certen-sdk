@@ -123,7 +123,6 @@ Catch `CertenError` and branch on `.code`. `.isRetryable` implements the table b
 | `KERNEL_ACCOUNTS_NOT_READY` | 409 | no | A data account that the kernel would obey is of another type, or its authorities are not its own. The text names it. | Set the account up as the text says, then send the request again. |
 | `KERNEL_AUTHORITIES_ON_ACCOUNT` | 422 | no | A kernel payment carries no additional authorities of its own. | Add the key book to the data account of the kernel. |
 | `KERNEL_CHAIN_UNSUPPORTED` | 422 | no | There are no kernel accounts on this chain. | Choose a chain on which `chains.list()` shows kernel accounts. |
-| `KERNEL_CLAIMS_WITH_ORDER` | 422 | no | A payment whose legs run one after the other cannot carry claims. | Leave the order out, or send each leg as a payment of its own. |
 | `GRANT_REFUSED` | 422 | no | The Grant that the payment names does not allow it, or is not in force. `reason` says why. | Name the newest version of the Grant, or change the payment. |
 | `MANDATE_REFUSED` | 422 | no | The mandate that the payment names does not allow it, or is not in force. `reason` says why. | Name the newest version of the mandate, or change the payment. |
 | `MANDATE_REF_MALFORMED` | 422 | no | `intent.mandateRef` is not exactly {mandateId, version, mandateHash}, or stands without a subject and a Grant. | Send the three members, with `subject` and `intent.grantRef`. |

@@ -1,7 +1,7 @@
 {
   "source": "api-gateway src/utils/error-codes.ts, ERROR_CODES",
   "gateway_commit": "c5b76f1",
-  "sha256": "6fe0a23d060b73f3d53f2d2c8a80399e8c44c76d22ee01fb977e2bf3379ce266",
+  "sha256": "3c12f36cabeae3f8b3cbed9027304fb0cf0b0a291e9e863f48ef252c2ad28c11",
   "codes": {
     "ACCOUNT_BUSY": {
       "status": 409,
@@ -354,11 +354,6 @@
       "audience": "caller"
     },
     "KERNEL_CLAIMS_UNSUPPORTED": {
-      "status": 422,
-      "retryable": false,
-      "audience": "caller"
-    },
-    "KERNEL_CLAIMS_WITH_ORDER": {
       "status": 422,
       "retryable": false,
       "audience": "caller"

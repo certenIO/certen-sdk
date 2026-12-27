@@ -33,7 +33,7 @@ describe('the text', () => {
   it('is the same file in the verifier, and the one that the gateway and the signer pin', () => {
     const at = (p: string) => readFileSync(new URL(p, import.meta.url));
     expect(at('../src/kernel/claims.ts').equals(at('../../verify/src/claims.ts'))).toBe(true);
-    expect(createHash('sha256').update(at('../src/kernel/claims.ts')).digest('hex')).toBe('22829dee42808a4fcb86e4fe49019383b94e61f0dc2739a0d745eb6506d2ff45');
+    expect(createHash('sha256').update(at('../src/kernel/claims.ts')).digest('hex')).toBe('f1954b90a9e12853495b756c7e2e571fe1e671bb32962879fab62626c06a4a16');
   });
   it('is one for one set of claims, whatever the order of the members, and is read back', () => {
     expect(claimsText(ALL)).toBe(TEXT);
@@ -43,6 +43,36 @@ describe('the text', () => {
   it('a header without it claims nothing; to a reader of the order it is no order, and an order is no claim', () => {
     for (const m of [undefined, null, '', '0x', hex('a note'), hex('certen-order/1;on-failure=stop'), hex('certen'), hex(' certen-claims/1;{}')]) expect(readClaims(m)).toEqual({ state: 'none' });
     expect(kernelOrderOf(claimsMetadata(ALL))).toBeNull();
+  });
+  describe('behind an order of the legs', () => {
+    const STOP = 'certen-order/1;on-failure=stop', GOON = 'certen-order/1;on-failure=continue';
+    it('is one text, the order first, and each of the two is read from it', () => {
+      expect([claimsText(ALL, 'stop'), claimsText(ALL, 'continue'), claimsText(ALL, null)]).toEqual([`${STOP};${TEXT}`, `${GOON};${TEXT}`, TEXT]);
+      for (const order of ['stop', 'continue'] as const) {
+        for (const m of [claimsMetadata(ALL, order), `0x${claimsMetadata(ALL, order)}`]) {
+          expect(readClaims(m)).toEqual({ state: 'claims', claims: ALL, order, text: claimsText(ALL, order) });
+          expect(kernelOrderOf(m)).toBe(order);
+        }
+      }
+      expect(() => claimsText(ALL, 'after' as never)).toThrow(RangeError);
+    });
+    it.each([
+      ['the claims first', `${TEXT};${STOP}`], ['no semicolon', `${STOP}${TEXT}`], ['a space after the semicolon', `${STOP}; ${TEXT}`], ['a space at the end', `${STOP};${TEXT} `], ['nothing behind it', `${STOP};`], ['a note', `${STOP};a note`],
+      ['two orders', `${STOP};${GOON};${TEXT}`], ['the claims twice', `${STOP};${TEXT};${TEXT}`], ['another version of the order', `certen-order/2;on-failure=stop;${TEXT}`], ['another version of the claims', `${STOP};${TEXT.replace('/1;', '/2;')}`],
+      ['another spelling of the claims', `${STOP};${TEXT.replace('":2', '": 2')}`], ['capitals', `CERTEN-ORDER/1;on-failure=stop;${TEXT}`], ['a claim that is none', `${STOP};${CLAIMS_PREFIX}{}`],
+    ])('%s: neither an order, nor claims, nor "nothing"', (_n, t) => {
+      expect(readClaims(hex(t)).state).toBe('unreadable');
+      // Claims first are no order to a reader of the order; it is the reader of the claims that refuses them.
+      if (t.startsWith(CLAIMS_PREFIX)) expect(kernelOrderOf(hex(t))).toBeNull(); else expect(() => kernelOrderOf(hex(t))).toThrow(expect.objectContaining({ code: 'KERNEL_ORDER_NOT_UNDERSTOOD' }));
+    });
+    it('2048 bytes are for both together', () => {
+      const of = (n: number) => ({ grant: { ...ALL.grant!, grantor: `acc://${'g'.repeat(500)}` }, policyHash: H('c'), subject: { adi: `acc://${'a'.repeat(500)}`, type: 'agent' as const, keyBook: `acc://${'b'.repeat(400)}/${'k'.repeat(n)}`, id: '~'.repeat(256) } });
+      const room = CLAIMS_MAX_BYTES - claimsText(of(1)).length + 1;
+      expect(claimsText(of(room)).length).toBe(CLAIMS_MAX_BYTES);
+      expect(() => claimsText(of(room), 'stop')).toThrow(/at most 2048/);
+      expect(claimsText(of(room - STOP.length - 1), 'stop').length).toBe(CLAIMS_MAX_BYTES);
+      expect(readClaims(hex(`${STOP};${claimsText(of(room))}`)).state).toBe('unreadable');
+    });
   });
   it.each([
     ['another version', TEXT.replace('/1;', '/2;')], ['capitals', TEXT.replace('certen', 'CERTEN')], ['the name alone', 'certen-claims'], ['a space at the end', `${TEXT} `], ['a space inside', TEXT.replace('":2', '": 2')],
@@ -106,11 +136,34 @@ describe('nothing is signed but the claims that were asked for', () => {
   ])('refused: %s', async (_n, change) => {
     await expect(check((await answer({ change })).body.signing_data)).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH', message: expect.stringMatching(/what it claims/) });
   });
-  it('refused: claims on a payment that asked for none, and an order beside claims', async () => {
+  it('refused: claims on a payment that asked for none', async () => {
     const sd = (await answer()).body.signing_data;
     await expect(check(sd, { legs: [leg] }, null)).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH', message: expect.stringMatching(/what it claims/) });
-    const two = { ...asked, executionMode: 'sequential', legs: [leg, { ...leg, chain: 'arbitrum-sepolia' }] };
-    await expect(check(sd, two)).rejects.toMatchObject({ code: 'SIGNING_EXPECTATION_UNAVAILABLE', message: expect.stringMatching(/order cannot carry claims/) });
+  });
+  describe('with an order of the legs', () => {
+    const intent = { adiUrl: ADI, ...asked, executionMode: 'sequential', legs: [leg, { ...leg, chain: 'arbitrum-sepolia' }] };
+    const expires_at = new Date((Math.floor(Date.now() / 1000) + 86_400) * 1000).toISOString();
+    const made = (change?: (p: Params) => void) => honestKernel({ intent, subject, expires_at }, { publicKey: PUB, ...(change ? { change } : {}) });
+    const both = async (sd: unknown, i: object = intent, who: unknown = subject) =>
+      checkIntentSigning(sd, { adiUrl: ADI, intent: i as never, subject: who, execution: 'kernel', signerPublicKey: PUB, signerKeyPage: KEY_PAGE, expiresAt: expires_at });
+    it('signs both, and says both in words', async () => {
+      const { signing_data } = (await made()).body;
+      expect(Buffer.from(signing_data.transaction.header.metadata, 'hex').toString()).toMatch(/^certen-order\/1;on-failure=stop;certen-claims\/1;\{"grant"/);
+      const text = (await both(signing_data)).text.join('\n');
+      expect(text).toContain('the chains run one after the other');
+      expect(text).toContain('Claims to be for the agent acc://agent-7.acme.');
+    });
+    it.each<[string, RegExp, (p: Params) => void]>([
+      ['the claims are left out', /what it claims/, (p) => { delete p.claims; }], ['the order is left out', /order of the legs/, (p) => { delete p.order; }], ['another order', /order of the legs/, (p) => { p.order = 'continue'; }],
+      ['another Grant behind the order', /what it claims/, (p) => { p.claims = { ...p.claims, grant: { ...p.claims!.grant!, grantHash: H('d') } }; }],
+    ])('refused: %s', async (_n, says, change) => {
+      await expect(both((await made(change)).body.signing_data)).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH', message: expect.stringMatching(says) });
+    });
+    it('refused: an order or claims that the request does not have', async () => {
+      const { signing_data } = (await made()).body;
+      await expect(both(signing_data, { ...intent, executionMode: undefined })).rejects.toMatchObject({ message: expect.stringMatching(/order of the legs/) });
+      await expect(both(signing_data, { ...intent, grantRef: undefined, mandateRef: undefined, policyHash: undefined }, null)).rejects.toMatchObject({ message: expect.stringMatching(/what it claims/) });
+    });
   });
   it('two chains without an order carry them', async () => {
     const intent = { adiUrl: ADI, ...asked, legs: [leg, { ...leg, chain: 'arbitrum-sepolia' }] };
@@ -193,21 +246,65 @@ describe('afterwards, with the documents', () => {
   it('several calls of one payment add up; one above the limit for one payment needs the exception that it names', () => {
     const [most, all] = [grant.limits[0].perTransaction, grant.limits[0].cumulative.amount];
     expect(BigInt(all) / BigInt(most)).toBe(4n);
-    expect(reasons(run({}, [1, 2, 3, 4].map(() => call(most))))).toEqual([]);
-    expect(reasons(run({}, [...[1, 2, 3, 4].map(() => call(most)), call('1')]))).toEqual(['grant limit_cumulative_exceeded', 'mandate mandate_cumulative_exceeded']);
-    const above = [call(String(BigInt(most) + 1n))];
-    expect(reasons(run({}, above))).toEqual(['grant limit_per_transaction_exceeded', 'mandate mandate_per_payment_exceeded']);
-    const lifted = run({ claims: { ...claims, exception: true } }, above);
-    expect([lifted.verdict, lifted.notShown.at(-1)]).toEqual(['agrees', expect.stringMatching(/exception .* ever signed/)]);
+    const half = String(BigInt(most) / 2n);
+    expect(reasons(run({}, [call(half), call(half)]))).toEqual([]);                       // near miss: together exactly the limit
+    const differ = ['grant limit_per_transaction_exceeded', 'mandate mandate_per_payment_exceeded'];
+    expect(reasons(run({}, [call(String(BigInt(most) + 1n))]))).toEqual(differ);
+    expect(reasons(run({}, [call(half), call(half), call('1')]))).toEqual(differ);
+    expect(reasons(run({}, [1, 2, 3, 4].map(() => call(most))))).toEqual(differ);         // each at the limit, together far above it
+    const claimed = { claims: { ...claims, exception: true as const } };
+    expect(reasons(run(claimed, [1, 2, 3, 4].map(() => call(most))))).toEqual([]);
+    expect(reasons(run(claimed, [...[1, 2, 3, 4].map(() => call(most)), call('1')]))).toEqual(['grant limit_cumulative_exceeded', 'mandate mandate_cumulative_exceeded']);
+  });
+  it('an exception that the producer claims makes nothing agree: above the limit it is said to be above the limit', () => {
+    const most = BigInt(grant.limits[0].perTransaction);
+    const claimed = { claims: { ...claims, exception: true as const } };
+    const above = run(claimed, [call(String(most + 1n))]);
+    const of = (r: typeof above, claim: string) => r.results.find((x) => x.claim === claim);
+    expect(above.verdict).toBe('partial');
+    expect(of(above, 'grant')).toEqual({ claim: 'grant', state: 'needs_exception', reason: 'limit_per_transaction_exceeded', detail: expect.stringMatching(/exception that the producer claims/) });
+    expect(of(above, 'mandate')).toMatchObject({ state: 'needs_exception', reason: 'mandate_per_payment_exceeded' });
+    expect(of(above, 'exception')).toEqual({ claim: 'exception', state: 'not_checked', reason: 'no_document' });
+    expect(above.notShown.at(-1)).toMatch(/exception .* ever signed/);
+    // Within the limit nothing rests on it.
+    const within = run(claimed, [call(String(most))]);
+    expect([within.verdict, of(within, 'grant')?.state, of(within, 'exception')]).toEqual(['agrees', 'agrees', { claim: 'exception', state: 'not_checked', reason: 'not_needed' }]);
+  });
+  it('what is said of the subject is held to its registration and its key books, and what cannot be compared is not called agreed', () => {
+    const registration = { schema: 'certen.subject/v2', adi: grant.subject.adi, version: 1, priorHash: null, type: 'agent', principal: grant.grantor, responsibleSeat: 'seat:ops', submitters: [], status: 'active', registeredAt: 1 };
+    const who = (more: object, docs: object = {}) => run({ claims: { ...claims, subject: { ...claims.subject!, ...more } }, ...docs });
+    const said = (r: ReturnType<typeof run>) => r.results.filter((x) => x.claim.startsWith('subject')).map((x) => `${x.claim} ${x.state} ${x.reason}`);
+    const book = `${grant.subject.adi}/book`;
+    expect([who({ keyBook: book, id: 'approved by harbor treasury' }).verdict, said(who({ keyBook: book, id: 'approved by harbor treasury' }))]).toEqual(['partial',
+      ['subject agrees null', 'subject.keyBook not_checked not_compared', 'subject.id not_checked not_compared']]);
+    expect([who({ keyBook: book }, { subjectBooks: [book], registration }).verdict, said(who({ keyBook: book }, { subjectBooks: [book], registration }))]).toEqual(['agrees', ['subject agrees null', 'subject.keyBook agrees null']]);
+    expect(said(who({ keyBook: 'acc://thief.acme/book' }, { subjectBooks: [book] }))).toEqual(['subject agrees null', 'subject.keyBook differs subject_key_book_mismatch']);
+    // A book of somebody else that is an authority of the subject is not the subject's own.
+    expect(said(who({ keyBook: 'acc://thief.acme/book' }, { subjectBooks: [book, 'acc://thief.acme/book'] }))).toEqual(['subject agrees null', 'subject.keyBook differs subject_key_book_mismatch']);
+    for (const [change, reason] of [[{ type: 'client' }, 'registration_type_mismatch'], [{ adi: 'acc://other.acme' }, 'registration_subject_mismatch'], [{ status: 'suspended' }, 'subject_not_active'],
+      [{ principal: { adi: 'acc://thief.acme', keyBook: 'acc://thief.acme/book' } }, 'registration_principal_mismatch'], [{ type: 'robot' }, 'registration_malformed']] as const) {
+      expect(said(who({}, { registration: { ...registration, ...change } }))).toEqual([`subject differs ${reason}`]);
+    }
   });
   it('the calls of a leg as actions: coin and token of one call are two, an unknown function is raw', () => {
     expect(actionsOfCalls(1, account, [{ to: TO, value: '3', token: null, data: '0x' }, { ...call('5'), value: '2' }, { to: TO, value: '0', token: null, data: '0x12345678' }]).map((x) => [x.kind, x.beneficiary, x.asset, x.amount])).toEqual([
       ['native.transfer', TO, 'native', '3'], ['native.transfer', token, 'native', '2'], ['erc20.transfer', payee, token, '5'], ['raw', TO, 'native', '0']]);
   });
   it('of a file, only when its verdict holds and its payment is shown to be signed', () => {
-    const v = { verdict: 'verified', intentProven: true, actionKey: { chainId: '84532', kernel: account }, instruction: { calls: [call('5')] }, claims: { state: 'claims', claims } };
+    const v = { verdict: 'verified', intentProven: true, actionKey: { chainId: '84532', kernel: account, legIndex: 0 }, instruction: { calls: [call('5')], legCount: 1 }, claims: { state: 'claims', claims } };
     const docs = { at: paid.at, grant, mandate };
     expect(checkClaimsOfFile(v, docs)?.verdict).toBe('agrees');
     for (const o of [{ verdict: 'refused' }, { verdict: 'unverifiable' }, { intentProven: false }, { intentProven: null }, { instruction: null }, { claims: { state: 'unreadable' } }, { claims: null }]) expect(checkClaimsOfFile({ ...v, ...o } as never, docs)).toBeNull();
+    // A file holds one leg. The others can be above the limits, or outside the Grant, and nobody saw them.
+    const two = checkClaimsOfFile({ ...v, actionKey: { ...v.actionKey, legIndex: 1 }, instruction: { ...v.instruction, legCount: 3 } }, docs)!;
+    expect([two.verdict, two.legs]).toEqual(['partial', { seen: [1], of: 3 }]);
+    expect(two.notShown.join(' ')).toMatch(/only leg 1 .*of 3 .*others were not seen/);
+    expect(two.results.find((x) => x.claim === 'grant')?.state).toBe('agrees');
+    expect(two.notShown.join(' ')).not.toMatch(/This payment alone/);
+    const unknown = checkClaimsOfFile({ ...v, instruction: { calls: v.instruction.calls } }, docs)!;
+    expect([unknown.verdict, unknown.legs]).toEqual(['partial', { seen: [0], of: null }]);
+    expect(checkClaimsOfFile(v, docs)?.legs).toEqual({ seen: [0], of: 1 });
+    const over = checkClaimsOfFile({ ...v, instruction: { calls: [call('5', TO)], legCount: 2 } }, docs)!;
+    expect(over.verdict).toBe('differs');
   });
 });

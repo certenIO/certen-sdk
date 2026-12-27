@@ -18,7 +18,7 @@ import { KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_OP_ADD, KERNEL_OP_SET_
 import { hexToBytes as hexBytes } from './bytes.js';
 import { checkKernelSigningData, matchKernelPayment, readKernelEntry, type KernelPaymentChain } from './kernel/signing.js';
 import { needsPartition } from './kernel/partition.js';
-import { claimsOfRequest, claimsWords, readClaims, type KernelClaims } from './kernel/claims.js';
+import { claimsOfRequest, claimsText, claimsWords, readClaims, type KernelClaims } from './kernel/claims.js';
 import { describeKernelOrder, kernelOrderOf, type KernelLegOrder } from './kernel/order.js';
 import { describeKernelCall, describeKernelMidnightOps, describeKernelOps, describeControlVoids, reviewKernelIntent, type KernelReleaseList, type KernelReviewFinding } from './kernel/review.js';
 import { KERNEL_DEFAULT_MIN_GAS, type KernelIntent, type KernelIntentLeg } from './kernel/build.js';
@@ -369,11 +369,13 @@ export function kernelOrderFromIntent(intent: Record<string, unknown>): KernelLe
   return order;
 }
 
-/** What the request claims, as the gateway writes it in the header (kernel/claims.ts), or null. Beside an order of the legs there is no place for claims. */
+/** What the request claims, as the gateway writes it in the header (kernel/claims.ts), or null. An order of the legs stands before them. */
 export function kernelClaimsFromIntent(intent: Record<string, unknown>, adiUrl: string, subject?: unknown): KernelClaims | null {
   let claims: KernelClaims | null;
-  try { claims = claimsOfRequest(adiUrl, intent, subject); } catch (e) { return unavailable((e as Error).message); }
-  if (claims !== null && kernelOrderFromIntent(intent) !== null) return unavailable('a payment whose chains run in an order cannot carry claims (Grant, subject, mandate, policy): both would be the metadata of the header');
+  try {
+    claims = claimsOfRequest(adiUrl, intent, subject);
+    if (claims !== null) claimsText(claims, kernelOrderFromIntent(intent));             // with the order before them they may be too long
+  } catch (e) { return unavailable((e as Error).message); }
   return claims;
 }
 

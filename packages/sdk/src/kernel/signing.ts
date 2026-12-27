@@ -148,7 +148,7 @@ export function matchKernelPayment(signingData: unknown, r: KernelPaymentRequest
   if (metadata) intent.header = { ...intent.header, metadata: (metadata.startsWith('0x') ? metadata : `0x${metadata}`) as Hex };
   if ((r.order ?? null) !== order) differs('the order of the legs', r.order ? KERNEL_ORDER_TEXT[r.order] : 'none', order ? KERNEL_ORDER_TEXT[order] : 'none');
   const claims = readClaims(metadata);
-  const [asked, there] = [r.claims ? claimsText(r.claims) : null, claims.state === 'claims' ? claims.text : null];
+  const [asked, there] = [r.claims ? claimsText(r.claims, order) : null, claims.state === 'claims' ? claims.text : null];
   if (claims.state === 'unreadable' || asked !== there) differs('what it claims (Grant, subject, mandate, policy)', asked ?? 'nothing', claims.state === 'unreadable' ? claims.why : there ?? 'nothing');
   if (order && intent.legs.length > 1) {
     const problem = kernelOrderProblem(intent.legs);

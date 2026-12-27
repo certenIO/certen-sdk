@@ -103,12 +103,13 @@ describe('payee and amount come from the call data', () => {
   it('of the leg that is asked for, by the hash in the index', () => {
     const [p, q] = [encodeKernelCalls([call({ value: 1n })] as never), encodeKernelCalls([call({ value: 2n, target: B })] as never)];
     expect([0, 1].map((i) => { const x = read([p, q], i)!; return [x.chain.id, x.chain.name, x.calls![0]!.to, x.calls![0]!.value]; })).toEqual([['84532', 'Base Sepolia', A, '1'], ['11155111', 'Ethereum Sepolia', B, '2']]);
+    expect([0, 1].map((i) => read([p, q], i)!.legCount)).toEqual([2, 2]); // and that there is another one
     expect(read([p, q], 2)).toBeNull();
     expect(read([q], 0, legs([p]))).toBeNull(); // another payload than the one that the index names
   });
   it('a CONTROL is not read as calls', () => {
     const p = encodeKernelCalls([call({ value: 1n })] as never);
-    expect(read([p], 0, legs([p], 2))).toEqual({ chain: { id: '84532', name: 'Base Sepolia', testNetwork: true }, kind: 'control', calls: null });
+    expect(read([p], 0, legs([p], 2))).toEqual({ chain: { id: '84532', name: 'Base Sepolia', testNetwork: true }, kind: 'control', calls: null, legCount: 1 });
   });
 });
 
@@ -184,6 +185,8 @@ describe('what the payment claims in its header', () => {
     expect(decodeTransaction(unhex(real().intent.transaction)).metadata).toBeNull();
   });
   it('is read from the hashed bytes: another transaction hash, which the chain never ran, so the file is refused', async () => {
+    const both = decodeTransaction(unhex(withMetadata(real().intent.transaction, claimsText(claims, 'stop')) as `0x${string}`)).metadata;
+    expect(readClaims(both)).toEqual({ state: 'claims', claims, order: 'stop', text: `certen-order/1;on-failure=stop;${claimsText(claims)}` });
     const a = await answer(claimsText(claims));
     expect(a.verdict).toBe('refused');
     const v = { ...(await answer(null)), claims: null };

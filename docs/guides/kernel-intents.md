@@ -133,14 +133,17 @@ The claims are written in the metadata of the transaction's header (`certen-clai
 
 | Who | Checks |
 |---|---|
-| The gateway, before it prepares the payment and again when the signature comes in | On Accumulate: the Grant and the mandate are the newest versions and in force, the subject is the Grant's and has accepted, every call is within them. Else `GRANT_REFUSED`, `MANDATE_REFUSED` or `SUBJECT_UNPROVEN` with a `reason`; `CLAIMS_UNREADABLE` when it cannot read them. What else was spent in the same period is not counted |
+| The gateway, before it prepares the payment, when the signature comes in, and right before it hands the payment, or the last signature of a further signer, to Accumulate | On Accumulate: the Grant and the mandate are the newest versions and in force, the subject is the Grant's and has accepted, every call is within them. Else `GRANT_REFUSED`, `MANDATE_REFUSED` or `SUBJECT_UNPROVEN` with a `reason`; `CLAIMS_UNREADABLE` when it cannot read them. What else was spent in the same period is not counted |
 | This SDK, before you or a further signer signs | The header has exactly the claims you asked for, and says them in words. It does not read the Grant |
-| Anyone, afterwards | `verifyEvidenceFile` shows the claims (`claims`). `checkClaimsOfFile(answer, { at, grant, mandate })` holds the two documents, which anybody can read from `<grantor>/certen-grants` and `<grantor>/certen-mandates`, to the claims and to what the payment did, and names in `notShown` what that does not show |
+| Anyone, afterwards | `verifyEvidenceFile` shows the claims (`claims`). `checkClaimsOfFile(answer, { at, grant, mandate, registration, subjectBooks })` holds these documents, which anybody can read from `<grantor>/certen-grants`, `<grantor>/certen-mandates`, `<grantor>/certen-subjects` and the subject's ADI, to the claims and to what the payment did, and names in `notShown` what that does not show. A file shows one leg: with others the verdict is at most `partial`, and `legs` says which was seen. Above a limit with an exception that the producer claims it says `needs_exception`, never `agrees` |
 
 **A kernel account does not read claims.** It runs what the authorities of its data account signed. A false claim that did not come through the gateway is stopped only by an authority that checks, such as a policy signer on
 that account. `policyHash` is your own word. Who approved the payment is not in the claims.
 
-`exceptionRequested: true` says that the payment is above a limit for one payment and waits for a signed exception. Claims cannot stand beside an order of legs (`KERNEL_CLAIMS_WITH_ORDER`): both need the same field.
+A limit for one payment holds for each call and for all calls and legs of one asset together. `exceptionRequested: true` says that the payment is above a limit for one payment and waits for a signed exception.
+
+A payment whose chains run in an order carries claims too: the order stands first, `certen-order/1;on-failure=stop;certen-claims/1;{...}`, 2048 bytes for both. A payment with one of the two has that text
+alone. A program that knows only the order refuses such a payment or holds it; it never runs it without its order.
 
 ## Moving on to the next pair of adapters
 

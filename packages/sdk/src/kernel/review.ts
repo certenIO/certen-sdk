@@ -333,7 +333,9 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
   }
   // leg_order (C06-A8): the order in the header's metadata, in words, for whoever signs; or why no relayer would run it.
   let order: KernelLegOrder | null = null;
+  let understood = true;
   try { order = kernelOrderOf(header.metadata as string | undefined); } catch (e) {
+    understood = false;
     out.push({ rule: 'leg_order', level: 'refuse', message: e instanceof Error ? e.message : String(e) });
   }
   if (order) {
@@ -343,7 +345,7 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
   }
   // claims (VF-26): what the header claims, in words, for whoever signs. Nothing here says that they are true.
   const claimed = readClaims(header.metadata);
-  if (claimed.state === 'unreadable') out.push({ rule: 'claims', level: 'refuse', message: claimed.why });
+  if (claimed.state === 'unreadable' && understood) out.push({ rule: 'claims', level: 'refuse', message: claimed.why });
   if (claimed.state === 'claims') out.push({ rule: 'claims', level: 'warn', message: claimsWords(claimed.claims).join(' ') });
   // account_busy: the validators judge D-7 from the account as they read it after the fact; a write sharing its block with
   // another, or followed by an authority change before they read it, is refused and lost (validator kernel/v1-intents).

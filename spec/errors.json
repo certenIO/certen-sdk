@@ -367,7 +367,7 @@
       "status": 422,
       "retryable": false,
       "audience": "caller",
-      "meaning": "The Grant named by intent.grantRef does not allow this payment, read on Accumulate before it was prepared, or again before its signature was sent. `reason` says why. The version: grant_version_unknown, grant_hash_mismatch, grant_superseded, grant_revoked, grant_expired, grant_not_yet_valid, or a rule of the lineage (lineage_empty: there is no such Grant). The parties: grant_subject_mismatch, grant_payer_not_agent_subject, grantor_not_overseer_of_payer. The payment: action_not_in_scope, source_not_in_scope, beneficiary_not_in_scope, asset_not_in_scope, raw_requires_exception, limit_per_transaction_exceeded, limit_cumulative_exceeded and limit_count_exceeded (the calls of this one payment together), condition_failed.",
+      "meaning": "The Grant named by intent.grantRef does not allow this payment, read on Accumulate before it was prepared, or again right before it, or the last signature of a further signer, was sent. `reason` says why. The version: grant_version_unknown, grant_hash_mismatch, grant_superseded, grant_revoked, grant_expired, grant_not_yet_valid, or a rule of the lineage (lineage_empty: there is no such Grant). The parties: grant_subject_mismatch, subject_key_book_mismatch, grant_payer_not_agent_subject, grantor_not_overseer_of_payer. The payment: action_not_in_scope, source_not_in_scope, beneficiary_not_in_scope, asset_not_in_scope, raw_requires_exception, limit_per_transaction_exceeded, limit_cumulative_exceeded and limit_count_exceeded (each call, and all calls of this one payment together), condition_failed.",
       "action": "Name the newest version of the Grant, or change the payment. For a payment above the limit of one payment that waits for a signed exception, send intent.exceptionRequested."
     },
     {
@@ -541,14 +541,6 @@
       "retryable": false,
       "audience": "caller",
       "meaning": "intent.subject: the subject of a kernel payment is named beside intent, not in it."
-    },
-    {
-      "code": "KERNEL_CLAIMS_WITH_ORDER",
-      "status": 422,
-      "retryable": false,
-      "audience": "caller",
-      "meaning": "A payment whose legs run one after the other cannot carry claims (subject, grantRef, mandateRef, policyHash): both stand in the same field of the header.",
-      "action": "Leave the order out, or send each leg as a payment of its own."
     },
     {
       "code": "KERNEL_DEPLOY_LIMIT",
@@ -888,7 +880,7 @@
       "status": 422,
       "retryable": false,
       "audience": "caller",
-      "meaning": "The mandate named by intent.mandateRef does not allow this payment. `reason` says why: mandate_missing, mandate_not_of_grant, mandate_hash_mismatch, mandate_superseded, mandate_withdrawn, mandate_expired, mandate_not_yet_valid, mandate_grant_not_head, mandate_exceeds_grant, mandate_asset_mismatch, mandate_beneficiary_not_listed, mandate_per_payment_exceeded, mandate_cumulative_exceeded, or a rule of its account.",
+      "meaning": "The mandate named by intent.mandateRef does not allow this payment. `reason` says why: mandate_missing, mandate_not_of_grant, mandate_hash_mismatch, mandate_superseded, mandate_withdrawn, mandate_expired, mandate_not_yet_valid, mandate_grant_not_head, mandate_exceeds_grant, mandate_asset_mismatch, mandate_beneficiary_not_listed, mandate_per_payment_exceeded and mandate_cumulative_exceeded (each call, and all calls of this one payment together), or a rule of its account.",
       "action": "Name the newest version of the mandate, or change the payment."
     },
     {

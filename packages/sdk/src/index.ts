@@ -29,7 +29,7 @@ export {
   kernelOrderMetadata, kernelOrderOf, kernelOrderedEnds, describeKernelOrder, kernelOrderProblem, type KernelLegOrder,
 } from './kernel/order.js';
 // The claims of a payment (Grant, subject, mandate, policy): the header's metadata, signed with it, and read by no kernel.
-export { CLAIMS_MAX_BYTES, CLAIMS_PREFIX, claimsMetadata, claimsOfRequest, claimsProblem, claimsText, claimsWords, readClaims, type ClaimsReading, type KernelClaims } from './kernel/claims.js';
+export { CLAIMS_MAX_BYTES, CLAIMS_PREFIX, claimsMetadata, claimsOfRequest, claimsProblem, claimsText, claimsWords, orderBesideClaims, readClaims, type ClaimsOrder, type ClaimsReading, type KernelClaims } from './kernel/claims.js';
 export type { KernelPaymentChain, KernelPaymentRequest } from './kernel/signing.js';
 export type { KernelWriteResult } from './kernel/write.js';
 export { giveKernelOwnAuthority, KERNEL_AUTHORITY_SIGNERS_MISSING, type KernelOwnAuthority, type KernelOwnAuthorityParams } from './kernel/own-authority.js';
