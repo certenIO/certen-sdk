@@ -144,7 +144,7 @@ function checkNotRun(core: Core, files: Files, f: LegFacts, D: Header, parent: H
   const dead: Dead = { chain: f.chain, leg: f.leg, time: BigInt(core.leg.time), D, parentTime: parent.timestamp, reason, afterRan: out.afterRun !== null };
   checkTimes(dead);
   const created = checkCreated(out.created!, f, D, S);
-  const { life, steps } = replay(out.epochs, born(launchSet(k.launchVerifiers, k.launchCodeHashes), created), null, D, S);
+  const { life, steps } = replay(out.epochs, born(launchSet(k.launchVerifiers, k.launchCodeHashes, f.leg.kernel), created), null, D, S, f.leg.kernel);
   const code = kernelCode(f, [accountId(k.principalUrl), accountId(k.controlUrl)]);
   const at = views.map((v) => {
     const x = checkHistory(v, life, code, f, D, S);

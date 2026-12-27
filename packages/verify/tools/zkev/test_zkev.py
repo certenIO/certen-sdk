@@ -520,7 +520,15 @@ class Order(unittest.TestCase):
         self.assertEqual(self.judge(self.ZK + "-order", "order-vectors.json"), 39)
 
     def test_one_rule_each(self):
-        self.assertEqual(self.judge(self.ZK + "-order", "made-vectors.json"), 15)
+        self.assertEqual(self.judge(self.ZK + "-order", "made-vectors.json"), 46)
+
+    def test_the_kernel_itself_at_its_launch(self):
+        """no file shows it: the address of a kernel follows from its launch set"""
+        a, b, code = bytes([1]) * 20, bytes([2]) * 20, bytes([3]) * 32
+        self.assertEqual(ref.launch_set([a, b], [code, code], bytes(range(20))), [(a, code), (b, code)])
+        with self.assertRaises(ref.Refused) as e:
+            ref.launch_set([a, b], [code, code], b)
+        self.assertEqual(e.exception.reason, "epoch_history")
 
 
 class Version5(unittest.TestCase):

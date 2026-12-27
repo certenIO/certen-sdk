@@ -14,7 +14,7 @@
  {
   "name": "control_receipt",
   "section": "9.3",
-  "rule": "the receipt of a CONTROL shows another block, epoch or changes than the core and the state give, is no CONTROL of this kernel, is there twice, or nobody asks for it and a state is there",
+  "rule": "the receipt of a CONTROL shows another block, epoch or changes than the core and the state give, or a certifying verifier that the kernel did not have or that is gone after a removal, is no CONTROL of this kernel, is there twice, or nobody asks for it and a state is there",
   "verdict": "refused"
  },
  {

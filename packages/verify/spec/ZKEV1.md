@@ -328,7 +328,15 @@ The core says why the leg was dead at D. That it did not run is in the state of 
 
 **Epoch history.** e0 = 0 and e(i+1) = `keccak256(e(i), salt, txHash)` over `outcome.epochs`: the CONTROLs by the end of D. With those of the `state` addition the last value must be the epoch in the state of W. So nothing can be left out.
 The verifier sets are replayed from the launch set with the `changes` of each element:
-- they are applied one by one, in their order. **An addition takes the first free place, as the kernel does** (KS 397 to 402): after a removal a new verifier can stand before an older one. A change that the kernel cannot make is refused: a fifth verifier, the addition of one that is there, the removal of one that is not. The zero address is no verifier: adding or removing it is refused. The launch set has one code hash for each verifier, at most four verifiers, none twice;
+- they are applied one by one, in their order. **An addition takes the first free place, as the kernel does** (KS 397 to 402): after a removal a new verifier can stand before an older one. What the kernel's constructor and `control` cannot do is refused, as far as a file shows it:
+  - the launch set has one to four verifiers, each with a code hash, none twice;
+  - no launch verifier and no added one is the zero address or the kernel itself;
+  - the code hash of a launch verifier or an added one is neither zero nor the keccak256 of nothing: an address with one of these has no code;
+  - one CONTROL shows at most four changes (MAX_OPS). Its changes of the helper are not shown, so they are not counted;
+  - a verifier that is added was not there, a removed one was, and there is no fifth;
+  - after a CONTROL that removed one, the set is not empty. Between two of its changes it may be.
+
+  Two more need the receipt and are judged there (9.3): which verifier certified the CONTROL, and that it stays. Not judged, because no file shows it: whether the address had code of that hash then, and whether that code only points to other code (EIP-7702);
 - block numbers do not go down from the creation on, and each element is by D (9.2): its number is below D's, or its hash is D's. That number and hash belong together is judged with its receipt (9.3);
 - the four places at the end, after the CONTROLs of the `state` addition too, equal slots 2 to 9 in the state of W, place by place, free places included.
 
@@ -533,7 +541,8 @@ Reserved, refused as `addition_unknown` by this draft: `accumulate` (6.5), `outc
 One for each element of `outcome.epochs` and of `later.epochs`, found by kernel and transaction hash. Checked after the history, in the order of the chain:
 - the header has the number and the hash that the element names;
 - the log at `logIndex` is `ControlApplied` of this kernel with this `txHash`, and its second data word is the epoch that the hash chain gives;
-- the kernel's `VerifierAdded` and `VerifierRemoved` logs between the kernel's `ControlApplied` or `KernelCreated` before it in the same receipt (or the start of the receipt) and this log are exactly `changes`, in order. A change of the kernel's helper contracts is another event and is not in `changes`.
+- the kernel's `VerifierAdded` and `VerifierRemoved` logs between the kernel's `ControlApplied` or `KernelCreated` before it in the same receipt (or the start of the receipt) and this log are exactly `changes`, in order. A change of the kernel's helper contracts is another event and is not in `changes`;
+- last, the verifier that certified it, the third topic of `ControlApplied` (12 zero bytes, then the address), was in the set before the CONTROL. If the CONTROL removed a verifier, it is in the set after it too. The kernel does nothing else (7.4). Without the receipt neither is judged.
 
 Each file is judged by itself first, in the order of the file: its event, its log, that no file before it is for the same CONTROL, the form of the changes in its receipt. Then the elements, in the order of the chain. Then a file that no element asks for.
 Anything else is `refused{control_receipt}`, so is a second file for one CONTROL, and a file that no element asks for. For a leg that did not run, the last of these needs a `state` addition: without one the file may belong to a later CONTROL, and the answer is `unverifiable{state}`, which is there anyway: the file adds nothing to it. No file: `unverifiable{control_receipt_missing}`.

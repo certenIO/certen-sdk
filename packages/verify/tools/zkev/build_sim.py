@@ -385,7 +385,7 @@ class Sim:
                     e = controls[tohex(x)] = inclusion(i16(log["blockNumber"]), log["transactionHash"], kernel, ref.T_CONTROL, x)
                     side.append({"blockHash": log["blockHash"], "blockNumber": str(i16(log["blockNumber"])), "salt": tohex(call[4 + 7 * 32:4 + 8 * 32]),
                                  "txHash": tohex(x), "changes": ref.changes_before(ref.inclusion(e, "")[2], e["logIndex"], kernel)})
-                    ref.replay(side[-1:], h, *args, ref.Session())
+                    ref.replay(side[-1:], h, *args, ref.Session(), kernel)
                     assert tohex(h.epochs[-1]) == "0x" + log["data"][66:], "the epoch"
                 chosen = chosen or h.sets[h.epochs.index(leg["epoch"]) if leg["epoch"] in h.epochs else -1]
             listed = bool(ours & set(chosen))

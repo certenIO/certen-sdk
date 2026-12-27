@@ -8,7 +8,7 @@ import json, sys
 S = sys.argv[1]
 R='''format|2.1, 2.2|not canonical JSON of the schema, a number wider than its field, or nodes, additions or segments out of order or twice
 addition_core|9|the addition names another core, is a state for a leg that ran, names storage slots of a leg that did not run, or shows the approvers of a leg that is not proven
-control_receipt|9.3|the receipt of a CONTROL shows another block, epoch or changes than the core and the state give, is no CONTROL of this kernel, is there twice, or nobody asks for it and a state is there
+control_receipt|9.3|the receipt of a CONTROL shows another block, epoch or changes than the core and the state give, or a certifying verifier that the kernel did not have or that is gone after a removal, is no CONTROL of this kernel, is there twice, or nobody asks for it and a state is there
 addition_unknown|9|a kind of addition this version does not know
 release_unknown|5|the id is not in the list, or the hash is not that release's
 chain_not_in_release|5|no deployment on this chain

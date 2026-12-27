@@ -815,8 +815,10 @@ def core_vectors(bases, add, Core, published):
     mut("control-adds-another-verifier-core-too", NB, also(adds), R, H)
     mut("control-change-with-no-address", NB, el(1, 0, lambda x: x[1].pop()), R, "control_receipt")
     mut("control-change-with-a-long-code-hash", NB, el(1, 0, lambda x: x.__setitem__(2, x[2] + bytes(1))), R, "control_receipt")
-    # the forger keeps the state and the core in step with the log: then only the block of the CONTROL speaks against him
-    mut("control-adds-another-verifier-state-too", NB, lambda c: (also(adds)(c), c.state({theirs: {3: unhex(OTHER)}})) and None, "unverifiable", "block_authentication", block=genuine(NB))
+    # the forger keeps the state and the core in step with the log: then only the block of the CONTROL speaks against him. But where he puts another verifier
+    # in the place of the second one, the next CONTROL speaks too: the second one certified it, and by the forged receipt the kernel never had it (9.3).
+    # Until verify 0.8.0 this was not judged, and the answer was unverifiable{block_authentication}
+    mut("control-adds-another-verifier-state-too", NB, lambda c: (also(adds)(c), c.state({theirs: {3: unhex(OTHER)}})) and None, R, "control_receipt", block=genuine(NB))
     other_code = el(1, 0, lambda x: x.__setitem__(2, b"\x11" * 32))
     mut("control-adds-other-code-state-too", NB, lambda c: (also(other_code)(c), c.state({theirs: {7: b"\x11" * 32}})) and None, "unverifiable", "block_authentication", block=genuine(NB))
 

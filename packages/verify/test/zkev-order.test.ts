@@ -18,12 +18,12 @@ describe('the vectors for the order of the checks', () => {
     expect(all).toBe(Object.keys(files).length);
     for (const [name, hash] of Object.entries(files)) expect(sha(read(ORDER + name)), name).toBe(hash);
     expect(source['order-vectors.json']).toBe('certen-proofs-service 21d1529f8854761ac439245c9f2b38dd04c85e62 pkg/zkev/testdata/order-vectors.json');
-    expect([load(ORDER + 'order-vectors.json').length, load(ORDER + 'made-vectors.json').length]).toEqual([39, 15]);
+    expect([load(ORDER + 'order-vectors.json').length, load(ORDER + 'made-vectors.json').length]).toEqual([39, 46]);
   });
 
-  it('the files with a launch set of their own are the ones that the helper makes. ZKEV_ORDER_WRITE=1 writes them and the manifest', () => {
+  it('the files with a launch set of their own, or with a CONTROL of such a kernel, are the ones that the helper makes. ZKEV_ORDER_WRITE=1 writes them and the manifest', () => {
     const launch = launchVectors(load);
-    const others = load(ORDER + 'made-vectors.json').filter((v: { name: string }) => !v.name.startsWith('launch-set/'));
+    const others = load(ORDER + 'made-vectors.json').filter((v: { name: string }) => !/^(launch-set|control)\//.test(v.name));
     const text = '[\n' + [...others, ...launch].map((v) => JSON.stringify(v)).join(',\n') + '\n]\n';
     if (process.env.ZKEV_ORDER_WRITE === '1') {
       writeFileSync(new URL(ORDER + 'made-vectors.json', root), text);

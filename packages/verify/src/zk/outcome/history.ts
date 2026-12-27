@@ -27,32 +27,46 @@ export interface Life {
   /** how many CONTROLs stand in blocks before D */
   before: number;
 }
-/** A CONTROL that the file names, and the epoch that it leads to. */
-export interface Step { control: Control; epoch: Hex }
+/** A CONTROL that the file names, the epoch that it leads to, and the four places of the set before and after it. */
+export interface Step { control: Control; epoch: Hex; before: readonly Member[]; after: readonly Member[] }
+/** The kernel's MAX_VERIFIERS and MAX_OPS. */
+const PLACES = 4;
+const MAX_OPS = 4;
+/** What a chain says of an account that is none, and of one without code. The kernel asks for code, so it takes no verifier with one of these. */
+const NO_CODE: readonly Hex[] = [ZERO, keccak(new Uint8Array(0))];
+/** What the kernel asks of each verifier that comes, and a file can show. */
+function mayCome([who, code]: Member, set: readonly Member[], kernel: Hex): void {
+  need(set.every((v) => v[0] !== who), 'epoch_history', 'a verifier is added that was there');
+  need(who !== NOBODY[0] && who !== kernel, 'epoch_history', 'the zero address or the kernel itself as a verifier');
+  need(!NO_CODE.includes(code), 'epoch_history', 'a verifier with the code hash of an address without code');
+}
 /** The verifiers that the kernel was made with. No constructor takes another list, so a block that shows one is made up. */
-export function launchSet(who: readonly Hex[], codes: readonly Hex[]): Member[] {
+export function launchSet(who: readonly Hex[], codes: readonly Hex[], kernel: Hex): Member[] {
   need(who.length === codes.length, 'epoch_history', 'the launch set does not have one code hash for each verifier');
-  need(who.length <= 4, 'epoch_history', 'a launch set of more than four verifiers');
-  need(new Set([...who, NOBODY[0]]).size === who.length + 1, 'epoch_history', 'a verifier is in the launch set twice, or has the address zero');
-  return who.map((x, i): Member => [x, codes[i]!]);
+  need(who.length > 0 && who.length <= PLACES, 'epoch_history', 'a launch set of no verifier, or of more than four');
+  const set = who.map((x, i): Member => [x, codes[i]!]);
+  set.forEach((v, i) => mayCome(v, set.slice(0, i), kernel));
+  return set;
 }
 export const born = (launch: readonly Member[], created: BlockName): Life => ({ epochs: [ZERO], sets: [[...launch, NOBODY, NOBODY, NOBODY, NOBODY].slice(0, 4)], blocks: [created], before: 0 });
 
 /** The CONTROLs in their order. after null: those up to D, which is `until`. Else those after D, up to W. */
-export function replay(controls: readonly Control[], from: Life, after: BlockName | null, until: BlockName, S: Session): { life: Life; steps: Step[] } {
+export function replay(controls: readonly Control[], from: Life, after: BlockName | null, until: BlockName, S: Session, kernel: Hex): { life: Life; steps: Step[] } {
   const life: Life = { epochs: [...from.epochs], sets: [...from.sets], blocks: [...from.blocks], before: from.before };
   const steps: Step[] = [];
   for (const x of controls) {
-    const set = [...life.sets.at(-1)!];
+    const before = life.sets.at(-1)!;
+    const set = [...before];
     const block: BlockName = { hash: x.blockHash, number: BigInt(x.blockNumber) };
     S.restsOn('a CONTROL', block);
     need(life.blocks.at(-1)!.number <= block.number, 'epoch_history', 'the CONTROLs are not in the order of the chain');
     need(after === null ? isBy(block, until) : isLater(block, after, until), 'epoch_history', 'a CONTROL on the wrong side of the deciding block');
     life.blocks.push(block);
     if (after === null && block.hash !== until.hash) life.before++;
+    need(x.changes.length <= MAX_OPS, 'epoch_history', 'more changes than one CONTROL can make');
     for (const y of x.changes) {
       if ('add' in y) {
-        need(set.every((v) => v[0] !== y.add), 'epoch_history', 'a verifier is added that was there');
+        mayCome([y.add, y.codeHash], set, kernel);
         const free = set.findIndex(isNobody);
         need(free !== -1, 'epoch_history', 'a fifth verifier');
         set[free] = [y.add, y.codeHash];
@@ -62,10 +76,12 @@ export function replay(controls: readonly Control[], from: Life, after: BlockNam
         set[place] = NOBODY;
       }
     }
+    // the kernel wants the verifier that certified a removal to be there after it. Which one that was is in the receipt (9.3)
+    need(x.changes.every((y) => 'add' in y) || !set.every(isNobody), 'epoch_history', 'a CONTROL that leaves no verifier');
     const epoch = keccak(concat(unhex(life.epochs.at(-1)!), unhex(x.salt), unhex(x.txHash)));
     life.epochs.push(epoch);
     life.sets.push(set);
-    steps.push({ control: x, epoch });
+    steps.push({ control: x, epoch, before, after: set });
   }
   return { life, steps };
 }
