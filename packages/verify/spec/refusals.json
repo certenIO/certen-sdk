@@ -194,7 +194,7 @@
  {
   "name": "epoch_history",
   "section": "7.4, 9.2",
-  "rule": "the list of CONTROLs does not lead to the kernel's epoch and its four verifier places, or an element of it, or an event of `later`, is on the wrong side of the deciding block",
+  "rule": "the list of CONTROLs does not lead to the kernel's epoch and its four verifier places, or an element of it, or an event of `later`, is on the wrong side of the deciding block, or no kernel can have such a launch set or make such a change",
   "verdict": "refused"
  },
  {
@@ -644,7 +644,7 @@
  {
   "name": "too_large",
   "section": "2.1",
-  "rule": "the file or a list of nodes is larger than this verifier takes",
+  "rule": "the file or a list of nodes is larger than this verifier takes, or the file has more steps or `records` files than it takes",
   "verdict": "unverifiable"
  },
  {
@@ -686,7 +686,7 @@
  {
   "name": "effects_format",
   "section": "7.5",
-  "rule": "the release has an effect format that this version cannot read",
+  "rule": "the leg ran under a release that names an effect asserter, whose format this version cannot read",
   "verdict": "unverifiable"
  },
  {

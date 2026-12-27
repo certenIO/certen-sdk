@@ -474,6 +474,55 @@ class BrokenLists(unittest.TestCase):
         self.assertEqual(self.out(lambda l, r: r.update(validFrom="1")).returncode, 0)  # another list that keeps the form
 
 
+class Order(unittest.TestCase):
+    """which fault is named first, and the limits on steps and records files: the files of test/zkev-order.test.ts (the 39 with two faults are those of the
+    Go verifier), with the same verdict, reason and missing parts"""
+    ZK = os.path.join(HERE, "..", "..", "test", "fixtures", "zk")
+
+    def load(self, *at):
+        return json.load(open(os.path.join(*at), encoding="utf8"))
+
+    def raw(self, v):
+        if "raw" in v:
+            return v["raw"].encode("latin1")
+        root = {"x": self.load(self.ZK, "bases", v["base"] + ".json")}
+        for op, path, *rest in v["ops"]:
+            at = root
+            for k in (["x"] + path)[:-1]:
+                at = at[k]
+            k = (["x"] + path)[-1]
+            if op == "set":
+                at[k] = copy.deepcopy(rest[0])
+            elif op == "del":
+                del at[k]
+            else:
+                a, b, x = rest
+                at[k] = at[k][:2 + 2 * a] + x[2:] + at[k][2 + 2 * b:]
+        return canonical(root["x"])
+
+    def judge(self, folder, name):
+        out = self.load(folder, name)
+        for v in out:
+            own = os.path.join(self.ZK + "-order", "release-lists", v["releaseList"] + ".json")
+            lst = LIST if v["releaseList"] == "release" else self.load(own if os.path.exists(own) else os.path.join(self.ZK, "release-lists", v["releaseList"] + ".json"))
+            table = v["finality"]
+
+            def judged(e, chain, number, h, level):
+                p = next((p for p in table if p["evidence"] == tohex(e)), None)
+                return ref.CANNOT if p is None else None if (p["chainId"], p["number"], p["hash"], p["level"]) == (str(chain), str(number), tohex(h), level) else "another block"
+            r = ref.verify(self.raw(v), lst, [(int(b["chainId"]), unhex(b["hash"])) for b in v["trustedBlocks"]], v["require"], finality=None if table is None else judged)
+            missing = [] if r["verdict"] == "refused" else sorted({c["reason"] for c in r["checks"] if c["verdict"] == "unverifiable"})
+            with self.subTest(v["name"]):
+                self.assertEqual((r["verdict"], r["reason"], missing), (v["expect"]["verdict"], v["expect"]["reason"], v["answer"]["missing"]), r["detail"])
+        return len(out)
+
+    def test_two_faults(self):
+        self.assertEqual(self.judge(self.ZK + "-order", "order-vectors.json"), 39)
+
+    def test_one_rule_each(self):
+        self.assertEqual(self.judge(self.ZK + "-order", "made-vectors.json"), 15)
+
+
 class Version5(unittest.TestCase):
     """the files that the TypeScript makes of payments of P_intent version 5 (test/helpers/zkev-v5-cases.ts), with the same answers"""
     DATA = json.load(open(os.path.join(HERE, "..", "..", "test", "fixtures", "zk-v5", "files.json")))

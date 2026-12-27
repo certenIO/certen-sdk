@@ -11,8 +11,8 @@ import { need, Refusal } from './refusal.js';
 import { inForce, type ReleaseList } from './release.js';
 import { Session, type Check } from './session.js';
 import { answerSlots, checkSlots, expectedSlots, shapeOfSlots, type ExpectedSlot, type ShownSlots, type SlotAnswer } from './slots.js';
-import type { Prove } from './statement/steps.js';
-import { allOurs, born, checkEnds, checkReason, checkTimes, isIn, replay, type Dead, type Member, type Reason } from './outcome/history.js';
+import { SEGMENT_STEPS, type Prove } from './statement/steps.js';
+import { allOurs, born, checkEnds, checkReason, checkTimes, isIn, launchSet, replay, type Dead, type Member, type Reason } from './outcome/history.js';
 import { checkAfter, checkAnchored, checkControls, checkCreated, checkHistory, checkRecords, checkUnused, kernelCode, openView, shownMembers, type View } from './outcome/view.js';
 import { EVENT, included, ofChain, readHeader, RecordsFile, type Header } from './target/block.js';
 
@@ -118,7 +118,6 @@ function orderKey(a: Addition): string {
 function checkRun(core: Core, controls: Files['control'], f: LegFacts, D: Header, S: Session): { adapter: Hex; transaction: Hex } {
   const { event, block, reason, epochs, afterRun } = core.outcome;
   need(reason === null && epochs.length === 0 && afterRun === null, 'outcome_form', 'executed');
-  need(core.authorization.status !== 'not_proven_on_chain', 'authorization_status', 'a verifier accepted a leg that ran');
   checkControls(controls, [], f, true, S);
   need(event!.header === block, 'event_block');
   const { log, transaction } = included(event!, 'the run');
@@ -129,7 +128,6 @@ function checkRun(core: Core, controls: Files['control'], f: LegFacts, D: Header
   ofChain(transaction, f.chain, 'the run');
   need(f.leg.notBefore <= D.timestamp && D.timestamp <= f.leg.notAfter, 'window_rule');
   const adapter = tail20(log.topics[2]!);
-  need(f.rows.some((r) => r.adapter === adapter) === (core.authorization.status === 'proven_on_chain'), 'authorization_status', `the leg ran through ${adapter}`);
   S.ok('kernel_call', isKernelCall(transaction, f.leg.kernel, f.leg.kind) ? 'direct' : 'wrapped');
   S.trust.add('checked_by_contract');
   return { adapter, transaction: transaction.hash };
@@ -145,8 +143,8 @@ function checkNotRun(core: Core, files: Files, f: LegFacts, D: Header, parent: H
   const views = files.state.map((x) => openView(x, D, S));
   const dead: Dead = { chain: f.chain, leg: f.leg, time: BigInt(core.leg.time), D, parentTime: parent.timestamp, reason, afterRan: out.afterRun !== null };
   checkTimes(dead);
-  const launch = k.launchVerifiers.slice(0, k.launchCodeHashes.length).map((x, i): Member => [x, k.launchCodeHashes[i]!]);
-  const { life, steps } = replay(out.epochs, born(launch, checkCreated(out.created!, f, D, S)), null, D, S);
+  const created = checkCreated(out.created!, f, D, S);
+  const { life, steps } = replay(out.epochs, born(launchSet(k.launchVerifiers, k.launchCodeHashes), created), null, D, S);
   const code = kernelCode(f, [accountId(k.principalUrl), accountId(k.controlUrl)]);
   const at = views.map((v) => {
     const x = checkHistory(v, life, code, f, D, S);
@@ -160,6 +158,14 @@ function checkNotRun(core: Core, files: Files, f: LegFacts, D: Header, parent: H
   checkReason(dead, life);
   for (const v of views) checkEnds(v.ends, dead, life, S);
   return { views, chosen: life.sets.at(life.epochs.indexOf(f.leg.epoch))! };
+}
+
+/** 2.1: the work that a proven leg asks for, counted before any of its steps, headers and records is looked at. */
+function checkWork(core: Core, files: Files): void {
+  const { updates, backfills } = core.authorization.steps!;
+  const steps = [updates, ...backfills].reduce((n, p) => n + p.rest.length + SEGMENT_STEPS * p.segments.length, 0) + files.hop.reduce((n, x) => n + x.steps.length, 0);
+  need(steps <= 4096, 'too_large', `${steps} steps`);
+  need(files.records.length <= 64, 'too_large', `${files.records.length} records files`);
 }
 
 /** Which blocks have a finality proof that holds, or one that cannot be judged. */
@@ -239,12 +245,15 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
 
     if (auth.status === 'proven_on_chain') S.trust.add('proof_systems');
     const row = claimedRow(core, f);
+    const known = f.rows.some((r) => r.adapter === run?.adapter);
+    need(run === null || auth.status === (known ? 'proven_on_chain' : 'verifier_not_in_release'), 'authorization_status', `the leg ran through ${run?.adapter}`);
     need(run === null || row === null || run.adapter === row.adapter, 'canonical_choice', 'the leg ran through another adapter of the release');
     const trusted = f.rows.filter((r) => isIn(chosen, [r.adapter, r.adapterCodeHash]));
     for (const v of views) checkRecords(v, auth.adapter, trusted, f, S);
     let proof: ProofFacts | null = null;
     if (row !== null) {
       need(trusted.includes(row), 'authorization_status', 'the kernel did not trust this adapter');
+      checkWork(core, files);
       const records = files.records.map((x) => new RecordsFile(x, S));
       const given = { segments: new Map([...(o.segments ?? []), ...segments]), given: new Set(segments.keys()), records, hops: files.hop };
       proof = checkProof(core, f, row, D, out.event, given, S, prove);
@@ -275,7 +284,7 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
       if (r === 'authority') {
         if (approvers === null) S.unverifiable('require', 'authority', 'the file does not show who approved');
       } else if (r === 'proven') {
-        if (auth.status !== 'proven_on_chain' || blocks.some((b) => b.basis === 'none')) S.unverifiable('require', 'not_proven', 'no proof that Accumulate executed this transaction, so nothing shows that it was signed');
+        if (auth.status !== 'proven_on_chain' || blocks.some((b) => b.basis === 'none') || S.missing.some((x) => !ONLY_WEAKER.includes(x.reason))) S.unverifiable('require', 'not_proven', 'no proof that Accumulate executed this transaction, so nothing shows that it was signed');
       } else if (r !== 'finality:2' && r !== 'finality:3') throw new RangeError(`unknown requirement ${String(r)}`);
       else if (level < Number(r.slice(-1))) S.unverifiable('require', 'finality_level', `level ${level}, asked for ${r.slice(-1)}`);
     }

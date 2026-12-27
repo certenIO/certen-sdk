@@ -227,9 +227,8 @@ def verify_core(core, lst, S, files):
     views = []
     if executed:
         need(out["reason"] is None and out["epochs"] == [] and out["afterRun"] is None, "outcome_form", "executed")
-        need(auth["status"] != "not_proven_on_chain", "authorization_status", "a verifier accepted an executed leg")
         check_controls(files["control"], [], kernel, chain, S)
-        adapter, exec_tx = check_executed(out, leg, kernel, tx_hash, leaf, chain, D, by_adapter, proven, S)
+        adapter, exec_tx = check_executed(out, leg, kernel, tx_hash, leaf, chain, D, S)
         S.trust.append("checked_by_contract")
         S.ok("outcome", "executed")
     else:  # the order is that of C07 section 11, item 11
@@ -239,8 +238,10 @@ def verify_core(core, lst, S, files):
             S.unver("state", "state", "the file holds no state proof, so nothing shows that the leg did not run")
         views = [open_view(a, D, S) for a in adds]
         check_times(chain, D, parent)
-        launch = list(zip([unhex(x) for x in kern["launchVerifiers"]], [unhex(x) for x in kern["launchCodeHashes"]]))
-        history = History(launch, check_created(out["created"], kernel, chain, D, S))
+        created = check_created(out["created"], kernel, chain, D, S)
+        who, codes = [[unhex(x) for x in kern[k]] for k in ("launchVerifiers", "launchCodeHashes")]
+        need(len(who) == len(codes) <= 4 and len(set(who)) == len(who) and EMPTY[0] not in who, "epoch_history", "no kernel can be made with this launch set")
+        history = History(list(zip(who, codes)), created)
         code = bytearray(unhex(build["runtimeCode"]))
         for offsets, i in ((build["principalHashOffsets"], 1), (build["controlHashOffsets"], 2)):
             for o in offsets:
@@ -271,14 +272,19 @@ def verify_core(core, lst, S, files):
         row = by_adapter[claimed[0]]
         need(claimed[1] == row["anchor"], "anchor_not_in_release", claimed[1])
         need(claimed[2] == row["lightClient"], "light_client_not_in_release", claimed[2])
-        need(not executed or adapter == claimed[0], "canonical_choice", "the leg ran through another release adapter")
     else:
         need(claimed == (None, None, None) and auth["event"] is None and auth["steps"] is None and auth["accumulateReceipt"] is not None,
              "authorization_form")
+    if executed:
+        need(auth["status"] == ("proven_on_chain" if adapter in by_adapter else "verifier_not_in_release"), "authorization_status", "the leg ran through " + adapter)
+        need(not proven or adapter == claimed[0], "canonical_choice", "the leg ran through another release adapter")
     for v in views:
         check_records(v, auth, tx_hash, chain, [r for r in rows if is_ours(r) in chosen], S)
     if proven:
         need(executed or is_ours(row) in chosen, "authorization_status", "the kernel did not trust this adapter")
+        steps = [auth["steps"]["updates"]] + auth["steps"]["backfills"]
+        asked = sum(len(p["rest"]) + 100 * len(p["segments"]) for p in steps) + sum(len(x["steps"]) for x in files["hop"])
+        need(asked <= 4096 and len(files["records"]) <= 64, "too_large", "%d steps, %d records files" % (asked, len(files["records"])))
         S.records, S.hops = [Record(x, S) for x in files["records"]], {(x["from"], x["to"]): x["steps"] for x in files["hop"]}
         facts = check_proven(out["event"], auth, leg, int(ref["time"]), executed, row, tx_hash, entry_hash, ids[leg["kind"]], principal, chain, D, S)
         for v in views:
@@ -483,7 +489,7 @@ def replay(epochs, h, after, until, S):
                 now[now.index(EMPTY)] = (who, unhex(y["codeHash"]))
             else:
                 place = next((i for i in range(4) if now[i][0] == who), None)
-                need(place is not None, "epoch_history", "a verifier is removed that was not there")
+                need(place is not None and who != EMPTY[0], "epoch_history", "a verifier is removed that was not there")
                 now[place] = EMPTY
         h.epochs.append(keccak(h.epochs[-1] + unhex(x["salt"]) + unhex(x["txHash"])))
         h.sets.append(now)
@@ -514,7 +520,7 @@ def check_receipt(r, h):
     need(tohex(h) == r["anchor"], "accumulate_receipt")
 
 
-def check_executed(out, leg, kernel, tx_hash, leaf, chain, D, by_adapter, proven, S):
+def check_executed(out, leg, kernel, tx_hash, leaf, chain, D, S):
     """-> the adapter in the log, and the transaction"""
     need(out["event"]["header"] == out["block"], "event_block")
     _, t, logs = inclusion(out["event"], "outcome.event")
@@ -526,7 +532,6 @@ def check_executed(out, leg, kernel, tx_hash, leaf, chain, D, by_adapter, proven
     need(t["chainId"] in (None, chain), "transaction_chain")
     need(leg["notBefore"] <= D["timestamp"] <= leg["notAfter"], "window_rule")
     adapter = tohex(log["topics"][2][12:])
-    need((adapter in by_adapter) == proven, "authorization_status", "the leg ran through " + adapter)
     S.ok("kernel_call", "direct" if is_kernel_call(t, kernel, leg["kind"]) else "wrapped")
     return adapter, t["hash"]
 
@@ -629,6 +634,8 @@ def check_records(v, auth, tx_hash, chain, rows, S):
         if r["adapter"] == auth["adapter"]:
             break  # check_anchored compares it
         got = read_record(v["state"], r, tx_hash, get=lambda f: look(v, S, "anchor_state", f))
+        if got["exists"] is None and left and left[0]["adapter"] == r["adapter"]:
+            left.pop(0)  # whether the anchor asks for this event is not shown
         if not got["exists"]:
             continue
         if "rules" in r:  # two adapters, one anchor: one event, for the first of them
@@ -639,6 +646,7 @@ def check_records(v, auth, tx_hash, chain, rows, S):
         need(left and left[0]["adapter"] == r["adapter"], "proof_event_missing", "an anchor holds a record, and its first event is not shown")
         nxt = first_proof(left.pop(0)["event"], r, tx_hash, chain, "state_events", S)[3]
         need("rules" not in r or nxt["data"][64:] == word(1), "state_events", "not the first proof")
+        need(all(x["adapter"] != auth["adapter"] or x["anchor"] != r["anchor"] for x in rows), "canonical_choice", "an adapter before this one has the same anchor")
     need(not v["whole"] or not left, "state_events", "a proof that no record asks for")
 
 
@@ -1118,7 +1126,7 @@ def verify(raw, lst, trusted_blocks=(), require=(), release_source="embedded", f
             if r == "authority":
                 S.unver("require", "authority", "the file does not show who approved")
             elif r == "proven":
-                if not proven(S, basis):
+                if not proven(S, basis) or any(x not in ONLY_WEAKER for x, _ in S.unverifiable):  # with an open outcome nobody can say
                     S.unver("require", "not_proven", "no proof that Accumulate executed this transaction, so nothing shows that it was signed")
             elif r not in ("finality:2", "finality:3"):
                 raise ValueError("unknown requirement " + r)

@@ -24,14 +24,15 @@ const apply = (base: any, ops: any[]): any => {
 };
 
 export interface FileVector { name: string; base: string; expect: { verdict: string; reason: string | null }; answer: any; releaseList: string; require: string[]; trustedBlocks: { chainId: string; hash: string }[]; finality: any[] | null }
-export function fileVectors(load: Load, kept = new Map<string, any>()): { vectors: FileVector[]; bytesOf: (v: FileVector) => Uint8Array; listOf: (v: FileVector) => any } {
+/** set: `core`, the vectors of the specification, or a set of test/fixtures/zk-order, which has release lists of its own and the same bases. */
+export function fileVectors(load: Load, kept = new Map<string, any>(), set = 'core'): { vectors: FileVector[]; bytesOf: (v: FileVector) => Uint8Array; listOf: (v: FileVector) => any } {
   const bases = new Map<string, any>();
   const lists = new Map<string, any>([['release', load('spec/release-list.json')]]);
   const get = (m: Map<string, any>, k: string, path: string): any => m.get(k) ?? m.set(k, load(path)).get(k);
   return {
-    vectors: load(FIX + 'core-vectors.json'),
-    bytesOf: (v: any) => kept.get('bytes ' + v.name) ?? kept.set('bytes ' + v.name, v.run ? Uint8Array.from(Buffer.alloc(v.run[1], v.run[0], 'hex')) : Uint8Array.from(Buffer.from(v.raw ?? canonicalText(apply(get(bases, v.base, `${FIX}bases/${v.base}.json`), v.ops)), 'latin1'))).get('bytes ' + v.name),
-    listOf: (v) => get(lists, v.releaseList, `${FIX}release-lists/${v.releaseList}.json`),
+    vectors: load(set === 'core' ? FIX + 'core-vectors.json' : `test/fixtures/zk-order/${set}-vectors.json`),
+    bytesOf: (v: any) => kept.get('bytes ' + v.name) ?? kept.set('bytes ' + v.name, v.run ? Uint8Array.from(Buffer.alloc(v.run[1], v.run[0], 'hex')) : Uint8Array.from(Buffer.from(v.raw ?? canonicalText(apply(get(bases, v.base, `${FIX}bases/${v.base}.json`), v.ops ?? [])), 'latin1'))).get('bytes ' + v.name),
+    listOf: (v) => get(lists, v.releaseList, (['hidden-row', 'twin-row'].includes(v.releaseList) ? 'test/fixtures/zk-order/' : FIX) + `release-lists/${v.releaseList}.json`),
   };
 }
 

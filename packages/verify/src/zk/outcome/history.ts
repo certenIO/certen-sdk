@@ -29,6 +29,13 @@ export interface Life {
 }
 /** A CONTROL that the file names, and the epoch that it leads to. */
 export interface Step { control: Control; epoch: Hex }
+/** The verifiers that the kernel was made with. No constructor takes another list, so a block that shows one is made up. */
+export function launchSet(who: readonly Hex[], codes: readonly Hex[]): Member[] {
+  need(who.length === codes.length, 'epoch_history', 'the launch set does not have one code hash for each verifier');
+  need(who.length <= 4, 'epoch_history', 'a launch set of more than four verifiers');
+  need(new Set([...who, NOBODY[0]]).size === who.length + 1, 'epoch_history', 'a verifier is in the launch set twice, or has the address zero');
+  return who.map((x, i): Member => [x, codes[i]!]);
+}
 export const born = (launch: readonly Member[], created: BlockName): Life => ({ epochs: [ZERO], sets: [[...launch, NOBODY, NOBODY, NOBODY, NOBODY].slice(0, 4)], blocks: [created], before: 0 });
 
 /** The CONTROLs in their order. after null: those up to D, which is `until`. Else those after D, up to W. */
@@ -51,7 +58,7 @@ export function replay(controls: readonly Control[], from: Life, after: BlockNam
         set[free] = [y.add, y.codeHash];
       } else {
         const place = set.findIndex((v) => v[0] === y.remove);
-        need(place !== -1, 'epoch_history', 'a verifier is removed that was not there');
+        need(place !== -1 && y.remove !== NOBODY[0], 'epoch_history', 'a verifier is removed that was not there');
         set[place] = NOBODY;
       }
     }

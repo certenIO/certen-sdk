@@ -17,6 +17,7 @@ import { derivationCases, sharedCases, SHARED, type Case as Index } from './deri
 import { byteCases, transactionCases } from './zkev-byte-cases.js';
 import { runCases } from './zkev-run-cases.js';
 import { historyCases } from './zkev-history-cases.js';
+import { limitCases, orderCases } from './zkev-order-cases.js';
 import { answerOf, fileVectors, standIn } from './zkev-files.js';
 
 export interface Case { name: string; want: unknown; got: () => unknown }
@@ -256,5 +257,5 @@ function account(load: Load): Case[] {
 /** The small cases come first: the mutation tool stops at the first one that notices. kept: what was read and made, for a caller that asks many times. */
 export function cases(read: Read, prove: Prove, kept = new Map<string, any>()): Case[] {
   const load: Load = (p) => kept.get(p) ?? kept.set(p, JSON.parse(read(p))).get(p);
-  return [...addresses(load), ...byteCases(load), ...transactionCases(load), ...derivation(read, load), ...ends(load), ...historyCases(load, prove, kept), ...steps(load, prove), ...runCases(load, prove), ...files(load, prove, kept), ...account(load)];
+  return [...addresses(load), ...byteCases(load), ...transactionCases(load), ...derivation(read, load), ...ends(load), ...historyCases(load, prove, kept), ...steps(load, prove), ...runCases(load, prove), ...limitCases(load), ...orderCases(load, prove, kept), ...files(load, prove, kept), ...account(load)];
 }

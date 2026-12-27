@@ -38,7 +38,7 @@ window_rule|7.3|the block is outside the leg's window
 adapter_not_in_release|5, 6.5|the adapter is not in the release
 anchor_not_in_release|5|the anchor is not that adapter's in the release
 light_client_not_in_release|5|the light client is not that anchor's in the release
-epoch_history|7.4, 9.2|the list of CONTROLs does not lead to the kernel's epoch and its four verifier places, or an element of it, or an event of `later`, is on the wrong side of the deciding block
+epoch_history|7.4, 9.2|the list of CONTROLs does not lead to the kernel's epoch and its four verifier places, or an element of it, or an event of `later`, is on the wrong side of the deciding block, or no kernel can have such a launch set or make such a change
 outcome_reason|7.4, 9.2|the stated reason is not the reason at this block
 created_log|7.4|`created` is not the creation of this kernel
 kernel_not_created|7.4|the kernel is younger than the deciding block
@@ -113,14 +113,14 @@ authority_cause|9.6, B.2|what a vote names as its cause is no vote of that page 
 authority_version|9.6, B.2|a key signed for a version that the page did not have then
 authority_key|9.6, B.2|a voter was not on the page then
 authority_not_needed|9.6, B.2|an account or a root that nothing uses'''
-U='''too_large|2.1|the file or a list of nodes is larger than this verifier takes
+U='''too_large|2.1|the file or a list of nodes is larger than this verifier takes, or the file has more steps or `records` files than it takes
 state|9.2|a leg that did not run without a state proof, or a node is missing
 segment_missing|6.4, 9.7|nobody gave the file of a segment
 control_receipt_missing|9.3|nobody gave the receipt of a CONTROL
 epoch_edges_missing|7.4|the ends of the epoch of the deciding block on Adiri are not shown
 step_record_missing|6.4, 9.4|nothing shows that the light client holds the header of a wrapped step
 step_hop_missing|6.4, 9.5|no proofs lead to the header of a wrapped step
-effects_format|7.5|the release has an effect format that this version cannot read
+effects_format|7.5|the leg ran under a release that names an effect asserter, whose format this version cannot read
 block_authentication|1.1|nothing shows that a block that the answer rests on is on the chain
 finality_level|8|below the level the caller asked for
 authority|8|the caller asked who approved, and the file does not show it

@@ -184,7 +184,9 @@ export function checkRecords(v: View, adapter: Hex | null, rows: readonly Row[],
   const seen = new Set<Hex>();
   for (const r of rows) {
     if (r.adapter === adapter) break; // checkAnchored compares it
-    if (!recordHead(v, r, f.intent.hash, S)?.exists) continue;
+    const head = recordHead(v, r, f.intent.hash, S);
+    if (head === null && left[0]?.adapter === r.adapter) left.shift(); // whether the anchor asks for this event is not shown
+    if (!head?.exists) continue;
     if (isV5(r)) {
       need(r.anchor !== claimed?.anchor, 'canonical_choice', 'an adapter before this one has the same anchor');
       if (seen.has(r.anchor)) continue;
@@ -193,6 +195,7 @@ export function checkRecords(v: View, adapter: Hex | null, rows: readonly Row[],
     const next = left.shift();
     need(next?.adapter === r.adapter, 'proof_event_missing', 'an anchor holds a record, and its first event is not shown');
     need(firstProof(next.event, r, f.intent.hash, f.chain, 'state_events', S).first, 'state_events', 'not the first proof');
+    need(r.anchor !== claimed?.anchor, 'canonical_choice', 'an adapter before this one has the same anchor');
   }
   need(!v.whole || left.length === 0, 'state_events', 'a proof that no record asks for');
 }
