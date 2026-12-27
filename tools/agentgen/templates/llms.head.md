@@ -6,11 +6,12 @@
 ```
 npm install @certen.io/sdk
 ```
-Import: `import { CertenClient, eventTopic } from '@certen.io/sdk'`
 
 ## Canonical usage
 Open a proof-gated intent, sign it, submit the signature — one call. Then wait, then take the proof.
 ```ts
+import { CertenClient, eventTopic } from '@certen.io/sdk';
+
 const certen = new CertenClient({ apiKey: process.env.CERTEN_API_KEY! });
 
 const { intentId } = await certen.execute.contractCall({

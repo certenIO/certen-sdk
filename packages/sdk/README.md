@@ -239,6 +239,8 @@ seat (`seat:<name>`) with a reason of at least 10 characters, and each done on c
 person session; the SDK holds no person session and records nothing there, and the Console records only an act it reads on chain.
 
 ```ts
+import { revokeGrant, revokeAgentKey, revokeSeatRecord } from '@certen.io/sdk';
+
 // signer: { publicKey, sign }, whose `sign` returns the signature itself and no Promise
 const grant = await revokeGrant(client, { principal, page, head, signer, seat: 'seat:harbor-supervisor', reason });
 const key = await revokeAgentKey(client, { principal, page, agentPage, keyHash, revocationKeyHash, signer, seat: 'seat:harbor-supervisor', reason });

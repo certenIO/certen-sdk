@@ -60,6 +60,8 @@ A kernel on a Midnight network is another contract with the same index and anoth
 32-byte address (the index carries the last 20 bytes), and a leg has one `payment`, or a `change` of its attestors:
 
 ```ts
+import { kernelMidnightReader } from '@certen.io/sdk';
+
 const intent = await buildKernelIntent({
   principalOrControlUrl: 'acc://harbor.acme/kernel',
   legs: [{ chainId: 6436001, kernel: '0x<64 hex>', payment: { to: 'mn_addr_preview1…', amount: 1_500_000n } }], // base units: 1.5 NIGHT

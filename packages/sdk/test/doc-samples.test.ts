@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import * as sdk from '../src/index.js';
 
 /**
  * Every TypeScript and JavaScript sample of every page for a reader (docs/security and docs/plans quote this repository's own code) is compiled against the built package, as its reader would, and each one that opens a payment must have
@@ -40,13 +39,17 @@ const HERE: Record<string, Record<string, string>> = {
 };
 const typeOf = (name: string, code: string): string => Object.entries(HERE).find(([fn, has]) => name in has && code.includes(`${fn}(`))?.[1][name] ?? HAS[name]!;
 
-interface Sample { page: string; line: number; code: string }
+/** `has`: the names of the SDK that the samples above it on its page import. A sample goes on from those, as its reader does; any other it has to import itself. */
+interface Sample { page: string; line: number; code: string; has?: ReadonlySet<string> }
+const imported = (code: string): string[] => [...code.matchAll(/import\s*\{([^}]*)\}\s*from\s*'@certen\.io\/sdk'/g)].flatMap((m) => m[1]!.split(',').map((x) => x.replace(/^\s*type\s/, '').trim()).filter(Boolean));
 const samplesOf = (page: string, md: string): Sample[] => {
   const out: Sample[] = [];
   let open: Sample | null = null;
   for (const [i, l] of md.replace(/\r\n/g, '\n').split('\n').entries()) {
     if (open) { if (/^\s*```\s*$/.test(l)) { out.push(open); open = null; } else open.code += `${l}\n`; } else if (/^\s*```(ts|js|typescript|javascript)\s*$/.test(l)) open = { page, line: i + 2, code: '' };
   }
+  const has = new Set<string>();
+  for (const s of out) { s.has = new Set(has); for (const n of imported(s.code)) has.add(n); }
   return out;
 };
 
@@ -84,24 +87,28 @@ function compiled(samples: Sample[]): string[] {
   const missing = (d: { d: ts.Diagnostic; says: string }) => ([2304, 2552, 18004].includes(d.d.code) ? /'([^']+)'/.exec(d.says)![1]! : null);
   for (const d of found(program())) {
     const n = missing(d);
-    if (n && n in sdk) samples[d.i] = { ...d.s, code: samples[d.i]!.code.includes(`import { ${n} } from '@certen.io/sdk'; `) ? samples[d.i]!.code : `import { ${n} } from '@certen.io/sdk'; ${samples[d.i]!.code}` };
+    if (n && samples[d.i]!.has?.has(n)) samples[d.i] = { ...d.s, code: samples[d.i]!.code.includes(`import { ${n} } from '@certen.io/sdk'; `) ? samples[d.i]!.code : `import { ${n} } from '@certen.io/sdk'; ${samples[d.i]!.code}` };
     else if (n && n in HAS) given[d.i]!.add(n);
   }
   return found(program()).map((d) => `${d.s.page}:${d.line}: TS${d.d.code} ${d.says}`.slice(0, 400));
 }
 
-/** What a call that opens, signs or prices a payment leaves out. The compiler does not say it: the format of before 2026-12-26 is still in the types. */
+/** What a call that opens, signs or prices a payment leaves out, and one that makes the account an agent pays from. The compiler does not say it: the format of before 2026-12-26 is still in the types. */
 function leavesOut(s: Sample): string[] {
   const out: string[] = [];
   const src = ts.createSourceFile('s.ts', s.code, ts.ScriptTarget.ES2022, true);
   const visit = (n: ts.Node): void => {
     ts.forEachChild(n, visit);
     if (!ts.isCallExpression(n)) return;
+    const agent = /\bagent\.(call|provision|linkChain)$/.exec(n.expression.getText())?.[1];
     const what = /\b(?:certen|client)\.(execute\.(?:transfer|contractCall|send|token)|transaction\.(?:create|quote|submitSignature))$/.exec(n.expression.getText())?.[1];
-    if (!what) return;
-    const o = n.arguments.at(what === 'transaction.submitSignature' ? 1 : 0);
+    if (!what && !agent) return;
+    const o = n.arguments.at(what === 'transaction.submitSignature' || agent === 'linkChain' ? 1 : 0);
     const field = (name: string) => (o && ts.isObjectLiteralExpression(o) ? o.properties.find((p) => p.name?.getText() === name) : undefined);
-    const no = (name: string) => out.push(`${s.page}:${s.line + src.getLineAndCharacterOfPosition(n.getStart()).line}: ${what} without ${name}`);
+    const no = (name: string) => out.push(`${s.page}:${s.line + src.getLineAndCharacterOfPosition(n.getStart()).line}: ${what ?? `agent.${agent}`} without ${name}`);
+    if (agent && agent !== 'call' && !field('kernel')) no('kernel');
+    if (agent === 'call' && !/expectedEvents: \[\{/.test(field('call')?.getText() ?? '')) no('expectedEvents');
+    if (!what) return;
     if (what !== 'transaction.submitSignature' && !/'kernel'/.test(field('execution')?.getText() ?? '')) no("execution: 'kernel'");
     for (const name of what.startsWith('execute.') ? ['publicKey', 'sign'] : what === 'transaction.submitSignature' ? ['publicKey', 'signature'] : []) if (!field(name)) no(name);
     if (what === 'execute.contractCall' && !/expectedEvents: \[\{/.test(field('contractCall')?.getText() ?? '')) no('expectedEvents');
@@ -130,5 +137,15 @@ describe('the samples of the pages', () => {
     expect(leavesOut(at(send.replace("execution: 'kernel', ", '')))).toEqual(["planted.md:1: execute.send without execution: 'kernel'"]);
     expect(leavesOut(at("await certen.execute.contractCall({ execution: 'kernel', contractCall: { target }, publicKey, sign });\n"))).toEqual(['planted.md:1: execute.contractCall without expectedEvents']);
     expect(compiled([at('await certen.execute.wait(whoKnows);\n')]).join()).toMatch(/whoKnows/);
+    // a name of the SDK that is not imported here, nor above on the page
+    const page = (...codes: string[]) => samplesOf('planted.md', codes.map((c) => `\`\`\`ts\n${c}\n\`\`\`\n`).join(''));
+    const uses = "console.log(eventTopic('Paid(bytes32)'));";
+    expect(compiled(page(uses)).join()).toMatch(/planted\.md:2: .*eventTopic/);
+    expect(compiled(page(uses, `import { eventTopic } from '@certen.io/sdk';\n${uses}`)).join()).toMatch(/^planted\.md:2: [^,]*eventTopic[^,]*$/);
+    expect(compiled(page(`import { eventTopic } from '@certen.io/sdk';\n${uses}`, uses))).toEqual([]);
+    // an agent's calls
+    expect(leavesOut(at("await agent.call({ chain: 'base-sepolia', call: { target } });\nawait agent.provision({ name: 'a', chains: ['base-sepolia'] });\nawait agent.linkChain('base-sepolia');\n")))
+      .toEqual(['planted.md:1: agent.call without expectedEvents', 'planted.md:2: agent.provision without kernel', 'planted.md:3: agent.linkChain without kernel']);
+    expect(leavesOut(at("await agent.linkChain('base-sepolia', { kernel });\n"))).toEqual([]);
   }, 300_000);
 });

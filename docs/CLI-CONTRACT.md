@@ -674,7 +674,7 @@ signature authorises exactly this: it was rebuilt from the gateway's bytes and m
   fee only; a `quoted` entry adds gas when it executes, up to a ceiling) plus the chain's gas reserve (the same planning figure as readiness, section 8).
   A price book that cannot be read, or has no such entry, prints `Not available: …`, never a number. `send` always reads it; the other four commands read it
   only when a person is going to see the question (a script does not pay for a request it will not read).
-- **`send`'s card also carries the gateway's own estimate** (an `estimate` row under the fee; section 16): the same estimate `certen quote <amount> <asset> --to <address>`
+- **`send`'s card also carries the gateway's own estimate** (an `estimate` row under the fee; section 16): the same estimate that `certen send … --dry-run`
   prints, asked after the readiness checks and before the passphrase. It is always labelled an estimate and lists what it checked and what it did not. **It can never block or
   change a send**: a gateway without the route (`ENDPOINT_NOT_ON_GATEWAY`), a timeout (10 seconds, one attempt), a refusal or an answer that is not an estimate prints
   `estimate  unavailable: <reason>. Sending is not affected.` and everything else is exactly as it was. Only `send` asks; the other four commands' cards are unchanged.
@@ -1143,7 +1143,8 @@ are exactly what they were (the arguments tell the two meanings of each name apa
 ```
 certen balance <address> [--chain <chain>]
 certen identity readiness [<ref>] [--chain <chain>]
-certen quote <amount> <asset> --to <address> [--chain <chain>] [--identity <ref>] [--proof-class on_demand|on_cadence]
+certen send <amount> <asset> --to <address> --dry-run    # the estimate for a send (section 10)
+certen quote <amount> <asset> --to <address> [--chain <chain>] [--identity <ref>] [--proof-class on_demand|on_cadence]   # only for an abstract account, the kind of before 2026-12-26
 ```
 
 - **`balance <address>`** is the native balance of **any** EVM address on a chain the gateway serves (`GET /v1/chains/{id}/addresses/{address}/balance`). `data` is the gateway's answer:
@@ -1155,8 +1156,9 @@ certen quote <amount> <asset> --to <address> [--chain <chain>] [--identity <ref>
   `chain` (null unless asked), `org`, `read_at`), and every section carries its own `state`. **It reports facts and says nothing like "ready"**; a section that could not be read says so
   (`unreadable`) and is not a failure of the command (exit `0`). It is **not** `certen status` / `doctor` (section 8), which assemble several reads, check the key page against Accumulate itself
   and judge the gas for an amount. The chain comes from `--chain`, `CERTEN_CHAIN` or the profile; it is never inferred from the identity's links.
-- **`quote <amount> <asset> --to`** is the gateway's **estimate** for that send (`POST /v1/transaction/quote`) with the inputs of `send` (the intent it asks about is the one `send` opens, field for
-  field). It creates, charges and signs nothing, needs no key, and **exit `0` means the gateway answered**, including when its balance does not cover the request (`billing.funds.covered: false` is a fact
+- **The estimate for a send is `certen send <amount> <asset> --to <address> --dry-run`** (section 10): it prices the payment that `send` would open, from the kernel account.
+- **`quote <amount> <asset> --to`** is the gateway's **estimate** (`POST /v1/transaction/quote`) for a send from an **abstract account**, the format of before 2026-12-26, which the hosted gateway refuses.
+  For an identity that pays from a kernel account it stops with `CHAIN_NOT_LINKED` (exit `1`) and names the `send … --dry-run` to run. It creates, charges and signs nothing, needs no key, and **exit `0` means the gateway answered**, including when its balance does not cover the request (`billing.funds.covered: false` is a fact
   in `data`, not a failure). `data` is the gateway's body whole (`estimate: true`, `evaluated_at`, `checked`, `not_checked`, `billing`). In table mode every figure is printed with *AN ESTIMATE …
   it creates, charges and signs nothing, and promises nothing* and both lists. Errors are the command's own (`ENDPOINT_NOT_ON_GATEWAY` on a gateway without the route, exit `1`), unlike on `send`'s card
   (section 10). Given none of an amount, an asset, `--to` or `--identity` it is the older `quote --chain <chain> [--sku <sku>] | --id <quote-id>` (a binding price), unchanged; mixing the two kinds

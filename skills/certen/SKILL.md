@@ -1,7 +1,7 @@
 ---
 name: certen
 description: Give this agent a CERTEN identity and let it execute proof-gated actions on any chain it is linked to. It never spends without the owner's explicit consent.
-version: 0.2.0
+version: 0.3.0
 metadata:
   openclaw:
     requires:
