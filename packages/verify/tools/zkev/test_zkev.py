@@ -577,7 +577,7 @@ class Version5(unittest.TestCase):
                 State.slot = slot
         finally:
             ref.both_stacks, State.slot = real, slot
-        self.assertEqual(len(self.WORKER["files"]), 9)
+        self.assertEqual(len(self.WORKER["files"]), 17)
 
     def test_every_file(self):
         real = ref.both_stacks
