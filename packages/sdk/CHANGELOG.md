@@ -1,5 +1,13 @@
 # Changelog — @certen.io/sdk
 
+## 0.20.1 — `webhooks.rotateSecret` and `webhooks.verify` (unreleased; tag sdk-v0.20.1 publishes it)
+
+Requires `@certen.io/proof-verify` `^0.8.0`.
+
+### Fixed
+- `webhooks.rotateSecret(id)` without a secret sends `{}`. It sent no body, which the gateway refuses with 400.
+- The type of `webhooks.verify(id)` has `error`, why the endpoint did not answer. The gateway sends `verified` and `error` and no other field of the endpoint; the type still has those, so nothing that compiles stops compiling.
+
 ## 0.20.0 — statement version 5, and the partition of a verifier (unreleased; tag sdk-v0.20.0 publishes it)
 
 Requires `@certen.io/proof-verify` `^0.8.0`.
@@ -45,10 +53,6 @@ Requires `@certen.io/proof-verify` `^0.8.0`.
 ### Changed
 - The README and the texts on `additionalAuthorities` and waiting describe payments from a kernel account (`execution: 'kernel'`), the only ones that the hosted gateway takes since 2026-12-26. No behaviour changes.
 - `VENDORED_ERROR_CODES` has all 150 codes of the gateway, three more than 0.19.0; the gateway marks 23 of its 5xx codes `nothing_done`, two more.
-
-### Fixed
-- `webhooks.rotateSecret(id)` without a secret sends `{}`. It sent no body, which the gateway refuses with 400.
-- `webhooks.verify(id)` is typed as what the gateway answers, `{ verified, error }`. It was typed as a `WebhookEndpoint`, whose other fields were never there.
 
 ## 0.19.0 — the control account of a kernel account gets a key book of its own (unreleased; tag sdk-v0.19.0 publishes it)
 

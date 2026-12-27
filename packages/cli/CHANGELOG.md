@@ -1,5 +1,18 @@
 # Changelog — @certen.io/cli
 
+## 0.21.2 — the `certen agent` commands that sign, and two of `certen webhooks`, work (unreleased; tag cli-v0.21.2 publishes it)
+
+Requires `@certen.io/sdk` `^0.20.1`.
+
+### Changed
+- `certen webhooks verify` exits `1` with `WEBHOOK_NOT_VERIFIED` when the endpoint did not answer the ping, with the reason in `error.details`. It exited `0`, which the contract keeps for a success.
+
+### Fixed
+- **`certen agent register`, `issue-grant`, `issue-mandate`, `revoke`, `cancel` and `replace` work.** Each stopped with "Cannot read properties of undefined" where it shows what will be signed, before anything was signed. The card
+  now also names the Grant, the agent, the key change and the page that signs, and says that the transaction is opened and checked after the yes.
+- `certen webhooks rotate-secret` works: it sent no body, which the gateway refuses with 400.
+- `certen webhooks verify` names the endpoint. For a person it said "undefined responded correctly."
+
 ## 0.21.1 — nothing that is read can write on the screen (unreleased; tag cli-v0.21.1 publishes it)
 
 Requires `@certen.io/sdk` `^0.20.0` and `@certen.io/proof-verify` `^0.8.1`. 0.21.0 is not to be published.
@@ -37,12 +50,6 @@ Requires `@certen.io/sdk` `^0.20.0`.
 - `certen gas`, `certen quote <amount> <asset>`, `certen tx create` and `certen call`, for an identity with no abstract account, no longer send you to `identity link-chain` where the gateway takes only kernel accounts: they
   name the kernel account and what to run, or `certen kernel create`. The error codes are as before.
 - `certen proof verify <id, hash or share link>` of a kernel payment with an option for a downloaded file (`--require`, `--payment`, `--expect-slot`, `--segment`, `--release-list`) says how to get the file. It said that this was no such payment.
-
-### Fixed
-- **`certen agent register`, `issue-grant`, `issue-mandate`, `revoke`, `cancel` and `replace` work.** Each stopped with "Cannot read properties of undefined" where it shows what will be signed, before anything was signed. The card
-  now also names the Grant, the agent, the key change and the page that signs, and says that the transaction is opened and checked after the yes.
-- `certen webhooks rotate-secret` works: it sent no body, which the gateway refuses with 400.
-- `certen webhooks verify` names the endpoint and says why it did not answer. For a person it said "undefined responded correctly."
 
 ## 0.20.0 — `kernel create` and `setup` make a second key book; `kernel separate-control` (unreleased; tag cli-v0.20.0 publishes it)
 

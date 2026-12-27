@@ -1249,6 +1249,9 @@ usual cause when there is one, for example that the body was re-serialized befor
 `PAYLOAD_REQUIRED`, `INVALID_PAYLOAD`, `BODY_REQUIRED`. `check-delivery` exits as any gateway call does when the delivery is not found (`1`) or the
 gateway is unreachable (`3`).
 
+`webhooks verify <id>` asks the gateway to ping the endpoint again: `0` it answered (`data` is `{ "verified": true, "error": null }`), `1` it did not, with
+`WEBHOOK_NOT_VERIFIED` and `error.details` `{ "id", "verified": false, "error" }`, where `error` is why. (Before cli 0.21.2 that was exit `0` with `verified: false`.)
+
 ## Example: a correct retry loop
 
 ```bash

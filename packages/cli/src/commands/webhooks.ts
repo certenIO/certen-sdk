@@ -195,12 +195,14 @@ export function registerWebhookCommands(program: Command): void {
     .description('Re-run the verification ping against an endpoint')
     .action(async (id: string) => {
       const result = await (await getClient()).webhooks.verify(id);
+      if (!result.verified) {
+        const error = result.error ?? null;
+        throw new CliError(`${id} did not verify${error ? `: ${error}` : '.'}`, 'WEBHOOK_NOT_VERIFIED', EXIT.FAILED, false, { id, verified: false, error });
+      }
       printOutput({ ...result });
       if (machineOutput()) return;
       human('');
-      human(result.verified
-        ? `  ${id} responded correctly.`
-        : `  ${id} did not verify${result.error ? `: ${result.error}` : '.'}`);
+      human(`  ${id} responded correctly.`);
     });
 
   webhooks

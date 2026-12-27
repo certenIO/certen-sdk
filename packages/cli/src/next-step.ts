@@ -313,6 +313,7 @@ const STEPS: Record<string, Step> = {
   // AGT-3: a revoke, cancel or replace without a named seat or a reason of at least 10 characters, or with a malformed page or key hash
   INTERVENTION_MALFORMED: help,
   // ── webhooks ──
+  WEBHOOK_NOT_VERIFIED: 'certen webhooks list',
   // A signature that does not hold is a finding, not a mistake in how the command was typed. For a captured delivery the next question is whether
   // the secret is the right one (`check-delivery` asks the gateway what it signed); for `check-delivery` itself it is which endpoint the secret belongs to.
   WEBHOOK_SIGNATURE_INVALID: (c) => (c.command[1] === 'check-delivery' ? 'certen webhooks list' : 'certen webhooks check-delivery <delivery-id>'),

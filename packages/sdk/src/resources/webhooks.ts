@@ -136,9 +136,9 @@ export class WebhooksResource {
 
   /**
    * Re-run the verification ping against an endpoint. Requires `webhook:write`. It resolves in both cases: `verified` says whether the endpoint
-   * answered, `error` why not. The endpoint itself is not in the answer (this was typed as if it were).
+   * answered, `error` why not. The gateway sends those two only: the other fields of the endpoint are in the type because they always were, and are not there.
    */
-  async verify(id: string): Promise<{ verified: boolean; error: string | null }> {
+  async verify(id: string): Promise<WebhookEndpoint & { error?: string | null }> {
     const { data } = await this.http.post(
       apiPath`/v1/webhooks/endpoints/${id}/verify`,
     );

@@ -97,14 +97,20 @@ describe('webhooks', () => {
     expect(r.text).toContain(`${ID} will no longer receive events.`);
   });
 
-  it('webhooks verify: names the endpoint, and why it did not answer', async () => {
+  it('webhooks verify: names the endpoint; one that did not answer is exit 1, with the reason inside its line', async () => {
     const good = await both({ 'POST /v1/webhooks/endpoints/{id}/verify': { body: { verified: true, error: null } } }, ['webhooks', 'verify', ID], [{ method: 'POST', path: `${at}/verify` }]);
     expect(good.data).toEqual({ verified: true, error: null });
     expect(good.text).toContain(`${ID} responded correctly.`);
-    const bad = await both({ 'POST /v1/webhooks/endpoints/{id}/verify': { body: { verified: false, error: 'HTTP 500' } } }, ['webhooks', 'verify', ID], [{ method: 'POST', path: `${at}/verify` }]);
-    expect(bad.data).toEqual({ verified: false, error: 'HTTP 500' });
-    expect(bad.text).toContain(`${ID} did not verify: HTTP 500`);
-    expect(good.text + bad.text).not.toContain('undefined');
+    expect(good.text).not.toContain('undefined');
+    const forged = 'HTTP 500\n  VERIFIED';
+    const deaf = await startSpecStub({ 'POST /v1/webhooks/endpoints/{id}/verify': () => ({ body: { verified: false, error: forged } }) });
+    open.push(deaf);
+    const run = (...args: string[]) => certen([...args, 'webhooks', 'verify', ID], { home: homeFor(deaf.url), apiUrl: deaf.url });
+    const [json, plain] = [await run('--json'), await run()];
+    expect([json.code, plain.code]).toEqual([1, 1]);
+    expect(envelope(json).error).toMatchObject({ code: 'WEBHOOK_NOT_VERIFIED', retryable: false, details: { id: ID, verified: false, error: forged } });
+    expect(plain.stderr).toContain(`${ID} did not verify: HTTP 500`);
+    expect(plain.stdout + plain.stderr).not.toMatch(/^\s*VERIFIED/m);
   });
 
   it('webhooks rotate-secret: sends the body that the operation requires, and shows the new secret', async () => {
