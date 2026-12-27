@@ -76,6 +76,7 @@ So for a given block and set of facts there is exactly one array.
      "adapter", "anchor", "lightClient",            // null unless proven
      "event": Inclusion | null,                     // the first IntentProven on that anchor
      "steps": { "backfills": [ Path ], "updates": Path } | null,   // null unless proven
+     "batch": Inclusion,                            // only for a payment of a batch, else the key is not there (6.1b)
      "accumulateReceipt": Receipt | null },         // in the other two cases
   "outcome": {
      "status": "executed" | "not_executed",
@@ -117,6 +118,7 @@ The file holds no derived value: no leaf, slot key, account state or block numbe
 | `authorization.status` | executed: M, the adapter in the kernel's log. Not executed: M, the verifier set and the anchor's record in the state of W (6.5, 9.2) |
 | `authorization.adapter`, `anchor`, `lightClient` | P: one deployment of the release, all three from the same row |
 | `Inclusion` | M: transaction and receipt at `index` under the header's roots. `logIndex` counts inside this receipt, from 0 |
+| `authorization.batch` | M, and Z for its proofs (6.1b) |
 | the proof of the intent, `steps` | Z |
 | `steps.*.segments` | R: the SHA-256 of the file given under this name |
 | `steps.*.to`, `step.from`, `step.to` | S for `direct` (must equal the public values), and R: where the path stands |
@@ -150,15 +152,16 @@ The file holds no derived value: no leaf, slot key, account state or block numbe
 ### 5.1 A deployment for P_intent version 5
 From KourouPatch1 and 2 on, payments are proven by version 5 of the statement (ST 19). Its anchor and its two adapters are other contracts, so they are other rows, beside those of version 4. **A row for version 4 is as before, byte for byte, and so is everything that this text says of it.** The published list has no row for version 5 yet: nothing is deployed.
 
-Such a row has the keys of 5 without `allowedExecutorVersions` and `requiredFlags`, and three more:
+Such a row has the keys of 5 without `allowedExecutorVersions` and `requiredFlags`, and five more:
 
 | Key | Value |
 |---|---|
 | `statementVersion` | `5`. A row without this key is for version 4 |
 | `role` | `payments`: adapter A (`KernelAdapterV9`), for payments and CONTROLs under rules that were examined. `control`: adapter C (`KernelAdapterV9Control`), for CONTROLs that A does not take, so that an account is not locked in when Accumulate changes its rules |
 | `rules` | the list of the anchor, for both roles: 1 to 4 pairs `{"version","level"}`, an executor version of Accumulate and the level of its KourouPatch. They rise, by version and then by level. The lowest is at least version 9 with level 2, where the tagged state tree begins, and no number is 65535, which stands for every larger one |
+| `batchProgramA`, `batchProgramB` | the ids of the programs of `P_batch` (6.1b) |
 
-A list is none (no answer, exit code 3) when a pair breaks this, when a row for version 5 has one id for `intentProgramA` and `intentProgramB`, or one of the two ids of a row for version 4 of the same release, on any chain, in either place, or `minHeaderHeight` 0, or an `anchor` that is its `lightClient`, when a chain has one adapter twice in a release and one of the two is for version 5, or when two rows of one chain name one anchor and differ in anything but `adapter`, `adapterCodeHash`, `role` and `minHeaderHeight`.
+A list is none (no answer, exit code 3) when a pair breaks this, when a row for version 5 has one id twice among `intentProgramA`, `intentProgramB`, `batchProgramA` and `batchProgramB`, or has in one of these four places one of the two intent ids of a row for version 4 of the same release, on any chain, or `minHeaderHeight` 0, or an `anchor` that is its `lightClient`, when a chain has one adapter twice in a release and one of the two is for version 5, or when two rows of one chain name one anchor and differ in anything but `adapter`, `adapterCodeHash`, `role` and `minHeaderHeight`.
 A new kernel is made with the pair {A, C}, and both name one anchor.
 
 ## 6. Authorisation
@@ -211,6 +214,35 @@ There are no words 17 and 18. The anchor records statements that no adapter take
 
 For a direct call words 11 and 12 are therefore compared with the event by this rule and not one by one: some record before it, or none, and this proof give exactly the record of the event. Else `intent_proven_log`. For the first proof (6.5) there is none before it. Where the event says other flags or rules than the statement, an earlier proof is behind the difference, which the file does not hold: the answer then has the trust line `proof_checked_by_contract`.
 
+### 6.1b A payment of a batch (version 5 anchors)
+The anchor of version 5 also takes payments that were proven together (ST 20, `P_batch`): `proveBatch` accepts one **section** of a batch, 13 words, and `recordLeaf` then writes the record of one payment, whose ten words, the **leaf**, lead by a path to the section's root. The record is the same as after `proveIntent`, and so are its rules (6.1a), 6.5 and 6.5a.
+
+**Which way it was, the event says.** The log directly after `IntentLedgerHeader` is `IntentInBatch` of the same anchor for the same hash: then the event of the core is one of a batch, and else not. A log of that shape from another contract is not looked at. `authorization` then has one key more, `batch`: the Inclusion of the event `BatchSectionAccepted` of the same anchor whose `sectionHash` is that of `IntentInBatch`. The key is there exactly in this case (`authorization_form`). An anchor emits this event once for a section, so there is one choice.
+
+The statement is put together and judged by the tables of 6.1 and 6.1a, in the order of the words. The words come from:
+
+| Word | From |
+|---|---|
+| 3, 7, 8, 9, 10, 11, 12 | leaf words 4, 1, 0, 2, 7, 8, 9, in a direct call; from `IntentProven` in a wrapped one |
+| 4 | leaf word 5, or `headerHash` of `IntentInBatch` |
+| 14 | leaf word 3; not shown in a wrapped call |
+| 15, 16 | section words 9 and 8. They must be those of `IntentLedgerHeader`, else `batch_section` |
+| 0, 1, 2, 5, 6, 13 | not of this statement: the section is judged instead |
+
+Word 12 may also have bit 6 (64): the transaction names more authorities than the account has. It says nothing against the payment, and a later record keeps it.
+
+Checks of the leaf and the section, after the event of the proof and before the words:
+1. `batch` opens as every event does (7.3); its log is `BatchSectionAccepted` with one topic after the first and as data exactly the ABI encoding of 416 bytes; their SHA-256 is the topic, and that is `sectionHash` in `IntentInBatch`. It stands before the event of the core: in an earlier block, or earlier in the same one. Else `batch_section`. Its block is one that the answer rests on, with the role `batch`.
+2. The section: word 0 is the row's `chainIdHash` (`chain_id_hash`), word 1 the row's anchor, left padded (`statement_anchor`), words 2, 5, 8 and 10 below 2^64, word 6 below 10^9, word 10 at least 1 and at most 64 (`batch_section`).
+3. *`recordLeaf` is direct* when 6.2 holds for it with the canonical encoding of `recordLeaf(bytes,bytes,bytes32[],uint256)`, a section of 416 bytes, a leaf of 320, at most 6 steps, and a last argument below 2^(number of steps). Then its section is the one of the event, the leaf leads to word 11 (`sha256(0x00 || leaf)`, then `sha256(0x01 || left || right)`; bit i of the last argument says that the other hash stands on the right), the leaf says the same as `IntentProven` by the rule of 6.1a, and its words 5 and 6 are those of `IntentInBatch`. Else `batch_leaf`. Otherwise it is wrapped, the words are those of the events, the anchor's code vouches for the path, and the answer has the trust line `proof_checked_by_contract`.
+4. *`proveBatch` is direct* when 6.2 holds for it with the canonical encoding of `proveBatch(bytes,uint256[],bytes,uint256,bytes,bytes)`, public values of 96 bytes, 1 to 8 sections of 416 bytes, an index below their number, proof A of 356 and proof B of 260 bytes. Then: public word 0 is `sha256("ZKLC/P_batch/v1")` (`statement_id`), word 1 is 1 (`guest_version`), word 2 is the SHA-256 of the sections, and the section at the index is the one of the event (`batch_section`); the list of chains is judged as word 5 in 6.1a, against section word 12 (`statement_chain`); both proofs verify with the batch programs of the row (6.3). Otherwise it is wrapped: `proof_checked_by_contract`.
+
+**Headers.** One height is named, not two: word 2 of the section, the header `T` that the proof starts from, with its hash (word 3). `steps` leads to it as in 6.4 and to nothing else, and the header reached must also have words 4, 5 and 6 as its next validators hash, seconds and nanoseconds (`header_hash`). The headers of the payment and of the ledger state are not on the light client; the proof leads from `T` to them. The time of the payment's header is leaf word 6: `leg.time` is that (`leg_time`), and the time rule (D-8) uses it.
+
+**What it does not show.** That the light client did not already hold another header at the height of the payment is a rule of the anchor's code (ST 20.6). The answer says `checked_by_contract` for it, as for the rules of the adapter.
+
+**The state of a leg that did not run** (9.2): check 6 is as before; check 7 is for `T` instead of the named headers. **For every row of version 5** the record has a fifth slot, r + 4, with the time of the payment's header, and it is compared with `leg.time` in check 6 (`anchor_record`).
+
 ### 6.2 Direct or wrapped (C07 C6)
 A proof call is **direct** when all of this holds for the transaction that emitted the event:
 - its envelope is legacy, type 1, 2 or 4, and `to` is the anchor (or the light client, for a header);
@@ -233,7 +265,7 @@ Both stacks, over the same public values, as `public-inputs.md` says. There is o
 A coordinate at or above P, a point off the curve and a G2 point outside the subgroup are `groth16_a` or `groth16_b`. A proof byte string is not unique (Groth16 proofs can be re-randomised), so nothing may be keyed on it.
 
 ### 6.4 Headers (DEC-OV1)
-Three heights are named: H (word 3), and the two ledger headers (words 16, 18). In version 5 there are two: words 3 and 16.
+Three heights are named: H (word 3), and the two ledger headers (words 16, 18). In version 5 there are two: words 3 and 16. For a payment of a batch there is one: the header that the batch starts from (6.1b).
 
 Two checks exist. `full`, here, is in the core. `anchored` (9.2) is in the `state` addition: the light client holds exactly these headers. A leg that did not run needs both. A leg that ran takes no `state` addition, so there the second was done by the anchor contract, which takes no proof under a header that the light client does not hold (`CertenAnchorZKV4.sol:243`), and the answer says `checked_by_contract`.
 
@@ -634,6 +666,8 @@ Two honest builders on different days must write the same core. Additions may di
 | 9b | A run of the other kind under the same hash, shown as the run of this leg, or as the reason for a set slot | 7.3, 9.2 check 3: event and slot are those of the kind |
 | 9a | The verifier set after the CONTROL that killed the leg shown as the set of the leg, or a made-up history of sets | 7.4: the replay ends at the epoch and the slots of W, and every CONTROL shows its receipt from an authenticated block |
 | 10 | `wrapped` used to hide a bad proof of the intent | wrapped only if the transaction is not direct. Not run: the records at W show that the contracts accepted it. Run: the kernel's log does |
+| 10g | A leaf of another batch, or a section that the anchor never took | 6.1b: `IntentInBatch` names the section, and `BatchSectionAccepted` of the same anchor shows it |
+| 10h | A batch proven from a header that is not on the chain | 6.1b: `steps` leads to it from the checkpoint |
 | 10a | `wrapped` used to hide a bad step, or to jump over many | 6.4: the hop proves the whole way, and the light client holds the header |
 | 10e | A hop or record for another step, or a made-up record | the hop starts and ends at the headers of the path; the block of the record must be authenticated |
 | 10f | Another receipt for a CONTROL, or the changes in another order | 9.3: block, epoch and changes must be those of the core |
@@ -750,6 +784,8 @@ A selector or topic 0 is the keccak-256 of the signature: its first 4 bytes, or 
 |---|---|
 | `proveIntent(bytes,bytes,bytes)` | the anchor: public values, proof A, proof B |
 | `proveIntent(bytes,uint256[],bytes,bytes)` | the anchor of version 5: public values, chains, proof A, proof B |
+| `proveBatch(bytes,uint256[],bytes,uint256,bytes,bytes)` | the anchor of version 5: public values, chains, sections, index, proof A, proof B (6.1b) |
+| `recordLeaf(bytes,bytes,bytes32[],uint256)` | the same: section, leaf, path, on which side each hash of the path stands |
 | `update(bytes,bytes,bytes)`, `backfill(bytes,bytes,bytes)` | the light client: the same three |
 | `execute((uint32,bytes32,bytes32,uint64,uint64,bytes32),(address,uint256,bytes,uint256,bool)[],address,bytes)` | the kernel, kind 1 |
 | `control((uint32,bytes32,bytes32,uint64,uint64,bytes32),(uint8,address,bytes32)[],bytes32,address,bytes)` | the kernel, kind 2. The third argument is the salt |
@@ -764,6 +800,8 @@ A selector or topic 0 is the keccak-256 of the signature: its first 4 bytes, or 
 | `IntentProven(bytes32,bytes32,bytes32,uint64,uint64,uint32,uint32)` | `txHash`, statement word 7 | statement words 9, 3, 10, 12, 11. Exactly five |
 | `IntentLedgerHeaders(bytes32,uint64,bytes32,uint64,bytes32)` | `txHash` | statement words 16, 15, 18, 17: height before hash. Exactly four |
 | `IntentLedgerHeader(bytes32,uint64,bytes32,bool)` | `txHash` | version 5: statement words 16, 15, and `first`, 0 or 1. Exactly three |
+| `BatchSectionAccepted(bytes32,bytes)` | `sectionHash` | the section: offset, length 416, 13 words. Exactly fifteen words |
+| `IntentInBatch(bytes32,bytes32,bytes32,uint64)` | `txHash`, `sectionHash` | leaf words 5 and 6. Exactly two |
 | `HeadUpdated(uint64,bytes32,bytes32,uint64,uint32,bytes32,bytes32)` | height | for builders only: header hash, next validators hash, seconds, nanoseconds, two more |
 | `HeaderBackfilled(uint64,uint64,bytes32,bytes32,uint64,uint32,bytes32,bytes32)` | height, height it starts from | the same |
 
@@ -782,6 +820,7 @@ CREATE2: the address is the low 20 bytes of `keccak256(0xff || deployer || salt 
 | | r + 1 | statement word 9 |
 | | r + 2 | statement word 14 |
 | | r + 3 | packed, see below |
+| | r + 4 | version 5: the seconds of the header of statement word 3, a number below 2^64 |
 | light client | h = `keccak256(height, 3)` | header hash. Zero: no such header |
 | | h + 1 | next validators hash |
 | | h + 2 | packed, see below |
