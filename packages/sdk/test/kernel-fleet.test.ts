@@ -155,4 +155,57 @@ describe('kernelFleet', () => {
     expect((await fleet({ accounts: [one, { chainId: CHAIN, kernel: one.kernel, control: one.control.replace('owner', 'OWNER') }] })).rows).toMatchObject([{ state: 'sign' }]);
     expect((await fleet({ accounts: [one, { ...one }] })).rows).toHaveLength(1);
   });
+  const one = (n: number) => ({ chainId: CHAIN, kernel: of(n).kernel, control: of(n).control, account: of(n).account });
+  /** The second node is asked under another name: the host is what tells two nodes apart. */
+  const twoNodes = (second: string) => ({ accumulateRpc: 'http://127.0.0.1:1', secondAccumulateRpc: 'https://second.example', fetch: ((u: any, i: any) => (String(u).includes('second.example') ? fetch(second, i) : route(u, i))) as typeof fetch });
+
+  it('two nodes that differ about an account: it is unread, and not refused', async () => {
+    const other = await new Moving().start();
+    try {
+      other.partitions['acc://owner-1.acme'] = 'BVN2';
+      const f = await fleet({ accounts: [one(1)], ...twoNodes(other.url) });
+      expect(f.rows).toMatchObject([{ state: 'unread', code: 'KERNEL_PARTITION_UNKNOWN' }]);
+      expect(f.count).toMatchObject({ unread: 1, refused: 0 });
+    } finally { other.stop(); }
+  });
+
+  it('says on whose word a row is, also when all is done, and names the verifiers that the validators sign for', async () => {
+    ran(byKernel(of(1).kernel), [A2, C2, V1]);
+    const other = await new Moving().start();
+    try {
+      const both = (await fleet({ accounts: [one(1)], ...twoNodes(other.url) })).rows[0]!;
+      expect([both.state, both.notes, both.nodes]).toEqual(['done', undefined, ['127.0.0.1:1', 'second.example']]);
+      expect(both.others).toEqual([expect.stringMatching(/^V1 \(0x/)]);
+      expect(both.unknown).toBeUndefined();
+      other.stop();
+      const alone = (await fleet({ accounts: [one(1)], ...twoNodes('http://127.0.0.1:1') })).rows[0]!;
+      expect([alone.state, alone.nodes]).toEqual(['done', ['127.0.0.1:1']]);
+      expect(alone.notes!.join('\n')).toMatch(/second Accumulate node did not say which partition.*the word of 127\.0\.0\.1:1 alone/);
+    } finally { other.stop(); }
+  });
+
+  it('an entry that the list itself contradicts is refused with the reason, and not looked at', async () => {
+    const f = await fleet({ accounts: [{ ...one(1), problem: 'The list says two things.' }, one(2)] });
+    expect(row(f.rows, of(1).kernel)).toMatchObject({ state: 'refused', code: 'KERNEL_FLEET_LIST', say: ['The list says two things.'], spec: null });
+    expect(row(f.rows, of(2).kernel).state).toBe('sign');
+  });
+
+  it('making room counts as three changes, and the notice says that it is the first of them', async () => {
+    const w = byKernel(of(1).kernel);
+    ran(w, [A, C, V1]);
+    byKernel(MOVING.kernel).partitions['acc://owner-1.acme'] = 'BVN2';
+    const f = await fleet({ accounts: [one(1)] });
+    expect(f.rows).toMatchObject([{ state: 'sign', change: 'clear' }]);
+    expect([f.changesLeft, f.changesUnknown]).toEqual([3, 0]);
+    expect(f.notices[0]!.text).toMatch(/remove the adapters that read another partition, to make room \(then two more changes\)/);
+    expect(f.notices[0]!.text).not.toContain('the second change');
+  });
+
+  it('is running only when nothing but its own signatures and its own run are waited for: a payment under way is said', async () => {
+    const w = byKernel(MOVING.kernel), change = w.signed(await w.change([{ kind: 'add', addr: A2.address, codeHash: A2.codeHash }, { kind: 'add', addr: C2.address, codeHash: C2.codeHash }]));
+    w.written = [change, await w.payment()];
+    const r = row((await fleet()).rows, MOVING.kernel);
+    expect(r.waits.map((x) => x.why).sort()).toEqual(['execution', 'payment']);
+    expect(r.state).toBe('waiting');
+  });
 });

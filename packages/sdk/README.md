@@ -248,6 +248,11 @@ const { seatRecord } = revokeSeatRecord(grant, key);   // one revoke: txHash = t
 // the named person submits seatRecord at the seat: POST /agents/interventions
 ```
 
+`replaceAgent` makes three writes: it retires the old agent's registration, registers the new agent, and issues its Grant. It reads your Accumulate node first (`accumulateRpc`; default the public Kermit node), writes nothing
+that is there already, and refuses (`INTERVENTION_STANDS`) what would stand beside another entry. When it stops in the middle, the error's `guidance` says which writes are out and which are left, and the same call goes on.
+Look at `oldAgentRetired` and `say`: with a page that needs several signatures nothing has run yet when it returns. The Grant and the key of the old agent stay valid until `revokeGrant` and `revokeAgentKey` end them.
+`planReplacement` shows all of it without a key; give what it returned as `reviewed`, and other documents than the ones that were read are refused.
+
 A hash the result does not have is absent from `seatRecord`, and `seatRecord.absent` names it and why
 (`provider_signing_pending`, `gateway_returned_none`, `tx_hash_unreadable`, or for `revokeAgentKey` alone `grant_write_not_in_this_call`);
 the Console refuses a record without `txHash`. `cancelByRejectVote` takes `subject`, the agent whose pending transaction it rejects.

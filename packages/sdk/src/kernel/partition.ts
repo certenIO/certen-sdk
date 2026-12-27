@@ -312,11 +312,6 @@ export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
   const clear = missing.length > 0 && held.length + missing.length > 4 && elsewhere.length > 0;
   const state = clear ? 'clear' as const : missing.length ? 'add' as const : old.length ? 'remove' as const : 'done' as const;
   const ops = clear ? elsewhere.map((r) => ({ kind: 'remove' as const, addr: low(r.address) })) : missing.length ? missing.map((v) => ({ kind: 'add' as const, addr: v.address, codeHash: v.codeHash })) : old.map((addr) => ({ kind: 'remove' as const, addr }));
-  if (missing.length && elsewhere.length && able.length === 0) {
-    return kernelFail(KERNEL_PARTITION_MOVED, `Accumulate says that the account is on partition ${p.partition}, and of its verifiers ${elsewhere.map((r) => `${r.name} (${low(r.address)}) reads ${r.partition}`).join(', ')}. So none of them can prove the change that adds ${both}, nor a payment. `
-      + 'Do not sign one now, and send nothing to the account. Do not give it up on the answer of one Accumulate node: ask a second one of somebody else where the account is (accumulateRpc, --accumulate-rpc). If that says the same, only Accumulate can help, by moving the account back.',
-      { partition: p.partition, verifiers: held, reads: [...new Set(elsewhere.map((r) => r.partition))] });
-  }
   if (level === null) {
     return { state, ...rest, waitsFor: 'update_unknown', ops, say: [
       `Not yet: it could not be read which level of Accumulate runs ${here}, and what can be proven hangs on that: a verifier of statement version 4 proves nothing from ${ends} on, one of version 5 nothing before ${begins}. Make no change until it is known. Ask again.`, ...known] };

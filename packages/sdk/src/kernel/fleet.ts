@@ -17,6 +17,8 @@ export interface KernelFleetAccount {
   control: string;
   /** The data account for payments; default `kernel` under the same identity. */
   account?: string | undefined;
+  /** What is wrong with the entry itself, for example that the list says two things about it: it is then `refused` with these words and not looked at. */
+  problem?: string | undefined;
 }
 
 /**
@@ -40,6 +42,12 @@ export interface KernelFleetRow {
   code?: string;
   /** Verifiers that the account has and the release list does not name: whoever stands behind one can move what it holds. Also when all is done. */
   unknown?: string[];
+  /** The verifiers besides the pair that the release list does name and for which the validators sign, by name: whoever has their keys can move what the account holds. Also when all is done. */
+  others?: string[];
+  /** On whose word this is, where that has to be said: a second Accumulate node that did not answer. Also in `say`. */
+  notes?: string[];
+  /** The Accumulate nodes that said where the account is and which level runs, and said the same. */
+  nodes?: string[];
   /** By when the change has to have run, in words, when there is an end. */
   deadline?: string;
   waits: KernelNext['waits'];
@@ -110,6 +118,7 @@ export async function kernelFleet(p: KernelFleetParams): Promise<KernelFleet> {
     const base = { chainId: String(a.chainId), kernel: a.kernel.toLowerCase(), control: a.control, ...(a.account ? { account: a.account } : {}), waits: [], spec: null };
     // What was due stays due, and since when, although it cannot be seen today.
     const blind = (state: 'refused' | 'unread', code: string, why: string): KernelFleetRow => ({ ...base, state, code, say: [why], change: was?.change ?? null, since: was?.since ?? null });
+    if (a.problem) return blind('refused', 'KERNEL_FLEET_LIST', a.problem);
     if (twice.has(keyOf(a))) return blind('refused', 'KERNEL_FLEET_LIST', twice.get(keyOf(a))!);
     if (!a.control) return blind('refused', 'KERNEL_FLEET_LIST', 'The list names no control account for this kernel, so nobody can be asked. Find out which data account it obeys.');
     if (!/^\d+$/.test(base.chainId)) return blind('refused', 'KERNEL_FLEET_LIST', `${base.chainId} is no chain id`);
@@ -120,8 +129,8 @@ export async function kernelFleet(p: KernelFleetParams): Promise<KernelFleet> {
       const whys = n.waits.map((w) => w.why);
       const state: KernelFleetState = n.state === 'done' ? (n.waits.length ? 'waiting' : 'done') : n.ready ? 'sign'
         : whys.every((w) => w === 'signatures') ? 'signing' : whys.every((w) => w === 'signatures' || w === 'execution') ? 'running' : 'waiting';
-      const change = n.state === 'done' ? null : n.state;
-      return { ...base, state, change, since: change === null ? null : was?.change === change && was.since !== null ? was.since : now, say: n.say, ...(n.unknown.length ? { unknown: n.unknown } : {}), ...(n.deadline ? { deadline: n.deadline } : {}), waits: n.waits, spec: n.spec, context: n.context };
+      const change = n.state === 'done' ? null : n.state, others = n.others.filter((x) => !n.unknown.includes(x));
+      return { ...base, state, change, since: change === null ? null : was?.change === change && was.since !== null ? was.since : now, say: n.say, ...(n.unknown.length ? { unknown: n.unknown } : {}), ...(others.length ? { others } : {}), ...(n.notes.length ? { notes: n.notes } : {}), nodes: n.nodes, ...(n.deadline ? { deadline: n.deadline } : {}), waits: n.waits, spec: n.spec, context: n.context };
     } catch (e) {
       const code = e instanceof CertenError ? e.code : 'KERNEL_FLEET_UNREAD', why = e instanceof Error ? e.message : String(e);
       return blind(e instanceof CertenError && !LATER.has(code) ? 'refused' : 'unread', code, why);

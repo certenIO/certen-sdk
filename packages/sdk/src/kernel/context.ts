@@ -5,11 +5,12 @@
 import type { KernelEvmReader, KernelIntent, KernelIntentLeg } from './build.js';
 import { accumulateNode, extraOf, type AccumulateNode } from './node.js';
 import { WRITTEN, known, readEntries, readLevel, type AccountEntries, type Entry, type KernelEntry } from './reading.js';
-import { KERNEL_PARTITION_UNKNOWN, nextAdapterStep, refuseTwoPartitions, samePartition, type NextAdapterParams, type NextAdapterStep } from './partition.js';
+import { KERNEL_PARTITION_UNKNOWN, KERNEL_TWO_PARTITIONS, nextAdapterStep, refuseTwoPartitions, samePartition, type NextAdapterParams, type NextAdapterStep } from './partition.js';
 import type { KernelReleaseList } from './review.js';
 import { readKernelVerifiers } from './rpc.js';
 import { KERNEL_ERROR_CODES, KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_MEMO, KERNEL_OP_ADD, KERNEL_OP_REMOVE, address20, checkKernelUrl, encodeKernelControl, encodeKernelIndex, isZero32, kernelAccountId, kernelFail, kernelKeccak, type Hex } from './wire.js';
 import { bytesToHex, utf8 } from '../bytes.js';
+import { CertenError } from '../errors.js';
 
 /** The kernel on the chain obeys another data account than the one that was named. */
 export const KERNEL_ACCOUNT_DIFFERS = 'KERNEL_ACCOUNT_DIFFERS';
@@ -177,6 +178,10 @@ export interface KernelNext extends NextAdapterStep {
   notYours: { txHash: string; account: string }[];
   /** Changes that the account has accepted and that are not exactly this one. */
   differing: KernelDifferingChange[];
+  /** What was read, and on whose word, in words: a second node that did not answer is here. Also in `say`. */
+  notes: string[];
+  /** The Accumulate nodes that gave both the partitions and the level, and gave the same. With one, all of this rests on its word. */
+  nodes: string[];
   /** The KourouPatch level that Accumulate runs at on the partition; null when that could not be read, or two nodes do not agree. */
   updateLevel: number | null;
   context: KernelContext;
@@ -199,9 +204,15 @@ export async function kernelNext(p: KernelNextParams): Promise<KernelNext> {
 }
 
 async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext> {
-  const context = await kernelContext(p);
   const chainId = BigInt(p.chainId), kernel = p.kernel.toLowerCase(), now = p.now ?? clock();
   const node = accumulateNode(p.accumulateRpc, p.fetch ? { fetch: p.fetch } : {});
+  const context = await kernelContext(p).catch(async (e: unknown) => {
+    // That the two accounts are apart ends the account for good, so the second node is asked before the first is believed.
+    if (!(e instanceof CertenError) || e.code !== KERNEL_TWO_PARTITIONS) throw e;
+    const at = e.details as { partition: string; paymentPartition: string }, control = checkKernelUrl(p.control);
+    const { notes } = await alsoThere(p, node, { ...at, controlAccount: control, paymentAccount: checkKernelUrl(p.account ?? usualAccount(control)) });
+    return notes.length ? kernelFail(KERNEL_TWO_PARTITIONS, [e.message, ...notes].join(' '), { ...at }) : Promise.reject(e);
+  });
   const where = await alsoThere(p, node, context);
   const reading = await levelOf(p, node, context.partition, now);
   const step = nextAdapterStep({
@@ -299,22 +310,24 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
   });
   const ready = step.state !== 'done' && waits.length === 0;
   return {
-    ...step, ready, waits, notYours, differing, updateLevel: reading.level, context,
+    ...step, ready, waits, notYours, differing, notes, nodes: where.from.filter((h) => reading.from.includes(h)), updateLevel: reading.level, context,
     say: [...told, ...(waits.some((w) => w.why === 'signatures' || w.why === 'execution') ? [] : late), ...other, ...strange, ...notes, ...say],
     spec: ready ? { principalOrControlUrl: context.controlAccount, legs: [{ chainId: chainId.toString(), kernel, ops: step.ops }] } : null,
   };
 }
 
-/** The account is where the first node says, also by the second. On the word of one that is wrong, an account could be given the pair of a partition that it is not on. */
-async function alsoThere(p: KernelNextParams, node: AccumulateNode, context: KernelContext): Promise<{ from: string[]; notes: string[] }> {
+/** Both data accounts are where the first node says, also by the second. On the word of one that is wrong, an account could be given the pair of a partition that it is not on. */
+async function alsoThere(p: KernelNextParams, node: AccumulateNode, context: Omit<KernelContext, 'currentVerifiers'>): Promise<{ from: string[]; notes: string[] }> {
   const second = p.secondAccumulateRpc ? accumulateNode(p.secondAccumulateRpc, p.fetch ? { fetch: p.fetch } : {}) : undefined;
   if (!second || second.host === node.host) return { from: [node.host], notes: [] };
-  let there: string;
-  try { there = await second.partition(context.controlAccount); } catch (e) {
-    return { from: [node.host], notes: [`The second Accumulate node did not say which partition the account is on: ${e instanceof Error ? e.message : String(e)}. That it is on ${context.partition} is the word of ${node.host} alone.`] };
-  }
-  if (!samePartition(there, context.partition)) {
-    kernelFail(KERNEL_PARTITION_UNKNOWN, `${node.host} says that ${context.controlAccount} is on partition ${context.partition} of Accumulate, and ${second.host} says ${there}. One of them is wrong or behind, so make no change until both say the same.`);
+  for (const [account, here] of [[context.controlAccount, context.partition], [context.paymentAccount, context.paymentPartition]] as const) {
+    let there: string;
+    try { there = await second.partition(account); } catch (e) {
+      return { from: [node.host], notes: [`The second Accumulate node did not say which partition ${account} is on: ${e instanceof Error ? e.message : String(e)}. That it is on ${here} is the word of ${node.host} alone.`] };
+    }
+    if (!samePartition(there, here)) {
+      kernelFail(KERNEL_PARTITION_UNKNOWN, `${node.host} says that ${account} is on partition ${here} of Accumulate, and ${second.host} says ${there}. One of them is wrong or behind, so make no change until both say the same.`);
+    }
   }
   return { from: [node.host, second.host], notes: [] };
 }

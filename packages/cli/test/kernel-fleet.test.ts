@@ -1,11 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MOVING, Moving, PAIRS, RELEASE, ran } from '../../sdk/test/helpers/kernel-moving.js';
 import { certen, envelope, newHome } from './helpers/run-cli.js';
 
 /** `certen kernel fleet`: many accounts, the public list as it is served, and a folder that remembers. */
-const { A, C, A2, C2 } = PAIRS;
+const { A, C, A2, C2, V1 } = PAIRS;
 const KERNELS = ['ab', 'ac', 'ad'].map((x) => `0x${x.repeat(20)}`);
 const entry = (kernel: string, more: object = {}) => ({ chainId: MOVING.chainId, kernel, controlURL: MOVING.control, principalURL: MOVING.account, verdict: 'kernel', ...more });
 let w: Moving, home: string;
@@ -68,8 +68,10 @@ describe('certen kernel fleet', () => {
     // The two that are gone may be gone, and so may the entry that the second look alone saw on another chain; one entry without a control account is a line, and not the end.
     put('kernels.json', { kernels: [entry(KERNELS[0]!), entry(KERNELS[1]!, { controlURL: '' })] });
     const known = await fleet('--json', '--gone', `84532:${KERNELS[2]}`, '--gone', `84532:${KERNELS[1]}`, '--gone', `421614:${KERNELS[1]}`);
-    expect(known.code, known.stdout).toBe(0);
-    expect(envelope(known).data).toMatchObject({ count: { sign: 1, refused: 1, unread: 0 }, notKernels: 0 });
+    // Nothing is unread any more; one that cannot be moved as it is ends in a failure of its own name.
+    expect(known.code, known.stdout).toBe(1);
+    expect(envelope(known).error).toMatchObject({ code: 'KERNEL_FLEET_REFUSED', details: { count: { sign: 1, refused: 1, unread: 0 }, refused: [{ kernel: KERNELS[1], code: 'KERNEL_FLEET_LIST' }] } });
+    expect(report()).toMatchObject({ count: { sign: 1, refused: 1, unread: 0 }, notLookedAt: [] });
     expect((await fleet('--json', '--gone', 'nothing')).code).toBe(2);
   }, 60_000);
 
@@ -80,5 +82,54 @@ describe('certen kernel fleet', () => {
     expect((await fleet('--json', '--dir', 'mine', '--under', 'acc://harbor.acme')).code).toBe(0);
     expect(envelope(await fleet('--json', '--dir', 'mine')).error!.code).toBe('KERNEL_FLEET_FOLDER');
     expect(envelope(await fleet('--json', '--dir', 'other', '--under', 'nobody.acme')).error!.code).toBe('KERNEL_FLEET_LIST');
+  }, 60_000);
+  it('when all accounts of an owner are given up, says so and why, and leaves no old change file', async () => {
+    put('kernels.json', { kernels: [entry(KERNELS[0]!), entry(KERNELS[1]!, { controlURL: 'acc://other.acme/control' })] });
+    expect((await fleet('--json', '--under', 'harbor.acme')).code).toBe(0);
+    expect(existsSync(join(home, 'move', `84532-${KERNELS[0]}.change.json`))).toBe(true);
+    put('kernels.json', { kernels: [entry(KERNELS[0]!, { verdict: 'given-up', reason: 'its verifiers are gone' }), entry(KERNELS[1]!, { verdict: 'given-up', reason: 'of somebody else', controlURL: 'acc://other.acme/control' })] });
+    const r = await fleet('--under', 'harbor.acme');
+    expect(r.code, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/given up 84532 +0x(ab)+: its verifiers are gone\. CERTEN serves it no more\. Send no money to it\. At the last look that saw it, it was in the middle: first change: add \(sign\)/);
+    expect(r.stdout).toContain('There is nothing to move: the one account under harbor.acme is given up.');
+    expect(r.stdout).toContain('0 of 0 done, 0 left, 0 changes to go, 1 given up and not counted.');
+    expect(r.stdout).not.toContain('of somebody else');
+    expect(existsSync(join(home, 'move', `84532-${KERNELS[0]}.change.json`))).toBe(false);
+    // What it was in the middle of is still known at the look after that one.
+    expect(envelope(await fleet('--json', '--under', 'harbor.acme')).data).toMatchObject({ rows: [], left: 0, givenUp: [{ kernel: KERNELS[0], reason: 'its verifiers are gone', was: { state: 'sign', change: 'add' } }] });
+  }, 90_000);
+
+  it('a list that contradicts itself is a line, with nothing to sign, and ends in a failure; other verdicts are named', async () => {
+    put('kernels.json', { kernels: [entry(KERNELS[0]!), entry(KERNELS[0]!, { verdict: 'given-up', reason: 'x' }), entry(KERNELS[1]!, { verdict: 'given-up', reason: 'y', chainId: '0x14a34' }), entry(KERNELS[2]!, { verdict: 'no-code' })] });
+    const r = await fleet('--json');
+    expect([r.code, envelope(r).error!.code]).toEqual([1, 'KERNEL_FLEET_REFUSED']);
+    expect(envelope(r).error!.details.refused).toEqual([expect.objectContaining({ kernel: KERNELS[1], code: 'KERNEL_FLEET_LIST', why: expect.stringMatching(/given up \(y\).*0x14a34/) }), expect.objectContaining({ kernel: KERNELS[0], code: 'KERNEL_FLEET_LIST', why: expect.stringMatching(/twice.*given up \(x\)/) })]);
+    expect(report()).toMatchObject({ files: [], givenUp: [], notLookedAt: [{ chainId: '84532', kernel: KERNELS[2], verdict: 'no-code' }] });
+  }, 60_000);
+
+  it('a look that ends in an error leaves no change file of the look before, and does not forget since when', async () => {
+    await fleet('--json');
+    const was = report();
+    put('move/fleet.json', { ...was, rows: was.rows.map((r: object) => ({ ...r, since: 1_790_000_000 })) });
+    expect((await fleet('--json', '--anchor', `0x${'77'.repeat(20)}`)).code).toBe(1);
+    expect(readdirSync(join(home, 'move'))).toEqual(['fleet.json']);
+    expect(report()).toMatchObject({ files: [], rows: [{ since: 1_790_000_000 }, { since: 1_790_000_000 }, { since: 1_790_000_000 }] });
+  }, 60_000);
+
+  it('the text says who else can move an account, and when the second node was silent, also when all is done', async () => {
+    const X = { address: `0x${'5e'.repeat(20)}` };
+    put('kernels.json', { kernels: [entry(KERNELS[0]!)] });
+    ran(w, [A2, C2, V1, X]);
+    const r = await fleet('--second-accumulate-rpc', 'http://localhost:1');
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/^ *done /m);
+    expect(r.stdout).toContain(`It has ${X.address} too, which the release list does not name`);
+    expect(r.stdout).toMatch(/It trusts V1 \(0x(b1)+\) too, for which the validators sign: whoever has their keys can move what the account holds/);
+    expect(r.stdout).toMatch(/The second Accumulate node did not say which partition/);
+    expect(r.stdout).toContain('1 of 1 done, 0 left, 0 changes to go; 1 rests on the word of one Accumulate node alone.');
+    expect((await fleet()).stdout).not.toContain('the word of one');
+    // One whose next change is not known is counted beside the changes that are.
+    w.level = null;
+    expect((await fleet()).stdout).toContain('0 changes to go, and 1 accounts whose next change is not known');
   }, 60_000);
 });
