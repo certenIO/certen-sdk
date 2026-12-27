@@ -121,7 +121,7 @@ A payment made by an agent can say under which Grant, for whom, by which mandate
 
 ```ts
 await client.execute.send({
-  identityId, adiUrl, chain: 'base-sepolia', toAddress, amount: '0.5', publicKey, sign, execution: 'kernel',
+  identityId, chain: 'base-sepolia', toAddress, amount: '0.5', publicKey, sign, execution: 'kernel',
   subject: { adi: 'acc://agent-7.acme', type: 'agent' },
   grantRef: { grantId: 'vendors', version: 2, grantHash: '0x…' },
   mandateRef: { mandateId: 'november', version: 1, mandateHash: '0x…' },
