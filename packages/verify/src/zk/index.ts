@@ -50,6 +50,8 @@ export interface ZkevAnswer extends Verdict {
    * and is none. It is signed with the payment, and nothing here says that it is true. The verdict does not depend on it. Null when the answer names no leg.
    */
   claims: ClaimsReading | null;
+  /** The Accumulate account that signed the payment (the principal of its transaction), as it is written there. Null when the answer names no leg. */
+  account: string | null;
   /** Sentences for people. The first says what is proven, and no more. */
   summary: string[];
 }
@@ -175,10 +177,11 @@ export async function verifyZkevFile(raw: Uint8Array, options: ZkevOptions = {})
   const { trustedBlocks, require, expectedState, segments = [] } = options;
   const v = verifyZkev(raw, list, { trustedBlocks, require, expectedState, segments: new Map(segments.map((b) => [sha256(b), b])), finality: await builtInFinality() });
   const instruction = v.actionKey === null ? null : instructionOf(intentOf(raw), v.actionKey.legIndex);
-  const claims = v.actionKey === null ? null : readClaims(decodeTransaction(unhex(intentOf(raw))).metadata);
+  const tx = v.actionKey === null ? null : decodeTransaction(unhex(intentOf(raw)));
+  const claims = tx && readClaims(tx.metadata);
   const releaseList = { readAt: list.readAt, sha256: sha256(canonical(list)) };
   return {
-    ...v, release: v.release && { ...v.release, source: own ? 'embedded' : 'caller' }, releaseList, verifyingKeys: KEYS, instruction, claims,
+    ...v, release: v.release && { ...v.release, source: own ? 'embedded' : 'caller' }, releaseList, verifyingKeys: KEYS, instruction, claims, account: tx && tx.principal,
     summary: summaryOf(v, own, releaseList, instruction, claims),
   };
 }

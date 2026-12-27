@@ -180,6 +180,8 @@ describe('what the payment claims in its header', () => {
   it('is told as claims, and a payment without them says nothing about it', async () => {
     const plain = await answer(null);
     expect(plain.claims).toEqual({ state: 'none' });
+    expect(plain.account).toMatch(/^acc:\/\/[^/]+\.acme\/./);                              // who signed it, from the signed transaction itself
+    expect(decodeTransaction(unhex(real().intent.transaction as `0x${string}`)).principal).toBe(plain.account);
     expect(plain.summary.join(' ')).not.toMatch(/says of itself|claims/);
     expect(decodeTransaction(unhex(withMetadata(real().intent.transaction, 'a note') as `0x${string}`)).metadata).toBe(`0x${Buffer.from('a note').toString('hex')}`);
     expect(decodeTransaction(unhex(real().intent.transaction)).metadata).toBeNull();

@@ -15,7 +15,8 @@ import type { KernelClaims } from './kernel/claims.js';
 /** One thing that left the account, as the check of a Grant takes it. */
 export interface ClaimedAction { kind: string; chainId: number; source: string; beneficiary: string; asset: string; amount: string }
 export interface ClaimResult {
-  claim: 'grant' | 'subject' | 'subject.keyBook' | 'subject.id' | 'mandate' | 'policyHash' | 'exception';
+  /** `payer`: whether whoever wrote the Grant has a say over the account that paid */
+  claim: 'payer' | 'grant' | 'subject' | 'subject.keyBook' | 'subject.id' | 'mandate' | 'policyHash' | 'exception';
   /**
    * `not_checked`: no document was given for it, or there is nothing to hold it to (`not_compared`). It is never the same as `agrees`.
    * `needs_exception`: the payment is above the limit for one payment, or calls something nobody can value (`reason` says which), and the producer claims an
@@ -65,10 +66,15 @@ export interface ClaimDocuments {
   registration?: unknown;
   /** The authorities of the subject's ADI. Without them its key book is not compared. */
   subjectBooks?: readonly string[];
+  /** The authorities of the ADI that paid. Needed when an agent pays from an account of its own: only then can the Grant of an overseer be told from a stranger's. */
+  payerBooks?: readonly string[];
 }
 
-/** `actions`: everything that the payment moves, of all its legs. A limit for one payment is held to each and to all of one asset together. */
-export function checkClaims(a: { claims: KernelClaims; actions: readonly ClaimedAction[] } & ClaimDocuments): ClaimsCheck {
+/**
+ * `actions`: everything that the payment moves, of all its legs. A limit for one payment is held to each and to all of one asset together.
+ * `payer`: the Accumulate account that signed the payment, or its ADI. Without it nobody can say whose Grant this is, and the verdict is at most `partial`.
+ */
+export function checkClaims(a: { claims: KernelClaims; actions: readonly ClaimedAction[]; payer?: string } & ClaimDocuments): ClaimsCheck {
   const { claims: c, actions, at } = a;
   const results: ClaimResult[] = [];
   const say = (claim: ClaimResult['claim'], state: ClaimResult['state'], reason: string | null = null, detail?: string): void => { results.push({ claim, state, reason, ...(detail === undefined ? {} : { detail }) }); };
@@ -110,6 +116,13 @@ export function checkClaims(a: { claims: KernelClaims; actions: readonly Claimed
     else if (g.grant.grantId !== c.grant.grantId || g.grant.version !== c.grant.version || g.grant.grantor.adi !== c.grant.grantor) say('grant', 'differs', 'grant_names_differ');
     else {
       grant = g.grant;
+      const payer = a.payer?.toLowerCase().match(/^acc:\/\/[^/]+/)?.[0];
+      if (payer === undefined) say('payer', 'not_checked', a.payer === undefined ? 'no_payer' : 'payer_malformed');
+      else if (payer === g.grant.grantor.adi) say('payer', 'agrees');
+      else if (g.grant.subject.type !== 'agent' || g.grant.subject.adi !== payer) say('payer', 'differs', 'grant_payer_not_agent_subject', `${payer} is neither the grantor nor the agent of the Grant`);
+      else if (a.payerBooks === undefined) say('payer', 'not_checked', 'not_compared', `whether ${g.grant.grantor.keyBook} is an authority of ${payer}`);
+      else if (a.payerBooks.some((b) => b.toLowerCase() === g.grant.grantor.keyBook)) say('payer', 'agrees');
+      else say('payer', 'differs', 'grantor_not_overseer_of_payer', `${g.grant.grantor.keyBook} is no authority of ${payer}`);
       // Who the subject is, is the next claim; here the Grant is held to the payment.
       judge('grant', (lift) => each((action, cumulative, count) => checkAction({
         grant, action, subject: { adi: g.grant.subject.adi, type: g.grant.subject.type }, now: at, usage: { cumulative, count }, liftPerTransaction: lift, rawException: lift,
@@ -183,11 +196,11 @@ function registrationDiffers(document: unknown, grant: Grant): { reason: string;
  * A file shows the calls of one leg. When the payment has others, or that is not known, the verdict is at most `partial`, and `legs` and `notShown` say which was seen.
  */
 export function checkClaimsOfFile(
-  v: { verdict: string; intentProven?: boolean | null; actionKey: { chainId: string; kernel: string; legIndex: number } | null; instruction: { calls: readonly Asked[] | null; legCount?: number } | null; claims: { state: string; claims?: KernelClaims } | null },
+  v: { verdict: string; intentProven?: boolean | null; account?: string | null; actionKey: { chainId: string; kernel: string; legIndex: number } | null; instruction: { calls: readonly Asked[] | null; legCount?: number } | null; claims: { state: string; claims?: KernelClaims } | null },
   documents: ClaimDocuments,
 ): ClaimsCheck | null {
   if (v.verdict !== 'verified' || v.intentProven !== true || v.actionKey === null || !v.instruction?.calls || v.claims?.state !== 'claims') return null;
-  const r = checkClaims({ claims: v.claims.claims!, actions: actionsOfCalls(Number(v.actionKey.chainId), v.actionKey.kernel.toLowerCase(), v.instruction.calls), ...documents });
+  const r = checkClaims({ claims: v.claims.claims!, actions: actionsOfCalls(Number(v.actionKey.chainId), v.actionKey.kernel.toLowerCase(), v.instruction.calls), ...documents, ...(v.account ? { payer: v.account } : {}) });
   const [leg, of] = [v.actionKey.legIndex, v.instruction.legCount ?? null];
   if (of === 1) return { ...r, legs: { seen: [leg], of } };
   return {

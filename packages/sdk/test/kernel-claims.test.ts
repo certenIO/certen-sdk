@@ -223,11 +223,11 @@ describe('afterwards, with the documents', () => {
     mandate: { mandateId: mandate.mandateId, version: 1, mandateHash: mandateHash(mandate) }, policyHash: H('c'),
   };
   const call = (amount: string, to = payee) => ({ to: token, value: '0', token: { function: 'transfer', to, amount }, data: encodeCall('transfer(address,uint256)', [to, amount]) });
-  const run = (o: Partial<Parameters<typeof checkClaims>[0]> = {}, calls = [call('5000000000')]) => checkClaims({ claims, actions: actionsOfCalls(84532, account, calls), at: paid.at, grant, mandate, ...o });
+  const run = (o: Partial<Parameters<typeof checkClaims>[0]> = {}, calls = [call('5000000000')]) => checkClaims({ claims, actions: actionsOfCalls(84532, account, calls), at: paid.at, grant, mandate, payer: `${grant.grantor.adi}/payments`, ...o });
   const reasons = (r: ReturnType<typeof run>) => r.results.filter((x) => x.state === 'differs').map((x) => `${x.claim} ${x.reason}`);
   it('agree, and what they cannot show is said', () => {
     const r = run();
-    expect([r.verdict, r.results.map((x) => `${x.claim} ${x.state}`)]).toEqual(['agrees', ['grant agrees', 'subject agrees', 'mandate agrees', 'policyHash not_checked']]);
+    expect([r.verdict, r.results.map((x) => `${x.claim} ${x.state}`)]).toEqual(['agrees', ['payer agrees', 'grant agrees', 'subject agrees', 'mandate agrees', 'policyHash not_checked']]);
     expect(r.notShown.join(' ')).toMatch(/newest versions.*Who approved.*What else was spent/);
   });
   it('without a document it is not checked, and that is never "agrees"', () => {
@@ -290,10 +290,33 @@ describe('afterwards, with the documents', () => {
     expect(actionsOfCalls(1, account, [{ to: TO, value: '3', token: null, data: '0x' }, { ...call('5'), value: '2' }, { to: TO, value: '0', token: null, data: '0x12345678' }]).map((x) => [x.kind, x.beneficiary, x.asset, x.amount])).toEqual([
       ['native.transfer', TO, 'native', '3'], ['native.transfer', token, 'native', '2'], ['erc20.transfer', payee, token, '5'], ['raw', TO, 'native', '0']]);
   });
+  it('a Grant from somebody who has no say over the payer proves nothing', () => {
+    const payer = (o: Parameters<typeof run>[0]) => { const x = run(o); return [x.verdict, x.results.filter((y) => y.claim === 'payer').map((y) => `${y.state} ${y.reason}`)[0]]; };
+    const { keyBook } = grant.grantor;
+    expect(payer({ payer: 'acc://victim.acme/payments' })).toEqual(['differs', 'differs grant_payer_not_agent_subject']);
+    expect(payer({ payer: `${grant.grantor.adi}x/payments` })).toEqual(['differs', 'differs grant_payer_not_agent_subject']);
+    expect(payer({ payer: undefined })).toEqual(['partial', 'not_checked no_payer']);
+    expect(payer({ payer: 'harbor' })).toEqual(['partial', 'not_checked payer_malformed']);
+    // The agent pays from an account of its own: the grantor has to be an authority of it.
+    const own = { payer: `${grant.subject.adi}/payments` };
+    expect(payer(own)).toEqual(['partial', 'not_checked not_compared']);
+    expect(payer({ ...own, payerBooks: [`${grant.subject.adi}/book`] })).toEqual(['differs', 'differs grantor_not_overseer_of_payer']);
+    expect(payer({ ...own, payerBooks: [`${grant.subject.adi}/book`, keyBook.toUpperCase()] })).toEqual(['agrees', 'agrees null']);
+    // A merchant that a Grant names is no payer of it.
+    const shop = { ...grant, subject: { ...grant.subject, type: 'merchant' } };
+    expect(payer({ ...own, payerBooks: [keyBook], mandate: undefined, grant: shop, claims: { grant: { ...claims.grant!, grantHash: hashGrant(shop) } } })).toEqual(['differs', 'differs grant_payer_not_agent_subject']);
+  });
+  it('the name of the grantor, and the principal of the mandate, are the Grant\'s', () => {
+    expect(reasons(run({ claims: { ...claims, grant: { ...claims.grant!, grantor: 'acc://stranger.acme' } } }))).toEqual(['grant grant_names_differ']);
+    const other = { ...mandate, principal: { adi: 'acc://stranger.acme', keyBook: 'acc://stranger.acme/book' } };
+    expect(reasons(run({ mandate: other, claims: { ...claims, mandate: { ...claims.mandate!, mandateHash: mandateHash(other) } } }))).toEqual(['mandate mandate_principal_not_grantor']);
+  });
   it('of a file, only when its verdict holds and its payment is shown to be signed', () => {
-    const v = { verdict: 'verified', intentProven: true, actionKey: { chainId: '84532', kernel: account, legIndex: 0 }, instruction: { calls: [call('5')], legCount: 1 }, claims: { state: 'claims', claims } };
+    const v = { verdict: 'verified', intentProven: true, account: `${grant.grantor.adi}/payments`, actionKey: { chainId: '84532', kernel: account, legIndex: 0 }, instruction: { calls: [call('5')], legCount: 1 }, claims: { state: 'claims', claims } };
     const docs = { at: paid.at, grant, mandate };
     expect(checkClaimsOfFile(v, docs)?.verdict).toBe('agrees');
+    expect(checkClaimsOfFile({ ...v, account: 'acc://victim.acme/payments' }, { ...docs, payer: `${grant.grantor.adi}/payments` } as never)?.verdict).toBe('differs');       // the file says who paid, nobody else
+    expect(checkClaimsOfFile({ ...v, account: null }, docs)?.verdict).toBe('partial');
     for (const o of [{ verdict: 'refused' }, { verdict: 'unverifiable' }, { intentProven: false }, { intentProven: null }, { instruction: null }, { claims: { state: 'unreadable' } }, { claims: null }]) expect(checkClaimsOfFile({ ...v, ...o } as never, docs)).toBeNull();
     // A file holds one leg. The others can be above the limits, or outside the Grant, and nobody saw them.
     const two = checkClaimsOfFile({ ...v, actionKey: { ...v.actionKey, legIndex: 1 }, instruction: { ...v.instruction, legCount: 3 } }, docs)!;
