@@ -4,14 +4,18 @@
  * before final approval a reject vote or key removal stops the action; after certification exposure is limited to the exact approved
  * action inside its window; there is no on-chain cancel. FICTIONAL parties and throwaway keys.
  */
-import { describe, it, expect } from 'vitest';
+import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest';
 import http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { readFileSync } from 'node:fs';
-import { CertenClient, ed25519Signer, coreVerdict, agentKeyRemoval, cancelByRejectVote, replaceAgent, reviewRevocation, revocationOf, revokeAgentKey, revokeGrant, revokeSeatRecord, EXPOSURE_WINDOW_STATEMENT, SEAT_RECORD_ROUTE, SEAT_RECORD_STATEMENT } from '../src/index.js';
+import { CertenClient, ed25519Signer, coreVerdict, agentKeyRemoval, cancelByRejectVote, replaceAgent, reviewReplacement, reviewRevocation, revocationOf, revokeAgentKey, revokeGrant, revokeSeatRecord, EXPOSURE_WINDOW_STATEMENT, SEAT_RECORD_ROUTE, SEAT_RECORD_STATEMENT } from '../src/index.js';
 import { hashGrant } from '../src/core/hashes.js';
 import { honestCosign, honestGovernance } from './helpers/honest-gateway.js';
 import { reconstructSigning } from '@certen.io/proof-verify';
+
+// The fixture's Grant ran from one fixed day to another: the tests live inside it.
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: (grant.validity.notBefore + 60) * 1000 }); });
+afterAll(() => { vi.useRealTimers(); });
 
 /** An honest answer for an updateKeyPage on the agent's page carrying exactly `operation` (hashed honestly: only the content check can catch a change). */
 function keyPageAnswer(e: { body: any }, operation: unknown[]) {
@@ -176,6 +180,40 @@ describe('replace, and the person-held act', () => {
         newGrant: { ...grant, grantId: 'agent8-vendor-pay', subject: { type: 'agent', adi: NEW }, ...change.newGrant },
       })).rejects.toMatchObject({ code: 'PRINCIPAL_ENTRY_REFUSED_BY_CORE' });
       expect(gw.seen).toEqual([]);
+    } finally { gw.close(); }
+  });
+  it('replace: a new agent that could do nothing is refused before any request or key use', async () => {
+    const gw = await gateway(() => ({ body: {} }));
+    const noKey = { publicKey: '1f'.repeat(32), sign: () => { throw new Error('a key was used'); } };
+    const NEW = 'acc://agent-8.harbor-mfg.acme';
+    const now = Math.floor(Date.now() / 1000);
+    const docs = (registrationPart: object, notAfter: number) => ({
+      principal: PRINCIPAL, page: PAGE, ...WHO, retiredRegistration: { ...registration, status: 'retired' }, newRegistration: { ...registration, adi: NEW, ...registrationPart },
+      newGrant: { ...grant, grantId: 'agent8-vendor-pay', subject: { type: 'agent', adi: NEW }, validity: { notBefore: now - 1000, notAfter } },
+    });
+    try {
+      for (const [bad, why] of [[docs({ status: 'retired' }, now + 1000), /itself retired/], [docs({}, now - 1), /already ended/]] as const) {
+        expect(() => reviewReplacement(bad)).toThrow(why);
+        await expect(replaceAgent(clientFor(gw.url), { ...bad, signer: noKey })).rejects.toMatchObject({ code: 'INTERVENTION_MALFORMED' });
+      }
+      expect(reviewReplacement(docs({}, now + 1000)).grant.account).toBe(`${PRINCIPAL}/certen-grants`);
+      expect(gw.seen).toEqual([]);
+    } finally { gw.close(); }
+  });
+  it('replace writes the documents as they were when it was called', async () => {
+    const NEW = 'acc://agent-8.harbor-mfg.acme';
+    const newGrant = { ...structuredClone(grant), grantId: 'agent8-vendor-pay', subject: { type: 'agent', adi: NEW } };
+    const before = structuredClone(newGrant);
+    const gw = await gateway((e) => {
+      newGrant.validity.notAfter = 1;
+      return e.path === '/v1/governance'
+        ? (e.body.operations[0].type === 'create_data_account' ? { status: 409, body: { error: 'exists', code: 'DATA_ACCOUNT_EXISTS' } } : honestGovernance(e.body.operations[0], PRINCIPAL, { publicKey: e.body.signer_public_key, keyPage: e.body.signer_key_page }))
+        : { body: { status: 'completed' } };
+    });
+    try {
+      const r = await replaceAgent(clientFor(gw.url), { principal: PRINCIPAL, page: PAGE, signer: ed25519Signer(), ...WHO, retiredRegistration: { ...registration, status: 'retired' }, newRegistration: { ...registration, adi: NEW }, newGrant });
+      expect(newGrant.validity.notAfter).toBe(1);
+      expect(JSON.parse(r.grant.entry.texts[0]!)).toEqual(before);
     } finally { gw.close(); }
   });
   it('reviewRevocation judges both halves, and that they are about one agent', () => {

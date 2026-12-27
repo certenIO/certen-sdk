@@ -254,7 +254,9 @@ describe('agent: the acts of the principal', () => {
   });
 
   it('agent replace: the old agent retired, the new one registered, and its own Grant', async () => {
-    const [registration, grant] = [documentOf('registration').document, documentOf('grant').document];
+    const registration = documentOf('registration').document;
+    const now = Math.floor(Date.now() / 1000);
+    const grant = { ...documentOf('grant').document, validity: { notBefore: now, notAfter: now + 86_400 } };
     const docs = [{ ...registration, version: 2, priorHash: documentOf('registration').hash, status: 'retired' }, { ...registration, adi: NEXT_AGENT }, { ...grant, grantId: 'agent8-vendor-pay', subject: { type: 'agent', adi: NEXT_AGENT } }];
     const g = await start(PRINCIPAL, { existing });
     const r = await g.run(['--json', 'agent', 'replace', '--identity', PRINCIPAL, '--retire', g.save('old.json', docs[0]), '--register', g.save('new.json', docs[1]), '--grant', g.save('grant.json', docs[2]), ...SEAT, '--sign-with', 'dev']);
@@ -264,6 +266,8 @@ describe('agent: the acts of the principal', () => {
     g.held();
     (['retired', 'registration', 'grant'] as const).forEach((under, i) => everyMember(r.stderr, docs[i], under));
     expect(r.stderr).toContain(`${grant.validity.notAfter} (${new Date(grant.validity.notAfter * 1000).toISOString().slice(0, 19)}Z)`);
+    expect(r.stderr).toMatch(/order +three writes, one after the other/);
+    expect(r.stderr).toMatch(/not compared +whether each version and priorHash/);
     expect(r.stderr).toMatch(/signatures +up to: for each document one for itself and one for its transaction/);
     for (const part of [`Replace an agent of ${PRINCIPAL}`, AGENT, NEXT_AGENT, 'agent8-vendor-pay', `${grant.validity.notAfter}`, SEAT[1]!, 'nothing has been signed yet']) expect(r.stderr).toContain(part);
   });

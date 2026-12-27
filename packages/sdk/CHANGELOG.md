@@ -7,6 +7,7 @@
   gone from the list since the last look; with since when its change is due, the change for `buildKernelIntent`, and the words for its owner. Reads only.
 
 ### Fixed
+- `replaceAgent` and `reviewReplacement` refuse a new registration that is itself `retired` and a new Grant that has already ended, and `replaceAgent` writes the documents as they were when it was called.
 - **An account that Accumulate has moved to another partition.** `kernelNext` offered a change that adds the pair of the new partition and said that the account's verifiers prove it. They read the old partition and prove nothing
   there. It now refuses with `KERNEL_PARTITION_MOVED` when nothing the account has can prove the change, and otherwise says who can. Where there is no room for the
   new pair it first removes the adapters of the old partition (`state: 'clear'`), and never the verifier that can still prove. `secondAccumulateRpc` is asked for the partition too. `reviewKernelIntent` refuses a payment or a change that no verifier of the kernel can prove for

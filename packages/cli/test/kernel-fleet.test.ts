@@ -47,6 +47,17 @@ describe('certen kernel fleet', () => {
     expect(report().notices[0].text).toContain('asked for since 2026-09-21');
   }, 60_000);
 
+  it('an account that CERTEN has given up is named with the reason, and is not one that is missing', async () => {
+    await fleet('--json');
+    put('kernels.json', { kernels: [entry(KERNELS[0]!), entry(KERNELS[1]!, { verdict: 'given-up', reason: 'its verifier\u001b[2J is gone' }), entry(KERNELS[2]!, { verdict: 'unsafe' })] });
+    const r = await fleet('--json', '--gone', `84532:${KERNELS[2]}`);
+    expect(r.code, r.stdout).toBe(0);
+    expect(envelope(r).data).toMatchObject({ count: { sign: 1, unread: 0 }, notKernels: 1, givenUp: [{ chainId: '84532', kernel: KERNELS[1] }] });
+    const text = (await fleet()).stdout;
+    expect(text).toMatch(/given up 84532 .*is gone\. CERTEN serves it no more/);
+    expect(text).not.toContain('\u001b');
+  }, 60_000);
+
   it('is a failure as long as one account could not be read or is no longer on the list, and still says all the others', async () => {
     await fleet('--json');
     put('kernels.json', { kernels: [entry(KERNELS[0]!), entry(KERNELS[1]!, { chainId: 421614 })] });
