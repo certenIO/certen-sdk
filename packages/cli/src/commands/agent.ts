@@ -73,8 +73,13 @@ export function registerAgentCommands(program: Command): void {
   const judged = <T>(make: () => T): T => {
     try { return make(); } catch (e) {
       if (!(e instanceof CertenError)) throw e;
-      const known = ['PRINCIPAL_ENTRY_NOT_PRINCIPALS', 'PRINCIPAL_PAGE_INVALID', 'PRINCIPAL_ENTRY_REFUSED_BY_CORE', 'INTERVENTION_MALFORMED'];
-      throw new UsageError(e.message, known.includes(e.code) ? e.code : 'PRINCIPAL_ENTRY_MALFORMED');
+      switch (e.code) {
+        case 'PRINCIPAL_ENTRY_NOT_PRINCIPALS': throw new UsageError(e.message, 'PRINCIPAL_ENTRY_NOT_PRINCIPALS');
+        case 'PRINCIPAL_PAGE_INVALID': throw new UsageError(e.message, 'PRINCIPAL_PAGE_INVALID');
+        case 'PRINCIPAL_ENTRY_REFUSED_BY_CORE': throw new UsageError(e.message, 'PRINCIPAL_ENTRY_REFUSED_BY_CORE');
+        case 'INTERVENTION_MALFORMED': throw new UsageError(e.message, 'INTERVENTION_MALFORMED');
+        default: throw new UsageError(e.message, 'PRINCIPAL_ENTRY_MALFORMED');
+      }
     }
   };
   const accountFirst = (accounts: string[]): string => `up to: for each document one for itself and one for its transaction; one more first for each account that is not there yet and is made: ${accounts.join(', ')}`;
