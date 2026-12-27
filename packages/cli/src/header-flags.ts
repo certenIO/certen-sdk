@@ -28,19 +28,18 @@ export function collect(value: string, previous: string[] | undefined): string[]
 
 export const AUTHORITY_HELP =
   'Extra header authority (acc://… key book) that must also sign; repeatable, at most 8. '
-  + 'counted and proven by validators; refused by a gateway whose operator has opted out — see below';
+  + 'Not for a payment from a kernel account, which refuses it: add the book to the payment account instead — see below';
 
 export const EXPIRES_IN_HELP =
   'Deadline for signatures, from now: 90s to 7d, e.g. 30m, 2h. Unsigned past it, the intent ends failed/expired';
 
 export const HEADER_FIELDS_HELP = `
 Header authorities and deadlines:
-  --authority adds a key book to the Accumulate transaction header. Accumulate holds the
-  transaction until that book signs, and CERTEN validators count and prove its signature (proof v2
-  role header-authority), so the intent runs once every book has signed. A gateway whose operator
-  opted out (INTENT_HEADER_AUTHORITIES=reject) refuses it (HTTP 422,
-  HEADER_AUTHORITY_NOT_EXECUTABLE); there, make the co-signer's key book an authority on the
-  ACCOUNT instead (certen governance add-authority), or have it accept in a separate transaction first.
+  --authority adds a key book to the Accumulate transaction header. Not for a payment from a kernel
+  account, which refuses it (HTTP 422, KERNEL_AUTHORITIES_ON_ACCOUNT): there, add the key book to the
+  payment account (certen governance add-authority --account <adi>/kernel --authority <book>), and every
+  payment waits for it. A gateway whose operator opted out refuses it for every payment
+  (HEADER_AUTHORITY_NOT_EXECUTABLE).
 
   --expires-in sets expires_at = now + duration, measured when the intent is opened (after any
   passphrase prompt). Allowed: 90s to 7d (the gateway accepts 60s to 7d; the CLI keeps a margin for

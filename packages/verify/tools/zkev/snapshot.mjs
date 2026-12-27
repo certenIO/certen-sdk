@@ -1,12 +1,14 @@
 // Reads from the target chains, with two independent providers per chain, what the deployment records do not hold:
 // runtime code hashes, the instructions in them that could change or replace a record (C07 1.4), the light client's first stored header and constants, the adapter's lowest height.
-// usage: node snapshot.mjs <folder with testnet-*.json records> <record.json>...
-// Writes code-hashes.json and checkpoints.json into that folder. Addresses come from the records only.
+// usage: node snapshot.mjs [--providers <file {chain id: [url, url]}>] <folder with testnet-*.json records> <record.json>...
+// Writes code-hashes.json and checkpoints.json into that folder, and their day and sha256 into SOURCES.json. It writes them whole: name every record. Addresses come from the records only.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { keccak_256 } from '@noble/hashes/sha3';
 
-const PROVIDERS = {
+const args = process.argv.slice(2);
+const PROVIDERS = args[0] === '--providers' ? JSON.parse(fs.readFileSync(args.splice(0, 2)[1], 'utf8')) : {
   84532: ['https://base-sepolia.gateway.tenderly.co', 'https://base-sepolia-rpc.publicnode.com'],
   11155111: ['https://sepolia.gateway.tenderly.co', 'https://ethereum-sepolia-rpc.publicnode.com'],
   421614: ['https://arbitrum-sepolia.gateway.tenderly.co', 'https://arbitrum-sepolia-rpc.publicnode.com'],
@@ -52,7 +54,8 @@ function risky(code) {
   return [...found].sort();
 }
 
-const [folder, ...records] = process.argv.slice(2);
+const [folder, ...records] = args;
+const day = new Date().toISOString().slice(0, 10); // the day on which the reading begins
 const codes = { chains: {} };
 const marks = { chains: {} };
 for (const f of records) {
@@ -87,24 +90,48 @@ for (const f of records) {
     };
     if (r.checkpoint?.height !== undefined && BigInt(r.checkpoint.height) !== height) throw new Error('checkpoint differs from the record');
     const back = (x) => '0x' + x.slice(26);
-    const an = a.CertenAnchorZK;
-    const ad = a.KernelAdapter;
-    for (const [got, want, what] of [
+    const five = r.statementVersion === 5;
+    const an = five ? a.CertenAnchorZKV5 : a.CertenAnchorZK;
+    const adapters = five ? [a.KernelAdapterV9, a.KernelAdapterV9Control] : [a.KernelAdapter];
+    // A record of version 5 does not name the verifiers of the two proof systems: its anchor has those of the light client.
+    const lcA = back(await call(lc, 'VERIFIER_A()'));
+    const lcB = back(await call(lc, 'VERIFIER_B()'));
+    const word = (n) => BigInt(n).toString(16).padStart(64, '0');
+    const checks = [
       [back(await call(an, 'LIGHT_CLIENT()')), lc, 'anchor -> light client'],
-      [back(await call(ad, 'ANCHOR()')), an, 'adapter -> anchor'],
-      [back(await call(lc, 'VERIFIER_A()')), a.SP1Verifier, 'light client -> SP1'],
-      [back(await call(lc, 'VERIFIER_B()')), a.RiscZeroGroth16Verifier, 'light client -> RISC Zero'],
-      [back(await call(an, 'VERIFIER_A()')), a.SP1Verifier, 'anchor -> SP1'],
-      [back(await call(an, 'VERIFIER_B()')), a.RiscZeroGroth16Verifier, 'anchor -> RISC Zero'],
+      [lcA, a.SP1Verifier ?? lcA, 'light client -> SP1'],
+      [lcB, a.RiscZeroGroth16Verifier ?? lcB, 'light client -> RISC Zero'],
+      [back(await call(an, 'VERIFIER_A()')), lcA, 'anchor -> SP1'],
+      [back(await call(an, 'VERIFIER_B()')), lcB, 'anchor -> RISC Zero'],
       [await call(an, 'INTENT_PROGRAM_A()'), r.programIds.intentA, 'intent program A'],
       [await call(an, 'INTENT_PROGRAM_B()'), r.programIds.intentB, 'intent program B'],
-      [BigInt(await call(an, 'REQUIRED_FLAGS()')), BigInt(r.requiredFlags), 'required flags'],
-      [BigInt(await call(an, 'ALLOWED_EXECUTOR_VERSIONS()')), r.allowedExecutorVersions.reduce((m, v) => m | (1n << BigInt(v)), 0n), 'executors'],
-    ]) if (got !== want) throw new Error(`${what} on ${chain}: ${got}, the record says ${want}`);
-    marks.chains[chain][ad] = { minHeaderHeight: BigInt(await call(ad, 'MIN_HEADER_HEIGHT()')).toString() };
+    ];
+    for (const ad of adapters) checks.push([back(await call(ad, 'ANCHOR()')), an, 'adapter -> anchor']);
+    if (five) {
+      checks.push([BigInt(await call(an, 'GUEST_VERSION()')), 5n, 'the statement version of the anchor']);
+      checks.push([await call(an, 'CHAIN_ID_HASH()'), '0x' + createHash('sha256').update(r.partition).digest('hex'), 'the partition of the anchor']);
+      checks.push([BigInt(await call(an, 'LOWEST_RULES()')), BigInt(Math.min(...r.rules)), 'the lowest rules']);
+      for (const n of r.rules) checks.push([BigInt(await call(an, 'listed(uint32)', word(n))), 1n, `the anchor lists ${n}`]);
+      checks.push([BigInt(await call(an, 'listed(uint32)', word(Math.max(...r.rules) + 1))), 0n, 'the anchor lists nothing later']);
+    } else {
+      checks.push([BigInt(await call(an, 'REQUIRED_FLAGS()')), BigInt(r.requiredFlags), 'required flags']);
+      checks.push([BigInt(await call(an, 'ALLOWED_EXECUTOR_VERSIONS()')), r.allowedExecutorVersions.reduce((m, v) => m | (1n << BigInt(v)), 0n), 'executors']);
+    }
+    for (const ad of adapters) {
+      const lowest = BigInt(await call(ad, 'MIN_HEADER_HEIGHT()')).toString();
+      if (five) checks.push([lowest, r.minHeaderHeight, 'the lowest height']);
+      marks.chains[chain][ad] = { minHeaderHeight: lowest };
+    }
+    for (const [got, want, what] of checks) if (got !== want) throw new Error(`${what} on ${chain}: ${got}, the record says ${want}`);
     console.log(f, chain, 'checkpoint', height.toString());
   }
 }
 const sort = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sort(v[k])])) : v);
-for (const [n, v] of [['code-hashes.json', codes], ['checkpoints.json', marks]])
-  fs.writeFileSync(path.join(folder, n), JSON.stringify(sort(v), null, 1) + '\n');
+const sources = path.join(folder, 'SOURCES.json');
+const from = fs.existsSync(sources) ? JSON.parse(fs.readFileSync(sources, 'utf8')) : {};
+for (const [n, v] of [['code-hashes.json', codes], ['checkpoints.json', marks]]) {
+  const text = JSON.stringify(sort(v), null, 1) + '\n';
+  fs.writeFileSync(path.join(folder, n), text);
+  from[n] = { date: day, sha256: '0x' + createHash('sha256').update(text).digest('hex'), tool: 'tools/zkev/snapshot.mjs' };
+}
+fs.writeFileSync(sources, JSON.stringify(Object.fromEntries(Object.keys(from).sort().map((k) => [k, from[k]])), null, 1) + '\n');

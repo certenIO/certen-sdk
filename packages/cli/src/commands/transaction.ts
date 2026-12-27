@@ -11,11 +11,10 @@ import { commandPrompter } from '../prompt.js';
 import { resolveSigner } from '../signer.js';
 import { assertChain } from '../chains.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
-import { chainArg, uuidArg } from '../next-step.js';
 import { resolveWait, parseWaitBudget, waitForTransaction, exitForEnd, TX_WAIT } from '../wait.js';
 import { assertFundedForValue } from '../funding-guard.js';
 import { resolveContext, requireIdentity, requireChain, echoFromContext, sourceLabel } from '../context.js';
-import { resolveCommandIdentity, abstractAccountFor } from '../command-context.js';
+import { resolveCommandIdentity, abstractAccountFor, noAbstractAccount } from '../command-context.js';
 import { resolveIdentityRef } from '../identity-ref.js';
 import {
   AUTHORITY_HELP, EXPIRES_IN_HELP, HEADER_FIELDS_HELP, collect, parseAuthorityFlags, parseExpiresIn,
@@ -202,17 +201,14 @@ export function registerTransactionCommands(program: Command): void {
         identityRead = await client.identity.get(who.id!, { include: ['balances'] });
         fromAddress = abstractAccountFor(identityRead, toChain!);
         if (!fromAddress) {
-          // Naming the fix precisely: the identity exists, it simply has no account on this chain.
-          throw new CliError(
-            `Identity ${identityRead.adi_url} has no abstract account on ${toChain}, so it has no `
-            + 'msg.sender there. Link the chain first:\n'
-            + `  certen identity link-chain ${identityRead.id} --chain ${toChain}`,
-            'NO_ABSTRACT_ACCOUNT',
-            EXIT.FAILED,
-            false,
-            undefined,
-            `certen identity link-chain ${uuidArg(identityRead.id)} --chain ${chainArg(toChain)}`,
-          );
+          // Naming the fix precisely: the identity exists, it simply has no such account on this chain.
+          const no = await noAbstractAccount(client, identityRead, toChain!,
+            `Identity ${identityRead.adi_url} has no abstract account on ${toChain}, so it has no msg.sender there.`,
+            (kernel) => ({
+              message: `Identity ${identityRead!.adi_url} pays from its kernel account ${kernel} on ${toChain}. Add --execution kernel to the same command.`,
+              next: 'certen tx create --help',
+            }));
+          throw new CliError(no.message, 'NO_ABSTRACT_ACCOUNT', EXIT.FAILED, false, undefined, no.next);
         }
         hint(`using from ${fromAddress} (derived: the abstract account of ${identityRead.adi_url} on ${toChain})`);
       }

@@ -68,7 +68,7 @@ backoff — a second retry loop wrapped around it is wrong.
 | `PLAN_QUOTA_EXCEEDED` | 429 | no | A plan quota for the period is exhausted; waiting will not clear it |
 | `TOO_MANY_REQUESTS` | 429 | yes | Generic throttle; wait for `Retry-After` |
 | `SLOW_DOWN` | 429 | yes | Polling the device-authorization flow faster than it allows |
-| `HEADER_AUTHORITY_NOT_EXECUTABLE` | 422 | no | The intent named `additional_authorities` on a gateway whose operator has opted out of them; ask the operator to allow them, or make the co-signer an account authority instead |
+| `HEADER_AUTHORITY_NOT_EXECUTABLE` | 422 | no | The intent named `additional_authorities` on a gateway whose operator has opted out of them. For a payment from a kernel account add the co-signer's key book to the payment account (`<adi>/kernel`) |
 | `ADDITIONAL_AUTHORITIES_INVALID` | 400 | no | `additional_authorities` is not a list of at most 8 `acc://` key books, or its two spellings disagree |
 | `ADDITIONAL_AUTHORITY_IS_PRINCIPAL_BOOK` | 400 | no | `additional_authorities` names the principal ADI's own key book, which already authorizes the intent |
 | `CHAIN_NOT_ENABLED` | 422 | no | The chain exists in the CERTEN catalogue but this gateway has not enabled it; use a chain from `chains.list()` |
@@ -239,12 +239,11 @@ HTTP 422
 ```
 
 The request named `additional_authorities` (SDK `additionalAuthorities`, CLI `--authority`) on a
-gateway whose operator has opted out of them (`INTENT_HEADER_AUTHORITIES=reject`). CERTEN
-validators count and prove a header authority's signature (proof v2 role `header-authority`), so on a
-gateway running `allow` the intent executes once every named book has signed. The SDK raises
-`CertenHeaderAuthorityNotExecutableError`, whose `guidance` says what to do instead: ask the operator to
-allow header authorities, make the party that must co-sign an authority on the **account**, or have it
-accept in a separate transaction first. Retrying the same request is refused again.
+gateway whose operator has opted out of them (`INTENT_HEADER_AUTHORITIES=reject`). The field is not
+for a payment from a kernel account, which refuses it on every gateway (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`):
+there, add the key book to the payment account (`<adi>/kernel`), and every payment waits for it. The SDK raises
+`CertenHeaderAuthorityNotExecutableError`, whose `guidance` says what to do instead: make the party
+that must co-sign an authority on the account that pays. Retrying the same request is refused again.
 
 ## Why an intent failed: `reason_code`
 

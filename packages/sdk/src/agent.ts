@@ -145,9 +145,10 @@ export interface ProvisionParams {
 /** Common knobs on every proof-gated action. */
 interface ActionOpts {
   /**
-   * Extra header authorities (`acc://` key books, at most 8), counted and proven by validators. A
-   * gateway whose operator has opted out refuses them (`HEADER_AUTHORITY_NOT_EXECUTABLE`); there, use
-   * `governance.requireSigner` to make a book an account authority instead. See `HeaderFields`.
+   * Extra header authorities (`acc://` key books, at most 8). Not for a payment from a kernel account, which refuses it
+   * (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`): there,
+   * add the key book to the payment account (`<adi>/kernel`),
+   * and every payment waits for it. See `HeaderFields`.
    */
   additionalAuthorities?: string[];
   /** Deadline: a Date or RFC 3339 string. Unsigned past it, the intent ends `failed/expired`. */
@@ -390,7 +391,7 @@ export class CertenAgent {
   }
 
   /**
-   * Any contract call from the agent's account, proof-gated: the validators execute exactly this
+   * Any contract call from the agent's account, proof-gated: the account's contract executes exactly this
    * (target, value, calldata) or nothing. `value` is wei. Name the events the call must emit so
    * the proof is of the effect, not merely of non-revert.
    */

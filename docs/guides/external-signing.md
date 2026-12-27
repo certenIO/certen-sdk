@@ -13,11 +13,11 @@ for you — is fine for a demo and wrong for anything holding value.
   POST /v1/transaction ─────────────▶ builds the intent
                        ◀──────────── signing_data.hash_to_sign
   sign it locally
-  POST …/signature ─────────────────▶ submits the envelope ──────▶ authorized, then executed
-                       ◀──────────── tx_hash + proof_id
+  POST …/signature ─────────────────▶ submits the envelope ──────▶ authorized, proven, then executed
+                       ◀──────────── tx_hash
 ```
 
-**Prerequisite:** an identity created with `public_key` (see [onboard-an-identity.md](onboard-an-identity.md)).
+**Prerequisites:** an identity created with `public_key`, and its kernel account on the chain (see [onboard-an-identity.md](onboard-an-identity.md)).
 An identity registered with only a `public_key_hash` cannot sign — that combination used to be accepted at
 create and rejected at sign time, so check `can_sign` on the identity before you build anything on it.
 
@@ -36,16 +36,18 @@ curl -X POST $CERTEN_API_URL/v1/transaction \
   -H "Idempotency-Key: $(uuidgen)" \
   -d '{
     "identity_id": "<uuid>",
+    "execution": "kernel",
     "intent": {
-      "fromChain": "accumulate",
-      "toChain": "base-sepolia",
-      "fromAddress": "acc://your-org.acme",
-      "toAddress": "0xBe00...9251",
-      "amount": "4000",
-      "tokenSymbol": "ETH"
+      "legs": [{ "chain": "base-sepolia", "fromAddress": "<your kernel account>", "toAddress": "0xRecipient", "amount": "0.001" }]
     }
   }'
 ```
+
+`amount` is in **whole units** (`"0.001"` is a thousandth of an ETH), as a string. A contract call goes in the leg as `contractCall`:
+[proof-gated-contract-call.md](proof-gated-contract-call.md).
+
+`"execution": "kernel"` pays from the identity's kernel account. Without it the payment is in the format of CERTEN's validators, which were stopped on
+2026-12-26, and is refused: `422 LEGACY_INTAKE_CLOSED`.
 
 ```jsonc
 201 {
@@ -54,8 +56,8 @@ curl -X POST $CERTEN_API_URL/v1/transaction \
   "signing_mode": "external",
   "signing_data": {
     "request_id": "…",
-    "transaction_hash": "…",
-    "hash_to_sign": "9c2b…"      // 32 bytes of hex — THIS is what you sign
+    "transaction_hash": "…",     // keep it: it is how you ask for the evidence of THIS payment later
+    "hash_to_sign": "9c2b…"      // 32 bytes of hex — THIS is what you sign, once you have checked it
   },
   "submit_url": "/v1/transaction/<intent_id>/signature"
 }
@@ -64,9 +66,15 @@ curl -X POST $CERTEN_API_URL/v1/transaction \
 **Send an `Idempotency-Key`.** A network error on this call is otherwise indistinguishable from success, and
 retrying without one can open a second intent. A replay returns the original with `"idempotent": true`.
 
-## 2. Sign `hash_to_sign` locally
+## 2. Check it, then sign `hash_to_sign` locally
 
-Ed25519 over the **raw bytes** of the hex string — do not hash it again, and do not sign the ASCII.
+A hash says nothing about what it signs. Rebuild the payment from the answer first. The CLI does it offline: save the answer of step 1 as `response.json`, then
+
+```bash
+certen keys sign --name dev --signing-data @response.json     # shows what the signature would authorise, then prints it; sends nothing
+```
+
+The SDK's `execute.*` makes the same check before it calls your `sign`. If you sign by yourself: Ed25519 over the **raw bytes** of the hex string — do not hash it again, and do not sign the ASCII.
 
 ```js
 import nacl from 'tweetnacl';
@@ -88,15 +96,23 @@ releases the sign request so you can retry rather than stranding it.
 
 ## 4. Wait for the proof
 
-Execution is not instant — a real cross-chain proof cycle takes **minutes** (measured on the hosted gateway, recent `on_demand` intents took a median of about 26 minutes and a p90 of about an hour). That is validator work,
-not a configurable delay: poll `GET /v1/transaction/{id}` rather than holding a request open.
+Execution is not instant. A zero-knowledge proof of your signature is made first: expect about **half an hour** for each proof, one after the other. Then the
+kernel account's contract checks it and pays. Poll `GET /v1/transaction/{id}` rather than holding a request open.
 
 ```bash
 curl "$CERTEN_API_URL/v1/transaction/<intent_id>" -H "X-API-Key: $API_KEY"
 ```
 
-Poll that, or subscribe to [webhooks](https://gateway.kompendium.co/reference) and stop polling. When it carries a `proof_id`, see
-[verify-a-proof.md](verify-a-proof.md).
+Poll that, or subscribe to [webhooks](receive-webhooks.md) and stop polling. Each leg has its own status, and for a contract call its `effects`. A payment that has not run
+when its window ends (24 hours unless you gave `expires_at`, 7 days at most) never runs.
+
+When it has run, check the evidence on your own machine. A payment from a kernel account has evidence files and no `proof_id`:
+
+```bash
+certen proof verify <transaction hash> --rpc <your node>
+```
+
+See [verify-a-proof.md](verify-a-proof.md).
 
 ---
 
@@ -153,7 +169,9 @@ request is created and cannot be changed at submit time.
 |---|---|
 | `400` "Identity has no public key configured" | The identity was created with only `public_key_hash`. `PATCH /v1/identity/:id` can repair it if the hash matches. |
 | `400` on `/signature` | Signature does not verify against `public_key`. Usually the ASCII of the hex was signed instead of its bytes. |
-| `409` on `/signature` | Already signed. Treat as success and read the intent. |
+| `409` on `/signature` | It was signed already, or its `expires_at` had passed. Read the intent to see which. |
+| `422 LEGACY_INTAKE_CLOSED` | `"execution": "kernel"` is missing. |
+| `422 EFFECT_REQUIRED` | A contract call names no `expectedEvents`. |
 | Second intent appeared after a retry | No `Idempotency-Key` on step 1. |
 
 Full request and response schemas: **<https://gateway.kompendium.co/reference>**.

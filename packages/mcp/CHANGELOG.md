@@ -9,8 +9,23 @@ Requires `@certen.io/sdk` `^0.20.0`.
   that is added while the old one is removed. The release list names the `partition` of such a verifier. `certen_sign_create` takes `context`: the verifiers the account has now.
 
 ### Added
+- `certen_kernel_next`: which of the two changes to the next pair of adapters comes now, or what has to end first, with `intent` and `context` for `certen_kernel_control_open`. It reads the operator's node of the chain (`CERTEN_RPC_URL_<CHAIN>`).
+  It names entries of strangers (`not_yours`), what else the account trusts (`others`) accepted changes that are not this one (`differing`) and the level of Accumulate (`update_level`, with `update`, `update_unknown` and `special_proof` as reasons to wait). `CERTEN_ACCUMULATE_RPC_SECOND` names a second Accumulate node.
+- `certen_kernel_control_open` reads both partitions of a change of verifiers again, always; with the operator's node of the chain the kernel itself says its accounts, verifiers and epoch.
+  **New for those who use it already, where the operator has a node of the chain (`CERTEN_RPC_URL_<CHAIN>`):** that node must answer, or the change is not opened; and a payment account that is not called `kernel` must be named in
+  the context (`paymentAccount`), or the change is refused with `KERNEL_ACCOUNT_DIFFERS`.
+- A kernel account whose two data accounts are on two partitions of Accumulate gets no light-client verifier: `kernel_two_partitions`.
+- `certen_transaction_open` says how a contract call names its `expectedEvents`, and refuses one from a kernel account that names none before anything is sent.
 - `certen_intent_quote` takes `identity_id`: `kernel_rules` says whether that identity's kernel accounts could run the payment now.
 - `certen_gas_drip` takes `kernel_account`: the drip goes to a kernel account of the identity.
+
+### Fixed
+- `certen_transaction_open` and `certen_intent_quote` said that amounts are in base units, for `legs` too, where `amount` is in **whole units**: a model that followed it could ask for 10^18 times too much. The texts now say which
+  is which. Both refuse, before anything is opened, a leg whose amount can only be wei (`INVALID_AMOUNT`): 10^13 or more of a native coin, or beside a contract call the digits of its `value`. The amount of a token is not judged.
+  An amount with a fraction of zeros (`"1000000000000000000.0"`) is judged like the number without it.
+- `certen_transaction_open` refuses the shape {fromChain,toChain,...} with `execution` `kernel` itself, before any request (`KERNEL_INTENT_INVALID`); the gateway reads its amount in base units.
+- `execution` of both tools no longer reads as if it could be left out: the hosted gateway refuses a payment without `kernel`.
+- `certen_execute_wait` says how long a payment from a kernel account takes.
 
 ## 0.14.0 — `certen_kernel_setup_plan` (unreleased; tag mcp-v0.14.0 publishes it)
 

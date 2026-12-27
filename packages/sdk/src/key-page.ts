@@ -103,7 +103,7 @@ function checkEndpoint(rpc: string): string {
   try {
     u = new URL(rpc);
   } catch {
-    return fail(`certen: "${rpc}" is not a URL, so it cannot be an Accumulate API endpoint.`, 'ACCUMULATE_RPC_INVALID');
+    return fail(`certen: the address given is not a URL, so it cannot be an Accumulate API endpoint.`, 'ACCUMULATE_RPC_INVALID');
   }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') {
     fail(`certen: the Accumulate API endpoint must be http or https, not ${u.protocol}`, 'ACCUMULATE_RPC_INVALID');

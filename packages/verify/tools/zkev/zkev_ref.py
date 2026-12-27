@@ -29,6 +29,7 @@ T_CONTROL = keccak(b"ControlApplied(bytes32,bytes32,address,bytes32)")
 T_CREATED = keccak(b"KernelCreated(string,string,bytes32,bytes32)")
 T_ADDED, T_REMOVED = keccak(b"VerifierAdded(address,bytes32)"), keccak(b"VerifierRemoved(address)")
 EMPTY = (bytes(20), ZERO)  # a free place in the verifier set
+MAX_OPS = 4  # operations in one CONTROL
 
 H32, ADDR, HEX = hexstr(32), hexstr(20), hexstr()
 INCLUSION = {"header": HEX, "index": small(0, 1 << 31), "logIndex": small(0, 1 << 31), "nodes": [HEX]}
@@ -227,9 +228,8 @@ def verify_core(core, lst, S, files):
     views = []
     if executed:
         need(out["reason"] is None and out["epochs"] == [] and out["afterRun"] is None, "outcome_form", "executed")
-        need(auth["status"] != "not_proven_on_chain", "authorization_status", "a verifier accepted an executed leg")
         check_controls(files["control"], [], kernel, chain, S)
-        adapter, exec_tx = check_executed(out, leg, kernel, tx_hash, leaf, chain, D, by_adapter, proven, S)
+        adapter, exec_tx = check_executed(out, leg, kernel, tx_hash, leaf, chain, D, S)
         S.trust.append("checked_by_contract")
         S.ok("outcome", "executed")
     else:  # the order is that of C07 section 11, item 11
@@ -239,13 +239,14 @@ def verify_core(core, lst, S, files):
             S.unver("state", "state", "the file holds no state proof, so nothing shows that the leg did not run")
         views = [open_view(a, D, S) for a in adds]
         check_times(chain, D, parent)
-        launch = list(zip([unhex(x) for x in kern["launchVerifiers"]], [unhex(x) for x in kern["launchCodeHashes"]]))
-        history = History(launch, check_created(out["created"], kernel, chain, D, S))
+        created = check_created(out["created"], kernel, chain, D, S)
+        who, codes = [[unhex(x) for x in kern[k]] for k in ("launchVerifiers", "launchCodeHashes")]
+        history = History(launch_set(who, codes, kernel), created)
         code = bytearray(unhex(build["runtimeCode"]))
         for offsets, i in ((build["principalHashOffsets"], 1), (build["controlHashOffsets"], 2)):
             for o in offsets:
                 code[o:o + 32] = ids[i]
-        replay(out["epochs"], history, None, D, S)
+        replay(out["epochs"], history, None, D, S, kernel)
         for v in views:
             check_history(v, history, keccak(bytes(code)), kernel, leg, tx_hash, D, S)
             if not all_ours([x for x in v["kernel"]["set"] if None not in x], ours):
@@ -271,14 +272,19 @@ def verify_core(core, lst, S, files):
         row = by_adapter[claimed[0]]
         need(claimed[1] == row["anchor"], "anchor_not_in_release", claimed[1])
         need(claimed[2] == row["lightClient"], "light_client_not_in_release", claimed[2])
-        need(not executed or adapter == claimed[0], "canonical_choice", "the leg ran through another release adapter")
     else:
         need(claimed == (None, None, None) and auth["event"] is None and auth["steps"] is None and auth["accumulateReceipt"] is not None,
              "authorization_form")
+    if executed:
+        need(auth["status"] == ("proven_on_chain" if adapter in by_adapter else "verifier_not_in_release"), "authorization_status", "the leg ran through " + adapter)
+        need(not proven or adapter == claimed[0], "canonical_choice", "the leg ran through another release adapter")
     for v in views:
         check_records(v, auth, tx_hash, chain, [r for r in rows if is_ours(r) in chosen], S)
     if proven:
         need(executed or is_ours(row) in chosen, "authorization_status", "the kernel did not trust this adapter")
+        steps = [auth["steps"]["updates"]] + auth["steps"]["backfills"]
+        asked = sum(len(p["rest"]) + 100 * len(p["segments"]) for p in steps) + sum(len(x["steps"]) for x in files["hop"])
+        need(asked <= 4096 and len(files["records"]) <= 64, "too_large", "%d steps, %d records files" % (asked, len(files["records"])))
         S.records, S.hops = [Record(x, S) for x in files["records"]], {(x["from"], x["to"]): x["steps"] for x in files["hop"]}
         facts = check_proven(out["event"], auth, leg, int(ref["time"]), executed, row, tx_hash, entry_hash, ids[leg["kind"]], principal, chain, D, S)
         for v in views:
@@ -334,7 +340,7 @@ def check_history(v, history, code, kernel, leg, tx_hash, D, S):
     ks = {k: look(v, S, "kernel_state", lambda f=f: f(v["state"])) for k, f in kernel_parts(kernel, leg, tx_hash).items()}
     ks = v["kernel"] = in_places(ks)
     need(ks["code"] in (None, code), "kernel_code", "no code, or other code")
-    h = v["history"] = replay(later["epochs"], history.copy(), D, W, S)
+    h = v["history"] = replay(later["epochs"], history.copy(), D, W, S, kernel)
     for x in [later["afterRun"], later["legRun"]] + [x["event"] for x in later["proofs"]]:
         need(x is None or is_later(read_header(x["header"], "a later event"), D, W), "epoch_history", "an event on the wrong side of the deciding block")
     need(ks["epoch"] in (None, h.epochs[-1]), "epoch_history", "the history ends at another epoch")
@@ -342,14 +348,14 @@ def check_history(v, history, code, kernel, leg, tx_hash, D, S):
 
 
 def check_controls(files, wanted, kernel, chain, S, all_named=True):
-    """9.3: the receipts of the CONTROLs. wanted: (element, the epoch that the chain gives), in the order of the chain -> {hash: leaf}.
+    """9.3: the receipts of the CONTROLs. wanted: (element, the epoch that the chain gives, the set before it and after it), in the order of the chain -> {hash: leaf}.
     all_named: nothing is missing that could name another one"""
     have, leaves = {}, {}
     for f in files:
         _, log, logs = found = kernel_log(f["event"], "the receipt of a CONTROL", "control_receipt", kernel, T_CONTROL, 3, chain)
         need(log["topics"][1] not in have, "control_receipt", "two files for one CONTROL")
         have[log["topics"][1]] = found, changes_before(logs, f["event"]["logIndex"], kernel)
-    for x, epoch in wanted:
+    for x, epoch, before, now in wanted:
         tx_hash = unhex(x["txHash"])
         if tx_hash not in have:
             S.unver("control_receipt", "control_receipt_missing", "no file for the CONTROL " + x["txHash"])
@@ -358,8 +364,11 @@ def check_controls(files, wanted, kernel, chain, S, all_named=True):
         need((h["hash"], h["number"]) == (unhex(x["blockHash"]), int(x["blockNumber"])), "control_receipt", "from another block than the core names")
         need(log["data"][32:] == epoch, "control_receipt", "the CONTROL leads to another epoch")
         need(changes == x["changes"], "control_receipt", "other changes of the verifiers, or in another order")
+        asked = lambda some: any(v != EMPTY and bytes(12) + v[0] == log["topics"][2] for v in some)
+        need(asked(before), "control_receipt", "certified by none of the verifiers before it")
+        need(not removes(x) or asked(now), "control_receipt", "a removal certified by a verifier that is gone after it")
         leaves[tx_hash] = log["data"][:32]
-    need(not all_named or set(have) <= {unhex(x["txHash"]) for x, _ in wanted}, "control_receipt", "a file that no CONTROL in the core or the state asks for")
+    need(not all_named or set(have) <= {unhex(x["txHash"]) for x, *_ in wanted}, "control_receipt", "a file that no CONTROL in the core or the state asks for")
     return leaves
 
 
@@ -453,7 +462,7 @@ def kernel_log(inc, where, reason, kernel, topic0, topics, chain, S=None):
 
 class History:
     """the kernel's epochs, the verifier set during each, the block of its creation and of every CONTROL. `before`: CONTROLs in blocks before D.
-    `controls`: the elements with the epoch that each gives"""
+    `controls`: the elements with the epoch that each gives, and the set before and after each"""
 
     def __init__(self, launch, created):
         self.epochs, self.sets, self.before, self.blocks = [ZERO], [(launch + [EMPTY] * 4)[:4]], 0, [created]
@@ -465,7 +474,23 @@ class History:
         return h
 
 
-def replay(epochs, h, after, until, S):
+def may_come(who, code, now, kernel):
+    """7.4: what the kernel asks of each verifier that comes, as far as a file shows it"""
+    need(all(v[0] != who for v in now), "epoch_history", "a verifier is added that was there")
+    need(who not in (EMPTY[0], kernel), "epoch_history", "the zero address or the kernel itself as a verifier")
+    need(code not in (ZERO, keccak(b"")), "epoch_history", "a verifier with the code hash of an address without code")
+
+
+def launch_set(who, codes, kernel):
+    need(1 <= len(who) == len(codes) <= 4, "epoch_history", "not one to four verifiers, each with a code hash")
+    out = []
+    for v in zip(who, codes):
+        may_come(*v, out, kernel)
+        out.append(v)
+    return out
+
+
+def replay(epochs, h, after, until, S, kernel):
     """7.4: CONTROLs in their order. With after=None: those up to D (`until`). Else those after D (`after`), up to W"""
     h.controls = []
     for x in epochs:
@@ -475,20 +500,26 @@ def replay(epochs, h, after, until, S):
         need(is_by(head, until) if after is None else is_later(head, after, until), "epoch_history", "a CONTROL on the wrong side of the deciding block")
         h.blocks.append(head)
         h.before += after is None and head["hash"] != until["hash"]
+        need(len(x["changes"]) <= MAX_OPS, "epoch_history", "more changes than one CONTROL can make")
         for y in x["changes"]:
             who = unhex(y["add"] if "add" in y else y["remove"])
             if "add" in y:
-                need(all(v[0] != who for v in now), "epoch_history", "a verifier is added that was there")
+                may_come(who, unhex(y["codeHash"]), now, kernel)
                 need(EMPTY in now, "epoch_history", "a fifth verifier")
                 now[now.index(EMPTY)] = (who, unhex(y["codeHash"]))
             else:
                 place = next((i for i in range(4) if now[i][0] == who), None)
-                need(place is not None, "epoch_history", "a verifier is removed that was not there")
+                need(place is not None and who != EMPTY[0], "epoch_history", "a verifier is removed that was not there")
                 now[place] = EMPTY
+        need(not removes(x) or any(v != EMPTY for v in now), "epoch_history", "a CONTROL that leaves no verifier")
         h.epochs.append(keccak(h.epochs[-1] + unhex(x["salt"]) + unhex(x["txHash"])))
         h.sets.append(now)
-        h.controls.append((x, h.epochs[-1]))
+        h.controls.append((x, h.epochs[-1], h.sets[-2], now))
     return h
+
+
+def removes(x):
+    return any("remove" in y for y in x["changes"])
 
 
 def read_record(st, row, tx_hash, full=False, get=lambda f: f()):
@@ -514,7 +545,7 @@ def check_receipt(r, h):
     need(tohex(h) == r["anchor"], "accumulate_receipt")
 
 
-def check_executed(out, leg, kernel, tx_hash, leaf, chain, D, by_adapter, proven, S):
+def check_executed(out, leg, kernel, tx_hash, leaf, chain, D, S):
     """-> the adapter in the log, and the transaction"""
     need(out["event"]["header"] == out["block"], "event_block")
     _, t, logs = inclusion(out["event"], "outcome.event")
@@ -526,7 +557,6 @@ def check_executed(out, leg, kernel, tx_hash, leaf, chain, D, by_adapter, proven
     need(t["chainId"] in (None, chain), "transaction_chain")
     need(leg["notBefore"] <= D["timestamp"] <= leg["notAfter"], "window_rule")
     adapter = tohex(log["topics"][2][12:])
-    need((adapter in by_adapter) == proven, "authorization_status", "the leg ran through " + adapter)
     S.ok("kernel_call", "direct" if is_kernel_call(t, kernel, leg["kind"]) else "wrapped")
     return adapter, t["hash"]
 
@@ -629,6 +659,8 @@ def check_records(v, auth, tx_hash, chain, rows, S):
         if r["adapter"] == auth["adapter"]:
             break  # check_anchored compares it
         got = read_record(v["state"], r, tx_hash, get=lambda f: look(v, S, "anchor_state", f))
+        if got["exists"] is None and left and left[0]["adapter"] == r["adapter"]:
+            left.pop(0)  # whether the anchor asks for this event is not shown
         if not got["exists"]:
             continue
         if "rules" in r:  # two adapters, one anchor: one event, for the first of them
@@ -639,6 +671,7 @@ def check_records(v, auth, tx_hash, chain, rows, S):
         need(left and left[0]["adapter"] == r["adapter"], "proof_event_missing", "an anchor holds a record, and its first event is not shown")
         nxt = first_proof(left.pop(0)["event"], r, tx_hash, chain, "state_events", S)[3]
         need("rules" not in r or nxt["data"][64:] == word(1), "state_events", "not the first proof")
+        need(all(x["adapter"] != auth["adapter"] or x["anchor"] != r["anchor"] for x in rows), "canonical_choice", "an adapter before this one has the same anchor")
     need(not v["whole"] or not left, "state_events", "a proof that no record asks for")
 
 
@@ -1118,7 +1151,7 @@ def verify(raw, lst, trusted_blocks=(), require=(), release_source="embedded", f
             if r == "authority":
                 S.unver("require", "authority", "the file does not show who approved")
             elif r == "proven":
-                if not proven(S, basis):
+                if not proven(S, basis) or any(x not in ONLY_WEAKER for x, _ in S.unverifiable):  # with an open outcome nobody can say
                     S.unver("require", "not_proven", "no proof that Accumulate executed this transaction, so nothing shows that it was signed")
             elif r not in ("finality:2", "finality:3"):
                 raise ValueError("unknown requirement " + r)

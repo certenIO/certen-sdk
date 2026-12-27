@@ -72,7 +72,7 @@ export function registerIdentityCommands(program: Command): void {
     .option('--sign-with <key>', 'Local key to own this identity (default: your context key, or your only key; see `certen keys generate`)')
     .option('--public-key-hash <hash>', 'Public key hash (omit when using --sign-with)')
     .option('--public-key <key>', 'Public key (hex)')
-    .option('--chains <chains>', 'Comma-separated chains, e.g. base-sepolia,arbitrum-sepolia')
+    .option('--chains <chains>', 'Comma-separated chains to link: an account in the format of before 2026-12-26, which the hosted gateway refuses: leave it out, and open a kernel account with `certen setup` or `certen kernel create`')
     .option('--credits <credits>', 'Initial credits', parseInt)
     // Creation is asynchronous and the response says nothing about whether the identity works.
     // Human mode waits; --json keeps the old fire-and-forget default so existing scripts do not
@@ -368,7 +368,7 @@ export function registerIdentityCommands(program: Command): void {
 
   identity
     .command('link-chain [ref]')
-    .description('Link a chain to an identity (default: your context identity and chain)')
+    .description('Link a chain to an identity (default: your context identity and chain): an account in the format of before 2026-12-26, which the hosted gateway refuses: there `certen kernel create` opens the account')
     .option('--chain <chain>', 'Chain to link, e.g. base-sepolia (default: your context)')
     .action(async (ref: string | undefined, opts) => {
       // `inferChain: false`: the chain an identity is ALREADY linked to is no reason to link it again.

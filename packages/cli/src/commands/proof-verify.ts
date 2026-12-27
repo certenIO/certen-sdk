@@ -128,9 +128,18 @@ function trustedBlocksOf(opts: Options): { chainId: string; hash: `0x${string}` 
   });
 }
 
+/** What stands for the target of a share link in the answer: the link itself is a secret. */
+const BEHIND_LINK = 'behind this link';
 const FILE_ONLY = '--payment, --require, --expect-slot, --segment and --release-list are for the evidence file of a payment from a kernel account';
+const hasFileOptions = (o: Options): boolean => o.payment !== undefined || o.require.length > 0 || o.segment.length > 0 || o.expectSlot.length > 0 || o.releaseList !== undefined;
 const refuseFileOptions = (opts: Options): void => {
-  if (opts.payment !== undefined || opts.require.length > 0 || opts.segment.length > 0 || opts.expectSlot.length > 0 || opts.releaseList !== undefined) throw new UsageError(`${FILE_ONLY}, and this is none`, 'INVALID_ARGUMENT');
+  if (hasFileOptions(opts)) throw new UsageError(`${FILE_ONLY}, and this is none`, 'INVALID_ARGUMENT');
+};
+/** The same options on a payment from a kernel account that is named by an id, a hash or a link: the way to its file. `link`: the target is one already. */
+const refuseWithoutFile = (opts: Options, link: boolean): void => {
+  if (!hasFileOptions(opts)) return;
+  const get = link ? 'certen proof open <share link> --out evidence' : 'certen proof share <intent id>, then certen proof open <share link> --out evidence';
+  throw new UsageError(`${FILE_ONLY}. This is such a payment, but it was named by its ${link ? 'share link' : 'id or hash'}, and these options are checked on the downloaded file of one leg. Download it (${get}; or the gateway's evm_legs[].file) and run: certen proof verify @<file> with the same options. Nothing was checked.`, 'INVALID_ARGUMENT');
 };
 
 /** The codes and the words of `certen-verify`, whose twin this is: 3 is "no answer", and never a verdict. */
@@ -182,7 +191,7 @@ function pathOf(target: string): string | null {
 
 /** `certen proof verify` of a payment from a kernel account. The same exit codes. */
 async function verifyPayment(target: string, src: PaymentEvidenceSource, opts: Options): Promise<void> {
-  refuseFileOptions(opts);
+  refuseWithoutFile(opts, target === BEHIND_LINK);
   const trustedBlocks = trustedBlocksOf(opts);
   let v: PaymentEvidenceVerdict;
   try {
@@ -237,7 +246,7 @@ Everything else ends with 0 verified, 1 failed, 2 usage error, 3 gateway unreach
       if (fromShare) {
         const shared = await fetchSharedProof(target);
         const payment = sharedEvidenceOf(target, shared);
-        if (payment) return verifyPayment('behind this link', payment, opts);
+        if (payment) return verifyPayment(BEHIND_LINK, payment, opts);
         bundle = decodeSharedBundle(shared.bundle);
         if (!bundle) throw new CliError('The shared bundle is not JSON this tool can read.', 'UNREADABLE_BUNDLE', EXIT.FAILED);
       } else if (path !== null) {

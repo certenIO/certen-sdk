@@ -28,7 +28,7 @@ const remove = (...v: Row[]) => v.map((x) => ({ kind: 'remove' as const, addr: x
 const change = (ops: (ReturnType<typeof add>[number] | ReturnType<typeof remove>[number])[]) => buildKernelIntent({ principalOrControlUrl: CONTROL, evm, legs: [{ chainId: CHAIN, kernel: K, ops }] });
 const has = (...v: Row[]) => ({ currentVerifiers: { [`${CHAIN}:${K}`]: v.map((x) => x.address) } });
 async function review(ops: Parameters<typeof change>[0], context: KernelReviewContext = {}): Promise<string[]> {
-  return reviewKernelIntent(await change(ops), { release: ALL, partition: 'BVN1', ...context }).filter((f) => f.rule !== 'control_change').map((f) => `${f.rule}:${f.level}`);
+  return reviewKernelIntent(await change(ops), { release: ALL, partition: 'BVN1', paymentPartition: context.partition ?? 'BVN1', ...context }).filter((f) => f.rule !== 'control_change').map((f) => `${f.rule}:${f.level}`);
 }
 
 describe('the partition of an account', () => {
@@ -198,7 +198,7 @@ describe('the pair of adapters', () => {
 });
 
 describe('nextAdapterStep', () => {
-  const step = (current: Row[], more: Partial<Parameters<typeof nextAdapterStep>[0]> = {}) => nextAdapterStep({ chainId: CHAIN, kernel: K, current: current.map((v) => v.address), release: ALL, partition: 'bvn1', anchor: at('e2'), ...more });
+  const step = (current: Row[], more: Partial<Parameters<typeof nextAdapterStep>[0]> = {}) => nextAdapterStep({ chainId: CHAIN, kernel: K, current: current.map((v) => v.address), release: ALL, partition: 'bvn1', anchor: at('e2'), updateLevel: 2, ...more });
 
   it('adds the new pair, then removes the old one, then is done, and the review takes each of the two', async () => {
     const first = step([A, C]);
@@ -212,7 +212,7 @@ describe('nextAdapterStep', () => {
     expect(step([A2, C2])).toMatchObject({ state: 'done', ops: [] });
   });
   it('from the adapter of today, which has no partner; what the validators sign for stays; a half is made whole first', () => {
-    expect(step([OLD]).state).toBe('add');
+    expect(step([OLD], { updateLevel: 0 }).state).toBe('add');
     expect(step([OLD, V1, A2, C2]).ops).toEqual(remove(OLD));
     expect(step([V1, A2, C2]).state).toBe('done');
     expect(step([A, C, A2])).toMatchObject({ state: 'add', ops: add(C2) });
@@ -252,7 +252,7 @@ describe('nextAdapterStep', () => {
     expect(step([], { release: ALL, anchor: undefined, controlAdapter: C.address }).ops).toEqual(add(A, C));
     expect(() => step([], { release: four, paymentsAdapter: C2.address })).toThrow(/no pair/);
   });
-  it('one pair on the list needs no choice', () => { expect(step([OLD], { release: list(OLD, A, C), anchor: undefined }).ops).toEqual(add(A, C)); });
+  it('one pair on the list needs no choice', () => { expect(step([OLD], { release: list(OLD, A, C), anchor: undefined, updateLevel: 0 }).ops).toEqual(add(A, C)); });
 });
 
 describe('readKernelVerifiers', () => {

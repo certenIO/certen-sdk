@@ -1,9 +1,10 @@
 import { readFileSync, statSync } from 'node:fs';
 import { EXPOSURE_WINDOW_STATEMENT, openRejectVote } from '@certen.io/sdk';
 import { CertenError, CertenSigningDataError, describeKernelEnd, intentOutcome, kernelEffectsOpen, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
-import { DEFAULT_ACCUMULATE_RPC, readAccountPartition, type CertenClient, type KernelReleaseList, type KernelReviewContext, type WebhookDeliveryStatus } from '@certen.io/sdk';
+import { DEFAULT_ACCUMULATE_RPC, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, readAccountPartition, type CertenClient, type KernelReleaseList, type KernelReviewContext, type WebhookDeliveryStatus } from '@certen.io/sdk';
 import { assertChainUsable, assertIntentChains, enabledChainReport } from './chains.js';
-import { ACCUMULATE_RPC_ENV_VAR, voidsSeenOf, runKernelControlOpen, runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
+import { ACCUMULATE_RPC_ENV_VAR, voidsSeenOf, runKernelControlOpen, runKernelNext, runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
+import { assertKernelLegs, assertLegAmounts } from './amounts.js';
 import { withDestinationNote, withDestinationNotes } from './destination.js';
 import {
   runChainBalanceTool, runCreditsTopupTool, runGasDripTool, runIdentityReadinessTool, runIntentQuoteTool,
@@ -650,8 +651,8 @@ const READ_TOOLS: ToolDef[] = [
     mutates: false,
     endpoint: 'GET /v1/transaction/{id}',
     description:
-      'Poll an intent until it reaches a terminal state. THIS TAKES MINUTES, NOT SECONDS: recent on_demand '
-      + 'intents on the hosted gateway took a median of about 26 minutes and a p90 of about an hour. That is real validator work, '
+      'Poll an intent until it reaches a terminal state. THIS TAKES MINUTES, NOT SECONDS: a payment runs '
+      + 'after its zero-knowledge proof is made, about half an hour for each proof, one after the other. That is '
       + 'not a tunable delay. Do not treat a slow response as a hang, and do not retry it as if it had failed: a second call just '
       + 'starts a second poll against the same intent. The default budget is 360s, which is SHORTER than a typical cycle, so expect '
       + 'WAIT_TIMEOUT and call again (or raise timeoutMs); it is not a failure. Prefer certen_transaction_get if you only want the current state. '
@@ -745,8 +746,8 @@ const READ_TOOLS: ToolDef[] = [
       'Diagnose this setup and report what is blocking it, as an ordered list of checks. Run this '
       + 'FIRST when something is failing for a reason that is not obvious — most of what it catches '
       + 'is invisible until it surfaces far from its cause: a key with no billing scope, an org with '
-      + 'no active identity, an abstract account with no gas (which makes a transfer park at '
-      + '"anchoring" forever), or a balance entirely committed to pending intents. Never throws for '
+      + 'no active identity, an abstract account (the kind of before 2026-12-26) with no gas'
+      + ', or a balance entirely committed to pending intents. Never throws for '
       + 'a failed check; read report.ok and the per-check status.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     run: (c) => c.doctor(),
@@ -963,7 +964,7 @@ const READ_TOOLS: ToolDef[] = [
     alsoReaches: ['GET /v1/chains', 'GET /v1/billing/balance', 'GET /v1/portfolio'],
     description:
       'Can THIS identity, on THIS chain, act right now? One call instead of five: the gateway, the credential, the identity, the chain, the key page, the Accumulate credits, '
-      + 'the organization\'s gateway balance and the abstract account\'s gas, in dependency order, each `ok` | `warn` | `fail` | `unknown` | `skipped` with a stable `code` '
+      + 'the organization\'s gateway balance and what the account on the chain holds (a kernel account needs no gas), in dependency order, each `ok` | `warn` | `fail` | `unknown` | `skipped` with a stable `code` '
       + 'and a `fix` stated in words. Gate on `state`, not on one check: `ready` means every check is ok or warn; `blocked` means something failed (read `first_blocker`); '
       + '`unconfirmed` means nothing failed but something could not be answered, and it is NOT ready - an `unknown` is never read as `ok`. Pass `keyHash` (the SHA-256 of the signing '
       + 'key\'s PUBLIC key; never the key itself) and the key page is read from an Accumulate node as well as from the gateway, and two reads that disagree are a blocker '
@@ -1014,6 +1015,36 @@ const READ_TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
     run: (c, a, env = process.env) => runKernelSetupPlan(c, a, env),
+  },
+  {
+    name: 'certen_kernel_next',
+    tier: 'read',
+    mutates: false,
+    endpoint: 'GET /v1/chains',
+    description:
+      'Moving a kernel account on to the next pair of adapters takes TWO changes of control: add the new pair, and when that has run, remove the old one. This says where the account is on that way, from the chain and '
+      + 'from Accumulate: `add` or `remove` (make this change now; `intent` and `context` are ready for certen_kernel_control_open), `not_yet` (`waits` says for what: signatures, the run of a signed change, a payment '
+      + 'that the change would void, another change that the account has accepted, a later level of Accumulate, `update_unknown`: that level could not be read, or `special_proof`: the account can be saved, but not in the usual way; `say` has the two ways, and it must NOT be given up), or `done` (the old pair is gone; `others` is what the account still trusts besides the new one). A verifier of statement version 4 proves nothing from ' + `KourouPatch${KERNEL_V4_ENDS_AT_LEVEL} of Accumulate on, one of version 5 nothing before KourouPatch${KERNEL_V5_BEGINS_AT_LEVEL}` + '. So coming from version 4 there is a DEADLINE: the first change must have RUN before '
+      + `KourouPatch${KERNEL_V4_ENDS_AT_LEVEL}` + '; after it nobody can change the account any more (`KERNEL_UPDATE_PASSED`; when it says that it rests on one node, do not tell the person to give the account up). `not_yours` are entries that no page of the account has accepted: nobody has to sign them. `differing` are accepted changes that are not this one, with what differs. Ask it again after each change, and whenever somebody stopped halfway: everything is read anew. Sends and signs nothing. Refused by name: the payment and the control account on two '
+      + 'partitions of Accumulate (`KERNEL_TWO_PARTITIONS`), a kernel that obeys other accounts than the ones named (`KERNEL_ACCOUNT_DIFFERS`), no node of the operator for the chain (`KERNEL_NODE_NOT_CONFIGURED`), '
+      + 'and a pair that is not clear from the list (`KERNEL_NEXT_PAIR`: ask the person for the anchor).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        chain: str('The chain the kernel account is on, e.g. base-sepolia'),
+        kernel: str('The address of the kernel account'),
+        control: str('Its data account for changes of verifiers, e.g. acc://harbor.acme/control'),
+        account: str('Its data account for payments, when that is not `kernel` under the same identity'),
+        release: { type: 'object', description: 'The release list that the person trusts, as for certen_kernel_control_open. Never make one up' },
+        anchor: str('The anchor of the pair to move to; needed when the list has more than one pair for the partition'),
+        paymentsAdapter: str('Its adapter for payments, when the anchor has more than one'),
+        controlAdapter: str('Its adapter for changes of control, when the anchor has more than one'),
+        voidPayments: { type: 'boolean', description: 'true: go on although payments that have not run are lost. Only when the PERSON said so' },
+      },
+      required: ['chain', 'kernel', 'control', 'release'],
+      additionalProperties: false,
+    },
+    run: (c, a, env = process.env) => runKernelNext(c, a, env),
   },
   {
     name: 'certen_receipt',
@@ -1150,15 +1181,15 @@ const READ_TOOLS: ToolDef[] = [
         intent: {
           type: 'object',
           description:
-            'The intent you would pass to certen_transaction_open: either a native transfer ({fromChain,toChain,amount,fromAddress,toAddress,tokenSymbol}) '
-            + 'or a multi-leg/contract-call intent ({adiUrl,legs:[...]}). Amounts are base units as STRINGS. Every chain it names must be one this server enables.',
+            'The intent you would pass to certen_transaction_open: {legs:[{chain,toAddress,amount}]}, or a leg with `contractCall` '
+            + '({fromChain,toChain,...} without `execution` `kernel` is the format of before 2026-12-26, which the hosted gateway refuses; with it that shape reads `amount` in base units, so state `legs`). In `legs`, `amount` is in WHOLE units ("0.001" ETH), `contractCall.value` in base units (wei), both STRINGS. Every chain it names must be one this server enables.',
         },
         execution: {
           type: 'string',
           enum: ['kernel'],
           description:
-            'OPTIONAL. `kernel`: price a payment that runs from the identity\'s kernel account. State it as `legs` (amounts in WHOLE units, e.g. "0.5"; a call\'s value in wei); '
-            + 'the legs of one chain run together or not at all, each chain on its own. Omit for the usual way.',
+            '`kernel`: price a payment that runs from the identity\'s kernel account. Needed on the hosted gateway: without it the format is the one of before 2026-12-26, which it refuses with LEGACY_INTAKE_CLOSED; leave it out only on a gateway of your own that still takes that. State it as `legs` (amounts in WHOLE units, e.g. "0.5"; a call\'s value in wei); '
+            + 'the legs of one chain run together or not at all, each chain on its own.',
         },
         proof_class: {
           type: 'string',
@@ -1268,7 +1299,7 @@ const WRITE_TOOLS: ToolDef[] = [
         name: str('Identity name — must be unique in the org'),
         publicKeyHash: str('sha256 of the RAW 32-byte public key, hex'),
         publicKey: str('Public key, 64-char hex. REQUIRED — the hash alone cannot sign.'),
-        chains: { type: 'array', items: { type: 'string' }, description: 'Chains to link' },
+        chains: { type: 'array', items: { type: 'string' }, description: 'Chains to link: an account in the format of before 2026-12-26, which the hosted gateway refuses. Leave it out: the holder of the keys opens a kernel account (certen_kernel_setup_plan)' },
         credits: num('Initial credits'),
         wait: bool('Wait until the identity can actually sign (default true)'),
         timeoutMs: num('How long to wait when wait is true (default 300000)'),
@@ -1321,7 +1352,7 @@ const WRITE_TOOLS: ToolDef[] = [
       type: 'object',
       properties: {
         identityId: str('Identity UUID'),
-        linkChains: { type: 'array', items: { type: 'string' }, description: 'Chains to link' },
+        linkChains: { type: 'array', items: { type: 'string' }, description: 'Chains to link: an account in the format of before 2026-12-26, which the hosted gateway refuses. Leave it out: the holder of the keys opens a kernel account (certen_kernel_setup_plan)' },
         unlinkChains: { type: 'array', items: { type: 'string' }, description: 'Chains to unlink' },
         webhookUrl: str('Webhook URL'),
         confirm: CONFIRM,
@@ -1436,8 +1467,10 @@ const WRITE_TOOLS: ToolDef[] = [
         intent: {
           type: 'object',
           description:
-            'Either a native transfer ({fromChain,toChain,amount,fromAddress,toAddress,tokenSymbol}) '
-            + 'or a multi-leg/contract-call intent ({adiUrl,legs:[...]}). Amounts are base units as STRINGS.',
+            'A payment: {legs:[{chain,toAddress,amount}]}, with `execution` `kernel` '
+            + '({fromChain,toChain,...} without it is the format of before 2026-12-26, which the hosted gateway refuses with LEGACY_INTAKE_CLOSED; with `execution` `kernel` that shape means base units: it is refused with KERNEL_INTENT_INVALID before anything is opened, so state `legs`). In `legs`, `amount` is in WHOLE units ("0.001" ETH), `contractCall.value` in base units (wei), both STRINGS. A contract call is `contractCall` on a leg: '
+            + '{target,functionSignature,args,value,expectedEvents:[{contract,topic0,dataHash?}]}. With `execution` `kernel` it must name at least one event '
+            + '(topic0 is the keccak256 of e.g. "Paid(bytes32,address)"), or it is refused with EFFECT_REQUIRED before anything is opened; ask the person which event shows that the call worked, never invent one.',
         },
         // An OBJECT keyed by role — not a list, and not the address being called. Declared as a string
         // array, this invited exactly the payload the endpoint rejects with
@@ -1465,10 +1498,9 @@ const WRITE_TOOLS: ToolDef[] = [
           maxItems: 8,
           items: { type: 'string', pattern: '^acc://' },
           description:
-            'OPTIONAL, and normally OMIT. Extra acc:// key books (at most 8) added to the transaction header as '
-            + 'authorities that must also sign; validators count and prove their signatures, so the intent '
-            + 'executes once all have signed. A gateway whose operator has opted out refuses it with 422 '
-            + 'HEADER_AUTHORITY_NOT_EXECUTABLE; there, make the co-signer\'s book an authority on the account instead.',
+            'OMIT. Extra acc:// key books (at most 8) for the transaction header. Not for a payment from a kernel account, which refuses it '
+            + '(422 KERNEL_AUTHORITIES_ON_ACCOUNT): there, add the key book to the payment account (<adi>/kernel), and every payment waits for it. '
+            + 'A gateway whose operator has opted out refuses it for every payment (HEADER_AUTHORITY_NOT_EXECUTABLE).',
         },
         expiresAt: str(
           'OPTIONAL deadline, RFC 3339 with an offset (e.g. 2026-09-14T12:30:00Z), between 90 seconds and 7 days from now '
@@ -1479,11 +1511,11 @@ const WRITE_TOOLS: ToolDef[] = [
           type: 'string',
           enum: ['kernel'],
           description:
-            'OPTIONAL. `kernel`: the payment or call runs from the identity\'s kernel account; the only way where the chain takes nothing else (certen_readiness then has `context.kernel_account`). State it as `legs` (amounts in WHOLE units, e.g. "0.5"; a call\'s value in wei); '
+            '`kernel`: the payment or call runs from the identity\'s kernel account (certen_readiness has it as `context.kernel_account`). Needed on the hosted gateway: without it the format is the one of before 2026-12-26, which it refuses with LEGACY_INTAKE_CLOSED; leave it out only on a gateway of your own that still takes that. State it as `legs` (amounts in WHOLE units, e.g. "0.5"; a call\'s value in wei); '
             + 'the legs of one chain run together or not at all, each chain on its own unless the intent asks for an order: `executionMode` `sequential` '
             + '(or `rollbackPolicy` `stop`) runs the chains one after the other in the order of the legs, held back after one that cannot run; with '
             + '`rollbackPolicy` `continue_on_failure` the later ones run all the same. The order is signed (the header\'s metadata) and is SERVICED, not '
-            + 'enforced: a third party who proves a later leg himself can run it early. The signing check names it in words. Omit for the usual way.',
+            + 'enforced: a third party who proves a later leg himself can run it early. The signing check names it in words.',
         },
         idempotencyKey: str('Idempotency key. One is generated if omitted — do not omit it on a retry.'),
         confirm: CONFIRM,
@@ -1492,6 +1524,8 @@ const WRITE_TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
     run: async (c, a) => {
+      assertKernelLegs(a.intent, a.execution);
+      assertLegAmounts(a.intent);
       await assertIntentChains(c, a.intent);
       const created = await c.transaction.create({
         identityId: s(a, 'identityId'),
@@ -1602,7 +1636,7 @@ const WRITE_TOOLS: ToolDef[] = [
       const seen = voidsSeenOf(a);
       const known = a.context as KernelReviewContext | undefined;
       const list = a.releaseList ? {
-        release: a.releaseList as KernelReleaseList, ...(known?.currentVerifiers ? { currentVerifiers: known.currentVerifiers } : {}),
+        release: a.releaseList as KernelReleaseList, ...(known?.currentVerifiers ? { currentVerifiers: known.currentVerifiers } : {}), ...(known?.paymentPartition ? { paymentPartition: known.paymentPartition } : {}),
         partitionOf: (account: string) => readAccountPartition(account, { rpc: env[ACCUMULATE_RPC_ENV_VAR]?.trim() || DEFAULT_ACCUMULATE_RPC }),
       } : {};
       if (target.type === 'pending_action') {
@@ -1748,7 +1782,7 @@ const WRITE_TOOLS: ToolDef[] = [
         release: { type: 'object', description: 'The release list that the person trusts: { kernelCreationHash, chains: { "<chain id>": { verifiers: [{ address, codeHash, name, partition, role, anchor }] } } }. Required' },
         keyPage: str('The key page that signs, of a key book that holds the control account, e.g. acc://harbor.acme/control-book/1'),
         signerPublicKey: str('The PUBLIC key that will sign, 64-char hex'),
-        context: { type: 'object', description: 'OPTIONAL facts for the review: { currentVerifiers, pendingControlIntents, authorities }' },
+        context: { type: 'object', description: 'OPTIONAL facts for the review: `context` of certen_kernel_next, or { currentVerifiers, paymentAccount, pendingControlIntents, authorities }' },
         acceptedText: str('`text_hash` of the text that the person said yes to. Leave it out the first time'),
         controlVoidsSeen: { type: 'array', items: { type: 'string' }, maxItems: 10000, description: 'Only where CERTEN keeps the key: the transaction hash of every payment that the PERSON was shown as void with this change of control, [] when none was listed. Leave it out the first time; never fill it in without their yes.' },
         confirm: CONFIRM,

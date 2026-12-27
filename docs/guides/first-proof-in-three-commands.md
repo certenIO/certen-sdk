@@ -6,14 +6,17 @@ by hand, no id is copied between commands, and nothing waits on you to notice it
 ```bash
 npm install -g @certen.io/cli
 
-certen setup                              # signing key, account, identity, on-chain checks and gas, until it says "Ready"
+certen keys generate --name control-1     # once: two control keys for your account (see section 1)
+certen keys generate --name control-2     # keep this one somewhere else
+
+certen setup --control-sign-with control-1 --control-key control-2    # signing key, account, identity, kernel account, checks, until it says "Ready"
 
 certen send 0.0001 ETH --to 0xRecipient   # preview, confirm, sign, wait, verify the proof here, keep a receipt
 
 certen receipt                            # the record again, whenever you want it
 ```
 
-That is the whole path: **install, `setup`, `send`.** `receipt` shows what `send` ended with, again. If a step
+That is the whole path: **install, `setup`, send some coin to the address that it prints, `send`.** `receipt` shows what `send` ended with, again. If a step
 stops, the command says why and ends with one line, `next: <command>`, the thing to type. The rest of this page
 is what each command does, what to do when something is in the way, and, at the end, the one-step-at-a-time
 route (`login`, `init`, `call`, `tx create`, `proof get`) that the three commands are built from. All of it still works.
@@ -26,33 +29,30 @@ is never taken from a default by a command that moves value: you spell it out wi
 ## 1. `certen setup`
 
 ```bash
-certen setup
+certen setup --control-sign-with control-1 --control-key control-2
 ```
 
 One resumable command. It checks the gateway (and that it serves your chain), makes or reuses your signing key
 **first** (a new account can be created *by* that key, with no browser), then gets you an account, then an identity,
-waits until the identity can actually sign, reads your key page **from Accumulate itself**, checks the key page's
-credits, the gateway balance and the gas on your abstract account, and saves identity, key and chain as your context,
+waits until the identity can actually sign, opens your **kernel account** on the chain (several minutes), reads your key page **from Accumulate itself**, checks the key page's
+credits and the gateway balance, and saves identity, key and chain as your context,
 which is why the next command needs none of them. It exits `0` only when you can act. Run it again and it
 continues instead of repeating.
 
-With no API key configured you say which kind of account you want (at a terminal it asks, with no default):
+The **kernel account** is the contract that holds your funds and pays. It pays only with a proof that your key signed exactly that payment. It has two sets of keys:
 
-```bash
-certen setup --new-account       # none yet: creates an organization with your signing key (no browser, nothing to copy)
-certen setup --existing-account  # you have one: approve this machine in the portal (the key arrives over its own channel)
-certen setup --token crt_…       # CI: redeem a registration token
-```
+- your **signing key** pays;
+- the **control keys** can change how the account is verified, and so who can take it. They must not be able to pay, and nobody can replace them when they are lost. That is why you make them and
+  name them; without them `setup` stops with `KERNEL_CONTROL_KEYS_MISSING`, and everything before that step is saved.
 
-**When gas is the only thing in the way, it does not stop at a URL.** It shows the abstract account's address, what to
-send, a faucet and a wallet link (EIP-681), then **waits for the funds to arrive**. Ctrl-C is safe (your key, account
-and identity are saved); run `certen setup` again to continue. `certen gas` is the same on its own: what the account
-holds, what to send where, and `--wait` for it. It is **not** `certen fund`, which tops up the organization's gateway
-balance (the stablecoin that pays CERTEN's fees). The amounts are planning figures, not a quote: the gateway publishes
-no per-execution gas cost.
+Before it signs, `setup` shows what the account needs signed, who holds it afterwards, and that nobody can recover it, and asks. In a script `--yes` says yes to that.
 
-Some faucets refuse a contract address, and the abstract account is one. If yours does, `certen gas --from-wallet`
-prints the two-step route (a wallet you control, then the transfer from it) and signs nothing.
+With no API key configured you say which kind of CERTEN account you want: `--new-account` creates an organization with your signing key (no browser, nothing to copy), `--existing-account` lets you approve this machine in the portal (the key arrives over its
+own channel), and `--token crt_…` redeems a registration token, for CI. At a terminal it asks when you name none.
+
+**Then fill the account.** `setup` and `certen status` print the kernel account's address. Send it the chain's coin from any wallet, after `setup` says that the account is there. It needs only what it is to send:
+**CERTEN pays the gas** of a payment from a kernel account. Some faucets refuse a contract address, and this is one: take the coin into a wallet of your own first, then send it on.
+`certen status --amount 0.0001` says whether the account holds enough. The organization's gateway balance, which pays CERTEN's fees, is something else: `certen fund` tops that up.
 
 ## 2. `certen send`
 
@@ -69,8 +69,8 @@ It does these things, in this order, so that the unsafe ones cannot happen first
 1. checks what you typed, with no network: the amount, the recipient (a mixed-case address whose EIP-55 checksum fails is a mistyped one and is refused), the asset;
 2. checks readiness **before it asks for your passphrase** (the same checks as `certen status`), so a passphrase is never asked for in order to fail;
 3. shows the **confirmation card** and asks. The card says what the signature will authorise, *rebuilt from the gateway's bytes and matched to your request*; if the gateway had returned anything else, nothing would be signed. `--yes` skips the question, never that check;
-4. signs, then waits for the **proof cycle**: minutes of real validator work (about 26 at the median, up to an hour), not a hang and not a tunable delay. Ctrl-C stops the wait, not the intent; `certen watch <intent-id>` picks it back up;
-5. verifies the proof **here**, from the proof's own bytes, and checks whether the value arrived;
+4. signs, then waits while the **proof** is made and the payment runs: about half an hour for each proof, one after the other. That is not a hang and not a tunable delay. Ctrl-C stops the wait, not the intent; `certen watch <intent-id>` picks it back up;
+5. verifies the evidence **here**, from its own bytes, and checks whether the value arrived;
 6. writes the receipt to `~/.certen/receipts/<intent-id>.json` and prints it.
 
 At a terminal it asks `Sign with "dev"?` (the default answer is yes on a known testnet, **no on anything else**). With
@@ -87,21 +87,21 @@ What `send` ends with (illustrative; ids shortened):
   Receipt   intent          7c1e3b0a-5d2f-4c6e-9a1b-0e8f2d4a6b13
             accumulate tx   3b9a…
             base-sepolia tx 0x51d…   (from the verified proof)
-            proof           9f2c…
   Sent      0.0001 ETH on base-sepolia: 0x7a3…c91 -> 0xRecipient
   Effect    recipient balance rose by 0.0001 ETH (block 1834412)
-  Proof     VERIFIED: 5 of 5 layers carried, checked here   (certen receipt 7c1e… --explain)
+  Proof     VERIFIED: 1 of 1 legs verified here from the evidence itself.   (certen receipt 7c1e… --explain)
+            leg 1 on base-sepolia: executed in 0x51d…, finality level 1
   Saved     ~/.certen/receipts/7c1e3b0a-….json
 ```
 
 **The receipt is the product.** It holds the ids you used to copy by hand (the intent, the Accumulate transaction, the
-destination transaction, the proof), the proof layer by layer, and one verdict:
+destination transaction), the evidence leg by leg, and one verdict:
 
 | Receipt | Meaning | Exit |
 |---|---|:--:|
-| `VERIFIED` | The action completed, every layer the proof carries checked here, and the value arrived. | `0` |
+| `VERIFIED` | The payment ran, the evidence of every leg was checked here and is tied to the transaction you signed, and the value arrived. | `0` |
 | `PARTIAL` | It completed, and something is not established. The receipt names each thing (`Not established:`). | `4` |
-| `FAILED` | The intent failed, or a layer of the proof was checked and does not hold. Do not rely on it. | `1` |
+| `FAILED` | The intent failed, the evidence was checked and does not hold, or it proves that the payment did not run. | `1` |
 
 `send`, `receipt` and `watch` exit `0` only for a verified receipt (or an action that executed and whose proof can never
 exist, which says so), `4` for partial or still pending, `5` for no evidence, `130` for Ctrl-C. A script that reads `0` as
@@ -109,25 +109,22 @@ exist, which says so), `4` for partial or still pending, `5` for no evidence, `1
 
 ```bash
 certen receipt                    # the most recent; refreshes whatever was pending
-certen receipt 7c1e3b0a-…         # any intent, not only one this machine sent
-certen receipt --explain          # every proof layer, and what it was checked against
+certen receipt 7c1e3b0a-…         # any intent; for one that another machine sent, add --transaction with the hash that was signed
+certen receipt --explain          # every leg, and what it was checked against
 certen receipt --share            # a link a counterparty opens to verify the proof themselves, with no CERTEN account
 certen receipt --list             # the ones saved on this machine
 certen watch 7c1e3b0a-…           # pick a wait back up after Ctrl-C, then show the receipt
 ```
 
-**Expect PARTIAL until you give it a node.** The proof's last layer, the execution on the destination chain, is the
-validators' own statement of the block until its receipts root is compared with a block header from **a node you trust**.
-Pass one and that layer is closed, and the recipient's balance is read from it too:
+**Expect PARTIAL until you give it a node.** Mostly the evidence cannot show by itself that the block in which the payment ran is on the chain. **A node you trust** settles that, and the
+recipient's balance is read from it too:
 
 ```bash
 certen send 0.0001 ETH --to 0xRecipient --rpc https://sepolia.base.org     # or set CERTEN_RPC_URL
 certen receipt --rpc https://sepolia.base.org                               # add it afterwards
 ```
 
-(Use a node you trust on that chain. Its URL is never printed or saved, since hosted nodes put a key in it.) A proof whose
-Accumulate page chains were not captured is PARTIAL too (`G1_chains`), so an honest PARTIAL naming those layers is a good result
-today, not a malfunction. A fully VERIFIED receipt end to end has not been run live. A saved receipt is never silently made weaker:
+(Use a node you trust on that chain. Its URL is never printed or saved, since hosted nodes put a key in it.) A saved receipt is never silently made weaker:
 a later `receipt` without your node is shown, and does not replace the one that was checked against it.
 
 ---
@@ -136,7 +133,7 @@ a later `receipt` without your node is shown, and does not replace the one that 
 
 ```bash
 certen status                  # is THIS identity, on THIS chain, with THIS key, able to act? names the first thing in the way
-certen status --amount 0.001   # ...and is there enough gas to send that much
+certen status --amount 0.001   # ...and does the account hold that much
 certen doctor                  # the same idea across your whole setup
 ```
 
@@ -147,17 +144,16 @@ certen doctor                  # the same idea across your whole setup
 **Every failure ends with exactly one `next:` line**, the command to run. In `--json` it is `error.next`.
 
 ```
-Error [ABSTRACT_ACCOUNT_UNFUNDED]: The abstract account 0x7a3…c91 on base-sepolia holds no testnet gas. …
-  next: certen gas --chain base-sepolia --wait
+Error [TX_WAIT_TIMEOUT]: …
+  next: certen watch 7c1e3b0a-…
 ```
 
 | After… | `next:` |
 |---|---|
 | no API key configured | `certen setup` |
 | the identity cannot sign (its key page is not held by your key) | `certen status` |
-| the abstract account has no gas | `certen gas --chain <chain> --wait` |
+| the kernel account is not there, or nobody pays for it | `certen kernel create …` |
 | a wait for an intent ran out (`TX_WAIT_TIMEOUT`), or Ctrl-C while waiting for one | `certen watch <intent-id>` |
-| Ctrl-C while `setup` or `gas` waited for funds | `certen setup`, or `certen gas --wait` |
 | a wrong flag or value | `certen <command> --help` |
 | the gateway could not be reached | `certen doctor` |
 | a rate limit, or any other code the gateway publishes | `certen errors <CODE>` (what it means, and whether retrying can help) |
@@ -165,35 +161,15 @@ Error [ABSTRACT_ACCOUNT_UNFUNDED]: The abstract account 0x7a3…c91 on base-sepo
 `next` is a hint to run, not a promise it fixes the cause. Angle brackets (`<chain>`, `<intent-id>`) are for you to fill.
 The line is built by the CLI, never copied from the gateway. See [`docs/CLI-CONTRACT.md`](../CLI-CONTRACT.md) section 11.
 
-### When an intent stalls at `anchoring`
+### When a payment waits
 
-`anchoring` means the authorization is done (written to Accumulate and anchored) and the execution leg on the
-destination chain has not completed. There are **two** reasons it can sit there, and they need different responses.
+A payment that you signed runs only after its proof was made, so waiting is normal: about half an hour for each proof, one after the other. `certen tx status <intent-id>` says where it is. If it takes longer, look at these:
 
-**1. The abstract account has no gas.** The intent is accepted, signed and submitted (every step reports success) and then
-parks forever, because the execution cannot pay for itself. Nothing in any API response says so.
-
-The CLI and the SDK both refuse before submitting, and name the faucet (`certen send` does it as part of its readiness check,
-before your passphrase). They refuse a balance that is zero, and one that is positive but cannot cover the amount you are
-sending plus an *estimate* of the gas to send it (the gateway publishes no per-execution gas figure, so the gas half is a
-per-chain planning figure, and the message says it is an estimate). `--force` (CLI) and `skipFundingCheck: true` (SDK)
-override it. `certen doctor` reports an empty account as a warning rather than a failure, because a call forwarding no
-value is unaffected, and `certen status --amount <n>` shows the same comparison before you send. The fix is
-`certen gas --wait`.
-
-**2. Nothing is executing.** The authorization anchored correctly and no executor picked it up. Observed in practice on a
-deployment where the gateway was healthy and the cross-chain executor was not running at all.
-
-Tell them apart without guessing:
-
-```bash
-certen proof get <intent-id>     # anchored: true  → the authorization is fine
-```
-
-Then read the destination chain. If the receipt is anchored and the funded account shows no execution and no state change, the
-authorization half succeeded and the execution half never ran, which is an infrastructure question, not something to fix in your
-integration. This is exactly the split `certen proof verify` reports, and why it refuses to call a fetched proof "verified":
-inclusion can be established from the receipt, **outcome cannot** (without a node of yours).
+1. **A signature is missing.** Your key page, or another key book on the payment account, has to sign too. `certen pending list` shows it.
+2. **CERTEN's fee is not covered.** The payment is priced after you signed it. If the organization's balance is too small then, it waits: `certen balance`, then `certen fund`.
+3. **The account does not hold what it is to send.** Then the call reverts and nothing moves. `certen send` checks this before it signs. The payment is not used up: fill the account, and it can still run until its window ends.
+   Do not sign a second one before that, or both may run.
+4. **Its window ended.** A payment that has not run by then never runs: 24 hours unless you said otherwise (`--expires-in`, 7 days at most). Sign it again.
 
 ---
 
@@ -201,11 +177,11 @@ inclusion can be established from the receipt, **outcome cannot** (without a nod
 
 **`setup`** made your signing key on this machine, then the account that key creates, then an identity, which is
 *asynchronous*: `POST /v1/identity` answers `202` and provisioning continues for a minute or two, so it waited until the
-identity could actually sign. Three resources came out of that, and it helps to keep them apart:
+identity could actually sign. Then it opened the kernel account. Three things came out of that, and it helps to keep them apart:
 
 - the **identity**, an Accumulate ADI (`acc://you.acme`) with a key book and a key page. It is what signs and what is named as an authority;
 - the **key page**, on Accumulate, which lists the public keys allowed to sign for the identity. `can_sign` is derived from it, and it is the one thing `setup` and `status` read from Accumulate itself instead of taking the gateway's word;
-- the **abstract account**, a deterministic contract address on each chain you linked. It is `msg.sender` for whatever the identity executes, so it is what your contracts are told about, and what must **hold gas** (and the value, for a transfer) before anything can run. A fresh one holds nothing, which is why `setup` waits for funds, and why `gas` exists.
+- the **kernel account**, a contract on the chain. It is `msg.sender` for whatever the identity executes, so it is what your contracts are told about, and it must hold the coin that it is to send. A fresh one holds nothing.
 
 `can_sign` has three values, not two, and `setup` returns only on the first:
 
@@ -221,14 +197,14 @@ it is approved). An id that is not written down when it is created is unrecovera
 
 **`send`** is the numbered list above. Two things in it deserve a sentence each. The *card* exists because a valid signature on the
 wrong transaction is still a valid signature: the CLI rebuilds the transaction from the gateway's bytes, checks it against what you
-asked for, and shows you that. And the *proof cycle* is real validator work: do not wrap it in a 30-second timeout.
+asked for, and shows you that. And the *proof* takes time: do not wrap it in a short timeout.
 
 **What a proof does and does not establish.** `certen proof verify` (which `send` and `receipt` run for you) reports separate judgements,
 and is honest about the ones it cannot make:
 
-1. **Inclusion**: the authorizing transaction really is in Accumulate's state, checked from the proof's own bytes layer by layer (`certen receipt --explain` lists them).
+1. **Inclusion and signature**: the transaction really is in Accumulate's state, and the leg ran only with a zero-knowledge proof of that, checked here (`certen receipt --explain` lists each leg).
 2. **Authorization**: *not checked by any tool.* Compare the operation against your own record of what was agreed: recipient, amount, target, calldata. A valid proof of the *wrong* call is still a valid proof.
-3. **Outcome**: the execution on the destination chain. It is checked only when you give a block header from a node you trust (`--rpc`); until then it rests on the validators' statement.
+3. **Outcome**: what ran on the destination chain, or that it did not. It rests on the block that the evidence names: a node of yours (`--rpc`) confirms that block; without it the answer mostly says that this is not established.
 
 And the part that matters most: **asking the gateway is not independent verification.** A verifier who does not trust CERTEN
 should check the proof's own bytes and a node of their own. CERTEN's value is that those checks are *possible*, not that its API
@@ -285,8 +261,8 @@ If your gateway predates this feature, `certen login` says so and points at the 
 ### `certen init`
 
 Creates what is missing and checks what already exists: a signing key (generated and encrypted on this machine), an identity (**waited on
-until it can actually sign**), the abstract account per linked chain (with a faucet link if it has no gas), and your balance. It is
-idempotent and records the identity id. Unlike `setup` it exits `0` once its steps are done, whether or not the account can act yet. It
+until it can actually sign**), and your balance. It is
+idempotent and records the identity id. It opens no kernel account: `certen setup` or `certen kernel create` does. Unlike `setup` it exits `0` once its steps are done, whether or not the account can act yet. It
 returns on `can_sign: true` only, and reports `false` and `null` as failures with different messages.
 
 ### `certen keys`, `identity`, `chains`
@@ -294,8 +270,9 @@ returns on `can_sign: true` only, and reports `false` and `null` as failures wit
 ```bash
 certen keys generate --name dev          # prompts for a passphrase (confirmed); --no-passphrase stores it unencrypted
 certen keys list | show dev | verify dev # metadata only; verify proves the key decrypts and signs correctly
-certen identity create --name buyer-bot --sign-with dev --chains base-sepolia --wait
-certen identity get <id> | list | link-chain <id> --chain base-sepolia | retire <id> --yes
+certen identity create --name buyer-bot --sign-with dev --wait
+certen kernel create <id> --chain base-sepolia --sign-with dev --control-sign-with control-1 --control-key control-2
+certen identity get <id> | list | retire <id> --yes
 certen chains                            # what CERTEN is deployed on (no API key needed)
 ```
 
@@ -306,36 +283,42 @@ without `--json` ends with the same receipt):
 
 ```bash
 certen call --identity <id> --chain base-sepolia --to 0xYourContract \
-    --fn 'confirm(bytes32)' --arg 0x… --sign-with dev --wait
+    --fn 'confirm(bytes32)' --arg 0x… --expect-event 'Confirmed(bytes32)' --sign-with dev --wait
 ```
 
 `--fn` takes a Solidity signature; `--arg` repeats positionally and is **type-checked before anything is sent**. On a proof-gated call this
 matters more than usual: a valid proof of the *wrong* call is still a valid proof, so a silently mis-encoded argument is worse than an error.
 
+`--expect-event` names an event that the contract emits when the call has worked. A call from a kernel account needs at least one, and is refused without it
+(`EFFECT_REQUIRED`, exit `2`) before anything is signed; the gateway has the same rule. Write the event's signature with its types alone (`Confirmed(bytes32)`, `uint256` and
+not `uint`, no parameter names), or its topic (`0x` and 64 hex). The contract is `--to`; for an event of another contract write its address before it (`0x…:Transfer(address,address,uint256)`),
+and `:0x…` after it to bind the keccak256 of the event's data. Repeat it for more events. The events are not a condition of the call: it runs, and the leg's `effects` in
+`certen tx status` then says `met`, `unmet` or `unprovable`.
+
 Once `setup` has recorded your identity and you have one key and one chain, `--identity`, `--chain` and `--sign-with` can be left out too:
-`certen call --to 0xYourContract --fn 'confirm(bytes32)' --arg 0x… --wait`. Each value taken from context is echoed on stderr,
+`certen call --to 0xYourContract --fn 'confirm(bytes32)' --arg 0x… --expect-event 'Confirmed(bytes32)' --wait`. Each value taken from context is echoed on stderr,
 `certen context` shows what the next command will use and why, and `certen use identity|key|chain` chooses them when there is more than one.
 `--identity` takes a UUID, an `acc://` ADI URL or the name you gave the identity. `--expect <address:topic0>` additionally checks that an event
 is in the execution receipt.
 
-You do not supply the ADI URL, the abstract account, or the numeric chain id — all three are derived from the identity. (Omitting them
-upstream produces a bodyless `502`, which reads as "the gateway is down" rather than "you left out a field". You should never have to know that.)
+You do not supply the ADI URL, the kernel account, or the numeric chain id: all three are derived from the identity.
 
-`--wait` polls to a terminal state. **A proof cycle takes minutes of real validator work** (about 26 at the median, up to an hour) — not a tunable delay, and not a hang. Drop
+`--wait` polls to a terminal state. Expect about half an hour for each proof, one after the other: not a tunable delay, and not a hang. Drop
 `--wait` to return immediately and follow it later with `certen watch <intent-id>` (or `certen tx status <id> --wait`). `--dry-run` prints the
 intent without sending it, which is also the starting point if you need a multi-leg intent: edit it and pass it to
 `certen tx create --intent @file.json`.
 
 ### The plumbing: `certen tx`
 
-`tx create` is the command `send` and `call` are built on. It opens an intent, and either signs it or hands you the signing data:
+`tx create` is the command `send` and `call` are built on. It opens an intent, and either signs it or hands you the signing data. Unlike them it does not choose the kernel account by itself: say `--execution kernel`, or the
+hosted gateway refuses it (`LEGACY_INTAKE_CLOSED`).
 
 ```bash
-# the transfer, the long way (identity, --to-chain and --from come from your context when left out)
-certen tx create --to 0xRecipient --amount 0.0001 --sign-with dev --wait --timeout 6m
+# the transfer, the long way (identity and --to-chain come from your context when left out)
+certen tx create --execution kernel --to 0xRecipient --amount 0.0001 --sign-with dev --wait
 
 # open it and sign somewhere else (an HSM, an air-gapped machine, someone else's policy signer)
-certen tx create --to-chain base-sepolia --to 0xRecipient --amount 0.0001      # returns signing_data, signs nothing
+certen tx create --execution kernel --to-chain base-sepolia --to 0xRecipient --amount 0.0001      # returns signing_data, signs nothing
 certen tx inspect <intent-id>                                                  # rebuilds it and shows what a signature would authorise
 certen tx sign <intent-id> --signature <hex> --public-key <hex>                # submit a signature made elsewhere
 certen tx status <intent-id> --wait                                            # follow it
@@ -345,21 +328,18 @@ certen tx status <intent-id> --wait                                            #
 `--signer-public-key`) under their own heading. They all work. A bare hash is never signed blind (`BLIND_SIGNING_REFUSED`).
 See [external-signing.md](external-signing.md).
 
-### `certen proof get`, `verify`, `bundle`, `share`
+### `certen proof verify`, `share`, `open`
 
 (After `send`, `certen receipt` is this and more. `proof` is for when you want the proof document itself.)
 
 ```bash
-certen proof get <intent-id>       # also accepts a proof id or a transaction hash
-certen proof verify <intent-id> [--rpc <node you trust>]
-certen proof bundle <proof-id>     # the artifact
-certen proof share <proof-id>      # a link they open without a key of yours
+certen proof verify <intent-id> --rpc <a node you trust>
+certen proof share <intent-id>                         # a link they open without a key of yours
+certen proof open <share link> --out evidence          # the evidence files, one for each leg
 ```
 
-Take whichever id your last command printed; it works out which kind it is. Most completed intents carry **no `proof_id`** — that is
-normal, not a failure, and it is always the case for governance and key-page authorizations, which the proof-service does not index. The
-command falls back to the Accumulate merkle receipt, read from the network directly, and tells you which source answered. The same
-fallback covers a proof-service outage: **a 5xx there means that service is down, not that your proof is missing**.
+A payment from a kernel account has evidence files and **no `proof_id`**: ask by the intent id, or better by the hash of the transaction that you signed. `certen proof get` and `bundle` are for the proofs of before
+2026-12-26, and for the Accumulate receipt of any transaction, also of a governance or key-page change. More in [verify-a-proof.md](verify-a-proof.md).
 
 ### The key page, without `status`
 
@@ -378,7 +358,7 @@ curl -s "$ACCUMULATE_API" -H 'Content-Type: application/json' \
 ## Doing the same thing in code
 
 ```ts
-import { CertenClient } from '@certen.io/sdk';
+import { CertenClient, eventTopic, openKernelAccounts } from '@certen.io/sdk';
 
 const certen = new CertenClient({ apiKey: process.env.CERTEN_API_KEY! });
 
@@ -387,21 +367,26 @@ const ready = await certen.readiness({ identityId, chain: 'base-sepolia', keyHas
 if (!report.ok) throw new Error(JSON.stringify(report.checks.filter((c) => c.status === 'fail')));
 
 const identity = await certen.identity.createAndWait(   // waits for can_sign === true
-  { name: 'buyer-bot', publicKey, publicKeyHash, chains: ['base-sepolia'] },
+  { name: 'buyer-bot', publicKey, publicKeyHash },
 );
+// Then its kernel account on the chain, with control keys of its own: see kernel-intents.md, "Kernel accounts for an identity".
+await openKernelAccounts(certen, { identityId: identity.id, chains: ['base-sepolia'], signer, controlKeys, controlSigners });
 
 const { intentId } = await certen.execute.contractCall({
+  execution: 'kernel',
   identityId: identity.id,
   adiUrl: identity.adi_url,
-  fromAddress: identity.chain_accounts[0].address,
   chain: 'base-sepolia',
-  contractCall: { target, functionSignature: 'confirm(bytes32)', args: [orderId] },
+  contractCall: {
+    target, functionSignature: 'confirm(bytes32)', args: [orderId],
+    expectedEvents: [{ contract: target, topic0: eventTopic('Confirmed(bytes32)') }],   // at least one, or it is refused
+  },
   publicKey,
   sign: (hashHex) => ed25519Sign(hashHex),     // YOU hold the key
 });
 
 await certen.execute.wait(intentId);
-const proof = await certen.execute.proof(intentId);
+const evidence = await certen.transaction.evidence(intentId);   // the files a counterparty checks with `certen proof verify <file>`
 ```
 
 Your key never reaches the SDK. You pass a `sign` function; it receives bytes and returns a signature. Sign the **raw bytes** of the hex
@@ -412,14 +397,14 @@ And the transfer `certen send` makes, with its receipt (`buildReceipt` is in `@c
 ```ts
 import { buildReceipt } from '@certen.io/sdk/verify';
 
-const sent = await certen.execute.send({          // derives the ADI and the abstract account from the identity
-  identityId, chain: 'base-sepolia', toAddress: '0x…', amount: '0.0001', asset: 'ETH',   // whole units, the chain's native token
+const sent = await certen.execute.send({          // derives the ADI from the identity; the gateway names the kernel account, and the summary shows it
+  execution: 'kernel', identityId, chain: 'base-sepolia', toAddress: '0x…', amount: '0.0001', asset: 'ETH',   // whole units, the chain's native token
   publicKey, sign: (hashHex) => ed25519Sign(hashHex),
   beforeSign: (summary) => confirm(summary.text.join('\n')),   // what the signature authorises; return false to decline
 });
 
 await certen.execute.wait(sent.intentId);
-const receipt = await buildReceipt(certen, sent.intentId, { rpc: process.env.CERTEN_RPC_URL });
+const receipt = await buildReceipt(certen, sent.intentId, { rpc: process.env.CERTEN_RPC_URL, signedTransaction: sent.accumTxHash });
 // receipt.verdict: 'verified' | 'partial' | 'failed' | 'pending' | 'unproven'; receipt.gaps names what is not established
 ```
 

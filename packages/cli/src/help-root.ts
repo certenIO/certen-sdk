@@ -64,11 +64,14 @@ const GROUPS: Group[] = [
 const QUICKSTART = `
   From nothing to a verified transfer:
 
-    certen setup                                # sign in, key, identity, checks, gas: resumable, ready or it says why
+    certen keys generate --name control-1       # two control keys, which must not be able to pay; keep the second elsewhere
+    certen keys generate --name control-2
+    certen setup --control-sign-with control-1 --control-key control-2
+                                                # sign in, key, identity, kernel account, checks: resumable, ready or it says why
     certen send 0.0001 ETH --to 0xRecipient     # preview, confirm, sign, wait, verify, receipt
     certen receipt                              # the record again: what happened, and what was checked
 
-  Calling a contract instead: certen call --to 0xContract --fn 'confirm(bytes32)' --arg 0x... --wait
+  Calling a contract instead: certen call --to 0xContract --fn 'confirm(bytes32)' --arg 0x... --expect-event 'Confirmed(bytes32)' --wait
   Something in the way? \`certen status\` names the first thing and the command that fixes it.
   Every error ends with \`next:\` and the one command to run.
 `;

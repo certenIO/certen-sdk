@@ -1,7 +1,7 @@
 // The rules about the life of a kernel, one by one, and what the answer about a leg that did not run says of itself: things that no vector can show alone.
-import { hex, sha256, word, ZERO, type Hex } from '../../src/zk/bytes.js';
+import { hex, join, keccak, sha256, word, ZERO, type Hex } from '../../src/zk/bytes.js';
 import { canonical } from '../../src/zk/json.js';
-import { allOurs, born, checkEnds, checkReason, checkTimes, isIn, NOBODY, replay, type Dead, type Life, type Member } from '../../src/zk/outcome/history.js';
+import { allOurs, born, checkEnds, checkReason, checkTimes, isIn, launchSet, NOBODY, replay, type Dead, type Life, type Member } from '../../src/zk/outcome/history.js';
 import { checkAfter, checkAnchored, checkControls, checkHistory, checkUnused } from '../../src/zk/outcome/view.js';
 import { checkReleaseList } from '../../src/zk/release.js';
 import { verifyZkev } from '../../src/zk/run.js';
@@ -29,7 +29,7 @@ export function historyCases(load: (path: string) => any, prove: Prove, kept: Ma
   const control = (n: number, ...changes: any[]): any => ({ blockHash: word(n), blockNumber: String(n), changes, salt: word(50 + n), txHash: word(60 + n) });
   const plus = (m: Member): any => ({ add: m[0], codeHash: m[1] });
   const minus = (m: Member): any => ({ remove: m[0] });
-  const go = (launch: Member[], controls: any[], after: any = null, until = block(9), from = born(launch, block(1))): Life => replay(controls, from, after, until, new Session()).life;
+  const go = (launch: Member[], controls: any[], after: any = null, until = block(9), from = born(launch, block(1))): Life => replay(controls, from, after, until, new Session(), who(9)).life;
   const wrong = 'refused epoch_history';
   add('an empty place is filled from the front', [X, B, Y, NOBODY], () => go([A, B], [control(2, minus(A), plus(X), plus(Y))]).sets.at(-1));
   add('a verifier that is there cannot come again', wrong, () => go([A, B], [control(2, plus(B))]));
@@ -37,6 +37,23 @@ export function historyCases(load: (path: string) => any, prove: Prove, kept: Ma
   add('another one with the same code can', [A, [X[0], A[1]], NOBODY, NOBODY], () => go([A], [control(2, plus([X[0], A[1]]))]).sets.at(-1));
   add('a fifth verifier', wrong, () => go([A, B, X, Y], [control(2, plus([who(5), word(5)]))]));
   add('one that is not there cannot go', wrong, () => go([A], [control(2, minus(B))]));
+  // what the constructor and `control` refuse and a file can show (7.4). The kernel here is 0x9999…
+  const self = who(9);
+  const none = keccak(new Uint8Array(0));
+  const launch = (list: Member[], codes = list.map((x) => x[1])): unknown => launchSet(list.map((x) => x[0]), codes, self);
+  add('launch sets of one to four verifiers', [[A], [A, B, X, Y], [A, [B[0], A[1]]]], () => [[A], [A, B, X, Y], [A, [B[0], A[1]] as Member]].map((x) => launch(x)));
+  for (const [name, list, codes] of [
+    ['no verifier', []], ['no verifier and a code hash', [], [A[1]]], ['five verifiers', [A, B, X, Y, [who(5), word(5)]]], ['a code hash too few', [A, B], [A[1]]], ['a code hash too many', [A], [A[1], B[1]]],
+    ['a verifier twice', [A, [A[0], B[1]]]], ['the zero address', [A, [NOBODY[0], B[1]]]], ['the kernel itself', [A, [self, B[1]]]], ['a code hash of zero', [[A[0], ZERO]]], ['the hash of no code', [A, [B[0], none]]],
+  ] as [string, Member[], Hex[]?][]) add(`a launch set with ${name}`, wrong, () => launch(list, codes));
+  for (const [name, m] of [['the kernel itself', [self, B[1]]], ['the zero address', [NOBODY[0], B[1]]], ['a code hash of zero', [B[0], ZERO]], ['the hash of no code', [B[0], none]]] as [string, Member][]) {
+    add(`a CONTROL that adds ${name}`, wrong, () => go([A], [control(2, plus(m))]));
+  }
+  add('four changes in one CONTROL, and four in the next', [A, X, NOBODY, NOBODY], () => go([A, B], [control(2, minus(B), plus(X), minus(X), plus(B)), control(3, minus(B), plus(Y), minus(Y), plus(X))]).sets.at(-1));
+  add('five changes in one CONTROL', wrong, () => go([A, B], [control(2, minus(B), plus(X), minus(X), plus(B), plus(Y))]));
+  add('a CONTROL that leaves no verifier', wrong, () => go([A, B], [control(2, minus(A), minus(B))]));
+  add('nor may a later one do so', wrong, () => go([A, B], [control(2, minus(A)), control(3, minus(B))]));
+  add('the set can be empty between two changes of one CONTROL', [B, NOBODY, NOBODY, NOBODY], () => go([A], [control(2, minus(A), plus(B))]).sets.at(-1));
   add('the CONTROLs before D are counted, not the one in it, nor those after it', [1, 1], () => {
     const first = go([A], [control(5), control(9)]);
     return [first.before, go([], [control(10), control(11)], block(9), block(12), first).before];
@@ -85,13 +102,13 @@ export function historyCases(load: (path: string) => any, prove: Prove, kept: Ma
   const kernel = who(1);
   const facts: any = { chain: 84532n, leg: { kernel, kind: 1, afterTx: word(70) }, leaf: word(71), intent: { hash: word(72) }, accountId: word(73) };
   const [epoch, salt] = [word(80), word(81)];
-  const applied = (txHash: Hex): TestLog => ({ address: kernel, topics: [EVENT.control, txHash, word(9)], data: word(82) + epoch.slice(2) });
+  const applied = (txHash: Hex, by = word(X[0])): TestLog => ({ address: kernel, topics: [EVENT.control, txHash, by], data: word(82) + epoch.slice(2) });
   const change = (event: Hex, m: Member, data = '0x'): TestLog => ({ address: kernel, topics: [event, word(m[0])], data });
   /** a file for the last of these logs, and the CONTROL as a core names it */
-  const receipt = (logs: TestLog[], changes: any[], txHash = word(60), number = 5): [file: any, wanted: any] => {
+  const receipt = (logs: TestLog[], changes: any[], txHash = word(60), number = 5, [before, after]: [Member[], Member[]] = [[X], [X]]): [file: any, wanted: any] => {
     const event = { ...blockOf(callOf(kernel, `0x${String(number).padStart(2, '0')}`, 84532), receiptOf(2, logs), at(BigInt(number), 500n)), logIndex: logs.length - 1 };
     const { hash } = readHeader(event.header, 'x');
-    return [{ event }, { control: { blockHash: hash, blockNumber: String(number), changes, salt, txHash }, epoch }];
+    return [{ event }, { control: { blockHash: hash, blockNumber: String(number), changes, salt, txHash }, epoch, before, after }];
   };
   const controls = (...list: [any, any][]): unknown => checkControls(list.map(([f]) => f).filter(Boolean), list.map(([, w]) => w).filter(Boolean), facts, true, new Session()).size;
   const invalid = 'refused control_receipt';
@@ -100,6 +117,14 @@ export function historyCases(load: (path: string) => any, prove: Prove, kept: Ma
     const logs = [change(EVENT.added, A, A[1]), { address: kernel, topics: [event], data: '0x' as Hex }, change(EVENT.added, B, B[1]), applied(word(60))];
     add(`changes before ${name} in the same transaction are not those of the CONTROL`, [1, invalid], () => [[plus(B)], [plus(A), plus(B)]].map((c) => said(() => controls(receipt(logs, c)))));
   }
+  const by = (topic: Hex, before: Member[], after: Member[], ...changes: any[]): unknown => said(() =>
+    controls(receipt([...changes.map((c) => ('add' in c ? change(EVENT.added, [c.add, ZERO], c.codeHash) : change(EVENT.removed, [c.remove, ZERO]))), applied(word(60), topic)], changes, word(60), 5, [before, after])));
+  const [none4, a4, b4, ab4] = [[], [A], [B], [A, B]].map((s) => born(s as Member[], block(1)).sets[0]!) as [Member[], Member[], Member[], Member[]];
+  add('the verifier that certified a CONTROL was in the set before it', [1, 1, invalid, invalid, invalid, invalid],
+    () => [by(word(A[0]), a4, a4), by(word(A[0]), a4, ab4, plus(B)), by(word(B[0]), a4, ab4, plus(B)), by(word(B[0]), a4, a4), by(ZERO, a4, a4), by(ZERO, none4, none4)]);
+  add('its topic is an address, with twelve zero bytes before it', [invalid, invalid], () => ['0x01' + '0'.repeat(22), '0x' + '0'.repeat(23) + '1'].map((p) => by(join(p as Hex, A[0]), a4, a4)));
+  add('after a removal it is still in the set, or in it again', [1, invalid, 1, invalid], () => [
+    by(word(B[0]), ab4, b4, minus(A)), by(word(A[0]), ab4, b4, minus(A)), by(word(A[0]), a4, a4, minus(A), plus(A)), by(word(A[0]), a4, b4, plus(B), minus(A))]);
   add('a removal with data', invalid, () => controls(receipt([change(EVENT.removed, B, '0x01'), applied(word(60))], [minus(B)])));
   add('two files for one CONTROL', invalid, () => controls(receipt([applied(word(60))], []), [receipt([applied(word(60))], [])[0], null]));
   add('a file for each of two CONTROLs', 2, () => controls(receipt([applied(word(60))], []), receipt([applied(word(61))], [], word(61), 6)));

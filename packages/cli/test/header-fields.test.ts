@@ -218,6 +218,7 @@ describe('certen call --authority / --expires-in', () => {
     expect(r.stdout).toContain('--authority <acc-url>');
     expect(r.stdout).toContain('--expires-in <duration>');
     expect(r.stdout).toContain('HEADER_AUTHORITY_NOT_EXECUTABLE');
+    expect(r.stdout).toContain('KERNEL_AUTHORITIES_ON_ACCOUNT');
   });
 });
 

@@ -76,6 +76,11 @@ describe('next-step: the ladder', () => {
     expect(nextStepFor({ code: 'KEY_STORAGE_FAILED' }, ['auth', 'login'])).toBe('certen auth login --no-keyring');
   });
 
+  it('what is wrong with a kernel account or an Accumulate node is nothing that doctor looks at', () => {
+    expect(['KERNEL_PARTITION_UNKNOWN', 'KERNEL_ACCOUNT_UNREADABLE'].map((code) => nextStepFor({ code }, ['kernel', 'next']))).toEqual(['certen kernel next --help', 'certen kernel next --help']);
+    expect(['KERNEL_PARTITION_DIFFERS', 'KERNEL_UPDATE_PASSED'].map((code) => nextStepFor({ code }, ['kernel', 'next']))).toEqual(['certen kernel create --help', 'certen kernel create --help']);
+  });
+
   it('an unreachable gateway sends you to doctor, unless doctor is what could not reach it', () => {
     expect(nextStepFor({ code: 'NETWORK_ERROR', status: 0 }, ['send'])).toBe('certen doctor');
     expect(nextStepFor({ code: 'NETWORK_ERROR', status: 0 }, ['doctor'])).toBe('certen context');
@@ -267,6 +272,8 @@ describe('next-step: the drift gate', () => {
       'KERNEL_CONTROL_BOOK_DIFFERS', 'KERNEL_SPONSOR_KEY', 'KERNEL_SPONSOR_KEYS_UNKNOWN', 'KERNEL_SETUP_WAITING',
       // The SDK's refusal of `kernel own-authority` (kernel/own-authority.ts).
       'KERNEL_AUTHORITY_SIGNERS_MISSING',
+      // The SDK's refusals of `kernel next` (kernel/partition.ts, kernel/context.ts).
+      'KERNEL_NEXT_PAIR', 'KERNEL_TWO_PARTITIONS', 'KERNEL_ACCOUNT_DIFFERS', 'KERNEL_UPDATE_PASSED', 'KERNEL_PARTITION_DIFFERS', 'KERNEL_PARTITION_UNKNOWN', 'KERNEL_ACCOUNT_UNREADABLE',
       // The SDK's refusal to sign what differs from what was shown (kernel/signing-plan.ts), and its refusals about evidence files (payment-evidence.ts).
       'KERNEL_PLAN_CHANGED', 'KERNEL_WAITING_DIFFERS', 'EVIDENCE_LIST_UNREADABLE', 'EVIDENCE_FILE_TOO_LARGE', 'EVIDENCE_SHARE_SCOPE_MISSING',
     ]);

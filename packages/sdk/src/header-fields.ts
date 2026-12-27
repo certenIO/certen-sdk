@@ -8,11 +8,10 @@ import { CertenError } from './errors.js';
  * before anything is signed — not after a round trip that names a snake_case field the caller never
  * typed.
  *
- * Header authorities: Accumulate holds the transaction until every named book signs, and CERTEN
- * validators count and prove those signatures (proof v2 role `header-authority`), so the intent
- * executes once all have signed. A gateway whose operator has opted out
- * (`INTENT_HEADER_AUTHORITIES=reject`) refuses them with HTTP 422 `HEADER_AUTHORITY_NOT_EXECUTABLE`;
- * there, put a party that must co-sign on the ACCOUNT's authorities instead.
+ * Header authorities: not for a payment from a kernel account, which refuses them (422
+ * `KERNEL_AUTHORITIES_ON_ACCOUNT`): there, add the key book to the payment account (`<adi>/kernel`), and
+ * every payment waits for it. A gateway whose operator has opted out (`INTENT_HEADER_AUTHORITIES=reject`)
+ * refuses them for every payment (422 `HEADER_AUTHORITY_NOT_EXECUTABLE`).
  */
 
 /** The gateway's limit on DISTINCT books, counted after normalisation. More is refused with a 400. */

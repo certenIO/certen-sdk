@@ -6,6 +6,7 @@ import { CertenError, CertenIntentFailedError, CertenProofNotAvailableError, Cer
 import { classifyIntentStatus, describeKernelEnd, intentOutcome, type IntentStatusClass } from '../intent-states.js';
 import { assertOwnOrigin } from '../origin.js';
 import { headerFieldsBody } from '../header-fields.js';
+import { assertCallEffects } from '../call-effects.js';
 import { assertFundedForValue } from '../funding.js';
 import { chainInfo, chainSlug } from '../chains.js';
 import { recipientAddress } from '../address.js';
@@ -515,8 +516,7 @@ export class ExecuteResource {
   /**
    * Poll an intent to a terminal state.
    *
-   * A proof cycle takes minutes, not seconds: measured on the hosted gateway, recent `on_demand` intents took a median of about
-   * 26 minutes and a p90 of about an hour. So the default budget is 90 minutes, and a timeout of a minute or ten will fire on
+   * A payment runs after its zero-knowledge proof is made: about half an hour for each proof, one after the other. So the default budget is 90 minutes, and a timeout of a minute or ten will fire on
    * a healthy intent. Running out of time is `CertenWaitTimeoutError`: the intent is NOT failed and may yet complete, so
    * check it again (`transaction.get`) or wait again; never open a second one.
    *
@@ -660,6 +660,7 @@ export class ExecuteResource {
   /** One leg from a kernel account. The funds of the account are not looked at here: they are not among what the gateway reports for an identity. */
   private openKernel(p: ProofGatedCallParams | TransferParams, leg: Record<string, unknown>, header: Record<string, unknown>): Promise<OpenedIntent> {
     const publicKey = p.signerPublicKey ?? p.publicKey;
+    assertCallEffects({ legs: [leg] });
     return this.open({
       identity_id: p.identityId, execution: 'kernel', intent: { adiUrl: p.adiUrl, ...(p.account ? { account: p.account } : {}), legs: [omitUndefined(leg)] },
       signer_public_key: publicKey, signer_key_page: p.signerKeyPage, proof_class: p.proofClass, ...header,

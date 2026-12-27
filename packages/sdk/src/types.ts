@@ -217,11 +217,10 @@ export interface ListIdentitiesParams {
  * here, and a narrower type in the SDK than on the server would reject payloads the API accepts.
  */
 /**
- * How the proof cycle is scheduled. It changes WHEN the proof is produced, never what it proves.
+ * How the proof cycle is scheduled. A payment from a kernel account is always `on_demand`. It changes WHEN the proof is produced, never what it proves.
  *
- * - `on_demand` (default) — starts immediately. It takes minutes, not seconds (measured on the hosted gateway: a median of about
- *   26 minutes, a p90 of about an hour), so poll rather than hold a request open.
- * - `on_cadence` — batched with other proofs by the validators. Cheaper per proof, higher latency.
+ * - `on_demand` (default) — starts immediately. It takes minutes, not seconds, so poll rather than hold a request open.
+ * - `on_cadence` — batched with other proofs. Cheaper per proof, higher latency.
  *   Use it for bulk settlement where nobody is watching the clock.
  *
  * A union rather than `string` because the two values are the whole vocabulary, and a typo previously
@@ -254,7 +253,10 @@ export interface ContractCall {
   /** Native wei forwarded with the call. Default "0". A string, because wei past 2^53 loses precision. */
   value?: string;
   args?: unknown[];
-  /** Events the call MUST emit for validators to attest success — proof of effect, not just non-revert. */
+  /**
+   * Events the call must emit. A call from a kernel account needs at least one (`EFFECT_REQUIRED` without it): it is `executed` when it ran, and `effects` of the
+   * leg says afterwards whether the events were there. `eventTopic('Paid(bytes32,address)')` makes the `topic0`.
+   */
   expectedEvents?: Array<{ contract: string; topic0: string; dataHash?: string }>;
   /**
    * Storage slots that must hold a value after the block in which the call ran (20, 32 and 32 bytes as hex). In a kernel payment: beside at least one event, at most 16 on
@@ -284,7 +286,7 @@ export type TransactionExecution = 'kernel';
 export interface KernelPaymentWarning { code: string; message: string }
 
 export interface CreateTransactionParams {
-  /** Omit for the usual way. A kernel payment states its transfers as `legs`, in whole units. */
+  /** `kernel` is what the hosted gateway takes; without it the payment is in the format of before 2026-12-26, which that gateway refuses (`LEGACY_INTAKE_CLOSED`). A kernel payment states its transfers as `legs`, in whole units. */
   execution?: TransactionExecution;
   identityId: string;
   /** REQUIRED by the API. */
@@ -306,7 +308,7 @@ export interface CreateTransactionParams {
   signerKeyPage?: string;
   /** Which SEAT on the page signs, 64 hex. Defaults to the identity's bound key. */
   signerPublicKey?: string;
-  /** Extra header authorities (`acc://` key books, at most 8). Refused by default — see `HeaderFields`. */
+  /** Extra header authorities (`acc://` key books, at most 8). Not for a payment from a kernel account, see `HeaderFields`. */
   additionalAuthorities?: string[];
   /** Accumulate deadline. See `HeaderFields.expiresAt`. */
   expiresAt?: string | Date;
@@ -323,11 +325,10 @@ export interface HeaderFields {
    * Key books (`acc://…`, at most 8) added to the Accumulate transaction header as authorities that
    * must also sign. Lowercased and de-duplicated before sending.
    *
-   * Accumulate holds the transaction until every named book signs; CERTEN validators count and prove
-   * those signatures (proof v2 role `header-authority`), so it executes once all have signed. A gateway
-   * whose operator has opted out (`INTENT_HEADER_AUTHORITIES=reject`) refuses this with HTTP 422
-   * `HEADER_AUTHORITY_NOT_EXECUTABLE` (`CertenHeaderAuthorityNotExecutableError`); there, make a party
-   * that must co-sign an authority on the ACCOUNT instead.
+   * Not for a payment from a kernel account, which refuses it (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`): there,
+   * add the key book to the payment account (`<adi>/kernel`), and every payment waits for it. A gateway whose
+   * operator has opted out (`INTENT_HEADER_AUTHORITIES=reject`) refuses it for every payment with HTTP 422
+   * `HEADER_AUTHORITY_NOT_EXECUTABLE` (`CertenHeaderAuthorityNotExecutableError`).
    */
   additionalAuthorities?: string[];
   /**

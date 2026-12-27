@@ -51,8 +51,8 @@ every tool is `openWorldHint: true`. Annotations are hints, not enforcement: the
 are what enforce.
 
 Every tool also declares an **`outputSchema`** and returns **`structuredContent`** that conforms to it, alongside the JSON text. Most
-schemas are generated from the gateway's own response schemas (`npm run agentgen`; CI fails if they are stale); the 14 tools that
-build their own result have schemas written beside the server code, and a test runs all 59 tools and validates what each returns. A
+schemas are generated from the gateway's own response schemas (`npm run agentgen`; CI fails if they are stale); the 15 tools that
+build their own result have schemas written beside the server code, and a test runs all 60 tools and validates what each returns. A
 `confirmation_required` stop and any failure are returned with `isError: true` and no `structuredContent`.
 
 ## It also serves the documentation
@@ -78,8 +78,8 @@ registered cannot be called by a confused model, a prompt injection, or a bug. A
 with "please don't call this" in its description can be called by all three.
 
 ```bash
-certen-mcp                              # 40 read tools
-CERTEN_MCP_ALLOW_WRITES=1 certen-mcp    # 59 tools
+certen-mcp                              # 41 read tools
+CERTEN_MCP_ALLOW_WRITES=1 certen-mcp    # 60 tools
 ```
 
 Every tool that changes something additionally requires `confirm: true`. Called without it, the tool
@@ -96,6 +96,7 @@ destructive one.
 | `CERTEN_ENABLED_CHAINS` | Comma-separated chains this server accepts in tool calls. Unset means the three live testnets (`ethereum-sepolia`, `base-sepolia`, `arbitrum-sepolia`). Telcoin Adiri (`telcoin-adiri`, chain 2017) is **off by default**: add it here, and it is used only while the gateway also lists it as served. |
 | `CERTEN_ALLOW_ANY_CHAIN` | Exactly `1` skips chain-name checking, for a chain the gateway serves that this catalogue does not list. |
 | `CERTEN_ACCUMULATE_RPC` | An Accumulate JSON-RPC endpoint (e.g. `https://kermit.accumulatenetwork.io/v3`) for the independent key page read in `certen_readiness` and the reads of `certen_kernel_setup_plan`. Unset, both use the public Kermit node, never one that the gateway names. It is **server configuration, never a tool argument**: no tool takes a node to call. |
+| `CERTEN_ACCUMULATE_RPC_SECOND` | A second Accumulate endpoint, of somebody else, for `certen_kernel_next`: which level of Accumulate runs then has to be the same at both. Without it no answer says that an account is to be given up. |
 | `CERTEN_RPC_URL_<CHAIN>` | A node **you** trust on one chain, e.g. `CERTEN_RPC_URL_BASE_SEPOLIA=https://…` (the slug upper-cased, anything else an underscore). With one, `certen_receipt` for that chain reads the recipient's balance before and after the execution block and compares the proof's block header itself, so a transfer can be **confirmed** and the receipt **verified**. Its chain id is checked first; only its host is ever shown, never the URL (hosted nodes put a key in it). `certen_chains_enabled` reports `receiptNode` per chain. Unset, a transfer's effect stays `unchecked`. |
 | `CERTEN_SHARE_ORIGINS` | Comma-separated origins (e.g. `https://gateway.other.example`) whose proof **share links** `certen_proof_verify` may open, besides this server's own gateway. A link on any other origin is refused before a request (`SHARE_ORIGIN_NOT_ALLOWED`); a bare `cps_` token is the configured gateway's. Needed only to verify a proof shared from a *different* deployment. |
 
@@ -120,6 +121,7 @@ answer for an opt-in chain is told apart: not listed at all is `unknown_chain`, 
 | `certen_proof_get` | The proof for a completed intent. |
 | `certen_execute_wait` | Poll to a terminal state — **takes minutes**. |
 | `certen_readiness` | **Can this identity, on this chain, act right now?** One call: ordered checks, a `fix` in words for each, never `ready` over an `unknown`. |
+| `certen_kernel_next` | **Moving a kernel account on to the next pair of adapters**: which of the two changes comes now, or what it waits for. Needs the operator's node of the chain. |
 | `certen_kernel_setup_plan` | **What a kernel account's set-up will have signed**, by which key page, and whether its two key books keep the rules. Public keys only. |
 | `certen_payment_evidence_verify` | **Whether the evidence of a payment from a kernel account holds**, checked here, leg by leg, and whether each leg ran. With `file`, one downloaded evidence file, offline. |
 | `certen_receipt` | **What happened to this intent?** One call: the ids to keep, the proof verified here layer by layer, and what of the effect is established. |
@@ -162,7 +164,7 @@ operator listed in `CERTEN_SHARE_ORIGINS`, and refuses to be redirected off it.
   organization section is `not_permitted` without `billing:read`. It differs from `certen_readiness`, which judges (`ready` | `blocked` | `unconfirmed`, a `fix` in words, and the key
   page compared with Accumulate itself) from several reads: use this one to look, and to read credits or a balance back after a top-up or a drip; use `certen_readiness` before
   signing or sending. `certen_platform_ready` is about CERTEN itself.
-- **`certen_intent_quote { intent, proof_class? }`** is the gateway's **estimate** of what an intent would cost and whether it would be admitted *now*, with nothing created, charged,
+- **`certen_intent_quote { execution: "kernel", identity_id, intent, proof_class? }`** is the gateway's **estimate** of what an intent would cost and whether it would be admitted *now*, with nothing created, charged,
   held or signed. It is not a quote: there is no `quote_id`, it promises nothing, and `evaluated_at` is the moment it is true. `estimate` is always `true`, `checked` lists the gates
   evaluated and `not_checked` what was not (the identity and its key page, destination-chain gas, quota, header conditions, the bridge's own validation): relay both. A funds shortfall is a
   fact in `billing.funds`, not an error. It differs from `certen_quote`, which is a price-book quote for one sku on one chain and returns the **binding** `quote_id` you open the transaction

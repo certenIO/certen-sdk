@@ -57,7 +57,7 @@
   "bases/not-executed-window-second-leg-synthetic.json": "0xc2b969594f7d949d9b7cb239a63de862d5bdbdc3b579ae2d7b6a9e3cfde7982d",
   "bases/not-executed-window-wrapped-cfdc0555.json": "0x76f061e0c91ae7bb415cf6edc169b993e24be6e26ee4a567dd366f7c8c0a5961",
   "bases/not-executed-window-wrapped-step-cfdc0555.json": "0xa2e7863b2407de30453c131bb1eb7e0299c3ee06163a710cce1d53f609ed47fe",
-  "core-vectors.json": "0xfe2c9926c6e64cfe7b2be52e0f900a4e1255b7d21d58f8c3d52f3f35310bbc54",
+  "core-vectors.json": "0xd848226f36f5eda9f3d453e8d7b9bf4576c4ac754583bb75cd35491cfe6047eb",
   "ends-vectors.json": "0xb62402e111ad4b14239f66a482f486b594b39ac215dff306feb213ce6dca5f63",
   "pair-vectors.json": "0x56ee6999bfe0ebbf5d0beff1b28452f5c217e673879c2c8c2a6333f772cabe15",
   "release-lists/adapter-other-code.json": "0x4ce66a26adb11a3a21013b17c1e03c00c6211a3e17dc6c898765bfff4aa1cd8f",
@@ -14108,14 +14108,14 @@
   {
    "class": "core",
    "expect": {
-    "reason": "block_authentication",
-    "verdict": "unverifiable"
+    "reason": "control_receipt",
+    "verdict": "refused"
    },
    "name": "not-executed-before-the-leg-synthetic/control-adds-another-verifier-state-too",
    "oracles": {
     "reference": {
-     "reason": "block_authentication",
-     "verdict": "unverifiable"
+     "reason": "control_receipt",
+     "verdict": "refused"
     },
     "solidity": {
      "errors": [],

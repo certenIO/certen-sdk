@@ -60,6 +60,17 @@ function certen(args: string[], url = 'http://127.0.0.1:1', key: string | undefi
 }
 
 describe('proof verify of a payment from a kernel account', () => {
+  it('the options for a downloaded file say, for an id, a hash or a link, where the file is, and never that it is no such payment', async () => {
+    const g = await gateway();
+    for (const [target, named] of [[ID, 'id or hash'], [TX, 'id or hash'], [`${g.url}/v1/proof/shared/cps_t`, 'share link']]) {
+      for (const more of [['--require', 'proven'], ['--payment', TX]]) {
+        const r = await certen(['proof', 'verify', target!, ...more], g.url);
+        expect([r.code, r.out.includes(`named by its ${named}`)], r.out).toEqual([2, true]);
+        expect(r.out).toMatch(/certen proof open <share link> --out evidence.*evm_legs\[\]\.file.*certen proof verify @<file>/s);
+        expect(r.out).not.toContain('this is none');
+      }
+    }
+  }, 120_000);
   it('checks the evidence here, by intent id and by transaction, and exits 0 only when every leg holds', async () => {
     const one = await gateway(true, { evidence: MN, tx: MN_TX });
     const paid = await certen(['proof', 'verify', MN_TX, '--midnight-release', set.release, '--json'], one.url);

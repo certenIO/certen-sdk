@@ -131,6 +131,19 @@ describe('buildKernelIntent', () => {
         .toMatchObject({ code: 'KERNEL_BUILD_INVALID', message: expect.stringContaining('legs[0].calls[1].target must not be the zero address'), details: { rule: 'zero_target' } });
     }
   });
+  it('a token transfer or approval cannot be built without checkReturn; any other call can (VR C04-A4, KERNEL_SPEC 1.5)', async () => {
+    const sel = (s: string) => kernelKeccak(new TextEncoder().encode(s)).slice(0, 10);
+    const build = (data: string, checkReturn?: boolean) => pay({ legs: [{ chainId: SEPOLIA, kernel: K1, calls: [{ target: RECIPIENT, value: 1n }, { target: RECIPIENT, data, ...(checkReturn === undefined ? {} : { checkReturn }) }] }] });
+    for (const signature of ['transfer(address,uint256)', 'transferFrom(address,address,uint256)', 'approve(address,uint256)', 'increaseAllowance(address,uint256)', 'decreaseAllowance(address,uint256)']) {
+      const data = sel(signature) + '00'.repeat(96);
+      for (const written of [data, '0x' + data.slice(2).toUpperCase()]) {
+        await expect(build(written, false), signature).rejects.toMatchObject({ code: 'KERNEL_BUILD_INVALID', message: expect.stringContaining(`legs[0].calls[1].checkReturn must not be false for ${signature}`), details: { rule: 'token_check_return' } });
+      }
+      for (const given of [undefined, true]) expect((await build(data, given)).legs[0]!.calls![1]!.checkReturn, signature).toBe(true);
+    }
+    // One that answers with a number would be undone by checkReturn, so there it can be turned off.
+    expect((await build(sel('deposit(uint256,address)') + '00'.repeat(64), false)).legs[0]!.calls![1]!.checkReturn).toBe(false);
+  });
   it('a self-call approveHash gets minGas 0 and checkReturn false', async () => {
     const data = '0x' + Buffer.from(kernelKeccak(new TextEncoder().encode('approveHash(bytes32,address,uint64)')).slice(2, 10), 'hex').toString('hex') + '00'.repeat(96);
     const intent = await pay({ legs: [{ chainId: SEPOLIA, kernel: K1, calls: [{ target: K1, data }] }] });
@@ -162,7 +175,7 @@ describe('reviewKernelIntent: every rule fires, and does not fire', () => {
   });
   it('control_change: shown for every control intent, with table 3.4 and the resulting set when the current set is known', async () => {
     const ctl = await buildKernelIntent({ principalOrControlUrl: CONTROL, evm: fakeEvm().evm, now: NOW, legs: [{ chainId: SEPOLIA, kernel: K1, ops: [{ kind: 'add', addr: VERIFIER_A, codeHash: VERIFIER_A_CODE }] }] });
-    const f = reviewKernelIntent(ctl, { now: NOW, release, partition: 'BVN1', currentVerifiers: { [`${SEPOLIA}:${K1}`]: [VERIFIER_V, '0x' + '00'.repeat(20)] } });
+    const f = reviewKernelIntent(ctl, { now: NOW, release, partition: 'BVN1', paymentPartition: 'BVN1', currentVerifiers: { [`${SEPOLIA}:${K1}`]: [VERIFIER_V, '0x' + '00'.repeat(20)] } });
     expect(rules(f)).toEqual(['control_change:warn']);
     expect(f[0]!.message).toContain('Resulting set: {V1, A}');
     expect(f[0]!.message).toContain('row "A + V"');

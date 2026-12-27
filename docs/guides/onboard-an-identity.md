@@ -1,8 +1,7 @@
 # Guide — Onboarding an identity
 
-An **identity** is an Accumulate ADI (`acc://your-org.acme`) with a key book, a key page, and optionally a
-deployed abstract account on each chain you name. It is the thing that signs, holds, and is named as an
-authority.
+An **identity** is an Accumulate ADI (`acc://your-org.acme`) with a key book and a key page. It is the thing that signs and is named as an
+authority. What holds the money is its **kernel account**, a contract on each chain you choose, which pays only with a proof that your key book signed.
 
 **Creation is asynchronous.** `POST /v1/identity` returns `202` and provisioning continues in the background.
 Code that assumes a synchronous `201` will race.
@@ -16,13 +15,18 @@ become genuinely usable, and tells you what is still missing:
 
 ```bash
 npm install -g @certen.io/cli
-certen setup                              # key, account, identity, chains, on-chain checks and gas — until it says "Ready"
+certen keys generate --name control-1     # two control keys, for the kernel account
+certen keys generate --name control-2     # keep this one somewhere else
+certen setup --control-sign-with control-1 --control-key control-2    # signing key, account, identity, kernel account, checks — until it says "Ready"
 certen send 0.0001 ETH --to 0xRecipient   # the first transfer; it ends in a receipt: what is verified, and what is not
 certen receipt                            # the record again, whenever you want it
 ```
 
+The control keys can change how the kernel account is verified, and so who can take it. They must not be able to pay, and nobody can replace them when they are lost. That is
+why you make them yourself: without them `setup` stops with `KERNEL_CONTROL_KEYS_MISSING`, with everything before that step saved.
+
 `certen setup` makes the signing key first, then the account it creates (`--new-account`, no browser) or signs you in to the one you have
-(`--existing-account`, device authorization: you never copy an API key), then the identity, and waits for gas if that is all that is missing. It
+(`--existing-account`, device authorization: you never copy an API key), then the identity, then the kernel account (several minutes). It
 is idempotent: it creates only what is missing and reuses the identity it recorded on a previous run, which matters because an organization
 made with a key may hold one identity until it is approved. It reads the key page from Accumulate itself, so there is no `curl` to run and no
 `can_sign` to interpret by hand (the three-valued field below is still what it waits on). It exits `0` only when you can act, and saves the identity,
@@ -34,8 +38,9 @@ certen identity list           # the identities of your organization (UUID, ADI,
 certen identity retire <id> --yes   # free the quota slot of an identity you no longer need (it never touches the on-chain ADI)
 ```
 
-When `setup` says **Ready**, `certen send` is the first thing to do with the identity: it checks readiness again before it asks for your passphrase, shows what the signature will authorise, signs, waits for
-the proof cycle (minutes), verifies the proof here and writes `~/.certen/receipts/<intent-id>.json`. Exit `0` there means **verified**, `4` means done but not fully verified (it names what is missing). See
+When `setup` says **Ready**, fill the account: send the chain's coin from any wallet to the kernel account's address, which `setup` and `certen status` print. It needs only what it is to send;
+CERTEN pays the gas of its payments. Then `certen send` is the first thing to do with the identity: it checks readiness again before it asks for your passphrase, shows what the signature will authorise, signs, waits for
+the proof (about half an hour), verifies the proof here and writes `~/.certen/receipts/<intent-id>.json`. Exit `0` there means **verified**, `4` means done but not fully verified (it names what is missing). See
 [first-proof-in-three-commands.md](first-proof-in-three-commands.md) for what each line of the receipt means; the contract-call route (`certen call`) is described there too.
 
 `certen login` and `certen init` are the same steps one at a time, and unchanged.
@@ -78,11 +83,13 @@ curl -X POST $CERTEN_API_URL/v1/identity \
     "name": "buyer-bot",
     "public_key": "<64 hex>",
     "public_key_hash": "<64 hex>",
-    "chains": ["base-sepolia"],
     "credits": 50000
   }'
-# → 202 { "identity": { "id": "<uuid>", "status": "provisioning", ... } }
+# → 202 { "identity": { "id": "<uuid>", "status": "creating", ... } }
 ```
+
+Name no chain here. `chains` (`--chains` in the CLI) opens an account in the format of CERTEN's validators, which were stopped on 2026-12-26, and is refused:
+`422 LEGACY_INTAKE_CLOSED`. The account on a chain comes in step 4.
 
 `credits` funds Accumulate operations for the identity. Without credits its votes and transactions fail to
 submit — and that failure looks like an unrelated network problem, so fund at create time.
@@ -104,21 +111,29 @@ most, and an identity reported ready on a `null` is one that fails at signing ti
 The CLI encodes all three outcomes:
 
 ```bash
-certen identity create --name buyer-bot --sign-with dev --chains base-sepolia --wait
+certen identity create --name buyer-bot --sign-with dev --wait
 # waits for status terminal AND can_sign === true; exits non-zero on false OR null
 ```
 
 Subscribe to [webhooks](https://gateway.kompendium.co/reference) instead of polling if you are onboarding more than a handful.
 
-## 4. Note the abstract account address
+## 4. Open the kernel account on each chain
 
-For each chain you named, the identity gets a deterministic abstract account — the same address on every EVM
-chain, derived from the identity. That address is `msg.sender` for anything the identity executes, so it is
-what your contracts should be told about, and what needs funding if a call forwards value.
+This is several signed steps (a second key book, two data accounts, the contract), so use the CLI, or `openKernelAccounts` in the SDK:
 
-It appears on the identity as its chain accounts. (There are two historical stores for this; see
-[internal note](https://gateway.kompendium.co/reference) if you see both `chain_accounts` and
-`linked_chains` and wonder which is authoritative.)
+```bash
+certen keys generate --name control-1
+certen keys generate --name control-2     # keep this one somewhere else
+certen kernel create <uuid> --chain base-sepolia --sign-with dev --control-sign-with control-1 --control-key control-2
+```
+
+It shows what it will sign, and that nobody can recover the account, and asks; in a script give `--yes`. After a stop, run the same line again: it goes on from where it is. What each step
+is for is in [kernel-intents.md](kernel-intents.md#kernel-accounts-for-an-identity).
+
+The address it prints is `msg.sender` for anything the identity executes, so it is what your contracts should be told about. Send it the coin that it is to pay with, and
+only after the command says that the account is deployed. It appears on the identity under `kernels`.
+
+`chain_accounts` are the abstract accounts of before 2026-12-26. They stay readable, and no new payment can leave from them on the hosted gateway.
 
 ---
 
@@ -142,7 +157,7 @@ go — hitting the cap mid-integration is avoidable and confusing when it happen
 3. `Idempotency-Key` sent — a retried create otherwise burns quota on a duplicate.
 4. Waited for a terminal status; **`can_sign` is true**.
 5. `credits` funded.
-6. Abstract account address recorded.
+6. Kernel account deployed, its address recorded, and the control keys kept apart from the key that pays.
 
 Next: [external-signing.md](external-signing.md) — the flow every integration uses.
 

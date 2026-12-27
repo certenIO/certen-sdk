@@ -1,7 +1,7 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { Command } from 'commander';
 import {
-  CertenClient, CertenError, DEFAULT_ACCUMULATE_RPC, chainInfo, describeKernelControl, readKernelAccountAuthorities, writeKernelIntent, openKernelAccounts, giveKernelOwnAuthority, separateKernelControl, buildKernelIntent, kernelEvmReaderFromRpc, nextAdapterStep, readAccountPartition, readKernelVerifiers, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
+  CertenClient, CertenError, DEFAULT_ACCUMULATE_RPC, KERNEL_ERROR_CODES, chainInfo, describeKernelControl, readKernelAccountAuthorities, writeKernelIntent, openKernelAccounts, giveKernelOwnAuthority, separateKernelControl, buildKernelIntent, kernelEvmReaderFromRpc, kernelNext, readKernelChangeFacts, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
   type BuildKernelIntentParams, type KernelReleaseList, type KernelReviewContext, type KernelReviewFinding,
 } from '@certen.io/sdk';
 import { printOutput, hint, human, isJsonMode } from '../output.js';
@@ -39,9 +39,9 @@ import { controlParams, withControlOptions, type ControlFlags } from '../control
  * pass one with --release (kernel-spec release/LAUNCH_SETS.md shape), or a control intent is refused and a payment warned.
  */
 
-function minutesOf(text: string): number {
+function minutesOf(text: string, flag = '--timeout'): number {
   const minutes = Number(text);
-  if (!(minutes > 0 && minutes <= 1440)) throw new UsageError('--timeout takes minutes, at most 1440', 'INVALID_ARGUMENT');
+  if (!(minutes > 0 && minutes <= 1440)) throw new UsageError(`${flag} takes minutes, at most 1440`, 'INVALID_ARGUMENT');
   return minutes;
 }
 
@@ -50,6 +50,31 @@ function readJson(path: string, what: string): unknown {
   try { text = readFileSync(path, 'utf8'); } catch { throw new UsageError(`cannot read ${what} file ${JSON.stringify(path)}`, 'KERNEL_FILE_UNREADABLE'); }
   try { return JSON.parse(text); } catch { throw new UsageError(`${what} file ${JSON.stringify(path)} is not JSON`, 'KERNEL_FILE_UNREADABLE'); }
 }
+
+/** In each spec file that `kernel next` writes, so that it knows its own. */
+const SPEC_BY = 'certen kernel next';
+const taken = (path: string, option: string): UsageError => new UsageError(`${JSON.stringify(path)} is there and was not written by this run of \`certen kernel next\`, so it is left as it is. Name another file for ${option}, or move this one away.`, 'KERNEL_SPEC_FILE_TAKEN');
+/** Made new, or not at all: what somebody put there while this command waited stays. */
+function writeOwn(path: string, option: string, what: object): void {
+  try { writeFileSync(path, JSON.stringify({ writtenBy: SPEC_BY, ...what }, null, 2) + '\n', { flag: 'wx' }); } catch (e) {
+    throw (e as { code?: string }).code === 'EEXIST' ? taken(path, option) : e;
+  }
+}
+/** Is there a file that this command wrote before? One that it did not write is left as it is, and ends the command. */
+function isOwn(path: string, option: string): boolean {
+  let text: string;
+  try { text = readFileSync(path, 'utf8'); } catch (e) {
+    if ((e as { code?: string }).code === 'ENOENT') return false;
+    throw new UsageError(`cannot read ${JSON.stringify(path)}, which ${option} names`, 'KERNEL_FILE_UNREADABLE');
+  }
+  let own = false;
+  try { own = (JSON.parse(text) as { writtenBy?: unknown } | null)?.writtenBy === SPEC_BY; } catch { /* not a file of this command */ }
+  if (!own) throw taken(path, option);
+  return true;
+}
+function dropOwn(path: string, option: string): void { if (isOwn(path, option)) rmSync(path); }
+/** A node that did not answer now, or changed while it was read. */
+const MAY_ANSWER_LATER = new Set(['KERNEL_ACCOUNT_UNREADABLE', 'EVM_RPC_UNREADABLE', 'EVM_RPC_ERROR', KERNEL_ERROR_CODES.epoch]);
 
 function reviewContext(opts: { release?: string; context?: string; now?: string; partition?: string }): KernelReviewContext {
   const ctx = (opts.context ? readJson(opts.context, 'review context') : {}) as KernelReviewContext;
@@ -72,6 +97,12 @@ function renderFindings(findings: KernelReviewFinding[]): void {
 function refuse(findings: KernelReviewFinding[]): never {
   throw new CliError('the review refuses this kernel intent; nothing may be signed', 'KERNEL_REVIEW_REFUSED', EXIT.FAILED, false, { findings });
 }
+
+const urlsByChain = (given: string[], flag: string): Record<string, string> => Object.fromEntries(given.map((r) => {
+  const m = /^(\d+)=(.+)$/.exec(r);
+  if (!m) throw new UsageError(`${flag} takes <chainId>=<url>`, 'INVALID_ARGUMENT');
+  return [String(BigInt(m[1]!)), m[2]!];
+}));
 
 function collect(value: string, previous: string[] = []): string[] {
   return [...previous, value];
@@ -220,14 +251,9 @@ export function registerKernelCommands(program: Command): void {
     .option('--out <file>', 'Also write the intent JSON to this file')
     .action(async (opts: { spec: string; rpc: string[]; midnightIndexer: string[]; midnightNode: string[]; release?: string; context?: string; partition?: string; out?: string }) => {
       const spec = readJson(opts.spec, 'spec') as Omit<BuildKernelIntentParams, 'evm' | 'midnight'>;
-      const urls = (given: string[], flag: string): Record<string, string> => Object.fromEntries(given.map((r) => {
-        const m = /^(\d+)=(.+)$/.exec(r);
-        if (!m) throw new UsageError(`${flag} takes <chainId>=<url>`, 'INVALID_ARGUMENT');
-        return [String(BigInt(m[1]!)), m[2]!];
-      }));
-      const rpcs = urls(opts.rpc, '--rpc');
-      const nodes = urls(opts.midnightNode, '--midnight-node');
-      const midnight = Object.fromEntries(Object.entries(urls(opts.midnightIndexer, '--midnight-indexer')).map(([id, indexer]) => [id, { indexer, ...(nodes[id] ? { node: nodes[id] } : {}) }]));
+      const rpcs = urlsByChain(opts.rpc, '--rpc');
+      const nodes = urlsByChain(opts.midnightNode, '--midnight-node');
+      const midnight = Object.fromEntries(Object.entries(urlsByChain(opts.midnightIndexer, '--midnight-indexer')).map(([id, indexer]) => [id, { indexer, ...(nodes[id] ? { node: nodes[id] } : {}) }]));
       let intent;
       try {
         intent = await buildKernelIntent({ ...spec, evm: kernelEvmReaderFromRpc(rpcs), midnight: kernelMidnightReader(midnight) });
@@ -249,6 +275,7 @@ export function registerKernelCommands(program: Command): void {
     .description('Move a kernel account on to the next pair of adapters: says which of the two changes comes now (add the new pair, then remove the old one) and writes its spec. Reads only, signs nothing')
     .argument('<kernel>', 'The kernel\'s address on its chain')
     .requiredOption('--control <url>', 'The data account for changes of verifiers, e.g. acc://org.acme/control')
+    .option('--account <url>', 'The data account for payments, when it is not `kernel` under the same identity. The kernel says itself whether it is this one')
     .requiredOption('--chain-id <id>', 'The chain, e.g. 84532')
     .requiredOption('--rpc <url>', 'A node of that chain that you trust: the verifiers the account has now are read from it')
     .requiredOption('--release <file>', 'The release list you trust')
@@ -256,22 +283,51 @@ export function registerKernelCommands(program: Command): void {
     .option('--payments-adapter <address>', 'Its adapter for payments; needed when the anchor has more than one')
     .option('--control-adapter <address>', 'Its adapter for changes of control; needed when the anchor has more than one')
     .option('--accumulate-rpc <url>', 'The Accumulate node that says which partition the account is on. Default: the public Kermit node')
-    .option('--spec-out <file>', 'Write the change for `kernel build --spec`')
-    .option('--context-out <file>', 'Write what was read for `--context` of `kernel build`, `kernel send`, `pending sign` and `keys sign`')
-    .action(async (address: string, opts: { control: string; chainId: string; rpc: string; release: string; anchor?: string; paymentsAdapter?: string; controlAdapter?: string; accumulateRpc?: string; specOut?: string; contextOut?: string }) => {
+    .option('--second-accumulate-rpc <url>', 'An Accumulate node of somebody else: which level of Accumulate runs then has to be the same at both. Without it no answer tells you to give an account up')
+    .option('--void-payments', 'Go on although payments that have not run are lost by the change')
+    .option('--wait <minutes>', 'When it is not yet time for the next change, ask again until it is, at most this long')
+    .option('--every <seconds>', 'How often to ask while waiting', '30')
+    .option('--spec-out <file>', 'Write the change for `kernel build --spec`: a new file, or the one this command wrote the last time')
+    .option('--context-out <file>', 'Write what was read for `--context` of `kernel build`, `kernel send`, `pending sign` and `keys sign`: a new file, or the one this command wrote the last time')
+    .action(async (address: string, opts: { control: string; account?: string; chainId: string; rpc: string; release: string; voidPayments?: boolean; wait?: string; every: string; anchor?: string; paymentsAdapter?: string; controlAdapter?: string; accumulateRpc?: string; secondAccumulateRpc?: string; specOut?: string; contextOut?: string }) => {
       if (!/^\d+$/.test(opts.chainId)) throw new UsageError('--chain-id takes a number, e.g. 84532', 'INVALID_ARGUMENT');
       const chainId = String(BigInt(opts.chainId));
       const release = readJson(opts.release, 'release list') as KernelReleaseList;
-      const partition = await readAccountPartition(opts.control, { rpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC });
-      const current = await readKernelVerifiers(kernelEvmReaderFromRpc({ [chainId]: opts.rpc }), chainId, address);
-      const step = nextAdapterStep({ chainId, kernel: address, current, release, partition, ...(opts.anchor ? { anchor: opts.anchor } : {}),
-        ...(opts.paymentsAdapter ? { paymentsAdapter: opts.paymentsAdapter } : {}), ...(opts.controlAdapter ? { controlAdapter: opts.controlAdapter } : {}) });
-      const context = { currentVerifiers: { [`${chainId}:${address.toLowerCase()}`]: current }, partition };
-      const spec = step.ops.length ? { principalOrControlUrl: opts.control, legs: [{ chainId, kernel: address, ops: step.ops }] } : null;
-      if (spec && opts.specOut) writeFileSync(opts.specOut, JSON.stringify(spec, null, 2) + '\n');
-      if (opts.contextOut) writeFileSync(opts.contextOut, JSON.stringify(context, null, 2) + '\n');
-      if (!isJsonMode()) { human(`  ${step.state === 'add' ? 'First change: add' : step.state === 'remove' ? 'Second change: remove' : 'Done'}`); step.say.forEach((l, i) => human(`  ${i + 1}. ${l}`)); human(''); }
-      printOutput({ ...step, current, partition, spec, context } as unknown as Record<string, unknown>, { forceJson: true });
+      const second = parseRpc(opts.secondAccumulateRpc);
+      const until = opts.wait === undefined ? 0 : Date.now() + minutesOf(opts.wait, '--wait') * 60_000;
+      const every = Number(opts.every);
+      if (!(every > 0 && every <= 3600)) throw new UsageError('--every takes seconds, at most 3600', 'INVALID_ARGUMENT');
+      const ask = () => kernelNext({
+        chainId, kernel: address, control: opts.control, ...(opts.account ? { account: opts.account } : {}), evm: kernelEvmReaderFromRpc({ [chainId]: opts.rpc }), release,
+        accumulateRpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC, ...(opts.anchor ? { anchor: opts.anchor } : {}), voidPayments: opts.voidPayments === true, ...(second ? { secondAccumulateRpc: second } : {}),
+        ...(opts.paymentsAdapter ? { paymentsAdapter: opts.paymentsAdapter } : {}), ...(opts.controlAdapter ? { controlAdapter: opts.controlAdapter } : {}),
+      });
+      // A spec of the change before must not be built once more, so it goes before anything is asked. The context stays until there is a new one: while a change waits, its other signers check it with this file.
+      if (opts.contextOut) isOwn(opts.contextOut, '--context-out');
+      if (opts.specOut) dropOwn(opts.specOut, '--spec-out');
+      let step = await ask();
+      const tell = (now: string): void => { if (now !== told && !isJsonMode()) human(now.split('\n').map((l) => `  ${l}`).join('\n')); told = now; };
+      let told = '';
+      while (step.waits.length && Date.now() < until) {
+        tell(step.say.slice(0, step.waits.length).join('\n'));
+        await new Promise((r) => setTimeout(r, Math.min(every * 1000, Math.max(0, until - Date.now()))));
+        // Hundreds of questions to somebody's node: one without an answer ends nothing. The last one that failed is said when the time is over.
+        try { step = await ask(); } catch (e) {
+          if (!(e instanceof CertenError) || !MAY_ANSWER_LATER.has(e.code) || Date.now() >= until) throw e;
+          tell(`Asked again without an answer, and will go on: ${e.message}`);
+        }
+      }
+      const { context, spec, state } = step;
+      const { partition } = context;
+      const current = Object.values(context.currentVerifiers)[0]!;
+      // Not yet is a failure, so that a script does not build on: with a spec file of the change before, it would make that one a second time.
+      if (step.waits.length || (state !== 'done' && !step.ready)) {
+        throw new CliError(`${state === 'done' ? 'it cannot be said yet that all is done' : `the ${state === 'add' ? 'first' : 'second'} change cannot be made yet`}. ${step.say.slice(0, step.waits.length).join(' ')} No spec was written.`, 'KERNEL_NEXT_NOT_YET', EXIT.FAILED, true, { state, waits: step.waits, notYours: step.notYours, differing: step.differing, updateLevel: step.updateLevel, current, partition });
+      }
+      if (spec && opts.specOut) writeOwn(opts.specOut, '--spec-out', spec);
+      if (opts.contextOut) { dropOwn(opts.contextOut, '--context-out'); writeOwn(opts.contextOut, '--context-out', context); }
+      if (!isJsonMode()) { human(`  ${state === 'add' ? 'First change: add' : step.state === 'remove' ? 'Second change: remove' : 'Done'}`); step.say.forEach((l, i) => human(`  ${i + 1}. ${l}`)); human(''); }
+      printOutput({ ...step, current, partition } as unknown as Record<string, unknown>, { forceJson: true });
     });
 
   signs(kernel
@@ -282,8 +338,9 @@ export function registerKernelCommands(program: Command): void {
     .requiredOption('--key-page <url>', 'The page your key is on, of a key book that holds the control account, e.g. acc://org.acme/control-book/1')
     .requiredOption('--sign-with <key>', 'Local key on that page')
     .option(...ACCEPT_VOIDS_OPTION)
+    .option('--rpc <chainId=url>', 'A node you trust for one chain: the kernel itself then says which accounts it obeys, which verifiers it has, and whether another change has run since; repeat per chain', collect, [])
     .option('--context <file>', 'Review context JSON (currentVerifiers, pendingControlIntents, authorities, kernelHasCode)'))
-    .action(async (file: string, opts: { release: string; keyPage: string; signWith: string; context?: string; acceptUnlistedVoids?: boolean } & SignFlags) => {
+    .action(async (file: string, opts: { release: string; keyPage: string; signWith: string; rpc: string[]; context?: string; acceptUnlistedVoids?: boolean } & SignFlags) => {
       const raw = readJson(file, 'intent') as Record<string, unknown>;
       const review = reviewContext(opts);
       // The window is judged by the clock of this computer, whatever the file says: a signature given after its end is lost.
@@ -293,7 +350,17 @@ export function registerKernelCommands(program: Command): void {
       const { authorities } = await readKernelAccountAuthorities(intent.account, { rpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC });
       review.accountAuthorities = authorities;
       // What the node says goes before what a file says.
-      if (intent.legs.some((l) => l.ops?.some((o) => o.kind === 1 || o.kind === 2))) review.partition = await readAccountPartition(intent.account, { rpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC });
+      if (intent.legs.some((l) => l.ops?.some((o) => o.kind === 1 || o.kind === 2))) {
+        const rpcs = urlsByChain(opts.rpc, '--rpc');
+        const without = intent.legs.map((l) => l.chainId.toString()).filter((id) => !rpcs[id]);
+        // A node for another chain would be asked nothing, and the kernel would seem to have been asked.
+        if (opts.rpc.length && without.length) throw new UsageError(`--rpc names no node for chain ${without.join(', ')}, where this change runs, so the kernel there cannot be asked. Give --rpc ${without[0]}=<url>.`, 'INVALID_ARGUMENT');
+        delete review.paymentPartition;
+        Object.assign(review, await readKernelChangeFacts({
+          intent, paymentAccount: review.paymentAccount, accumulateRpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC,
+          evm: kernelEvmReaderFromRpc(rpcs), hasNode: (id) => rpcs[id.toString()] !== undefined,
+        }));
+      }
       const before = reviewKernelIntent(intent, review);
       if (kernelReviewRefuses(before)) { renderFindings(before); refuse(before); }
 

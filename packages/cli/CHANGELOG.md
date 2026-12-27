@@ -5,11 +5,29 @@
 Requires `@certen.io/sdk` `^0.20.0`.
 
 ### Added
+- The texts on `--authority` say that a payment from a kernel account refuses it, and what to do instead. The warning before a kernel account is made says how it can be lost, and what still works when control keys are lost.
+- **`certen call --expect-event <signature>`** names an event that the call will emit. From a kernel account at least one is needed; without it `certen call` always ended in 422 `EFFECT_REQUIRED`, and is now
+  refused before anything is signed, with an example. `--expect` counts as one. A call from an account of before is unchanged.
 - `certen send` names the identity in its estimate, so the card says before you sign that a kernel payment would be refused (`kernel_rules`).
 - **`certen kernel next`** leads a kernel account to the next pair of adapters: it reads the verifiers and the partition, says which of the two changes comes now, and writes its spec and context.
   `kernel build`, `kernel review`, `pending sign` and `keys sign` take `--partition`, and the last two `--context`. A verifier for another partition than the account's is refused, and a release list has to
   name the partition of a light-client verifier.
+- `kernel next` says why it is not yet time for the next change (`KERNEL_NEXT_NOT_YET`, exit 1, no spec written): it waits for signatures, has not run, or would void a payment (`--void-payments` goes on). `--wait <minutes>` asks again
+  until it is time. `--account` names a payment account that is not `kernel`. A kernel whose two data accounts are on two partitions is refused (`KERNEL_TWO_PARTITIONS`), also by `build`, `review` and `send` with its context.
+- `kernel next` removes the spec that it wrote for the change before (another file is left alone, `KERNEL_SPEC_FILE_TAKEN`), names entries of strangers and goes on, and says the deadline of a move from statement version 4;
+  `--wait` goes on when a node does not answer once. `kernel send --rpc <chainId=url>` asks the kernel itself: a change that has run, or that names a wrong payment account, is refused.
+  `--rpc` without a node for the chain of the change is refused too. A level of Accumulate that cannot be read is "not yet" (exit 1, no spec). `kernel next --second-accumulate-rpc <url>` asks a second Accumulate node. The spec and
+  the context (`--context-out`) are only ever written as new files.
 - `kernel next` takes `--payments-adapter` and `--control-adapter` where an anchor has two adapters of one role; `kernel send` reads the partition for a removal too.
+
+### Changed
+- The README and the guides teach the kernel account: control keys at `certen setup`, coin to send and no gas, `--execution kernel` on `tx create`, evidence files. CERTEN's validators were stopped on 2026-12-26, and
+  the hosted gateway refuses the format before it (`LEGACY_INTAKE_CLOSED`).
+- The agent skill: an estimate comes from `certen send … --dry-run`, the owner's control keys are encrypted (`CERTEN_KEY_PASSPHRASE` where nobody is at a terminal), and a window is hours. Its script `where-am-i.sh` gives the kernel
+  accounts, with their state, as `accounts`; it gave an empty list for such an identity. The accounts of before are under `accounts_before_2026_12_26`.
+- `certen gas`, `certen quote <amount> <asset>`, `certen tx create` and `certen call`, for an identity with no abstract account, no longer send you to `identity link-chain` where the gateway takes only kernel accounts: they
+  name the kernel account and what to run, or `certen kernel create`. The error codes are as before.
+- `certen proof verify <id, hash or share link>` of a kernel payment with an option for a downloaded file (`--require`, `--payment`, `--expect-slot`, `--segment`, `--release-list`) says how to get the file. It said that this was no such payment.
 
 ## 0.20.0 — `kernel create` and `setup` make a second key book; `kernel separate-control` (unreleased; tag cli-v0.20.0 publishes it)
 

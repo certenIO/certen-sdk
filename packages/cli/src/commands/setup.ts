@@ -44,7 +44,7 @@ export function registerSetupCommands(program: Command): void {
     .option('--identity <ref>', 'Use this existing identity: UUID, ADI URL or name (never makes one)')
     .option('--key <name>', 'Local signing key to use or create (default: your context key, your only key, or "dev")')
     .option('--chain <chain>', 'Chain to set up for, e.g. base-sepolia (default: your context, or base-sepolia)')
-    .option('--chains <chains>', 'Chains to link to a new identity, comma-separated; the first is the one set up (same as init)')
+    .option('--chains <chains>', 'Chains to link to a new identity, comma-separated; the first is the one set up (same as init). Where the gateway takes only kernel accounts none is linked')
     .option('--yes', 'Accept every default without prompting, and what a kernel account needs signed. Never creates an account and never retires an identity')
     .option('--existing-account', 'No API key yet: sign in to an account you already have (browser)')
     .option('--new-account', 'No API key yet: create a new account with your signing key (no browser)')

@@ -18,27 +18,31 @@ const certen = new CertenClient({ apiKey: process.env.CERTEN_API_KEY! });
 
 // One call: opens the intent, signs what comes back, submits the signature.
 const { intentId } = await certen.execute.transfer({
+  execution: 'kernel',               // from the identity's kernel account
   identityId,
   adiUrl: 'acc://your-org.acme',
   fromChain: 'accumulate',
   toChain: 'base-sepolia',
-  fromAddress: abstractAccount,      // the identity's account on the destination chain
   toAddress: '0xBe00…9251',
   amount: '0.001',                   // WHOLE units, as a string
+  publicKey,                         // the key that signs, 64 hex
   sign: (hashHex) => ed25519Sign(hashHex),   // YOU hold the key
 });
 
-await certen.execute.wait(intentId);                 // minutes of real validator work (budget: 90 min)
-const proof = await certen.execute.proof(intentId);  // hand this to your counterparty
+await certen.execute.wait(intentId);                            // about half an hour for each proof (budget: 90 min)
+const evidence = await certen.transaction.evidence(intentId);   // the files that your counterparty checks
 ```
 
-`execute.send` is the same transfer with everything the identity already knows filled in: it derives the ADI and the abstract account from `identityId`, and refuses before the network is
+`execution: 'kernel'` is needed: CERTEN's validators, and the abstract accounts they paid from, were stopped on 2026-12-26, and a payment without it is refused (`LEGACY_INTAKE_CLOSED`). The identity
+must have a kernel account on the chain: `openKernelAccounts`, or `certen setup` in the CLI.
+
+`execute.send` is the same transfer with everything the identity already knows filled in: it derives the ADI from `identityId`, and refuses before the network is
 touched or anything is signed a recipient that is not an address (or whose EIP-55 checksum fails), an asset that is not the chain's native token, an amount that is zero or looks like wei,
 and a chain the catalogue does not know.
 
 ```ts
 const { intentId, fromAddress } = await certen.execute.send({
-  identityId, chain: 'base-sepolia', toAddress: '0xBe00…9251', amount: '0.001', sign: (hashHex) => ed25519Sign(hashHex), publicKey,
+  execution: 'kernel', identityId, chain: 'base-sepolia', toAddress: '0xBe00…9251', amount: '0.001', sign: (hashHex) => ed25519Sign(hashHex), publicKey,
 });
 ```
 
@@ -46,7 +50,7 @@ Prefer `execute.*` — it is the same flow every integration writes, with the de
 get wrong already handled. The raw resources are there when you need to drive the steps yourself:
 
 ```ts
-const opened = await certen.transaction.create({ identityId, intent });
+const opened = await certen.transaction.create({ execution: 'kernel', identityId, intent });   // intent: { legs: [...] }
 // `signing_data` is absent in provider mode, where the gateway holds the key and there is
 // nothing for you to sign.
 const hash = opened.signing_data?.hash_to_sign;
@@ -115,6 +119,8 @@ v.overall;  // 'verified' | 'partial' | 'failed' | 'no_evidence'
 v.layers;   // one verdict per layer, with the evidence it was checked against
 ```
 
+This is for payments of before 2026-12-26. A payment from a kernel account has evidence files instead: `loadPaymentEvidence`, `verifyPaymentEvidence`, below.
+
 The Accumulate side is checked from the proof v2 portable document, the execution outcome from the bundle's own receipt. A `verified` field in a
 bundle is never read as a verdict (it comes back as `bundleStatements`), and neither is the gateway's own receipt. When the gateway serves no
 proof v2 document for a proof, `proof.portable()` throws `PROOF_V2_EVIDENCE_NOT_SERVED` and `loadProofEvidence` reports it as `notServed`: the result is
@@ -169,7 +175,7 @@ and a blind retry can open a second intent or burn identity quota. Opt out per-c
 import { CertenAuthError, CertenRateLimitError, CertenBadRequestError, CertenServerError } from '@certen.io/sdk';
 
 try {
-  await certen.identity.create({ … });
+  await certen.identity.create({ name: 'buyer-bot', publicKey, publicKeyHash });
 } catch (e) {
   if (e instanceof CertenBadRequestError) { /* your request — fix and retry */ }
   if (e instanceof CertenRateLimitError)  { /* back off; e carries the reset */ }
@@ -191,8 +197,9 @@ import { CertenClient, CertenAgent, ed25519Signer } from '@certen.io/sdk';
 const signer = ed25519Signer(process.env.AGENT_SEED);            // 64 hex; or ed25519Signer() and persist .seedHex
 const agent = new CertenAgent(new CertenClient({ apiKey }), signer);
 
-await agent.provision({ name: 'seller-bot', chains: ['base-sepolia'] });
-await agent.linkChain('arbitrum-sepolia');                        // same ADI, no new identity, no new key
+const kernel = { controlKeys: [ownerPublicKey, spareOwnerPublicKey], controlSigners: [ownerSigner] };   // the owner's keys, not the agent's
+await agent.provision({ name: 'seller-bot', chains: ['base-sepolia'], kernel });
+await agent.linkChain('arbitrum-sepolia', { kernel });            // same ADI, no new identity, no new key
 
 const intent = await agent.call({
   chain: 'base-sepolia',
@@ -210,12 +217,10 @@ await agent.governance.requireSigner('acc://owner-policy.acme/book', { account: 
 Resume an existing agent by passing its saved `state` (identity id, ADI, accounts) as the third
 constructor argument. An escrow or any other contract ABI belongs on top of `call()`, not inside.
 
-With `kernel` an agent gets a kernel account instead (the only kind where a gateway answers `LEGACY_INTAKE_CLOSED`): made as `certen kernel create`
-makes it, or found when it is there. It needs a second key book with keys that are not the agent's.
+With `kernel` an agent gets a kernel account: made as `certen kernel create` makes it, or found when it is there. It needs a second key book with keys that are not the agent's. Without `kernel` it
+gets an abstract account, the kind of before 2026-12-26, which the hosted gateway refuses (`LEGACY_INTAKE_CLOSED`).
 
 ```ts
-const kernel = { controlKeys: [ownerPublicKey, spareOwnerPublicKey], controlSigners: [ownerSigner] };
-await agent.linkChain('base-sepolia', { kernel });                // or provision({ name, chains, kernel })
 const paid = await agent.transfer({ chain: 'base-sepolia', to, amount: '0.001' });
 paid.execution;                                                   // 'kernel', from paid.fromAddress
 ```
@@ -234,6 +239,9 @@ seat (`seat:<name>`) with a reason of at least 10 characters, and each done on c
 person session; the SDK holds no person session and records nothing there, and the Console records only an act it reads on chain.
 
 ```ts
+import { revokeGrant, revokeAgentKey, revokeSeatRecord } from '@certen.io/sdk';
+
+// signer: { publicKey, sign }, whose `sign` returns the signature itself and no Promise
 const grant = await revokeGrant(client, { principal, page, head, signer, seat: 'seat:harbor-supervisor', reason });
 const key = await revokeAgentKey(client, { principal, page, agentPage, keyHash, revocationKeyHash, signer, seat: 'seat:harbor-supervisor', reason });
 const { seatRecord } = revokeSeatRecord(grant, key);   // one revoke: txHash = the Grant write, keyTxHash = the key operation
@@ -290,7 +298,7 @@ letting the intent through.
 // Reads (nothing is spent or created)
 await certen.chains.balance('base-sepolia', '0x…');            // any address's native balance, as a decimal string: '0.25'; '0' is an empty account
 await certen.identity.readiness(id, { chain: 'base-sepolia' }); // identity, key, credits, chain account + balance, org balance: one read, facts only
-await certen.transaction.quote({ intent });                     // what it would cost and whether it would be admitted: an ESTIMATE, nothing created
+await certen.transaction.quote({ execution: 'kernel', identityId, intent });   // what it would cost and whether it would be admitted: an ESTIMATE, nothing created
 
 // Calls that spend the PLATFORM's funds. Each needs an Idempotency-Key and is OFF unless the deployment's operator switched it on.
 await certen.identity.topUpCredits(id, { credits: 500, idempotencyKey: 'order-4411' }); // sponsor-paid ACME credits (1 credit = $0.01)
@@ -313,7 +321,7 @@ gateway recorded for the identity and the amount is the operator's.
 **Identity creation is asynchronous.** `identity.create` resolves with a `202`-shaped result and provisioning
 continues. Poll `identity.get` until the status is terminal, and check `can_sign` before building on it.
 
-**A proof cycle takes minutes, not seconds** (measured on the hosted gateway, recent `on_demand` intents took a median of about 26 minutes and a p90 of about an hour). Real validator work, not a tunable delay. Do not wrap it in a short timeout: `execute.wait()` budgets 90 minutes.
+**A payment takes about half an hour for each proof, one after the other**, not seconds. Do not wrap it in a short timeout: `execute.wait()` budgets 90 minutes.
 
 **`vote` is `approve` | `reject` | `abstain`** — a lowercase string, not a number, and not `accept`.
 
@@ -325,12 +333,9 @@ books, at most 8). Both are validated before anything is sent.
 
 - **`expiresAt`** — unsigned past the deadline, the intent ends `failed` with `reason_code: 'expired'`:
   nothing executes, no fee or gas.
-- **`additionalAuthorities`** — key books written into the transaction header. Accumulate holds the
-  transaction until each signs (`execute.cosign`), and validators count and prove those signatures (proof v2
-  role `header-authority`), so it executes once all have signed. A gateway whose operator has opted out
-  (`INTENT_HEADER_AUTHORITIES=reject`) refuses it with HTTP 422, thrown as
-  `CertenHeaderAuthorityNotExecutableError` (see its `guidance`); there, make a required co-signer an
-  authority on the account instead (`agent.governance.requireSigner`).
+- **`additionalAuthorities`** — key books written into the transaction header. Not for a payment from a kernel account, which refuses it (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`): there, add the key book to the payment account (`<adi>/kernel`), and every payment waits for it.
+  (`governance` `add_authority` with `account_url` the payment account.) A gateway whose operator has opted out of the field throws
+  `CertenHeaderAuthorityNotExecutableError`.
 - **`execute.wait()` throws `CertenIntentFailedError`** on a failed intent, with `reasonCode`
   (`'expired'`, `'expectation_unmet'`, `'target_reverted'`, …). `describeReasonCode()` renders it.
   `expectation_unmet` means the call ran but its `expectedEvents` are missing: it is not a success.

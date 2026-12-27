@@ -60,7 +60,7 @@ describe('a gateway that takes only kernel accounts', () => {
     const g = await gateway();
     const home = await home2();
     expect((await certen([...NEW, ...node(), ...CONTROL], { home, apiUrl: g.url })).code).toBe(0);
-    const call = (...more: string[]) => certen(['--json', 'call', '--to', TO, '--fn', 'pay(uint256)', '--arg', '7', '--yes', '--no-wait', ...node(), ...more], { home, apiUrl: g.url });
+    const call = (...more: string[]) => certen(['--json', 'call', '--to', TO, '--fn', 'pay(uint256)', '--arg', '7', '--expect-event', `0x${'ab'.repeat(32)}`, '--yes', '--no-wait', ...node(), ...more], { home, apiUrl: g.url });
 
     const dry = envelope(await call('--dry-run')).data!;
     expect([dry.from_address, dry.execution, g.count('POST /v1/transaction')]).toEqual([FAKE.kernel, 'kernel', 0]);
@@ -76,7 +76,7 @@ describe('a gateway that takes only kernel accounts', () => {
     expect(sent.code, sent.stdout + sent.stderr).toBe(0);
     expect(sent.stderr).toContain(`${FAKE.kernel} (kernel account on base-sepolia)`);
     const asked = g.calls.find((c) => c.path === '/v1/transaction')!.body as any;
-    expect(asked).toMatchObject({ execution: 'kernel', intent: { legs: [{ chain: 'base-sepolia', fromAddress: FAKE.kernel, contractCall: { target: TO, functionSignature: 'pay(uint256)', args: ['7'], value: '0' } }] } });
+    expect(asked).toMatchObject({ execution: 'kernel', intent: { legs: [{ chain: 'base-sepolia', fromAddress: FAKE.kernel, contractCall: { target: TO, functionSignature: 'pay(uint256)', args: ['7'], value: '0', expectedEvents: [{ contract: TO, topic0: `0x${'ab'.repeat(32)}` }] } }] } });
     expect(g.count('POST /v1/transaction/intent-1/signature')).toBe(1);
 
     // An account nobody pays for makes no call.
@@ -84,6 +84,35 @@ describe('a gateway that takes only kernel accounts', () => {
     const unpaid = envelope(await call()).error!;
     expect([unpaid.code, unpaid.details.readiness.first_blocker.code]).toEqual(['NOT_READY', 'KERNEL_NOT_REGISTERED']);
   }, 120_000);
+
+  it('gas, quote and tx create name the kernel account or how to open one, never a link to a chain, which is refused there', async () => {
+    const g = await gateway();
+    const home = await home2();
+    const commands = [['gas'], ['quote', '0.0001', 'ETH', '--to', TO], ['tx', 'create', '--to', TO, '--amount', '0.0001']];
+    // `call` pays from the kernel account by itself, so it has a refusal only while there is none.
+    const call = ['--json', 'call', '--to', TO, '--fn', 'poke()', '--expect-event', 'Poked()', '--sign-with', 'dev', '--yes'];
+    const refusals = async () => {
+      const seen = [];
+      for (const c of commands) seen.push(envelope(await certen(['--json', ...c], { home, apiUrl: g.url })).error! as any);
+      return seen;
+    };
+    // The identity is there and its kernel account is not: setup stopped for want of control keys.
+    expect((await certen([...NEW, ...node(), '--key', 'dev'], { home, apiUrl: g.url })).code).toBe(1);
+    for (const e of await refusals()) expect(e.next, e.message).toMatch(/^certen kernel create \S+ --chain base-sepolia .*--control-key/);
+    const e = envelope(await certen(call, { home, apiUrl: g.url })).error! as any;
+    expect([e.code, e.next]).toEqual(['NOT_READY', expect.stringMatching(/^certen kernel create \S+ --chain base-sepolia .*--control-key/)]);
+    expect(JSON.stringify(e)).not.toContain('link-chain');
+    // Where the gateway does not say that a chain takes only kernel accounts, both ways are named, never the link alone.
+    const either = envelope(await certen([...call, '--chain', 'arbitrum-sepolia'], { home, apiUrl: g.url })).error! as any;
+    expect([either.code, either.message]).toEqual(['NO_ABSTRACT_ACCOUNT', expect.stringMatching(/certen kernel create \S+ --chain arbitrum-sepolia .*--control-key/)]);
+    expect((await certen(['--json', 'setup', ...node(), '--yes', '--no-keyring', '--poll-interval', '0.1', ...CONTROL], { home, apiUrl: g.url })).code).toBe(0);
+    const there = await refusals();
+    for (const e of there) expect(e.message + e.next).toContain(FAKE.kernel);
+    for (const e of there) expect(e.message + e.next).not.toContain('link-chain');
+    expect(there[0].message).toContain('CERTEN pays the gas');
+    expect(there[1].next).toBe(`certen send 0.0001 ETH --to ${TO} --chain base-sepolia --dry-run`);
+    expect(there[2].message).toContain('--execution kernel');
+  }, 240_000);
 
   it('without control keys it stops there by name, with everything before it saved; the same command with them goes on', async () => {
     const g = await gateway();

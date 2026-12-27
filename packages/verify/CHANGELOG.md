@@ -11,7 +11,24 @@
   The release list for `zkev/1` is held to the same, and a row for version 5 needs a lowest height and an anchor that is not its light client.
 
 ### Changed
+- The routing table of a network with one partition (one route of length 0) is read as Accumulate reads it: every account is there. It was refused.
 - Ready for Accumulate's KourouPatch1: `updateKey` raises the version of its page, the ledger of a partition has chains for block hashes and outcomes, and its root index names the executor's version. Histories from before the patch read as before. The state tree of KourouPatch2, whose hashes carry a tag, is read in `zkev/1` files. In proof v2 documents it is not, and they are refused there.
+- An evidence file for `zkev/1` is taken with at most 4,096 steps and 64 `records` files (`spec/ZKEV1.md` 2.1). One above that is `unverifiable` with `too_large`: it says nothing about the payment. This is counted before any proof is
+  checked. A file at the limit can still take some 20 minutes: see the README for servers.
+- `spec/ZKEV1.md` gives one order for all checks (section 8), so that two verifiers name the same first fault. 39 files with two faults, shared with the verifier in Go, are vectors here (`test/fixtures/zk-order`).
+
+### Fixed
+Found by comparing with a second verifier, written in Go from the specification. No file that is right gets another answer.
+- **0.7.0 called some incomplete files false.** For a payment that did not run, when the file lacked a part of the state that shows whether an earlier adapter had a proof, and had the event of that proof, the answer was `refused` with
+  `proof_event_missing`. Nothing in such a file is wrong; it is `unverifiable` with `state` now. If 0.7.0 refused a file with that name, ask this version again.
+- **0.7.0 could say `verified` of a file that names the wrong adapter**, when an earlier adapter of the release had the same anchor (version 4). Only a made-up block shows two first proofs of one anchor, so the caller had to vouch for that
+  block. It is `refused` with `canonical_choice` now. The release list inside the package has one adapter for each anchor on each chain, so nobody who used it could be hit: only a caller with a release list of his own,
+  with two adapters of version 4 on one anchor. If that is you, judge the files of payments that did not run again with this version. Everybody else only updates.
+- A history that the kernel's contract cannot have is `refused`. Some of these were passed over, and a file about a kernel without any verifier could be `verified`. Only a made-up block can show such a thing, so the caller had to vouch for it.
+  `epoch_history`: a launch set that is not one to four verifiers, each with a code hash; one twice; the zero address or the kernel itself as a verifier, or removing the zero address; the code hash of an address without code; more than
+  four changes in one CONTROL; a CONTROL that leaves no verifier. `control_receipt`: a CONTROL certified by a verifier that the kernel did not have, or by one that is gone after a removal. `spec/ZKEV1.md` 7.4 and 9.3 list what is judged.
+- `require: ['proven']` adds `not_proven` to the checks also when the outcome is open. The verdict is the same.
+- For a leg that ran, a wrong `authorization.status` is named after the faults of its event, as section 8 has it. The verdict is the same, `refused`.
 
 ## 0.7.0 — evidence files of kernel accounts (`zkev/1`), and the program `certen-verify` (unreleased; tag verify-v0.7.0 publishes it)
 

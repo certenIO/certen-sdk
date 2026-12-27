@@ -30,13 +30,14 @@ for SDK calls — OAuth2 (`/v1/oauth/token`) exists on the gateway for portal cl
 - **Every POST needs an Idempotency-Key.** The SDK adds one automatically. A network error is
   otherwise indistinguishable from success, and a blind retry opens a SECOND intent — on a value
   transfer that means paying twice.
-- **A proof cycle takes minutes, not seconds.** Measured on the hosted gateway, recent `on_demand` intents took a median of
-  about 26 minutes and a p90 of about an hour. `execute.wait()` defaults to a 90-minute budget. A short timeout around it will fire on a healthy intent.
+- **`execution: 'kernel'` on every payment and call.** Without it the hosted gateway answers 422 `LEGACY_INTAKE_CLOSED`.
+- **A payment takes about half an hour for each proof, one after the other.**
+  `execute.wait()` defaults to a 90-minute budget. A short timeout around it will fire on a healthy intent.
 - **Identity creation is asynchronous.** `identity.create` returns `202` and provisioning continues.
   Poll `identity.get` until the status is terminal and `can_sign` is true before relying on it.
 - **`vote` is `approve` | `reject` | `abstain`** — a lowercase string, not a number, and not `accept`.
   It is folded into the signature preimage, so it is fixed when signing data is created.
-- **Amounts are base units as STRINGS.** A JSON number silently loses precision past 2^53.
+- **Amounts are STRINGS.** A leg's `amount` is in whole units, `contractCall.value` in base units (wei). A JSON number silently loses precision past 2^53.
 - **Retry only the retryable codes below.** Every other code is a condition that will not change on
   its own, so retrying it just burns turns.
 
@@ -93,7 +94,7 @@ Catch `CertenError` and branch on `.code`. `.isRetryable` implements the table b
 | `TOO_MANY_REQUESTS` | 429 | yes | Generic throttle. | Wait for the `Retry-After` header. The SDK honours it automatically. |
 | `SLOW_DOWN` | 429 | yes | Polling the device-authorization flow faster than it allows. | Increase the poll interval to the value the flow published. |
 | `CHAIN_UNRESOLVED` | 400 | no | The chain identifier could not be resolved to a deployment. | List valid chains with `chains.list()`. |
-| `HEADER_AUTHORITY_NOT_EXECUTABLE` | 422 | no | The intent names `additional_authorities` on a gateway whose operator has opted out of them (`INTENT_HEADER_AUTHORITIES=reject`). Validators count and prove header authorities; this deployment does not accept them. | Ask the operator to set `INTENT_HEADER_AUTHORITIES=allow`, or remove `additional_authorities` and make a required co-signer an authority on the ACCOUNT instead (governance `add_authority`), or have it accept in a separate transaction first. |
+| `HEADER_AUTHORITY_NOT_EXECUTABLE` | 422 | no | The intent names `additional_authorities` on a gateway whose operator has opted out of them (`INTENT_HEADER_AUTHORITIES=reject`). A payment from a kernel account refuses them on every gateway (`KERNEL_AUTHORITIES_ON_ACCOUNT`). | Remove `additional_authorities` and add the key book of the required co-signer to the account that pays (`<adi>/kernel`, governance `add_authority`): every payment then waits for it. |
 | `ADDITIONAL_AUTHORITIES_INVALID` | 400 | no | `additional_authorities` is not a list of at most 8 `acc://` key book URLs, or its two spellings (top level and `intent.additionalAuthorities`) disagree. The message names the entry. | Fix the list: at most 8 `acc://` key book URLs, sent under one spelling or with both identical. |
 | `ADDITIONAL_AUTHORITY_IS_PRINCIPAL_BOOK` | 400 | no | `additional_authorities` names the principal ADI's own key book, which already authorizes the intent through its account. | Remove it. List only OTHER parties whose signature this transaction also needs. |
 | `CHAIN_NOT_ENABLED` | 422 | no | The chain is in the CERTEN network catalogue but this gateway has not enabled it, so it is neither served, quoted nor linkable. | Use a chain listed by `chains.list()`. Retrying cannot enable it: that is an operator decision. |
@@ -108,7 +109,7 @@ Catch `CertenError` and branch on `.code`. `.isRetryable` implements the table b
 | `DATA_ENTRY_TOO_LARGE` | 400 | no | The write_data entry is over 20480 bytes across its elements, the bound on one Accumulate data entry. | Write a smaller entry. |
 | `DATA_OPERATION_MALFORMED` | 400 | no | A create_data_account names entries, or an authority_url that is not a key book of the same ADI that is there; or a write_data names an authority. | Send create_data_account with account_url, and with authority_url only for another key book of the identity (made before with create_key_book); send write_data with account_url and entries only. |
 | `DATA_OPERATION_SINGLE` | 400 | no | A request carries more than one create_data_account or write_data operation. | Send one data operation per request. |
-| `EFFECT_REQUIRED` | 422 | no | A contract call names no event that would show its effect. | Add contractCall.expectedEvents. |
+| `EFFECT_REQUIRED` | 422 | no | A contract call names no event that would show its effect. | Add contractCall.expectedEvents: [{ contract, topic0 }], with `certen call --expect-event` or `eventTopic()` of the SDK. |
 | `EFFECT_UNPROVABLE` | 422 | no | The stated effect cannot be shown by the logs of the transaction. | State an event that the call causes, instead of a storage value, a dataHash of zeros or the Executed event of the kernel itself. |
 | `GRANT_REF_MALFORMED` | 422 | no | intent.grantRef is not exactly {grantId, version, grantHash}: grantId matching [a-z0-9][a-z0-9._-]{0,62}, version an integer from 1 up to 2^53-1 (a number, not a string), grantHash 0x and 64 lower-case hex. The message names the member. The bridge refuses the same shapes by the same name. A producer with no Grant omits the member. | Send grantRef inside intent as {"grantId":"...","version":1,"grantHash":"0x..."}, or omit it. |
 | `IDENTITY_BOOK_INVALID` | 400 | no | The identity has no key book of its own that holds its key page, so a data account cannot be given the identity's own book as its sole authority. | Set the identity's book_url to its own key book. |

@@ -224,7 +224,7 @@ export async function waitForTransaction(
   hooks: { signal?: AbortSignal; onPoll?: (tx: TransactionResponse) => void } = {},
 ): Promise<Record<string, unknown>> {
   const say = progress();
-  say(`Waiting for the proof cycle. It takes minutes, not seconds (about 26 at the median, up to an hour). Ctrl-C is safe: certen watch ${intentId} picks it up.`);
+  say(`Waiting for the proof cycle. It takes minutes, not seconds (about half an hour for each proof). Ctrl-C is safe: certen watch ${intentId} picks it up.`);
 
   try {
     const result = await client.execute.wait(intentId, {

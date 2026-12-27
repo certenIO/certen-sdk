@@ -1,0 +1,12 @@
+{
+ "files": {
+  "made-vectors.json": "0x26201d26239e3535b58b7741a665aa64baa604184b69cc4490000bc3c0455aaa",
+  "order-vectors.json": "0x8c4cd77e58a500e3ea4eeb235d30f1a6cb65c5710778932f9aed883963701c7b",
+  "release-lists/hidden-row.json": "0xabc3d4759b74c2b41a979064d524bae4484723612aeadbbf3e5cdc437b0ebb14",
+  "release-lists/twin-row.json": "0x0fe9c7b3fd13287531e136a4e6349b7f0cf904cba44d5e43da496a68ee51c052"
+ },
+ "source": {
+  "made-vectors.json": "test/helpers/zkev-order-cases.ts and the files of the Go verifier's author",
+  "order-vectors.json": "certen-proofs-service 21d1529f8854761ac439245c9f2b38dd04c85e62 pkg/zkev/testdata/order-vectors.json"
+ }
+}

@@ -163,7 +163,7 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
       ...(settled === 'error' ? { error_message: 'the key page could not be created' } : {}),
       ...(kernelMode ? { kernels } : {}),
       chain_accounts: settled === 'provisioning' || kernelMode ? [] : [{ chain_id: String(FAKE.chainId), address: FAKE.abstractAccount, status: 'deployed' }],
-      ...(withBalances && settled === 'active'
+      ...(withBalances && settled === 'active' && !kernelMode
         ? { balances: [{ chain_id: FAKE.chain, address: FAKE.abstractAccount, token: 'ETH', balance: state.funded ? o.fundedBalance : '0' }] }
         : {}),
       created_at: '2026-10-15T00:00:00Z',
@@ -291,6 +291,7 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
       if (kernelMode) world = state.world = new World({ adi: record.adi, publicKey: String(b.public_key) });
       return send(202, { ...identityOf(record, false), status: 'provisioning', ...(o.polling ? { polling: o.polling } : {}) });
     }
+    if (method === 'GET' && path === '/v1/portfolio') return send(200, { identities: state.identities.map((i) => ({ id: i.id, adi_url: i.adi, status: i.status, credit_balance: o.credits, chains: [], pending_actions: 0 })) });
     const one = /^\/v1\/identity\/([^/]+)$/.exec(path);
     if (method === 'GET' && one) {
       const record = state.identities.find((i) => i.id === one[1]);

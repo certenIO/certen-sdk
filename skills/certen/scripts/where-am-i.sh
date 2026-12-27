@@ -22,7 +22,9 @@ const byId = Object.fromEntries((details || []).map((d) => [d.data?.id ?? d.id, 
 const identities = (ids.data ?? []).map((i) => {
   const full = byId[i.id] ?? {};
   return { id: i.id, adi: i.adi_url, status: i.status, key_page: full.key_page_url ?? null,
-    accounts: Object.fromEntries((full.chain_accounts ?? []).map((a) => [a.chain_id ?? a.chain, a.address])) };
+    // The kernel account pays; one is there to use only when its state is "deployed". Accounts of before 2026-12-26 are named apart: no payment leaves from them.
+    accounts: Object.fromEntries((full.kernels ?? []).map((k) => [k.chain_id ?? k.chain, { address: k.address ?? null, state: k.state ?? null }])),
+    accounts_before_2026_12_26: Object.fromEntries((full.chain_accounts ?? []).map((a) => [a.chain_id ?? a.chain, a.address])) };
 });
 console.log(JSON.stringify({
   org: w.organization?.name ?? null,

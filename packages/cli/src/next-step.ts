@@ -104,7 +104,7 @@ const USAGE_CODES = [
   'ARGUMENT_COUNT_MISMATCH', 'BLIND_SIGNING_REFUSED', 'CONFIRMATION_REQUIRED', 'CONFLICTING_FLAGS', 'CONFLICTING_KEY_FLAGS',
   'CONFLICTING_OPTIONS', 'CONFLICTING_PAGING_FLAGS', 'CONFLICTING_QUOTE_ARGS', 'CONFLICTING_SIGNING_FLAGS', 'CONFLICTING_UNSET',
   'EXPECT_NEEDS_WAIT', 'INCOMPLETE_INTENT', 'INVALID_ACCUMULATE_RPC', 'INVALID_ADDRESS', 'INVALID_AMOUNT', 'INVALID_ARGUMENT',
-  'INVALID_EXPECT', 'INVALID_FUNCTION_SIGNATURE', 'INVALID_INTENT_JSON', 'INVALID_LEG_COUNT', 'INVALID_NUMBER', 'INVALID_PAYER_ADDRESS',
+  'INVALID_EXPECT', 'INVALID_EXPECT_EVENT', 'EFFECT_REQUIRED', 'INVALID_FUNCTION_SIGNATURE', 'INVALID_INTENT_JSON', 'INVALID_LEG_COUNT', 'INVALID_NUMBER', 'INVALID_PAYER_ADDRESS',
   'INVALID_PROOF_CLASS', 'INVALID_PROOF_TARGET', 'INVALID_PUBLIC_KEY', 'INVALID_RPC', 'INVALID_SIGN_TARGET', 'INVALID_SIGNING_DATA_JSON',
   // The key store's invocation mistakes: a name that cannot be a file name, a hash that is not hex, two passphrases that differ, nothing to prompt on.
   'INVALID_KEY_NAME', 'INVALID_HASH', 'PASSPHRASE_MISMATCH', 'NO_TTY',
@@ -141,6 +141,10 @@ const USAGE_CODES = [
   'KERNEL_WAITING_DIFFERS',
   // Which payments a change of control takes away is not known: the message names the flag.
   'KERNEL_VOIDS_UNKNOWN',
+  // `kernel next`: it is not time yet (the message says what for, the help has --wait), the pair is not clear, or the two data accounts do not fit.
+  'KERNEL_NEXT_NOT_YET', 'KERNEL_NEXT_PAIR', 'KERNEL_TWO_PARTITIONS', 'KERNEL_ACCOUNT_DIFFERS', 'KERNEL_SPEC_FILE_TAKEN',
+  // An Accumulate node that did not say what was asked, or is not the one: the help of the command has --accumulate-rpc.
+  'KERNEL_ACCOUNT_UNREADABLE', 'KERNEL_PARTITION_UNKNOWN',
   // The gateway's list of evidence files is not one, or a file is larger than any evidence file.
   'EVIDENCE_LIST_UNREADABLE', 'EVIDENCE_FILE_TOO_LARGE',
 ] as const;
@@ -193,7 +197,7 @@ const STEPS: Record<string, Step> = {
   UNKNOWN_CHAIN: 'certen chains',
   CHAIN_NOT_ENABLED: 'certen chains',
   CHAIN_UNRESOLVED: 'certen chains',
-  NO_CHAINS: 'certen identity link-chain <id> --chain <chain>',
+  NO_CHAINS: 'certen status --chain <chain>',
   // A chain that came from a default is refused for a command that moves value unless it is a known testnet. Listing the chains is how a person
   // finds the exact slug to spell out.
   MAINNET_DEFAULT_REFUSED: 'certen chains',
@@ -209,6 +213,9 @@ const STEPS: Record<string, Step> = {
   NOT_READY: 'certen status',
   NOT_CONFIRMED: 'certen status',
   DOCTOR_CHECKS_FAILED: 'certen status',
+  // The account cannot be changed or pay any more, or never could: only a new one helps.
+  KERNEL_UPDATE_PASSED: 'certen kernel create --help',
+  KERNEL_PARTITION_DIFFERS: 'certen kernel create --help',
   KERNEL_CONTROL_KEYS_MISSING: 'certen keys generate --name control-1',
   KERNEL_CONTROL_KEYS_TOO_FEW: 'certen keys generate --name control-2',
   KERNEL_CONTROL_KEY_SHARED: 'certen keys generate --name control-1',

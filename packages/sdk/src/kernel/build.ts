@@ -62,7 +62,7 @@ export interface KernelCallInput {
   data?: Hex | Uint8Array;
   /** Default 50,000 (none for a call to the kernel itself, which the kernel requires to be 0). */
   minGas?: bigint | number | string;
-  /** Default true (false for a call to the kernel itself, which the kernel requires). */
+  /** Default true (false for a call to the kernel itself, which the kernel requires). False is refused for a token's transfer or approval. */
   checkReturn?: boolean;
 }
 
@@ -195,6 +195,12 @@ export function checkKernelHeaderFields(header: Record<string, unknown> | undefi
   if (header.memo !== undefined && header.memo !== KERNEL_MEMO) fail(KERNEL_ERROR_CODES.header, `header.memo of a kernel intent is ${KERNEL_MEMO}`);
 }
 
+/** Token calls that answer with a bool, or with nothing: a refusal can be an answer of false. ERC-721 shares two of them and answers with nothing. */
+const TOKEN_CALLS: ReadonlyMap<string, string> = new Map(
+  ['transfer(address,uint256)', 'transferFrom(address,address,uint256)', 'approve(address,uint256)', 'increaseAllowance(address,uint256)', 'decreaseAllowance(address,uint256)']
+    .map((s) => [`0x${bytesToHex(keccak256(utf8(s)).slice(0, 4))}`, s]),
+);
+
 function buildCall(c: KernelCallInput, kernel: Hex, where: string): KernelIntentCall {
   if (!c || typeof c !== 'object') fail(KERNEL_ERROR_CODES.build, `${where} must be an object`);
   const target = address20(c.target, `${where}.target`);
@@ -214,6 +220,10 @@ function buildCall(c: KernelCallInput, kernel: Hex, where: string): KernelIntent
     if (!ok) fail(KERNEL_ERROR_CODES.build, `${where}: a call to the kernel itself must be approveHash or revokeHash with no value, minGas 0 and checkReturn false (the kernel reverts anything else)`, { rule: 'self_call' });
     return { target, value, data, minGas, checkReturn, explicit };
   }
+  // KERNEL_SPEC 1.5: tools set it for token transfers and approvals. Without it the kernel does not read the answer, and a token that says false leaves
+  // the payment spent with nothing moved. Other calls may turn it off: with it, a call that answers with anything but nothing or 1 is undone.
+  const token = c.checkReturn === false ? TOKEN_CALLS.get(data.slice(0, 10)) : undefined;
+  if (token !== undefined) fail(KERNEL_ERROR_CODES.build, `${where}.checkReturn must not be false for ${token}: a token that refuses with an answer of false would leave the payment spent and nothing moved`, { rule: 'token_check_return' });
   return {
     target, value, data,
     minGas: c.minGas === undefined ? KERNEL_DEFAULT_MIN_GAS : uint(c.minGas, `${where}.minGas`),

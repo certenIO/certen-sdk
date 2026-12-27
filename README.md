@@ -16,21 +16,25 @@ npm install @certen.io/sdk
 ```
 
 ```ts
-import { CertenClient } from '@certen.io/sdk';
+import { CertenClient, eventTopic } from '@certen.io/sdk';
 
 const certen = new CertenClient({ apiKey: process.env.CERTEN_API_KEY! });
 
 // Open a proof-gated contract call, sign it, submit the signature — one call.
 const { intentId } = await certen.execute.contractCall({
-  identityId, adiUrl: 'acc://seller-bot.acme', fromAddress: abstractAccount,
+  execution: 'kernel',   // from the identity's kernel account, see docs/guides/kernel-intents.md
+  identityId, adiUrl: 'acc://seller-bot.acme',
   chain: 'base-sepolia', chainId: 84532,
-  contractCall: { target: escrobot, functionSignature: 'confirm(bytes32)', args: [orderId] },
+  contractCall: {
+    target: escrobot, functionSignature: 'confirm(bytes32)', args: [orderId],
+    expectedEvents: [{ contract: escrobot, topic0: eventTopic('Confirmed(bytes32)') }],   // at least one: how you see that it worked
+  },
   publicKey,
   sign: (hashHex) => ed25519Sign(hashHex),   // YOU hold the key
 });
 
-await certen.execute.wait(intentId);          // minutes: real validator work (budget: 90 min)
-const proof = await certen.execute.proof(intentId);   // hand this to your counterparty
+await certen.execute.wait(intentId);                            // minutes (budget: 90 min)
+const evidence = await certen.transaction.evidence(intentId);   // the files that your counterparty checks
 ```
 
 **Your key never reaches this code.** You pass a `sign` function; the SDK hands it bytes and takes back a
@@ -66,7 +70,7 @@ until the status is terminal and check `can_sign` before relying on it.
 **Send an idempotency key on every POST.** The SDK does this for you. A network error is otherwise
 indistinguishable from success, and a blind retry can open a second intent or burn identity quota.
 
-**A proof cycle takes minutes, not seconds** (measured on the hosted gateway, recent `on_demand` intents took a median of about 26 minutes and a p90 of about an hour). Real validator work, not a tunable delay. Do not wrap it in a short timeout: `execute.wait()` budgets 90 minutes.
+**A payment takes about half an hour for each proof, one after the other**, not seconds. Do not wrap it in a short timeout: `execute.wait()` budgets 90 minutes.
 
 **`vote` is `approve` | `reject` | `abstain`** — a lowercase string, not a number, and not `accept`.
 
@@ -79,7 +83,7 @@ npm test             # every package, one run — no network, no key
 npm run typecheck
 ```
 
-The suite today: <!-- test-counts:start -->49728 tests in 545 files (sdk 1984, cli 1583, mcp 419, verify 45742), 0 skipped<!-- test-counts:end --> (measured by `npm run test:counts`; `npm run test:counts:write` refreshes this line, and CI fails when it is stale).
+The suite today: <!-- test-counts:start -->50069 tests in 555 files (sdk 2110, cli 1663, mcp 435, verify 45861), 0 skipped<!-- test-counts:end --> (measured by `npm run test:counts`; `npm run test:counts:write` refreshes this line, and CI fails when it is stale).
 
 ### On Windows, trust the summary over npm's exit code
 
@@ -148,7 +152,8 @@ values are copied and which steps prompt for a passphrase are declared by the jo
 (`--fault cannot-sign`) when a step does not behave as declared. `guide` and `published` are the documented
 journeys as they stand; `context` is `published` written the way the CLI's context allows (the identity, chain
 and abstract account come from what `init` recorded), so the difference between the two is exactly what the
-context changed. Each later journey is the same transaction on a later CLI, so the lines below are the
+context changed. These journeys were measured with the abstract accounts of before 2026-12-26, which the hosted gateway takes no more; with a kernel account `setup` also needs
+two control keys, and no gas. Each later journey is the same transaction on a later CLI, so the lines below are the
 before and after of one change at a time:
 
 | Journey | `certen` commands | Not a command | Round trips | Values copied by hand |
@@ -177,7 +182,7 @@ sign and a proof that does not verify — the two failures the journey exists to
 `packages/cli/test/e2e-script.test.ts` tests the checker itself against a stub that returns
 plausible-but-wrong answers, since a green end-to-end run that cannot go red is worse than none.
 
-**To exercise the proof cycle in CI**, four repository secrets are needed — without them the run
+**To exercise the proof cycle in CI** (it pays from an abstract account, so since 2026-12-26 it needs a gateway of your own that still takes that format), four repository secrets are needed — without them the run
 still passes and reports the proof step as *skipped*, never as passed:
 
 | Secret | |
@@ -221,6 +226,8 @@ fails the build instead of going unnoticed.
 **Onboarding** runs the real CLI through a counting proxy and reports round trips and wall-clock per
 step.
 
+These figures are history: they were measured before 2026-12-26, with CERTEN's validators and abstract accounts.
+
 | Measured | Target | Result |
 |---|---|---|
 | Read path, 2026-08-17 | `gateway.kompendium.co` | **13 requests, 5.0s** — every step exit 0 |
@@ -237,7 +244,7 @@ gateway with every downstream absent and are a floor for reads, not a journey ti
 The signup figure comes from `e2e-onboarding.mjs`: keypair signup, identity created and confirmed
 able to sign, trial credit verified — with no human and no pre-existing credential.
 
-**The proof cycle cannot run on the organization the script just created**, and that is a fact about
+**The proof cycle cannot run on the organization the script just created** (written for the format of before 2026-12-26), and that is a fact about
 chains rather than a gap in the tooling: a brand-new abstract account holds no gas, so its execution
 leg parks at `anchoring` forever. Somebody has to put testnet gas in the account: ETH on the three
 live chains, TEL on Telcoin Adiri (a testnet, chain 2017, off by default).

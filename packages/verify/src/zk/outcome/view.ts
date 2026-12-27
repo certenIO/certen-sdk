@@ -9,7 +9,7 @@ import type { Session } from '../session.js';
 import { mayBecome } from '../statement/statement.js';
 import { EVENT, firstProof, included, isBy, isLater, ofChain, readHeader, State, type Found, type Header, type Log } from '../target/block.js';
 import { MissingNode, Nodes } from '../target/trie.js';
-import { replay, type Ends, type Life, type Member, type Step } from './history.js';
+import { NOBODY, replay, type Ends, type Life, type Member, type Step } from './history.js';
 
 /** A fact is null when a node that it needs is not in the file. */
 type Kernel = { code: Hex | null; epoch: Hex | null; used: Hex | null; set: (readonly [Hex | null, Hex | null])[] };
@@ -66,7 +66,7 @@ export function checkHistory(v: View, life: Life, code: Hex, f: LegFacts, D: Hea
   const [a, b, c, d, ...codes] = [2, 3, 4, 5, 6, 7, 8, 9].map((i) => slot(word(i))) as [Hex | null, Hex | null, Hex | null, Hex | null, ...(Hex | null)[]];
   const kernel: Kernel = { code: has, epoch, used, set: [a, b, c, d].map((x, i) => [x && tail20(x), codes[i]!] as const) };
   need(fits(kernel.code, code), 'kernel_code', 'no code, or other code');
-  const { life: end, steps } = replay(v.later.epochs, life, D, v.W, S);
+  const { life: end, steps } = replay(v.later.epochs, life, D, v.W, S, leg.kernel);
   for (const x of [v.later.afterRun, v.later.legRun, ...v.later.proofs.map((p) => p.event)]) {
     need(x === null || isLater(readHeader(x.header, 'a later event'), D, v.W), 'epoch_history', 'an event on the wrong side of the deciding block');
   }
@@ -119,7 +119,7 @@ export function checkControls(files: readonly AdditionOf<'control'>[], wanted: r
     have.set(x.log.topics[1]!, { ...x, changes: changesBefore(x.logs.slice(0, event.logIndex), f.leg.kernel) });
   }
   const leaves = new Map<Hex, Hex>();
-  for (const { control: x, epoch } of wanted) {
+  for (const { control: x, epoch, before, after } of wanted) {
     const got = have.get(x.txHash);
     if (got === undefined) {
       S.unverifiable('control_receipt', 'control_receipt_missing', `no file for the CONTROL ${x.txHash}`);
@@ -129,6 +129,10 @@ export function checkControls(files: readonly AdditionOf<'control'>[], wanted: r
     S.restsOn('a CONTROL', got.block);
     need(hex(got.log.data.subarray(32)) === epoch, 'control_receipt', 'the CONTROL leads to another epoch');
     need(canonicalText(got.changes) === canonicalText(x.changes), 'control_receipt', 'other changes of the verifiers, or in another order');
+    // the verifier that the kernel asked: one that it had, and still has after a removal
+    const asked = (set: readonly Member[]): boolean => set.some(([who]) => who !== NOBODY[0] && word(who) === got.log.topics[2]);
+    need(asked(before), 'control_receipt', 'certified by none of the verifiers before it');
+    need(x.changes.every((y) => 'add' in y) || asked(after), 'control_receipt', 'a removal certified by a verifier that is gone after it');
     leaves.set(x.txHash, hex(got.log.data.subarray(0, 32)));
   }
   need(!all || [...have.keys()].every((h) => wanted.some((x) => x.control.txHash === h)), 'control_receipt', 'a file that no CONTROL in the core or the state asks for');
@@ -184,7 +188,9 @@ export function checkRecords(v: View, adapter: Hex | null, rows: readonly Row[],
   const seen = new Set<Hex>();
   for (const r of rows) {
     if (r.adapter === adapter) break; // checkAnchored compares it
-    if (!recordHead(v, r, f.intent.hash, S)?.exists) continue;
+    const head = recordHead(v, r, f.intent.hash, S);
+    if (head === null && left[0]?.adapter === r.adapter) left.shift(); // whether the anchor asks for this event is not shown
+    if (!head?.exists) continue;
     if (isV5(r)) {
       need(r.anchor !== claimed?.anchor, 'canonical_choice', 'an adapter before this one has the same anchor');
       if (seen.has(r.anchor)) continue;
@@ -193,6 +199,7 @@ export function checkRecords(v: View, adapter: Hex | null, rows: readonly Row[],
     const next = left.shift();
     need(next?.adapter === r.adapter, 'proof_event_missing', 'an anchor holds a record, and its first event is not shown');
     need(firstProof(next.event, r, f.intent.hash, f.chain, 'state_events', S).first, 'state_events', 'not the first proof');
+    need(r.anchor !== claimed?.anchor, 'canonical_choice', 'an adapter before this one has the same anchor');
   }
   need(!v.whole || left.length === 0, 'state_events', 'a proof that no record asks for');
 }

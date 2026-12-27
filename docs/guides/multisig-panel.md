@@ -34,9 +34,12 @@ curl -X POST $CERTEN_API_URL/v1/transaction \
   -d '{
     "identity_id": "<panel identity uuid>",
     "signer_public_key": "<seat A public key, 64 hex>",
-    "intent": { ... }
+    "execution": "kernel",
+    "intent": { "legs": [{ "chain": "base-sepolia", "toAddress": "0xRecipient", "amount": "0.001" }] }
   }'
 ```
+
+`"execution": "kernel"` pays from the panel's kernel account ([onboard-an-identity.md](onboard-an-identity.md)); without it the gateway answers `422 LEGACY_INTAKE_CLOSED`.
 
 Then sign and post as in [external-signing.md](external-signing.md). This is how an agent proposes a
 resolution that a human later finalizes.
