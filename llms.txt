@@ -91,7 +91,7 @@ if (isWebhookEvent(hook, 'transaction.completed')) await settle(hook.payload.int
 - **A receipt's `verdict` is the weakest honest reading, and PARTIAL is not verified.** `verified` needs the proof to verify HERE (never a flag in a bundle) and the value to have arrived;
   the block in which the payment ran mostly stays unconfirmed until a node you trust (`rpc`) has it, and the recipient's balance is only ever read from that
   node (the gateway cannot read another address). `execute.send()` signs the chain's native token only and refuses a recipient whose EIP-55 checksum fails.
-- **A kernel payment has no `proof_id`:** its evidence is `transaction.evidence(intentId)`. `execute.proof()` is for payments of before 2026-12-26, and falls back to the Accumulate merkle receipt** when an intent has no cross-chain
+- **A kernel payment has no `proof_id`:** its evidence is `transaction.evidence(intentId)`. `execute.proof()` is for payments of before 2026-12-26, and falls back to the Accumulate merkle receipt when an intent has no cross-chain
   `proof_id`, as for governance and authorization transactions.
 
 ## Diagnosing a setup
@@ -119,9 +119,9 @@ if (!r.ready) console.error(r.state, r.first_blocker);   // 'blocked' or 'unconf
 
 ## CLI (no code required)
 The golden path is three commands. Everything else is a piece of it, or a different job.
-```
+```bash
 npm install -g @certen.io/cli
-certen keys generate --name control-1    # once: two control keys, which cannot pay; keep control-2 somewhere else
+certen keys generate --name control-1    # once: two control keys, which cannot pay; keep control-2 somewhere else. They are encrypted: with nobody at a terminal, `setup` and `kernel create` need CERTEN_KEY_PASSPHRASE
 certen keys generate --name control-2
 certen setup --control-sign-with control-1 --control-key control-2   # signing key, account, identity, kernel account, checks; resumable; exit 0 only when ready
 certen send 0.0001 ETH --to 0x…   # a native transfer: checks, confirms, signs, waits, verifies the proof here, writes a receipt
@@ -129,7 +129,7 @@ certen receipt [<intent-id>]    # the receipt again: ids, whether the proof hold
 certen status                   # is this identity, on this chain, with this key ready? exit 0 only when it is
 certen watch <intent-id>        # wait for an intent to finish (Ctrl-C stops the wait, not the intent), then show its receipt
 certen balance <address>        # the native balance of ANY EVM address on --chain, read through the gateway's node (a failed read is an error, never a 0)
-certen quote 0.0001 ETH --to 0x…  # the gateway's ESTIMATE for a send from an abstract account; for a kernel account: send --dry-run (creates, charges and signs nothing; lists what it did not check)
+certen send 0.0001 ETH --to 0x… --dry-run   # the gateway's ESTIMATE for that send, and every check: creates, charges and signs nothing; lists what it did not check (`certen quote <amount> <asset>` does it only for an account of before 2026-12-26)
 certen identity readiness       # the gateway's facts about the identity from one read, section by section; facts only, no "ready" verdict
 certen call --to 0x… --fn 'confirm(bytes32)' --arg 0x… --expect-event 'Confirmed(bytes32)' --wait     # a proof-gated contract call (identity, chain and key from context)
 certen proof verify <intent-id> --rpc <node>   # the evidence of a payment, checked here; `certen proof share <intent-id>` makes a link for the other side
@@ -193,7 +193,7 @@ Three more read tools look before you act, and two write tools spend the **platf
   error `BALANCE_UNREADABLE`, never a zero.
 - `certen_identity_readiness { identity_id, chain? }` — the gateway's one-read FACTS about an identity (key on its key page, credits, optionally one chain's account and balance, the organization's spendable balance). It
   reports facts and never "ready"; an `unreadable` section is unknown. `certen_readiness` is the one that judges.
-- `certen_intent_quote { intent, proof_class? }` — an ESTIMATE of an intent's price and admission, with nothing created or charged; `estimate` is always true and `not_checked` says what was not looked at. It is not `certen_quote`,
+- `certen_intent_quote { execution: "kernel", identity_id, intent, proof_class? }` — an ESTIMATE of an intent's price and admission, with nothing created or charged; `estimate` is always true and `not_checked` says what was not looked at. It is not `certen_quote`,
   the price-book quote that returns a binding `quote_id`.
 - `certen_credits_topup { identity_id, credits, idempotency_key?, confirm }` (write tier) — credits for an identity's key page. 1 credit = $0.01 and `credits` is a count of credits, never ACME. `submitted` is not confirmed;
   `unconfirmed` means the credits MAY have been applied: read them back with `certen_identity_readiness` and do not top up again with a new key.

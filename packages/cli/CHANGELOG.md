@@ -23,6 +23,8 @@ Requires `@certen.io/sdk` `^0.20.0`.
 ### Changed
 - The README and the guides teach the kernel account: control keys at `certen setup`, coin to send and no gas, `--execution kernel` on `tx create`, evidence files. CERTEN's validators were stopped on 2026-12-26, and
   the hosted gateway refuses the format before it (`LEGACY_INTAKE_CLOSED`).
+- The agent skill: an estimate comes from `certen send … --dry-run`, the owner's control keys are encrypted (`CERTEN_KEY_PASSPHRASE` where nobody is at a terminal), and a window is hours. Its script `where-am-i.sh` gives the kernel
+  accounts, with their state, as `accounts`; it gave an empty list for such an identity. The accounts of before are under `accounts_before_2026_12_26`.
 - `certen gas`, `certen quote <amount> <asset>`, `certen tx create` and `certen call`, for an identity with no abstract account, no longer send you to `identity link-chain` where the gateway takes only kernel accounts: they
   name the kernel account and what to run, or `certen kernel create`. The error codes are as before.
 - `certen proof verify <id, hash or share link>` of a kernel payment with an option for a downloaded file (`--require`, `--payment`, `--expect-slot`, `--segment`, `--release-list`) says how to get the file. It said that this was no such payment.

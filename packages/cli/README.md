@@ -201,7 +201,7 @@ certen watch <intent-id>  # pick a wait back up after Ctrl-C or a timeout
    and says what to do. A check that could not be answered is shown and does not block. `--force` excuses the checks of what the account holds only.
 3. **It shows the confirmation card and asks.** What is about to happen in your own terms, the recipient in full, the fee (an estimate from the price book, or "not available"), **the gateway's own
    estimate of this request** (labelled an estimate, with the gates it checked and the ones it did not; "unavailable" when the gateway has no such route or does not answer, and then the send is
-   exactly what it would have been; `certen quote <amount> <asset> --to <address>` shows the same before you commit), every value you did not
+   exactly what it would have been; `certen send` with `--dry-run` shows the same before you commit), every value you did not
    type and where it came from, then what the signature will authorise, **rebuilt from the gateway's bytes and matched to your request**. At a terminal it asks `Sign with "dev"? [Y/n]`; on
    anything that is not a known testnet the chain name is in capitals and the default is **no**. `--yes` says yes in advance (it is required when nobody is at a terminal, or `send` refuses before
    reading a passphrase). `--yes` and `--json` skip the question; **nothing skips the check of what is signed**. (`certen kernel` and `certen setup`
@@ -276,13 +276,14 @@ you need a multi-leg intent, which you then pass to `tx create --intent @file.js
 ### Deadlines: `--expires-in`
 
 ```bash
-certen call … --expires-in 30m        # s, m, h or d; 90s to 7d
+certen call … --expires-in 6h         # s, m, h or d; 90s to 7d, and 24h without it
 ```
 
 Sets `expires_at` to now plus the duration, measured when the intent is opened (after any
 passphrase prompt). The gateway accepts 60 seconds to 7 days; the CLI and SDK refuse under 90 seconds
-so request latency cannot push a deadline below the gateway minimum. If a required signature is still missing when it
-passes, the intent ends `failed` with `reason_code: expired`: nothing executes, no fee or gas.
+so request latency cannot push a deadline below the gateway minimum. What has not run when it
+passes never runs, also a payment that you signed; when a required signature was still missing, the intent ends `failed` with `reason_code: expired`.
+A payment takes about half an hour for each proof, one after the other: leave hours, not minutes. Too short a time is refused (`CAPACITY_EXHAUSTED`) or runs out first.
 `certen tx status <id>` shows `expires_at`, and the reason once it has ended. Also on `tx create`.
 
 ### Extra header authorities: `--authority` (not from a kernel account)
@@ -406,7 +407,8 @@ certen tx status <id> --wait | tx list
 certen pricing                                   # everything CERTEN charges for, in one call
 certen balance | quote --chain <chain> [--sku <sku>] | fund <amount> --chain <chain>
 certen balance <address> [--chain <chain>]       # the native balance of ANY EVM address, as the gateway's node answers (a failed read is an error, never a 0)
-certen quote <amount> <asset> --to <address>     # the gateway's ESTIMATE for a send from an abstract account (for a kernel account: send --dry-run): creates, charges and signs nothing; lists what it did not check
+certen send <amount> <asset> --to <address> --dry-run   # the gateway's ESTIMATE for that send, and every check: creates, charges and signs nothing; lists what it did not check
+                                                 # (`certen quote <amount> <asset>` does it only for an account of before 2026-12-26)
 certen identity readiness [ref] [--chain <chain>]  # facts from ONE gateway read (key on its key page, credits, a chain's balance, the org's balance); no verdict
 certen credits topup --credits <n>               # credits for a key page, paid by the platform (asks first; see above)
 certen governance add-key | remove-key | set-threshold | add-authority | remove-authority | add-delegate | sign

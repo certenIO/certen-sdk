@@ -52,6 +52,9 @@ function filled(name: string, key: string, url: string): string {
   if (/contract|kernel|emitter|target|recipient/i.test(name)) return TARGET;
   if (/^topic0$/i.test(name)) return HASH.replace(/^/, '0x');
   if (/^anchor/i.test(name)) return TARGET;
+  if (/^amount$/i.test(name)) return '0.0001';
+  if (/^asset$/i.test(name)) return 'ETH';
+  if (/^address$/i.test(name)) return TARGET;
   if (/^file$/i.test(name)) return 'evidence.json';
   if (/order|transfer/i.test(name)) return '01'.repeat(32);
   throw new Error(`nothing is known to stand for <${name}>`);
@@ -184,26 +187,30 @@ export async function guideGateway() {
   const home = newHome();
   const run = (argv: string[]) => certen(argv, { home, apiUrl: url, env: { CERTEN_API_KEY: 'ck_test_fictional' }, timeoutMs: 60_000 });
   const keys = new Set<string>();
-  const key = async (name: string) => {
+  const key = async (name: string, passphrase?: string) => {
     if (keys.has(name)) return;
     keys.add(name);
-    const r = await run(['keys', 'generate', '--name', name, '--no-passphrase']);
+    const r = await (passphrase ? certen(['keys', 'generate', '--name', name], { home, env: { CERTEN_KEY_PASSPHRASE: passphrase } }) : run(['keys', 'generate', '--name', name, '--no-passphrase']));
     if (r.code !== 0) throw new Error(r.stderr);
     if (!publicKey) publicKey = publicKeyOf(name);
   };
   /** Against an Accumulate and a gateway that know no kernel account yet; it goes on to the question whether to sign. */
-  const createKernel = async (argv: string[]): Promise<RunResult> => {
+  const createKernel = async (argv: string[], env: Record<string, string>): Promise<RunResult> => {
     const world = new World({ publicKey: publicKeyOf(argv[argv.indexOf('--sign-with') + 1]!) });
     await world.start();
     try {
       const [id, chain] = [argv.indexOf(ID), argv.indexOf('--chain') + 1];
-      return await certen(['--json', ...argv.with(id, 'i1').with(chain, 'base-sepolia'), '--no-register', '--accumulate-rpc', `${world.url}/acc`], { home, apiUrl: world.url, env: { CERTEN_API_KEY: 'ck_test_fictional' } });
+      return await certen(['--json', ...argv.with(id, 'i1').with(chain, 'base-sepolia'), '--no-register', '--accumulate-rpc', `${world.url}/acc`], { home, apiUrl: world.url, env: { CERTEN_API_KEY: 'ck_test_fictional', ...env } });
     } finally { world.stop(); }
   };
-  /** Runs the command as far as it goes. Null when it came to where a network would be asked, or to the question whether to sign; else how it was refused. */
-  const reaches = async (argv: string[]): Promise<string | null> => {
+  /**
+   * With `control` the control keys are made as `certen keys generate --name <key>` makes them for a person, encrypted with that passphrase; `given`: whether the one who
+   * runs the command supplies it. Runs the command as far as it goes. Null when it came to where a network would be asked, or to the
+   * question whether to sign; else how it was refused.
+   */
+  const reaches = async (argv: string[], control?: { passphrase: string; given: boolean }): Promise<string | null> => {
     if (argv[0] === 'keys' && argv[1] === 'generate') { await key(argv[argv.indexOf('--name') + 1]!); return null; }
-    for (const [i, a] of argv.entries()) if (['--sign-with', '--control-sign-with', '--control-key', '--also-sign-with'].includes(a)) await key(argv[i + 1]!);
+    for (const [i, a] of argv.entries()) if (['--sign-with', '--control-sign-with', '--control-key', '--also-sign-with'].includes(a)) await key(argv[i + 1]!, a.startsWith('--control') ? control?.passphrase : undefined);
     if (argv.includes('@response.json')) {
       await key(argv[argv.indexOf('--name') + 1]!);
       if (!last) throw new Error('no payment came before the command that signs its answer');
@@ -211,7 +218,7 @@ export async function guideGateway() {
     }
     const named = argv.indexOf('--public-key');
     if (named >= 0 && argv[named + 1] === publicKey && argv.includes('--sign-with')) argv = argv.with(named + 1, publicKeyOf(argv[argv.indexOf('--sign-with') + 1]!));
-    if (argv[0] === 'kernel' && argv[1] === 'create') return refusal(await createKernel(argv));
+    if (argv[0] === 'kernel' && argv[1] === 'create') return refusal(await createKernel(argv, control?.given ? { CERTEN_KEY_PASSPHRASE: control.passphrase } : {}));
     const whole = argv.map((a) => a.replace(/acc:\/\/[a-z0-9-]+\.acme/g, ADI)).filter((a) => a !== '--wait' && a !== '--yes');
     if (['call', 'send'].includes(argv[0]!) || (argv[0] === 'tx' && argv[1] === 'create')) whole.push('--yes');
     return refusal(await run(['--json', ...whole]));

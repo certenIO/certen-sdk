@@ -89,6 +89,8 @@ describe('a gateway that takes only kernel accounts', () => {
     const g = await gateway();
     const home = await home2();
     const commands = [['gas'], ['quote', '0.0001', 'ETH', '--to', TO], ['tx', 'create', '--to', TO, '--amount', '0.0001']];
+    // `call` pays from the kernel account by itself, so it has a refusal only while there is none.
+    const call = ['--json', 'call', '--to', TO, '--fn', 'poke()', '--expect-event', 'Poked()', '--sign-with', 'dev', '--yes'];
     const refusals = async () => {
       const seen = [];
       for (const c of commands) seen.push(envelope(await certen(['--json', ...c], { home, apiUrl: g.url })).error! as any);
@@ -97,6 +99,12 @@ describe('a gateway that takes only kernel accounts', () => {
     // The identity is there and its kernel account is not: setup stopped for want of control keys.
     expect((await certen([...NEW, ...node(), '--key', 'dev'], { home, apiUrl: g.url })).code).toBe(1);
     for (const e of await refusals()) expect(e.next, e.message).toMatch(/^certen kernel create \S+ --chain base-sepolia .*--control-key/);
+    const e = envelope(await certen(call, { home, apiUrl: g.url })).error! as any;
+    expect([e.code, e.next]).toEqual(['NOT_READY', expect.stringMatching(/^certen kernel create \S+ --chain base-sepolia .*--control-key/)]);
+    expect(JSON.stringify(e)).not.toContain('link-chain');
+    // Where the gateway does not say that a chain takes only kernel accounts, both ways are named, never the link alone.
+    const either = envelope(await certen([...call, '--chain', 'arbitrum-sepolia'], { home, apiUrl: g.url })).error! as any;
+    expect([either.code, either.message]).toEqual(['NO_ABSTRACT_ACCOUNT', expect.stringMatching(/certen kernel create \S+ --chain arbitrum-sepolia .*--control-key/)]);
     expect((await certen(['--json', 'setup', ...node(), '--yes', '--no-keyring', '--poll-interval', '0.1', ...CONTROL], { home, apiUrl: g.url })).code).toBe(0);
     const there = await refusals();
     for (const e of there) expect(e.message + e.next).toContain(FAKE.kernel);

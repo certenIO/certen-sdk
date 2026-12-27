@@ -62,12 +62,14 @@ it, and so does the proof afterwards: about half an hour for each, one after the
 
 ## 4. Seeing that B approved
 
+No file has it yet. Today the command below answers `Not shown: who approved` and `NOT ESTABLISHED` for every payment, whoever approved it.
+
 ```bash
 certen proof verify <intent-id> --rpc <your node> --require authority
 ```
 
-For each authority there is a line `Approved by <book>: page <page>, version <n>, 1 of the needed 1: <key>`, one for A's book and one for B's. The signatures are checked on your machine, from the evidence file.
-Not every file has the part for it; then the answer says `Not shown: who approved`, and `--require authority` makes that `NOT ESTABLISHED`. The status of the payment shows the same as `legs[].approvers`. A counterparty
+When a file has the part for it, there is for each authority a line `Approved by <book>: page <page>, version <n>, 1 of the needed 1: <key>`, one for A's book and one for B's. The signatures are then checked on your machine, from the evidence file.
+The status of the payment shows the same as `legs[].approvers`. A counterparty
 without an account can check the file too: [verify-a-proof.md](verify-a-proof.md).
 
 ## What to remember

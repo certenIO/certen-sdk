@@ -36,8 +36,8 @@ owner's yes, exactly as the consent rules below say**; one that only reads (`sta
 
 An identity costs money. Every proof-gated action costs money and moves the owner's funds. So:
 
-1. Quote first: `certen quote --chain <chain> --json` and `certen balance --json`. For a send, `certen quote <amount> <asset> --to <address> --json` is the gateway's **estimate** of that very send
-   (it creates and charges nothing, and lists what it did not check: show the owner those lists with the figure).
+1. Quote first: `certen quote --chain <chain> --json` and `certen balance --json`. For a send, `certen send <amount> <asset> --to <address> --dry-run --json` is the gateway's **estimate** of that very send
+   (it creates, signs and charges nothing, and lists what it did not check: show the owner those lists with the figure).
 2. Show the owner the cost and the balance.
 3. Ask, in plain words, whether to proceed. Do not proceed on silence.
 4. Only then run the action. Never run `setup`, `send`, `identity create`, `call`, `tx create`, `governance
@@ -53,6 +53,7 @@ Adiri testnet, whose gas is TEL rather than ETH; use it only when the owner asks
 ## One-time setup (owner runs this, or you run it with consent)
 
 ```bash
+# with nobody at a terminal, the owner first sets CERTEN_KEY_PASSPHRASE to the passphrase of owner-1 (see below)
 certen setup --yes --json --new-account --org-name <owner>-<handle> --name <handle> --key agent --no-passphrase --no-keyring --chain base-sepolia --control-sign-with owner-1 --control-key owner-2
 certen status --json      # is this identity, on this chain, with this key, ready? exit 0 only when it is
 ```
@@ -60,6 +61,10 @@ certen status --json      # is this identity, on this chain, with this key, read
 The two control keys are the **owner's**, made by the owner with `certen keys generate --name owner-1` and `--name owner-2`, and never the agent's own: they can change how the agent's kernel account is
 verified, and so who can take it; they must not be able to pay; and nobody can replace them when they are lost. Never make them for the owner, and tell the owner to keep one elsewhere. `--yes` also
 says yes to opening the account, so show the owner this paragraph first.
+
+`certen keys generate` encrypts them with the owner's passphrase, and `setup` (and `kernel create`) signs with `owner-1`. At a terminal it asks for the passphrase, so the simplest is that the **owner runs
+the command**. Where you run it, nobody can be asked: it stops with `PASSPHRASE_REQUIRED` unless the owner has set `CERTEN_KEY_PASSPHRASE` in the environment for that one command. Never ask the owner to tell
+you the passphrase, never write it into a file or a command line, and tell the owner to unset it afterwards: with it and the key file, one can change the account.
 
 `setup` is one resumable command: the signing key first (an Ed25519 key that never leaves this machine), then an organization created **by that key** (`--new-account`: it
 proves you hold the key, with a $10 trial; no browser, nothing to copy), then the identity, then its kernel account on the chain (several minutes), then the on-chain checks. Run the same line again and it continues. It
@@ -80,7 +85,7 @@ created cannot be signed for.
 
 ## Where am I
 
-Run `scripts/where-am-i.sh` (bundled) or the three commands inside it:
+Run `scripts/where-am-i.sh` (bundled; `accounts` are the kernel accounts, by chain id) or the three commands inside it:
 
 ```bash
 certen whoami --json          # org, key prefix, gateway, standing
@@ -96,6 +101,7 @@ shortfalls but refuses nothing (testnet today); `true` means a run short of fund
 
 ```bash
 certen identity create --name <handle> --sign-with agent --wait --json
+# the owner runs this one, or sets CERTEN_KEY_PASSPHRASE for it, as for setup
 certen kernel create <id> --chain base-sepolia --sign-with agent --control-sign-with owner-1 --control-key owner-2 --yes --json
 ```
 
@@ -150,7 +156,8 @@ certen call --identity <id> --chain base-sepolia --to <contract> \
 - `--value <wei>` forwards native value with the call. Wei, as a string.
 - An ERC-20 move is a call on the token contract: `--to <token> --fn "transfer(address,uint256)"
   --arg <to> --arg <amount in the token's base units> --expect-event "Transfer(address,address,uint256)"`. USDC has 6 decimals.
-- `--expires-in 30m` (s, m, h, d) sets a deadline. Unsigned past it, the intent ends failed.
+- `--expires-in 6h` (s, m, h, d) ends the window: 24 hours unless you say otherwise, 7 days at most. What has not run by then never runs, also a payment that is signed. Each proof takes about half
+  an hour, one after the other, so leave hours: too short a window is refused (`CAPACITY_EXHAUSTED`) or runs out first.
 - Do not use `--authority acc://…` (header authority). A payment from a kernel account refuses it
   (`KERNEL_AUTHORITIES_ON_ACCOUNT`): the owner adds the key book to the payment account (`<adi>/kernel`), and every payment waits for it.
 
@@ -159,8 +166,8 @@ things — read `reason_code`:
 
 - `target_reverted` — CERTEN did its whole job and the contract said no. A business outcome.
   Retrying the identical call reverts again.
-- `expired` — the deadline passed before every required signature arrived. Nothing executed, no fee
-  or gas. Open a new intent if it should still happen.
+- `expired` — the window ended before the payment ran: a signature was missing, or the proof came too
+  late. Nothing executed. Open a new intent if it should still happen.
 - `expectation_unmet` — the call ran but the events it committed to are missing from the receipt.
   It is NOT a success; do not report it as one.
 - anything else — CERTEN did not complete. Infrastructure or funding. Read `certen errors --json`
@@ -175,7 +182,8 @@ certen proof share <intent_id> --hours 72 --json      # a link that resolves wit
 
 The evidence is there some minutes after the payment ran. Until then wait and retry; do not send the counterparty a
 bare transaction hash instead. They open the link with `certen proof open <link> --out evidence` and check the files
-themselves, trusting neither you nor CERTEN.
+themselves (`certen proof verify <file> --rpc <their node>`): mostly only a node of their own can say that the file's block is on the chain. Then they
+trust neither you nor CERTEN's servers for a payment on an EVM chain. On Midnight the outcome rests on the signatures of CERTEN's attestors.
 
 `certen proof verify` exits `0` only when every leg is verified, and `4` when something is not established, which it names. Ask by the hash
 of the transaction that was signed when you have it. (Payments of before 2026-12-26 have a `proof_id` and a proof of layers instead; the same command reads them.)
