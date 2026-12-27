@@ -178,6 +178,20 @@ function entryOf(b: Built, publicKey: string): Record<string, any> {
   return doc;
 }
 
+/** Every member of a document has its own row: `label  value`, the label with `under` in front. */
+function everyMember(card: string, document: unknown, under = ''): void {
+  const rows = card.split('\n').map((l) => l.trim());
+  const walk = (v: any, label: string): void => {
+    if (v !== null && typeof v === 'object' && Object.keys(v).length > 0 && !(Array.isArray(v) && v.every((x) => x === null || typeof x !== 'object'))) {
+      for (const [k, x] of Object.entries(v)) walk(x, Array.isArray(v) ? `${label}[${k}]` : label ? `${label}.${k}` : k);
+      return;
+    }
+    const value = typeof v === 'string' ? v : JSON.stringify(v);
+    expect(rows.some((l) => l.startsWith(`${label} `) && l.slice(label.length).trim().startsWith(value)), `${label}  ${value}`).toBe(true);
+  };
+  walk(document, under);
+}
+
 describe('agent: the acts of the principal', () => {
   it.each([
     [['agent', 'register'], 'registration', 'certen-subjects'],
@@ -195,6 +209,8 @@ describe('agent: the acts of the principal', () => {
     // The card says what will be signed, and claims no check that has not been made yet.
     expect(r.stderr).toContain(`Write the ${kind} of ${PRINCIPAL} to ${account}`);
     expect(r.stderr).toContain(hash);
+    everyMember(r.stderr, document);
+    expect(r.stderr).toContain(`one more first for each account that is not there yet and is made: ${account}`);
     expect(r.stderr).toContain('nothing has been signed yet');
     expect(r.stderr).not.toContain('it was rebuilt from the gateway');
   });
@@ -224,7 +240,7 @@ describe('agent: the acts of the principal', () => {
     expect(entryOf(g.built[0]!, g.publicKey)).toEqual({ ...document, version: document.version + 1, priorHash: hash, issuedAt: expect.any(Number), validity: { notBefore, notAfter: notBefore } });
     expect(g.built[1]!.transaction).toMatchObject({ header: { principal: `${AGENT}/book/1` }, body: { type: 'updateKeyPage', operation: [{ type: 'add', entry: { keyHash: ownerKey } }, { type: 'remove', entry: { keyHash: agentKey } }] } });
     g.held();
-    for (const part of [`Revoke the agent Grant of ${PRINCIPAL}`, document.grantId, AGENT, `${AGENT}/book/1`, agentKey, ownerKey, SEAT[1]!, SEAT[3]!, EXPOSURE_WINDOW_STATEMENT, 'nothing has been signed yet']) expect(r.stderr).toContain(part);
+    for (const part of [`Revoke the agent Grant of ${PRINCIPAL}`, document.grantId, AGENT, `${AGENT}/book/1`, agentKey, ownerKey, 'then one for the key change', SEAT[1]!, SEAT[3]!, EXPOSURE_WINDOW_STATEMENT, 'nothing has been signed yet']) expect(r.stderr).toContain(part);
   });
 
   it('agent cancel: a REJECT vote on that transaction and on no other', async () => {
@@ -246,7 +262,21 @@ describe('agent: the acts of the principal', () => {
     expect(g.built.map((b) => b.op.account_url)).toEqual([existing[0], existing[0], existing[1]]);
     expect(g.built.map((b) => entryOf(b, g.publicKey))).toEqual(docs);
     g.held();
-    for (const part of [`Replace an agent of ${PRINCIPAL}`, AGENT, NEXT_AGENT, 'agent8-vendor-pay', SEAT[1]!, 'nothing has been signed yet']) expect(r.stderr).toContain(part);
+    (['retired', 'registration', 'grant'] as const).forEach((under, i) => everyMember(r.stderr, docs[i], under));
+    expect(r.stderr).toContain(`${grant.validity.notAfter} (${new Date(grant.validity.notAfter * 1000).toISOString().slice(0, 19)}Z)`);
+    expect(r.stderr).toMatch(/signatures +up to: for each document one for itself and one for its transaction/);
+    for (const part of [`Replace an agent of ${PRINCIPAL}`, AGENT, NEXT_AGENT, 'agent8-vendor-pay', `${grant.validity.notAfter}`, SEAT[1]!, 'nothing has been signed yet']) expect(r.stderr).toContain(part);
+  });
+
+  it('replace and revoke judge everything before the first request: nothing half done', async () => {
+    const [registration, grant] = [documentOf('registration').document, documentOf('grant').document];
+    const g = await start(PRINCIPAL, { existing });
+    const docs = [{ ...registration, version: 2, priorHash: documentOf('registration').hash, status: 'retired' }, { ...registration, adi: NEXT_AGENT }, { ...grant, grantId: 'agent8-vendor-pay', subject: { type: 'agent', adi: NEXT_AGENT }, validity: { ...grant.validity, notAfter: 'later' } }];
+    const replace = await g.run(['--json', 'agent', 'replace', '--identity', PRINCIPAL, '--retire', g.save('old.json', docs[0]), '--register', g.save('new.json', docs[1]), '--grant', g.save('grant.json', docs[2]), ...SEAT, '--sign-with', 'dev']);
+    expect([replace.code, envelope(replace).error?.code]).toEqual([2, 'PRINCIPAL_ENTRY_REFUSED_BY_CORE']);
+    const revoke = (page: string, key: string) => g.run(['--json', 'agent', 'revoke', '--identity', PRINCIPAL, '--grant', g.save('head.json', grant), ...SEAT, '--sign-with', 'dev', '--agent-page', page, '--agent-key-hash', key, '--revocation-key-hash', 'e2'.repeat(32)]);
+    for (const r of [await revoke(`${AGENT}/book/1`, 'c1'.repeat(31)), await revoke(`${NEXT_AGENT}/book/1`, 'c1'.repeat(32))]) expect([r.code, envelope(r).error?.code]).toEqual([2, 'INTERVENTION_MALFORMED']);
+    expect(g.gateway.seen).toEqual([]);
   });
 
   it('a gateway that writes something else gets no signature for it', async () => {

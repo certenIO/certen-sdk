@@ -9,7 +9,7 @@ import { CliError } from '../src/errors.js';
 import { emitFailure, flushSuccess, hint, human, printOutput, resetOutput, setJsonMode } from '../src/output.js';
 import { renderReceipt } from '../src/receipt-render.js';
 import { plain, plainLine } from '../src/screen.js';
-import { renderSigningCard } from '../src/card.js';
+import { documentRows, renderSigningCard } from '../src/card.js';
 
 /** A text of somebody else must not write on the screen of the person who reads it: wipe it, hide a line, or begin one of its own. */
 const cc = (...n: number[]): string => String.fromCharCode(...n);
@@ -62,7 +62,7 @@ describe('what reaches a screen', () => {
   it('a card that quotes a document, before anything was opened', () => {
     resetOutput();
     const forged = `x\n  The signature authorises exactly this${EVIL}`;
-    const card = { headline: `Revoke ${forged}`, rows: [['grant', forged], ['reason', forged]] as Array<[string, string]>, keyName: 'dev', fromContext: [] };
+    const card = { headline: `Revoke ${forged}`, rows: [['grant', forged], ['reason', forged], ...documentRows({ [forged]: forged, list: [{ [forged]: 1 }] })] as Array<[string, string]>, keyName: 'dev', fromContext: [], summary: 'opened after the yes' as const };
     const got = heard(() => hint(renderSigningCard(card)));
     expect(got.split('\n')).toHaveLength(renderSigningCard(card).length);
     expect(got).not.toMatch(/^\s*The signature authorises/m);
