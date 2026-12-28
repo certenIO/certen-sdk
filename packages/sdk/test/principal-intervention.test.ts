@@ -366,7 +366,7 @@ describe('AGT-F135: the seat record each intervention hands to the named person'
     let n = 0;
     const gw = await gateway((e) => e.path === '/v1/governance'
       ? (e.body.operations[0].type === 'create_data_account' ? { status: 409, body: { error: 'exists', code: 'DATA_ACCOUNT_EXISTS' } } : honestGovernance(e.body.operations[0], PRINCIPAL, { publicKey: e.body.signer_public_key, keyPage: e.body.signer_key_page }))
-      : { body: { status: 'completed', tx_hash: H(['d', 'e', 'f'][n++]!) } });
+      : e.method === 'GET' ? { body: { status: 'signing_required' } } : { body: { status: 'completed', tx_hash: H(['d', 'e', 'f'][n++]!) } });
     try {
       const r = await replaceAgent(clientFor(gw.url), { accumulateRpc: ledger.url,
         principal: PRINCIPAL, page: PAGE, signer: ed25519Signer(), ...WHO,
@@ -384,7 +384,7 @@ describe('AGT-F135: the seat record each intervention hands to the named person'
     // After the first signature the gateway refuses for being asked too often, which by itself may be repeated.
     const gw = await gateway((e) => n > 0 ? { status: 429, body: { error: 'x', code: 'RATE_LIMIT_EXCEEDED' } } : e.path === '/v1/governance'
       ? (e.body.operations[0].type === 'create_data_account' ? { status: 409, body: { error: 'exists', code: 'DATA_ACCOUNT_EXISTS' } } : honestGovernance(e.body.operations[0], PRINCIPAL, { publicKey: e.body.signer_public_key, keyPage: e.body.signer_key_page }))
-      : { body: { status: 'completed', tx_hash: H(['d', 'e', 'f'][n++]!) } });
+      : e.method === 'GET' ? { body: { status: 'signing_required' } } : { body: { status: 'completed', tx_hash: H(['d', 'e', 'f'][n++]!) } });
     try {
       const e = await replaceAgent(clientFor(gw.url), { accumulateRpc: ledger.url,
         principal: PRINCIPAL, page: PAGE, signer: ed25519Signer(), ...WHO,
@@ -408,7 +408,7 @@ describe('replace: what stands on Accumulate, a stop in the middle, and what is 
     newGrant: { ...structuredClone(grant), grantId: 'agent8-vendor-pay', subject: { type: 'agent', adi: NEW }, ...g } as Record<string, any>,
   });
   const noKey = { publicKey: '1f'.repeat(32), sign: () => { throw new Error('a key was used'); } };
-  type Op = { id: string; op: any; body: any; answer: any; status: string; tx?: string };
+  type Op = { id: string; op: any; body: any; answer: any; status: string; tx?: string; key?: string; lastError?: object; unreadable?: boolean };
   /**
    * A gateway that keeps its operations, and answers a repeated Idempotency-Key with the first one (api-gateway utils/idempotency.ts). `submit`: what becomes of the n-th signature. A write that
    * runs stands on Accumulate then.
@@ -427,11 +427,11 @@ describe('replace: what stands on Accumulate, a stop in the middle, and what is 
         const was = keys.get(key);
         if (was) return JSON.stringify(was.body) === JSON.stringify(body) ? send(201, was.answer) : send(409, { error: 'x', code: 'IDEMPOTENCY_KEY_MISMATCH' });
         const id = `gov-${ops.length + 1}`, made: Op = { id, op, body, answer: honestGovernance(op, PRINCIPAL, { id, publicKey: body.signer_public_key, keyPage: body.signer_key_page }).body, status: 'signing_required' };
-        ops.push(made); keys.set(key, made);
+        ops.push(Object.assign(made, { key })); keys.set(key, made);
         return send(201, made.answer);
       }
-      const made = ops.find((o) => path.startsWith(`/v1/governance/${o.id}`))!;
-      if (req.method === 'GET') return send(200, { governance_op_id: made.id, status: made.status, accum_tx_hash: made.tx });
+      const made = ops.find((o) => path.split('/')[3] === o.id)!;
+      if (req.method === 'GET') return made.unreadable ? send(503, { error: 'down', code: 'UPSTREAM_UNAVAILABLE' }) : send(200, { governance_op_id: made.id, status: made.status, accum_tx_hash: made.tx, ...(made.lastError ? { last_error: made.lastError } : {}) });
       if (made.status !== 'signing_required') return send(400, { error: `Governance operation status is '${made.status}', expected 'signing_required'`, code: 'BAD_REQUEST' });
       const out = submit(++signed, made);
       if (out.runs) made.tx = ledger.writeElements(made.op.account_url, made.op.entries);
@@ -553,9 +553,206 @@ describe('replace: what stands on Accumulate, a stop in the middle, and what is 
     const w = await world((n, op) => { if (n === 1) { op.status = 'failed'; return { status: 503, body: { error: 'down', code: 'UPSTREAM_UNAVAILABLE' } }; } return { body: { status: 'completed' } }; });
     try {
       await caught(w.replace());
-      expect(await caught(w.replace())).toMatchObject({ code: 'BAD_REQUEST', message: expect.stringContaining('failed') });
+      const e = await caught(w.replace());
+      expect(e).toMatchObject({ code: 'BAD_REQUEST', message: expect.stringContaining('failed') });
+      // Here, and only here, the way on is to write it on its own.
+      expect(e.guidance).toMatch(/^Governance operation gov-1 has failed for good.*on its own, first the retirement of the old agent, when Accumulate does not show it: certen agent register/);
+      expect(e.guidance).not.toMatch(/To go on|same command again/);
       expect(w.ops).toHaveLength(1);
     } finally { w.close(); }
+  });
+  const down = { status: 503, body: { error: 'down', code: 'UPSTREAM_UNAVAILABLE' } };
+  const runs = { body: { status: 'completed' }, runs: true };
+  const gone = { status: 409, body: { error: 'gone', code: 'PREPARED_REQUEST_GONE' } };
+  /** What must never be said of a write that can be on its way (T-358 N1): that it was not made, and that it is to be written in another way. */
+  const onItsWay = (e: any, what: string) => {
+    expect(e).toMatchObject({ outcomeUnknown: true, isRetryable: false });
+    expect(e.guidance).toContain(`Not known: ${what}`);
+    expect(/Not made: ([^.]*)/.exec(e.guidance)?.[1] ?? '').not.toContain(what);
+    expect(e.guidance).not.toMatch(/certen agent register|as a new request/);
+    expect(e.guidance).toMatch(/^To go on, /);
+  };
+  it.each([1, 2, 3])('write %i stands in line and its status cannot be read: not known, by its operation, and never "not made"', async (at) => {
+    const w = await world((n, op) => { if (n !== at) return runs; op.status = 'queued'; op.unreadable = true; return down; });
+    try {
+      onItsWay(await caught(w.replace()), names[at - 1]!);
+      const e = await caught(w.replace());
+      expect(e).toMatchObject({ code: 'BAD_REQUEST', message: expect.stringContaining("status is 'queued'") });
+      onItsWay(e, names[at - 1]!);
+      expect(e.guidance).toContain(`Not known: ${names[at - 1]}, which may have been sent (governance operation gov-${at})`);
+      expect(e.sent.at(-1)).toMatchObject({ kind: 'governance', id: `gov-${at}` });
+      expect(w.ops).toHaveLength(at);
+      w.ops.at(-1)!.unreadable = false;
+      expect((await w.replace()).say.join()).toContain('stands in line at the gateway');
+    } finally { w.close(); }
+  });
+  it('a second person with a key of his own meets the write of the first: not known, and he is told who can go on', async () => {
+    const w = await world((n, op) => { if (n === 1) return runs; op.status = 'queued'; return down; });
+    try {
+      await caught(w.replace());
+      const e = await caught(w.replace(docs(), { signer: { publicKey: '2e'.repeat(32), sign: (h: string) => w.signer.sign(h) } }));
+      expect(e.code).toBe('IDEMPOTENCY_KEY_MISMATCH');
+      onItsWay(e, names[1]!);
+      expect(e.guidance).toMatch(/from another signer or for another page\. It goes on with that signer, or by itself as soon as Accumulate shows the write/);
+      expect(w.ops).toHaveLength(2);
+    } finally { w.close(); }
+  });
+  it('a first request that still runs is not known either', async () => {
+    const gw = await gateway((e) => (e.body?.operations?.[0].type === 'create_data_account' ? { status: 409, body: { error: 'x', code: 'DATA_ACCOUNT_EXISTS' } } : { status: 409, body: { error: 'x', code: 'IDEMPOTENCY_KEY_IN_FLIGHT' } }));
+    try { onItsWay(await caught(replaceAgent(clientFor(gw.url), { ...docs(), signer: ed25519Signer(), accumulateRpc: ledger.url })), names[0]!); } finally { gw.close(); }
+  });
+  it('a refusal of a first signature, by a gateway that still waits for one, is "not made"', async () => {
+    const w = await world((n) => (n === 2 ? { status: 400, body: { error: 'The network rejected this transaction: insufficient credits', code: 'BAD_REQUEST' } } : runs));
+    try {
+      const e = await caught(w.replace());
+      expect(e.guidance).toMatch(/Not made: the registration of the new agent and the Grant of the new agent\./);
+      expect(e.guidance).not.toContain('Not known');
+    } finally { w.close(); }
+  });
+
+  it.each(['at the signature', 'in a worker'])('credits were bought after a refusal: the same call goes on under a next key when the prepared request is gone (%s)', async (where) => {
+    // What the gateway does: it keeps the key for a day, and the bridge has dropped what the first one was to sign (T-358 N2).
+    const refused = { error: 'The network rejected this transaction: insufficient credits', code: 'BAD_REQUEST' };
+    const w = await world((n, op) => {
+      if (n === 1) { if (where !== 'at the signature') op.lastError = { status: 400, ...refused }; return { status: 400, body: refused }; }
+      return op.id === 'gov-1' ? gone : runs;
+    });
+    try {
+      expect((await caught(w.replace())).guidance).toBeUndefined();
+      const r = await w.replace();
+      expect(r).toMatchObject({ oldAgentRetired: true, retired: { writeOperationId: 'gov-2', insteadOf: ['gov-1'] }, registered: { writeOperationId: 'gov-3' } });
+      expect(r.registered.insteadOf).toBeUndefined();
+      expect((await w.replace()).retired.writeTx).toBe(w.ops[1]!.tx);
+      expect(w.ops.map((o) => o.key)).toEqual([r.retired, r.retired, r.registered, r.grant].map((x, i) => `certen-replace-${x.entry.hash.slice(2)}${i === 1 ? '-after-gov-1' : ''}`));
+      expect([w.ops.length, ...bothAccounts()]).toEqual([4, 3, 1]);
+    } finally { w.close(); }
+  });
+  it('a next key is taken only when Accumulate, read again, does not show the write, and when the gateway says that it waits for a signature', async () => {
+    // The first one had arrived after all, and the node shows it by the time it is read again.
+    const w = await world((n, op) => { if (n === 1) return down; ledger.writeElements(op.op.account_url, op.op.entries); return gone; });
+    try {
+      await caught(w.replace());
+      const r = await w.replace();
+      expect([r.retired, r.registered, r.grant].map((x) => [x.alreadyThere, x.status])).toEqual([[true, 'completed'], [true, 'completed'], [true, 'completed']]);
+      expect(w.ops.filter((o) => o.key!.includes('after'))).toEqual([]);
+      expect(bothAccounts()).toEqual([3, 1]);
+    } finally { w.close(); }
+    ledger.stop(); ledger = await new PrincipalLedger().start(); ledger.write(SUBJECTS, registration);
+    const v = await world((_n, op) => { op.unreadable = true; return gone; });
+    try {
+      onItsWay(await caught(v.replace()), names[0]!);
+      expect(v.ops).toHaveLength(1);
+    } finally { v.close(); }
+  });
+  it('a next operation that is gone too is followed by one more, and that has an end', async () => {
+    const w = await world((n) => (n <= 3 ? gone : runs));
+    try { expect((await w.replace()).retired.insteadOf).toEqual(['gov-1', 'gov-2', 'gov-3']); } finally { w.close(); }
+    ledger.stop(); ledger = await new PrincipalLedger().start(); ledger.write(SUBJECTS, registration);
+    const v = await world(() => gone);
+    try {
+      expect(await caught(v.replace())).toMatchObject({ code: 'PREPARED_REQUEST_GONE' });
+      expect(v.ops).toHaveLength(20);
+    } finally { v.close(); }
+  });
+
+  it('a signer that throws after the first write: the error says that the old agent is out, and keeps what the signer said', async () => {
+    const w = await world();
+    const pulled = new Error('the hardware key was removed');
+    const signer = { publicKey: w.signer.publicKey, sign: (h: string) => { if (w.ops.some((o) => o.status === 'completed')) throw pulled; return w.signer.sign(h); } };
+    try {
+      const e = await caught(w.replace(docs(), { signer }));
+      expect(e).toMatchObject({ name: 'CertenError', code: 'INTERVENTION_STOPPED', message: pulled.message, isRetryable: false, sent: [{ id: 'gov-1' }] });
+      expect(e.cause).toBe(pulled);
+      expect(e.guidance).toMatch(/Out: the retirement of the old agent, which stands on Accumulate.*Not made: the registration of the new agent and the Grant of the new agent/);
+      expect((await w.replace()).oldAgentRetired).toBe(true);
+      expect(w.ops).toHaveLength(3);
+    } finally { w.close(); }
+    // Before anything has left, it stays what it was.
+    ledger.stop(); ledger = await new PrincipalLedger().start(); ledger.write(SUBJECTS, registration);
+    const v = await world();
+    try { await expect(v.replace(docs(), { signer: noKey })).rejects.toThrow(/^a key was used$/); } finally { v.close(); }
+  });
+
+  it.each([[2, 'registration'], [3, 'grant']] as const)('Accumulate is read again before write %i: what somebody else wrote meanwhile is not written beside', async (at, kind) => {
+    const w = await world((n) => {
+      if (n === at - 1) ledger.write(kind === 'grant' ? GRANTS : SUBJECTS, kind === 'grant' ? { ...docs().newGrant, issuedAt: grant.issuedAt + 1 } : { ...docs().newRegistration, responsibleSeat: 'seat:other' });
+      return runs;
+    });
+    try {
+      const e = await caught(w.replace());
+      expect(e).toMatchObject({ code: 'INTERVENTION_STANDS', message: expect.stringMatching(/already: version 1/) });
+      expect(e.message).toContain(`${names[at - 1]![0]!.toUpperCase()}${names[at - 1]!.slice(1)} was not written.`);
+      expect(e.message).not.toContain('Nothing was signed or sent');
+      expect(e.guidance).toMatch(/Out: the retirement of the old agent, which stands on Accumulate/);
+      expect(w.ops).toHaveLength(at - 1);
+    } finally { w.close(); }
+  });
+
+  it('a repeat after the new agent was retired and its Grant ended says so, and calls neither of them fine', async () => {
+    const w = await world();
+    try {
+      const d = docs();
+      await w.replace(d);
+      const later = (doc: any, kind: 'registration' | 'grant', more: object) => ({ ...doc, version: 2, priorHash: entryHash(kind, doc), ...more });
+      ledger.write(SUBJECTS, later(d.newRegistration, 'registration', { status: 'retired' }));
+      ledger.write(GRANTS, later(d.newGrant, 'grant', { validity: { notBefore: 1, notAfter: 1 } }));
+      const r = await w.replace(d, { signer: noKey });
+      expect(r.oldAgentRetired).toBe(true);
+      expect(r.registered.followedBy).toMatch(/^version 2 .*status "retired"$/);
+      expect(r.say[1]).toMatch(/The registration of the new agent .*another entry came after it, and that one counts: version 2 .*status "retired"/);
+      expect(r.say[2]).toMatch(/The Grant of the new agent .*another entry came after it, and that one counts: version 2 .*a Grant that has ended/);
+      // The retirement itself followed by another version: nobody says that the old agent is out.
+      ledger.write(SUBJECTS, later(RETIRED, 'registration', { version: 3, status: 'active' }));
+      const odd = await w.replace(d, { signer: noKey });
+      expect(odd.oldAgentRetired).toBe(false);
+      expect(odd.say[0]).toMatch(/has to be looked at.*version 3 .*status "active"/);
+    } finally { w.close(); }
+  });
+  it('no Grant is written for a new agent that was retired since', async () => {
+    const w = await world();
+    ledger.write(SUBJECTS, RETIRED);
+    try {
+      const d = docs();
+      ledger.write(SUBJECTS, d.newRegistration);
+      ledger.write(SUBJECTS, { ...d.newRegistration, version: 2, priorHash: entryHash('registration', d.newRegistration), status: 'retired' });
+      await expect(w.replace(d, { signer: noKey })).rejects.toMatchObject({ code: 'INTERVENTION_STANDS', message: expect.stringMatching(/is no longer active.*A Grant for it would do nothing/) });
+      expect(w.ops).toEqual([]);
+    } finally { w.close(); }
+  });
+
+  it('the key of a write is that of its document: other documents never meet the operation of these', async () => {
+    const w = await world((_n, op) => { op.status = 'signing_required'; return down; });
+    try {
+      await caught(w.replace());
+      await caught(w.replace(docs({ responsibleSeat: 'seat:other' })));
+      expect(new Set(w.ops.map((o) => o.key)).size).toBe(2);
+    } finally { w.close(); }
+  });
+  it('an entry in the account that cannot be read ends it: a second one could stand behind it', async () => {
+    const w = await world();
+    const { answer } = ledger as any;
+    (ledger as any).answer = function (this: PrincipalLedger, scope: string, q: any) {
+      const r = answer.call(this, scope, q);
+      return q?.queryType === 'chain' ? { ...r, records: r.records.map((x: any) => ({ ...x, value: undefined })) } : r;
+    };
+    try {
+      await expect(w.replace(docs(), { signer: noKey })).rejects.toMatchObject({ code: 'KERNEL_ACCOUNT_UNREADABLE', message: expect.stringMatching(/gives an entry that cannot be read.*Nothing was signed or sent/) });
+      expect(w.ops).toEqual([]);
+    } finally { w.close(); }
+  });
+  it.each([['retired', { retiredRegistration: { responsibleSeat: 'seat:x' } }, 0], ['registered', { newRegistration: { responsibleSeat: 'seat:x' } }, 1], ['grant', { newGrant: { issuedAt: 1 } }, 2]] as const)('each of the three is held to what was reviewed: %s', async (step, change, i) => {
+    const d = docs(), reviewed = reviewReplacement(d), w = await world();
+    try {
+      const other = { ...d, ...Object.fromEntries(Object.entries(change).map(([k, v]) => [k, { ...(d as any)[k], ...v }])) } as typeof d;
+      await expect(w.replace(other, { reviewed, signer: noKey })).rejects.toMatchObject({ code: 'INTERVENTION_MALFORMED', message: expect.stringContaining(`${names[i]} is another document than the one that was reviewed`) });
+      const { [step]: _left, ...two } = reviewed;
+      await expect(w.replace(d, { reviewed: two, signer: noKey })).rejects.toMatchObject({ code: 'INTERVENTION_MALFORMED' });
+      expect(w.ops).toEqual([]);
+    } finally { w.close(); }
+  });
+  it('one that waited and is written now stands there once', async () => {
+    ledger.waiting[SUBJECTS] = [{ ...ledger.written[SUBJECTS]![0]!, page: PAGE }];
+    expect((await planReplacement(docs(), { accumulateRpc: ledger.url })).retired.state).toBe('to write');
   });
   it('what waits for the signatures of the principal is not written again; what a stranger put there counts for nothing', async () => {
     ledger.wait(SUBJECTS, RETIRED, 'acc://stranger.acme/book/1');

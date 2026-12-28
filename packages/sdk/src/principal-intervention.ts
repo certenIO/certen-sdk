@@ -27,7 +27,7 @@ import { accumulateNode } from './kernel/node.js';
 import { standingEntries, type StandingEntry } from './principal-standing.js';
 import { checkCosigning, checkGovernanceSigning } from './signing-check.js';
 import { hashGrant } from './core/hashes.js';
-import { buildPrincipalEntry, issueGrant, PRINCIPAL_ENTRY_REFUSED_BY_CORE, writePrincipalEntry, type PrincipalEntry, type PrincipalEntryKind, type PrincipalSigner, type PrincipalWriteResult } from './principal-entries.js';
+import { buildPrincipalEntry, endedOperation, issueGrant, PRINCIPAL_ENTRY_REFUSED_BY_CORE, writePrincipalEntrySteps, type PrincipalEntry, type PrincipalEntryKind, type PrincipalSigner, type PrincipalWriteResult } from './principal-entries.js';
 import type { CertenClient } from './client.js';
 import { resolveSignTarget } from './sign-target.js';
 import type { SignResponse } from './types.js';
@@ -291,6 +291,8 @@ export async function cancelByRejectVote(client: CertenClient, a: { identity: st
 
 /** Something stands on Accumulate already that this replacement would write over, or does not stand where it has to. Nothing was signed or sent. */
 export const INTERVENTION_STANDS = 'INTERVENTION_STANDS';
+/** Something that is no answer of the gateway, such as a key that was removed, ended a call of several writes after a part of them. `cause` has it, `guidance` says what is out. */
+export const INTERVENTION_STOPPED = 'INTERVENTION_STOPPED';
 
 export interface ReplaceDocuments { principal: string; page: string; retiredRegistration: unknown; newRegistration: unknown; newGrant: unknown; seat: string; reason: string }
 
@@ -307,6 +309,10 @@ export interface ReplaceWrite {
   /** Absent when this call did not write it. */
   writeOperationId?: string;
   writeSignedBy?: 'principal' | 'provider';
+  /** Operations of earlier calls for this very write that ended without one: what they were to sign is gone, and Accumulate does not show it. */
+  insteadOf?: string[];
+  /** Another entry of the same agent or Grant that came after this one, in words: that one counts now, and not this. */
+  followedBy?: string;
 }
 export interface ReplaceResult extends SeatRecordPart {
   /** The write that retires the old agent. That it was made does not say that the old agent is retired: `oldAgentRetired` does. */
@@ -323,7 +329,13 @@ export interface ReplaceResult extends SeatRecordPart {
 }
 
 /** `to write`: Accumulate does not have it. `waiting`: it waits there for more signatures. `written`: it stands there. The last two are not written again. */
-export interface PlannedWrite { entry: PrincipalEntry; state: 'to write' | 'waiting' | 'written'; tx?: string }
+export interface PlannedWrite {
+  entry: PrincipalEntry;
+  state: 'to write' | 'waiting' | 'written';
+  tx?: string;
+  /** Another entry of the same agent or Grant that came after this one, in words: that one counts now. */
+  followedBy?: string;
+}
 export interface ReplacementPlan { retired: PlannedWrite; registered: PlannedWrite; grant: PlannedWrite; notes: string[] }
 
 type Step = 'retired' | 'registered' | 'grant';
@@ -335,8 +347,10 @@ const STEP_NAMES: Record<Step, string> = { retired: 'the retirement of the old a
  * its own Grant is issued (a new grantId: GR-22 keeps a lineage's subject). All three documents are judged by the core before anything is signed or sent.
  *
  * Three writes, one after the other, and Accumulate is read before the first (`accumulateRpc`; default: the public Kermit node). A document that stands or waits there already is not written again, and
- * one that would be a second version beside what stands is refused (`INTERVENTION_STANDS`). So after a stop in the middle the SAME call goes on where it stopped. What may still be on its way at the gateway
- * is asked for under the key of the first call, and is answered with the first operation (the gateway keeps a key for a day).
+ * one that would be a second version beside what stands is refused (`INTERVENTION_STANDS`). It is read again before the second and the third. So after a stop in the middle the SAME call goes on where it
+ * stopped. What may still be on its way at the gateway is asked for under the key of the first call, and is answered with the first operation (the gateway keeps a key for a day). When what that operation was to
+ * sign is no longer there, it is asked for under a next key, which follows from the operation: only when the gateway says that it still waits for a signature, which it says only of a transaction that
+ * Accumulate did not show, and when your node, read again, does not show the document either.
  *
  * The old agent's Grant and its key are NOT ended by this: `revokeGrant` and `revokeAgentKey` end them. `say` says so too, and how far each write is: with a page that needs several signatures none
  * of the three has run when this returns.
@@ -358,42 +372,67 @@ export async function replaceAgent(client: CertenClient, given: ReplaceDocuments
   const done: Partial<Record<Step, ReplaceWrite>> = {};
   const sent: SentWrite[] = [];
   for (const step of STEPS) {
-    const { entry, state, tx } = plan[step];
-    if (state !== 'to write') {
-      done[step] = { entry, status: state === 'written' ? 'completed' : 'pending_signatures', alreadyThere: true, accountCreated: false, ...(tx ? { writeTx: tx } : {}) };
-      continue;
-    }
     try {
-      const { writeStatus, ...w } = await writePrincipalEntry(client, { kind: entry.kind, principal: a.principal, page: a.page, document: documents[step], signer: a.signer, idempotencyKey: `certen-replace-${entry.hash.replace(/^0x/, '')}` });
-      done[step] = { ...w, status: writeStatus, alreadyThere: false };
-      sent.push(governanceSent(w.writeOperationId, w.writeTx));
-    } catch (e) {
+      done[step] = await makeWrite(client, a, step, documents[step], plan, (w) => { sent.push(w); });
+    } catch (thrown) {
+      const begun = Object.keys(done).length > 0;
+      // What a signer throws says nothing of the writes before it.
+      const e = thrown instanceof CertenError || (!begun && sent.length === 0) ? thrown
+        : Object.assign(new CertenError(thrown instanceof Error ? thrown.message : String(thrown), 0, INTERVENTION_STOPPED), { cause: thrown });
       if (e instanceof CertenError) {
         const open = e.outcomeUnknown;
         e.followsSending(sent);
-        if (open || Object.keys(done).length > 0) e.stoppedAt(stopWords(done, step, open, a.command));
+        if (open || begun || endedOperation(e)) e.stoppedAt(stopWords(done, step, e, open, a.command));
       }
       throw e;
     }
   }
   const { retired, registered, grant } = done as Record<Step, ReplaceWrite>;
-  const oldAgentRetired = retired.status === 'completed';
+  const oldAgentRetired = retired.status === 'completed' && retired.followedBy === undefined;
   const part = seatPart({ act: 'replace', subject, ...who }, [['txHash', txOf('txHash', retired.writeTx, retired.writeSignedBy ?? 'principal', `the retirement write (operation ${retired.writeOperationId ?? 'of an earlier call'})`)]], { replacedBy });
   const say = [
     oldAgentRetired ? `${subject} is retired: its registration says so on Accumulate.`
-      : `${subject} is NOT retired yet. ${upper(STEP_NAMES.retired)} ${farAs(retired)}. Until it has run, the old agent is active.`,
+      : retired.followedBy !== undefined ? `Whether ${subject} is retired has to be looked at: ${STEP_NAMES.retired} ${farAs(retired)}.`
+        : `${subject} is NOT retired yet. ${upper(STEP_NAMES.retired)} ${farAs(retired)}. Until it has run, the old agent is active.`,
     ...(['registered', 'grant'] as const).map((s) => `${upper(STEP_NAMES[s])} (${replacedBy}) ${farAs(done[s]!)}.`),
     oldAgentKeeps(a.principal, subject), ...plan.notes,
   ];
   return { retired, registered, grant, oldAgentRetired, say, ...who, exposureWindow: EXPOSURE_WINDOW_STATEMENT, ...part };
 }
 
+/** So many operations for one write, each after the end of the one before, and then a person has to look. */
+const MOST_OPERATIONS = 20;
+/**
+ * One of the three writes, unless Accumulate has it. The plan was read before the first; before each later one, and before one is asked for under a next key, it is read again: somebody else can have
+ * written meanwhile.
+ */
+async function makeWrite(client: CertenClient, a: ReplaceDocuments & { signer: PrincipalSigner; accumulateRpc?: string; accumulateFetch?: typeof fetch }, step: Step, document: unknown, plan: ReplacementPlan, left: (w: SentWrite) => void): Promise<ReplaceWrite> {
+  const insteadOf: string[] = [];
+  for (let now = step === 'retired' ? plan[step] : await plannedStep(a, step); ; now = await plannedStep(a, step)) {
+    const { entry, state, tx, followedBy } = now;
+    const more = { ...(insteadOf.length ? { insteadOf } : {}), ...(followedBy !== undefined ? { followedBy } : {}) };
+    if (state !== 'to write') return { entry, status: state === 'written' ? 'completed' : 'pending_signatures', alreadyThere: true, accountCreated: false, ...(tx ? { writeTx: tx } : {}), ...more };
+    try {
+      const idempotencyKey = `certen-replace-${entry.hash.replace(/^0x/, '')}${insteadOf.length ? `-after-${insteadOf.at(-1)}` : ''}`;
+      const { writeStatus, ...w } = await writePrincipalEntrySteps(client, { kind: entry.kind, principal: a.principal, page: a.page, document, signer: a.signer, idempotencyKey }, left);
+      left(governanceSent(w.writeOperationId, w.writeTx));
+      return { ...w, status: writeStatus, alreadyThere: false, ...more };
+    } catch (e) {
+      const end = e instanceof CertenError ? endedOperation(e) : undefined;
+      if (end?.how !== 'gone' || insteadOf.includes(end.id) || insteadOf.length + 1 >= MOST_OPERATIONS) throw e;
+      insteadOf.push(end.id);
+    }
+  }
+}
+const plannedStep = async (a: ReplaceDocuments & { accumulateRpc?: string; accumulateFetch?: typeof fetch }, step: Step): Promise<PlannedWrite> => (await judgedPlan(a, a, `${upper(STEP_NAMES[step])} was not written.`))[step]();
+
 const upper = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
 const byWhich = (w: ReplaceWrite): string => [w.writeOperationId && `governance operation ${w.writeOperationId}`, w.writeTx && `transaction ${w.writeTx}`].filter(Boolean).join(', ');
 /** How far a write is, never more than what is known. */
 function farAs(w: ReplaceWrite): string {
-  const by = byWhich(w) ? ` (${byWhich(w)})` : '';
-  if (w.status === 'completed') return `stands on Accumulate${by}`;
+  const instead = w.insteadOf?.length ? `in place of governance operation ${w.insteadOf.join(', ')}, which can no longer be signed and which Accumulate does not show` : '';
+  const by = byWhich(w) || instead ? ` (${[byWhich(w), instead].filter(Boolean).join('; ')})` : '';
+  if (w.status === 'completed') return `stands on Accumulate${by}${w.followedBy ? `, but another entry came after it, and that one counts: ${w.followedBy}` : ''}`;
   if (w.status === 'pending_signatures') return `waits for more signatures${by}`;
   if (w.status === 'queued') return `stands in line at the gateway behind another write to the same account${by}`;
   return `was sent and is not known to have run, status ${JSON.stringify(w.status)}${by}`;
@@ -402,18 +441,23 @@ function farAs(w: ReplaceWrite): string {
 const oldAgentKeeps = (principal: string, old: string): string => `The Grant and the key of ${old} are not ended by this and stay valid: what is signed with that key and needs no approval seat is not stopped. To end both: `
   + `certen agent revoke --identity ${principal} --grant <file of its Grant> --agent-page <its key page> --agent-key-hash <hash of its key> --revocation-key-hash <hash of a key of yours> --seat <seat> --reason <why> --sign-with <key>`;
 
-/** After a stop: which writes are out, which are left, and what goes on. */
-function stopWords(done: Partial<Record<Step, ReplaceWrite>>, at: Step, open: boolean, command: string | undefined): string {
+/** After a stop: what goes on, which writes are out and which are left. "Not made" is said only of what cannot be on its way. */
+function stopWords(done: Partial<Record<Step, ReplaceWrite>>, at: Step, e: CertenError, open: boolean, command: string | undefined): string {
   const left = STEPS.slice(STEPS.indexOf(at) + (open ? 1 : 0));
+  const end = endedOperation(e), op = end?.id ?? e.sent?.at(-1)?.id;
+  const goOn = `${command ? 'run the same command again, with the same files' : 'make the same call again, with the same three documents and the same signer'}. It reads Accumulate first, writes nothing that is there, and meets what may be on its way under the same key.`;
   return [
+    end?.how === 'failed'
+      ? `Governance operation ${end.id} has failed for good, and the same call meets it again for a day. Write what is missing on its own, first ${STEP_NAMES[at]}, when Accumulate does not show it: certen agent register, certen agent issue-grant (registerAgent, issueGrant).`
+      : `To go on, ${goOn}`,
+    ...(e.code === 'IDEMPOTENCY_KEY_MISMATCH' ? ['The gateway has this very write from another signer or for another page. It goes on with that signer, or by itself as soon as Accumulate shows the write. Do not write it in another way: a second one beside it would spoil both for good.'] : []),
+    'Do not make new versions of the documents for it.',
     'A replacement is three writes, and this one stopped in the middle.',
     ...STEPS.flatMap((s) => (done[s] ? [`Out: ${STEP_NAMES[s]}, which ${farAs(done[s]!)}.`] : [])),
-    ...(open ? [`Not known: ${STEP_NAMES[at]}, which may have been sent.`] : []),
+    ...(open ? [`Not known: ${STEP_NAMES[at]}, which may have been sent${op ? ` (governance operation ${op})` : ''}.`] : []),
     ...(left.length ? [`Not made: ${left.map((s) => STEP_NAMES[s]).join(' and ')}.`] : []),
-    `To go on, ${command ? 'run the same command again, with the same files' : 'make the same call again, with the same three documents and the same signer'}. It reads Accumulate first, writes nothing that is there, and meets what may be on its way under the same key.`,
-    'Do not make new versions of the documents for it. If an operation has failed for good, write what is missing on its own when Accumulate does not show it: certen agent register, certen agent issue-grant (registerAgent, issueGrant).',
     // Last, with nothing behind it that would be copied with it.
-    ...(command ? [`The command that goes on: ${command}`] : []),
+    ...(command && end?.how !== 'failed' ? [`The command that goes on: ${command}`] : []),
   ].join(' ');
 }
 
@@ -439,39 +483,59 @@ export function reviewReplacement(a: ReplaceDocuments): { retired: PrincipalEntr
  * a retirement that is not the next version of the registration that stands, another registration of the new agent, and another Grant with this grantId. Refused by name too when the node does not say it.
  */
 export async function planReplacement(a: ReplaceDocuments, o: { accumulateRpc?: string; accumulateFetch?: typeof fetch } = {}): Promise<ReplacementPlan> {
+  const p = await judgedPlan(a, o, 'Nothing was signed or sent.');
+  return { retired: p.retired(), registered: p.registered(), grant: p.grant(), notes: p.notes };
+}
+
+/** What stands, read once, and the judgement of each write by it. `nothing`: what a refusal says of the call it ends. */
+async function judgedPlan(a: ReplaceDocuments, o: { accumulateRpc?: string; accumulateFetch?: typeof fetch }, nothing: string): Promise<Record<Step, () => PlannedWrite> & { notes: string[] }> {
   const { notes, ...entries } = reviewReplacement(a);
   const node = accumulateNode(o.accumulateRpc ?? DEFAULT_ACCUMULATE_RPC, o.accumulateFetch ? { fetch: o.accumulateFetch } : {});
   const book = a.page.toLowerCase().replace(/\/[0-9]+$/, '');
-  const stop = (why: string): never => { throw new CertenError(`${why} Nothing was signed or sent.`, 0, INTERVENTION_STANDS); };
-  const subjects = await standingEntries(node, entries.retired.account, book, 'registration');
-  const grants = await standingEntries(node, entries.grant.account, book, 'grant');
+  const stop = (why: string): never => { throw new CertenError(`${why} ${nothing}`, 0, INTERVENTION_STANDS); };
+  const subjects = await standingEntries(node, entries.retired.account, book, 'registration', nothing);
+  const grants = await standingEntries(node, entries.grant.account, book, 'grant', nothing);
   const about = (e: StandingEntry): string => `version ${JSON.stringify(e.document.version ?? null)} (${e.hash}, transaction ${e.tx}${e.waits ? ', which waits for more signatures' : ''})`;
-  const here = (entry: PrincipalEntry, all: readonly StandingEntry[]): PlannedWrite | null => {
-    const e = all.find((x) => x.hash === entry.hash);
-    return e ? { entry, state: e.waits ? 'waiting' : 'written', tx: e.tx } : null;
+  /** `same`: every entry of this agent or this Grant. */
+  const here = (entry: PrincipalEntry, same: readonly StandingEntry[]): PlannedWrite | null => {
+    const at = same.findIndex((x) => x.hash === entry.hash), e = same[at];
+    if (!e) return null;
+    const after = e.waits ? undefined : same.slice(at + 1).filter((x) => x.hash !== entry.hash).at(-1);
+    return { entry, state: e.waits ? 'waiting' : 'written', tx: e.tx, ...(after ? { followedBy: `${about(after)}, ${saysOf(after)}` } : {}) };
   };
   const [old, next] = [a.retiredRegistration, a.newRegistration] as Array<Record<string, unknown>>;
   const ofAdi = (d: Record<string, unknown>): StandingEntry[] => subjects.filter((e) => e.document.adi === d.adi);
 
-  const retired = here(entries.retired, subjects) ?? ((): PlannedWrite => {
-    const mine = ofAdi(old!), waits = mine.find((e) => e.waits), head = mine.filter((e) => !e.waits).at(-1);
-    if (!head) return stop(`${node.host} shows no registration of ${String(old!.adi)} in ${entries.retired.account}, so there is none to retire. Is that the right agent, and the right Accumulate node?`);
-    if (waits) return stop(`Another change of the registration of ${String(old!.adi)} waits for signatures: ${about(waits)}. Let it finish or end first.`);
-    if (head.document.status === 'retired') return stop(`${String(old!.adi)} is retired already, by ${about(head)}, and nothing can follow a retirement. To go on with an earlier replacement, give the documents of then.`);
-    if (head.hash !== old!.priorHash || old!.version !== Number(head.document.version) + 1) {
-      return stop(`The retired registration does not follow what stands: ${about(head)}. It has to be version ${Number(head.document.version) + 1} with that hash as its priorHash; it is version ${JSON.stringify(old!.version)} with ${JSON.stringify(old!.priorHash)}. Written, it would spoil the registration for good.`);
-    }
-    return { entry: entries.retired, state: 'to write' };
-  })();
-  const registered = here(entries.registered, subjects) ?? ((): PlannedWrite => {
-    const other = ofAdi(next!).at(-1);
-    return other ? stop(`${String(next!.adi)} has another registration already: ${about(other)}. A second one beside it would spoil both for good. If that one is right, give it as the new registration; else change it with certen agent register.`) : { entry: entries.registered, state: 'to write' };
-  })();
-  const grant = here(entries.grant, grants) ?? ((): PlannedWrite => {
-    const id = (a.newGrant as Record<string, unknown>).grantId, other = grants.filter((e) => e.document.grantId === id).at(-1);
-    return other ? stop(`There is another Grant ${JSON.stringify(id)} already: ${about(other)}. A second one beside it would spoil both for good. If that one is right, give it as the new Grant; else take another grantId.`) : { entry: entries.grant, state: 'to write' };
-  })();
-  return { retired, registered, grant, notes };
+  return {
+    notes,
+    retired: () => here(entries.retired, ofAdi(old!)) ?? ((): PlannedWrite => {
+      const mine = ofAdi(old!), waits = mine.find((e) => e.waits), head = mine.filter((e) => !e.waits).at(-1);
+      if (!head) return stop(`${node.host} shows no registration of ${String(old!.adi)} in ${entries.retired.account}, so there is none to retire. Is that the right agent, and the right Accumulate node?`);
+      if (waits) return stop(`Another change of the registration of ${String(old!.adi)} waits for signatures: ${about(waits)}. Let it finish or end first.`);
+      if (head.document.status === 'retired') return stop(`${String(old!.adi)} is retired already, by ${about(head)}, and nothing can follow a retirement. To go on with an earlier replacement, give the documents of then.`);
+      if (head.hash !== old!.priorHash || old!.version !== Number(head.document.version) + 1) {
+        return stop(`The retired registration does not follow what stands: ${about(head)}. It has to be version ${Number(head.document.version) + 1} with that hash as its priorHash; it is version ${JSON.stringify(old!.version)} with ${JSON.stringify(old!.priorHash)}. Written, it would spoil the registration for good.`);
+      }
+      return { entry: entries.retired, state: 'to write' };
+    })(),
+    registered: () => here(entries.registered, ofAdi(next!)) ?? ((): PlannedWrite => {
+      const other = ofAdi(next!).at(-1);
+      return other ? stop(`${String(next!.adi)} has another registration already: ${about(other)}. A second one beside it would spoil both for good. If that one is right, give it as the new registration; else change it with certen agent register.`) : { entry: entries.registered, state: 'to write' };
+    })(),
+    grant: () => {
+      const id = (a.newGrant as Record<string, unknown>).grantId, same = grants.filter((e) => e.document.grantId === id), there = here(entries.grant, same);
+      if (there) return there;
+      const other = same.at(-1), now = ofAdi(next!).at(-1);
+      if (other) return stop(`There is another Grant ${JSON.stringify(id)} already: ${about(other)}. A second one beside it would spoil both for good. If that one is right, give it as the new Grant; else take another grantId.`);
+      return now && now.document.status !== 'active' ? stop(`${String(next!.adi)} is no longer active: ${about(now)}, ${saysOf(now)}. A Grant for it would do nothing.`) : { entry: entries.grant, state: 'to write' };
+    },
+  };
+}
+/** What a later entry says, so far as it matters for one before it. */
+function saysOf({ document: d }: StandingEntry): string {
+  if (typeof d.status === 'string') return `status ${JSON.stringify(d.status)}`;
+  const ends = isObj(d.validity) ? d.validity.notAfter : undefined;
+  return typeof ends !== 'number' ? 'with no end that can be read' : ends * 1000 <= Date.now() ? `a Grant that has ended (notAfter ${ends})` : `valid until notAfter ${ends}`;
 }
 
 function replacementParties(a: Omit<ReplaceDocuments, 'principal' | 'page'>) {

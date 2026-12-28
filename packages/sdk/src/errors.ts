@@ -67,7 +67,10 @@ export class CertenError extends Error {
     return Object.assign(this, { sent: all, outcomeUnknown: this.outcomeUnknown || canSucceedLater(this.status, this.code), again: this.again ?? again });
   }
 
-  /** The call of several writes that this error ended: which are out, which are left, and what goes on. It stands at the end of `guidance`, whatever else is said there. */
+  /** The refusal is about a request that an earlier call, or somebody else, may have signed: this one did nothing, and that one can be on its way. */
+  speaksOfAnEarlier(write: SentWrite): this { return Object.assign(this, { sent: [write, ...(this.sent ?? [])], outcomeUnknown: true }); }
+
+  /** The call of several writes that this error ended: what goes on, which are out and which are left. It is all of `guidance` then: the general words, not to send it anew, read like a contradiction beside a call that may be repeated. */
   stoppedAt(words: string): this { return Object.assign(this, { stopped: words }); }
 
   /**
@@ -83,10 +86,7 @@ export class CertenError extends Error {
 
   /** What to do instead of sending the request again, when that is not obvious. */
   get guidance(): string | undefined {
-    const first = this.firstOf();
-    return this.stopped ? [first, this.stopped].filter(Boolean).join(' ') : first;
-  }
-  private firstOf(): string | undefined {
+    if (this.stopped) return this.stopped;
     const by = sentInWords(this.sent ?? []);
     if (this.code === 'WRITE_NOT_SEEN') {
       return `Sign the same request again, by the same id${by ? ` (${by})` : ''}: its transaction and hash stay the same, so it cannot run twice. Never create a new request for it: that `

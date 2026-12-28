@@ -30,9 +30,9 @@ const documentOf = (body: any): Record<string, unknown> | null => { // eslint-di
   } catch { return null; } // something else than a document: no reader takes it for one
 };
 
-/** Every document in the account, in the order in which it was written, and after them those that wait. An account that is not there has none. */
-export async function standingEntries(node: AccumulateNode, account: string, book: string, kind: PrincipalEntryKind): Promise<StandingEntry[]> {
-  const fail = (what: string): never => { throw new CertenError(`${account} cannot be judged by the Accumulate node ${node.host}: ${what}. Nothing was signed or sent.`, 0, KERNEL_ACCOUNT_UNREADABLE); };
+/** Every document in the account, in the order in which it was written, and after them those that wait. An account that is not there has none. `nothing`: what a refusal says of the call it ends. */
+export async function standingEntries(node: AccumulateNode, account: string, book: string, kind: PrincipalEntryKind, nothing = 'Nothing was signed or sent.'): Promise<StandingEntry[]> {
+  const fail = (what: string): never => { throw new CertenError(`${account} cannot be judged by the Accumulate node ${node.host}: ${what}. ${nothing}`, 0, KERNEL_ACCOUNT_UNREADABLE); };
   const a = await node.account(account);
   if (a === null) return [];
   if (a.type !== 'dataAccount') return fail('it is no data account');
