@@ -334,7 +334,7 @@ Adapters A and C of one kernel have one anchor, so a record is there for both. F
 ## 7. Outcome
 
 ### 7.1 The leg
-`intent.transaction` is the binary Accumulate transaction, read by the strict decoder of SB 1.3 and 3: header (fields 1 to 8, ascending, each at most once but 7, the initiator 32 bytes, the others length-prefixed, none empty; principal required, ASCII; not 64 bytes in all), body `WriteData` with a `DoubleHash` entry, no `Scratch`. Else `intent_encoding`. Annex A.2 has the bytes. **The contents of header fields 3 to 8 are hashed and never read**, so any bytes pass: a transaction with an odd memo or an `Expire` is on Accumulate all the same, and its outcome is true. (The proof's own program is stricter: it refuses a memo that is not UTF-8 and every field above 4. Such a leg can never be proven.) `txHash = sha256(sha256(header) || sha256(sha256(body without entry) || entryHash))`.
+`intent.transaction` is the binary Accumulate transaction, read by the strict decoder of SB 1.3 and 3: header (fields 1 to 8, ascending, each at most once but 7, the initiator 32 bytes, the others length-prefixed, none empty; principal required, ASCII; not 64 bytes in all), body `WriteData` with a `DoubleHash` entry, no `Scratch`. Else `intent_encoding`. Annex A.2 has the bytes. **The contents of header fields 3 to 8 are hashed and never judged** (section 8 says what `furtherApprovers` tells of field 7), so any bytes pass: a transaction with an odd memo or an `Expire` is on Accumulate all the same, and its outcome is true. (The proof's own program is stricter: it refuses a memo that is not UTF-8 and every field above 4. Such a leg can never be proven.) `txHash = sha256(sha256(header) || sha256(sha256(body without entry) || entryHash))`.
 Item 0 is the index (annex A.3; LC `DerivationV1.sol`, `legCount` and `find`). The leg at `legIndex` must have the action key's chain, kernel and kind. The number of items is one more than the number of legs. For an executed leg with status `proven_on_chain` the adapter opened every item, so none may be 64 bytes long (`item_64_bytes`, for all items first), and every item must hash (keccak-256) to its leg's payload hash (`leaf_mismatch`). For every other leg neither is checked: the leaf takes the payload hash from the index, and a wrong item only means that our adapter would refuse the leg. The **leaf** is recomputed (annex A.3).
 
 ### 7.2 The kernel
@@ -473,10 +473,16 @@ A command line that lets the caller name the payment (`--payment HASH`) gives no
   "blocks": [ { "role", "number", "hash", "basis", "level" } ],   // every block that the answer rests on
   "finality": [ { "block": hash, "level": 2 | 3, "restsOn": text } ],   // each finality proof of the file that holds, and who could still make it false
   "approvers": "not_shown" | { "authorities": [ { "authority", "page", "version", "threshold", "signers": [ { "key", "type" } | { "delegate", "page", "version", "threshold", "signers" } ] } ] },
+  "furtherApprovers": { "state": "none" } | { "state": "named", "approvers": [ { "approver", "approved": "shown" | "not_shown", "page", "version" } ] } | { "state": "unreadable", "why" } | null,
   "expectedState": [ { "account", "slot", "value", "result": "met" | "not_met" | "not_shown", "found"?, "why"? } ],   // 9.8: one for each slot that the caller asked for
   "checks": [ { "id", "verdict", "reason", "detail" } ],
   "trust": [ name ], "notShown": [ name ], "summary": [ plain sentences ] }
 ```
+
+**`furtherApprovers`** tells field 7 of the transaction's header: who has to approve this one payment besides the authorities of its account. No verdict depends on it. It is `null` where `actionKey` is, `none` without the field, and
+`unreadable` when there are more than 16 entries, or one of them is longer than 1,024 bytes, is not UTF-8, or does not begin with `acc://` in any case; the first such entry is named in `why`. Else each name stands there once (ASCII case aside), in the order of the header,
+as it is written first. `approved` is `shown`, with page and version, when the verdict is `verified` and `approvers` has an authority of that name (ASCII case aside); else `not_shown`, with `null` for both. A verifier that does not judge the addition `authority` says
+`not_shown` for all. `summary` has a line for each name, and one for `unreadable`: a reader is never left to think that there were none.
 
 **The first sentence of `summary`** claims no more than what is proven. K is the kernel, C the chain id, H the transaction hash, n the leg index:
 - `proven_on_chain`: "Leg n of Accumulate transaction H ran on account K, chain C."

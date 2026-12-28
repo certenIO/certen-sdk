@@ -66,7 +66,7 @@ describe('a file against the account', () => {
   });
   it('corrected later: refused by name, with what holds now and what was written first', () => {
     const r = withStanding(v, account([first, correct(first, other)]));
-    expect(r).toMatchObject({ verdict: 'refused', reason: 'outcome_corrected', outcome: null, effects: null, intentProven: null, standing: { state: 'corrected', corrections: 1, ruled: false, first: { status: 'executed' }, now: { status: 'not_executed', reason: 'window_passed' } } });
+    expect(r).toMatchObject({ verdict: 'refused', reason: 'outcome_corrected', outcome: null, furtherApprovers: null, effects: null, intentProven: null, standing: { state: 'corrected', corrections: 1, ruled: false, first: { status: 'executed' }, now: { status: 'not_executed', reason: 'window_passed' } } });
     expect(r.summary).toEqual([expect.stringMatching(/^Refused: outcome_corrected\. Another outcome holds now .* Corrected once\. Written first: it ran, in transaction 0x.* What holds now: it did not run and no longer can \(window_passed\).* The chain has another block 74046825 now/)]);
   });
   it('it is a refusal also while the blocks of the file have no source', async () => {

@@ -66,6 +66,6 @@ export { correctionChain, isLegEntry, readLegEntry, standingOf, withStanding, CO
 export type { AccountEntry, AccountRead, EntryKey, EntrySays, LegEntry, Standing, StandingAnswer, StandingOutcome } from './entries.js';
 export { verifyZkevFile, isZkev, zkevEntry } from './zk/index.js';
 export { approvedBy, slotLines, slotsMet, slotsNotShown, withoutApproval, withoutSlots } from './zk/index.js';
-export type { Approvers, Signer as ApprovingSigner, ExpectedSlot, SlotAnswer, ZkevAnswer, ZkevOptions } from './zk/index.js';
+export type { Approvers, FurtherApprover, FurtherApprovers, Signer as ApprovingSigner, ExpectedSlot, SlotAnswer, ZkevAnswer, ZkevOptions } from './zk/index.js';
 export { verifyMidnightEntry, MIDNIGHT_ENTRY_REFUSALS } from './mn/verify.js';
 export type { MnVerdict, MnAuthorization, MnExecution, MnVerifyOptions } from './mn/verify.js';
