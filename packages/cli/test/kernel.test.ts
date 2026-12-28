@@ -439,6 +439,16 @@ describe('certen kernel next', () => {
     writeFileSync(join(home, 'context.json'), JSON.stringify(context));
     const refused = await build();
     expect([refused.code, envelope(refused).error!.code]).toEqual([1, 'KERNEL_REVIEW_REFUSED']);
+    // For the validators' verifier nobody signs any more: an account that has only that is not got ready, and one that has a pair too is told what goes first.
+    const list = readFileSync(join(home, 'release.json'), 'utf8'), marked = JSON.parse(list);
+    marked.chains['84532'].nobodySigns = [PAIRS.V1.address];
+    writeFileSync(join(home, 'release.json'), JSON.stringify(marked));
+    w.has = [PAIRS.V1];
+    const dead = await next('--moving-to', 'BVN2');
+    expect([dead.code, envelope(dead).error!.code]).toEqual([1, 'KERNEL_NOBODY_SIGNS']);
+    w.has = [A, C, PAIRS.V1];
+    expect(envelope(await next('--moving-to', 'BVN2')).error).toMatchObject({ code: 'KERNEL_NEXT_PAIR', message: expect.stringMatching(/nothing else: V1 /) });
+    writeFileSync(join(home, 'release.json'), list);
     // In the middle of a change of pairs: the older one makes room.
     w.has = [A, C, A2, C2];
     expect(envelope(await next('--moving-to', 'BVN2')).data).toMatchObject({ state: 'clear', ready: true, ops: [{ addr: A.address }, { addr: C.address }] });

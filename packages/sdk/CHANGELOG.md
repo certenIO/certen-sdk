@@ -9,6 +9,7 @@ Requires `@certen.io/proof-verify` `^0.8.2` for `@certen.io/sdk/verify`. Made fo
   --moving-to`). The pair of adapters for the new partition is added beside the one that works. Without that word such a pair is refused as before (`verifier_partition`); with it, whoever signs is told what it rests on. The step that
   removes a pair for another partition says to keep it when a move is coming (`elsewhere`), and so does the notice of `kernelFleet`, which takes `movingTo` for each account. An account with two whole pairs is told to remove the older one
   first. The level of the other partition is looked at (`move.ready`), and an account that cannot pay until the move is told so. An empty partition, the present one, or one that Accumulate does not have is `KERNEL_MOVING_TO`.
+  A verifier for which nobody signs any more helps no move and is no pair to move to; where there is no room it is the one to remove first. An account whose only working pair reads the partition it goes to is told to wait for the move.
 - **A kernel payment can say under which Grant, for whom, by which mandate and after which policy it was made**: `subject`, `grantRef`, `mandateRef`, `policyHash` and `exceptionRequested` in `execute.send`,
   `transaction.create` and `CertenAgent`. They are signed in the header of the payment. The SDK signs only exactly the claims that were asked for and says them in words, also to a further signer, who gives
   no approval to claims that cannot be read. The gateway checks them on Accumulate (`GRANT_REFUSED`, `MANDATE_REFUSED`, `CLAIMS_UNREADABLE`); a kernel account does not.
@@ -33,7 +34,7 @@ Requires `@certen.io/proof-verify` `^0.8.2` for `@certen.io/sdk/verify`. Made fo
 - `doctor` says what stands still when the gateway reports that its background worker is not alive (`worker`). The entitlement of the validators, which it named before, does not exist any more; `ENTITLEMENT_UNAVAILABLE` left the
   gateway's error codes, and `KERNEL_GIVEN_UP` came.
 - **`replaceAgent` reads Accumulate before it writes** (`accumulateRpc`; default the public Kermit node). A document that is there already, or waits there for signatures, is not written again; one that would stand beside
-  another entry is refused with `INTERVENTION_STANDS`. After a stop in the middle the same call goes on, and the error says which writes are out, which are left, and how to go on. Before, a second call wrote everything
+  another entry is refused with `INTERVENTION_STANDS`, and so is every write while the node does not show the registration that is retired, as it can while Accumulate moves the identity. After a stop in the middle the same call goes on, and the error says which writes are out, which are left, and how to go on. Before, a second call wrote everything
   again and spoiled the registrations and the Grant for good.
 - The result of `replaceAgent` has the `status` of each write, `oldAgentRetired`, and `say`. The old agent is called retired only when that stands on Accumulate. `writeOperationId` is absent for a write that an earlier call made.
 - `say` says that the old agent's Grant and key stay valid, and what ends both.

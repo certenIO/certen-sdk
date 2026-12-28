@@ -428,7 +428,7 @@ export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
   if (elsewhere.length && able.length === 0) {
     const from = [...new Set(p.partitionFrom ?? [])];
     // The pair of the partition it is to be moved to is there already: then the move is the help.
-    const soon = target === null || samePartition(target, p.partition) ? [] : [...partnersIn(rows, held.filter((x) => !dead.has(x)), target)];
+    const soon = target === null ? [] : [...partnersIn(rows, held.filter((x) => !dead.has(x)), target)];
     if (soon.length) {
       const names = soon.map((x) => rows.find((r) => low(r.address) === x)!.name).join(' and ');
       return kernelFail(KERNEL_PARTITION_MOVED, `The account is on partition ${p.partition}, and nothing that it has can prove a payment there or a change of its verifiers${nobody ? `: ${nobody}, and ${names} read ${target}` : `: ${names} read ${target}`}. `

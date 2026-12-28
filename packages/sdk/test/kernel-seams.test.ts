@@ -57,6 +57,13 @@ describe('the step before a move, for an account that has V1', () => {
     // Below KourouPatch2 the pair proves nothing yet, so nobody could prove even that.
     expect(why([A, C, V1], { updateLevel: 1 }).message).toMatch(/None of them can go now/);
     expect(step([A, C, A2, C2]).state).toBe('clear');
+    // A pair of which one half is dead is no older pair to be cleared away: its dead half goes first, and the living one stays what it is.
+    const half = { release: { ...RELEASE, chains: { [MOVING.chainId]: { ...chain, nobodySigns: [A.address] } } } };
+    expect(why([A, C, A2, C2], half).message).toMatch(new RegExp(`nothing else: A \\(${A.address}\\)\\.`));
+    // What reads a third partition proves nothing here, so C, which alone can prove, is not named.
+    const A3 = { ...A, address: `0x${'a3'.repeat(20)}`, name: 'A3', partition: 'BVN3', anchor: `0x${'e3'.repeat(20)}` };
+    const wide = { release: { ...RELEASE, chains: { [MOVING.chainId]: { ...chain, verifiers: [...chain.verifiers, A3] } } }, updateLevel: 3 };
+    expect(why([C, OLD, A9, A3], wide).message).toMatch(new RegExp(`nothing else: A4 \\(${OLD.address}\\) and A9 \\(${A9.address}\\) and A3 \\(${A3.address}\\)\\.`));
   });
   it('with the pair for the new partition and nothing else that works, the move itself is the help, and only when that is where it goes', () => {
     for (const has of [[V1, A9, C9], [A9, C9]] as Has[]) {
@@ -66,6 +73,8 @@ describe('the step before a move, for an account that has V1', () => {
       expect(e.message).not.toMatch(/moving the account back/);
     }
     expect(why([V1, A9, C9]).message).toMatch(/nobody signs for V1/);
+    // Half of that pair is dead: the move does not help either.
+    expect(why([A9, C9], { release: { ...RELEASE, chains: { [MOVING.chainId]: { ...chain, nobodySigns: [A9.address] } } } }).message).toMatch(/moving the account back/);
     for (const [has, movingTo] of [[[V1, A9, C9], 'BVN3'], [[V1, A9], 'BVN2'], [[V1, A9, C9], undefined]] as [Has, string | undefined][]) expect(why(has, { movingTo }).message).toMatch(/moving the account back/);
   });
   it('a pair that is marked itself is none to move to', () => {
