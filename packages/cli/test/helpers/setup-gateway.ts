@@ -331,6 +331,7 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
         }
         return send(202, kernels.find((k) => k.chain === b.chain));
       }
+      if (method === 'GET' && path === '/v1/me') return send(200, { auth_method: 'api_key', org: { id: 'o', name: null }, scopes: ['billing:read', 'kernel:write'] });
       if (method === 'GET' && path === '/v1/kernel-accounts') return send(200, { data: payers });
       if (method === 'POST' && path === '/v1/kernel-accounts/challenge') {
         const b = body as { chain_id: number; kernel: string; key_page: string };

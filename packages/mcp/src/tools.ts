@@ -537,6 +537,17 @@ const READ_TOOLS: ToolDef[] = [
     run: (c) => c.billing.payerAddresses(),
   },
   {
+    name: 'certen_kernel_accounts',
+    tier: 'read',
+    mutates: false,
+    endpoint: 'GET /v1/kernel-accounts',
+    description:
+      'The kernel accounts whose payments are charged to this organization, the 500 newest: chain, address and data account of each, and the `id` that certen_kernel_account_stop takes. '
+      + 'It goes on when the API key that registered one is revoked, so after a theft of a key show this list to the person and ask which of them are not theirs.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    run: (c) => c.kernelAccounts.list(),
+  },
+  {
     name: 'certen_billing_obligations',
     tier: 'read',
     mutates: false,
@@ -1277,6 +1288,25 @@ const WRITE_TOOLS: ToolDef[] = [
       address: s(a, 'address'),
       label: optS(a, 'label'),
     }),
+  },
+  {
+    name: 'certen_kernel_account_stop',
+    tier: 'write',
+    mutates: true,
+    destructive: true,
+    idempotent: true,
+    endpoint: 'DELETE /v1/kernel-accounts/{id}',
+    description:
+      'Stop paying for a kernel account, by the `id` that certen_kernel_accounts names. New payments of it then wait until somebody registers it again, which takes a signature by a key of the account; what was admitted '
+      + 'before is still sent and charged. Show the person the account and its address first, and stop only one that they named. KERNEL_REGISTERED_AGAIN means that the organization pays for the account under a newer id, '
+      + 'which the message names: ask again before you stop that one.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: str('The id of the registration (UUID), not the address of the account'), confirm: CONFIRM },
+      required: ['id', 'confirm'],
+      additionalProperties: false,
+    },
+    run: (c, a) => c.kernelAccounts.stop(s(a, 'id')),
   },
   {
     name: 'certen_identity_create',

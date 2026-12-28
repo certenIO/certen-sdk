@@ -122,6 +122,10 @@ Catch `CertenError` and branch on `.code`. `.isRetryable` implements the table b
 | `KERNEL_ACCOUNTS_INVALID` | 400 | no | The two data accounts named for the kernel cannot be used: they are one account, or no direct accounts of the identity. | Name two different data accounts of the identity. |
 | `KERNEL_ACCOUNTS_NOT_READY` | 409 | no | A data account that the kernel would obey is of another type, or its authorities are not its own. The text names it. | Set the account up as the text says, then send the request again. |
 | `KERNEL_AUTHORITIES_ON_ACCOUNT` | 422 | no | A kernel payment carries no additional authorities of its own. | Add the key book to the data account of the kernel. |
+| `CHAIN_NOT_SERVED` | 409 | no | The served list of CERTEN on Accumulate does not have this chain, or has it off. Nothing new is taken on there. A change of control that only removes verifiers, or adds one that the list names, still goes through. | Choose a chain that GET /v1/chains shows with kernel accounts. |
+| `CHAIN_PAUSED` | 409 | yes | The served list of CERTEN on Accumulate has this chain paused: no new payment and no new account. Changes of control go on. | Wait until GET /v1/chains shows kernel accounts on the chain again. |
+| `SERVED_LIST_UNREAD` | 503 | yes | What CERTEN serves is written on Accumulate, and this deployment has not been able to read it yet, so it takes on nothing new. A payment that CERTEN has begun to carry out goes on; one that is signed and not begun waits, and ends with its window if that comes first. | Send the same request again in a few minutes. |
+| `VERIFIER_NOT_SERVED` | 409 | no | The served list of CERTEN on Accumulate does not have the verifier that the payment, or the new account, would go through. | Add a verifier that GET /v1/chains names to the account with a change of control, which still goes through, or pay from another account. |
 | `KERNEL_CHAIN_UNSUPPORTED` | 422 | no | There are no kernel accounts on this chain. | Choose a chain on which `chains.list()` shows kernel accounts. |
 | `GRANT_REFUSED` | 422 | no | The Grant that the payment names does not allow it, or is not in force. `reason` says why. | Name the newest version of the Grant, or change the payment. |
 | `MANDATE_REFUSED` | 422 | no | The mandate that the payment names does not allow it, or is not in force. `reason` says why. | Name the newest version of the mandate, or change the payment. |
@@ -143,6 +147,7 @@ Catch `CertenError` and branch on `.code`. `.isRetryable` implements the table b
 | `KERNEL_ORDER_CHANGED` | 409 | yes | The order for this kernel account ended while it was asked for again. | Send the request again. |
 | `KERNEL_ORDERED_ELSEWHERE` | 409 | no | The kernel of these data accounts was ordered by another organisation. | Use the organisation that ordered it, or other data accounts. |
 | `KERNEL_PARTITION_UNSUPPORTED` | 422 | no | CERTEN has no verifier on this chain for the part of Accumulate that the identity is on. | Choose a chain that GET /v1/chains names for this partition. |
+| `KERNEL_REGISTERED_AGAIN` | 409 | no | The registration that was to be stopped is over, but the account was registered again since, and this organization still pays for it. | Stop the registration whose id the message names. If a key was stolen, revoke it first. |
 | `KERNEL_RELEASE_OUTDATED` | 503 | yes | Accumulate was updated, and the release that kernel accounts are made from has no verifier for its new rules yet. Nothing was ordered or held. | Wait until GET /v1/chains names the partition of the identity again. |
 | `KERNEL_RELEASE_EARLY` | 503 | yes | The release that kernel accounts are made from is for the rules after Accumulate's next update, which is not active yet. Nothing was ordered or held. | Wait until GET /v1/chains names the partition of the identity again. |
 | `KERNEL_RULES_MISMATCH` | 409 | no | The verifiers that the kernel account trusts can prove no payment under the rules that Accumulate runs now, so the payment could never run. Nothing was prepared. | Do what the text says: change the verifiers of the account, wait for the update, or pay from another account. |
@@ -470,6 +475,7 @@ Returns the CERTEN treasury address to send stablecoin to on the requested chain
 Request body:
   - `chain`: string **required**
   - `amount_usd`: string — Exact amount you will send, for one-off attribution without a registered address.
+  - `token`: string — Which token you will send, by its symbol or address, where the chain takes several: `accepted_tokens` of the answer names them. Without it: the first of the chain.
 
 #### certen.billing.payments()
 
@@ -1339,7 +1345,7 @@ Calls 2 endpoints in sequence:
 
 POST /v1/kernel-accounts/challenge — Start paying for a kernel account: get the text to sign
 
-An organization pays for the proofs and the gas of a kernel account it registers. Registration needs a signature by a key that may write the account's principal on Accumulate: naming an address proves nothing. This returns the text to sign (UTF-8 bytes, ed25519, no hash before). It is valid once and for 30 minutes. A kernel account on a Midnight network is named by its whole address and by its two data accounts, which are compared with the contract. Requires billing:write.
+An organization pays for the proofs and the gas of a kernel account it registers. Registration needs a signature by a key that may write the account's principal on Accumulate: naming an address proves nothing. This returns the text to sign (UTF-8 bytes, ed25519, no hash before). It is valid once and for 30 minutes. A kernel account on a Midnight network is named by its whole address and by its two data accounts, which are compared with the contract. Requires kernel:write (or billing:write).
 
 Request body:
   - `chain_id`: integer **required**
@@ -1355,7 +1361,7 @@ Response 201 — The challenge:
 
 POST /v1/kernel-accounts — Register a kernel account this organization pays for
 
-Answers a challenge. From then on the legs of this kernel are charged to this organization; an organization that paid for it before pays only for what was admitted before. Nothing else about the account changes. One challenge, one attempt. An account that could be lost or taken over as it is set up is refused, with every reason, because nobody can rescue it later. Requires billing:write.
+Answers a challenge. From then on the legs of this kernel are charged to this organization; an organization that paid for it before pays only for what was admitted before. Nothing else about the account changes. One challenge, one attempt. An account that could be lost or taken over as it is set up is refused, with every reason, because nobody can rescue it later. It goes on until DELETE /v1/kernel-accounts/{id} ends it, also after the API key is revoked. Requires kernel:write (or billing:write).
 
 Request body:
   - `challenge_id`: string **required**
@@ -1371,6 +1377,28 @@ Response 201 — Registered:
   - `principal`: string — The Accumulate account whose entries the kernel executes.
   - `control`: string — The Accumulate account whose entries change the kernel's verifiers.
   - `created_at`: string
+
+#### certen.kernel-accounts.stop()
+
+Stop paying for a kernel account, by the `id` that `list()` names.
+
+DELETE /v1/kernel-accounts/{id} — Stop paying for a kernel account
+
+From now on this organization is not charged for new payments of this kernel account; what was admitted before is still sent and charged. The account itself stays as it is, and nobody pays for it until somebody registers it again. It needs no signature by a key of the account. Taking away the API key that registered an account does not end the paying: if a key was stolen, revoke it first, then list the accounts, stop those that you do not know, and list them again. Requires kernel:write (or billing:write).
+
+Path parameters:
+  - `id`: string — The `id` that GET /v1/kernel-accounts names.
+
+Response 200 — It is ended, now or before:
+  - `id`: string
+  - `chain_id`: integer
+  - `kernel`: string — Its name in payments and their legs. On a Midnight network: the last 20 bytes of its address.
+  - `address`: string — On a Midnight network: its whole address, 32 bytes.
+  - `deposit`: { network, address, circuit, shielded_circuit, how } — On a Midnight network, once the contract is there: how the account is filled. CERTEN does not do it.
+  - `principal`: string — The Accumulate account whose entries the kernel executes.
+  - `control`: string — The Accumulate account whose entries change the kernel's verifiers.
+  - `created_at`: string
+  - `stopped_at`: string — Since when this organization has not paid for it.
 
 ### certen.oauth-clients
 
@@ -2167,7 +2195,7 @@ Response 200 — Delivery requeued:
 
 ## Gateway endpoints with no SDK method
 
-The SDK wraps 93 of the gateway's 142 operations. The rest are reachable only by
+The SDK wraps 94 of the gateway's 143 operations. The rest are reachable only by
 raw HTTP against the same base URL and `X-API-Key`. **There is no SDK method for these — do not invent one.**
 
 **Admin**

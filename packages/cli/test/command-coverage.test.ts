@@ -122,6 +122,7 @@ const PROVEN_IN: Record<string, string> = {
   'orgs revoke': 'command-success.test.ts',
   errors: 'phase6-gaps.test.ts',
   'kernel accounts': 'command-success.test.ts',
+  'kernel stop': 'command-success.test.ts',
   'kernel create': 'kernel.test.ts',
   'kernel separate-control': 'kernel.test.ts',
   'kernel own-authority': 'kernel.test.ts',

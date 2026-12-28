@@ -31,6 +31,7 @@ import { controlParams, withControlOptions, type ControlFlags } from '../control
  *                                                          moving an account on to the next pair of adapters: which of the two changes comes now, and its spec file
  *
  *   kernel accounts                                        the kernel accounts this organization pays for
+ *   kernel stop <id>                                       stop paying for one of them
  *   kernel create <identity> --chain --sign-with --control-sign-with --control-key
  *                                                          control key book, data accounts, first entries, contract and payer, in one command
  *   kernel separate-control <identity> --sign-with ...     give the control account of an account set up earlier a key book of its own
@@ -218,6 +219,23 @@ export function registerKernelCommands(program: Command): void {
     .command('accounts')
     .description('The kernel accounts your organization pays for')
     .action(async () => { printOutput((await (await getClient()).kernelAccounts.list()) as unknown as Record<string, unknown>); });
+
+  kernel
+    .command('stop')
+    .description('Stop paying for a kernel account. What was admitted before is still sent and charged; new payments of it wait until somebody registers it again')
+    .argument('<id>', 'The id that `certen kernel accounts` names')
+    .option('--yes', 'Say yes in advance. Needed in a script and with --json')
+    .action(async (id: string, opts: { yes?: boolean }) => {
+      const client = await getClient();
+      // Shown before it is ended. One that is not in the list can be over already, or older than the 500 newest: the gateway's answer says which.
+      const account = (await client.kernelAccounts.list()).data.find((k) => k.id === id.toLowerCase()) ?? null;
+      human(account ? `  ${account.address ?? account.kernel} on chain ${account.chain_id}, which obeys ${account.principal}` : `  ${id} is not among the accounts that your organization pays for now.`);
+      if (!opts.yes && (isJsonMode() || !commandPrompter().interactive)) {
+        throw new CliError('Nothing was stopped. Look at the account in the details, then run the same command with --yes.', 'CONFIRMATION_REQUIRED', EXIT.USAGE, false, { id, account });
+      }
+      if (!opts.yes && !(await commandPrompter().confirm('Stop paying for it?', false))) throw new CliError('Nothing was stopped.', 'STOP_DECLINED', EXIT.FAILED);
+      printOutput((await client.kernelAccounts.stop(id)) as unknown as Record<string, unknown>);
+    });
 
   signs(withControlOptions(kernel
     .command('create')

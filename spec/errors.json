@@ -97,6 +97,22 @@
       "meaning": "This chain has too little measured cost data to be priced safely. CERTEN refuses to guess rather than charge a number it cannot stand behind."
     },
     {
+      "code": "CHAIN_NOT_SERVED",
+      "status": 409,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The served list of CERTEN on Accumulate does not have this chain, or has it off. Nothing new is taken on there. A change of control that only removes verifiers, or adds one that the list names, still goes through.",
+      "action": "Choose a chain that GET /v1/chains shows with kernel accounts."
+    },
+    {
+      "code": "CHAIN_PAUSED",
+      "status": 409,
+      "retryable": true,
+      "audience": "caller",
+      "meaning": "The served list of CERTEN on Accumulate has this chain paused: no new payment and no new account. Changes of control go on.",
+      "action": "Wait until GET /v1/chains shows kernel accounts on the chain again."
+    },
+    {
       "code": "CHAIN_SUSPENDED",
       "status": 503,
       "nothing_done": true,
@@ -510,8 +526,8 @@
       "status": 422,
       "retryable": false,
       "audience": "caller",
-      "meaning": "A kernel payment carries no additional authorities of its own.",
-      "action": "Add the key book to the data account of the kernel."
+      "meaning": "The proofs of this gateway cannot carry additional authorities of a single kernel payment yet.",
+      "action": "To have a further key book approve every payment, add it to the data account of the kernel."
     },
     {
       "code": "KERNEL_CHAIN_UNREADABLE",
@@ -699,6 +715,14 @@
       "audience": "caller",
       "meaning": "A kernel payment is priced when it is admitted and takes no quote.",
       "action": "Leave quote_id out."
+    },
+    {
+      "code": "KERNEL_REGISTERED_AGAIN",
+      "status": 409,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The registration that was to be stopped is over, but the account was registered again since, and this organization still pays for it.",
+      "action": "Stop the registration whose id the message names. If a key was stolen, revoke it first."
     },
     {
       "code": "KERNEL_REGISTRATION_REFUSED",
@@ -1109,6 +1133,15 @@
       "meaning": "A database constraint rejected the write."
     },
     {
+      "code": "SERVED_LIST_UNREAD",
+      "status": 503,
+      "nothing_done": true,
+      "retryable": true,
+      "audience": "platform",
+      "meaning": "What CERTEN serves is written on Accumulate, and this deployment has not been able to read it yet, so it takes on nothing new. A payment that CERTEN has begun to carry out goes on; one that is signed and not begun waits, and ends with its window if that comes first.",
+      "action": "Send the same request again in a few minutes."
+    },
+    {
       "code": "SERVICE_TOKEN_UNCONFIGURED",
       "status": 503,
       "retryable": false,
@@ -1199,6 +1232,14 @@
       "audience": "caller",
       "meaning": "A field failed schema validation. The message names the field and what it expected.",
       "action": "Fix the named field. `details` carries the per-field entries for programmatic use."
+    },
+    {
+      "code": "VERIFIER_NOT_SERVED",
+      "status": 409,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The served list of CERTEN on Accumulate does not have the verifier that the payment, or the new account, would go through.",
+      "action": "Add a verifier that GET /v1/chains names to the account with a change of control, which still goes through, or pay from another account."
     },
     {
       "code": "WRITE_NOT_SEEN",

@@ -223,6 +223,12 @@ const STEPS: Record<string, Step> = {
   KERNEL_NOBODY_SIGNS: 'certen kernel create --help',
   KERNEL_RELEASE_MALFORMED: 'certen kernel next --help',
   KERNEL_PARTITION_DIFFERS: 'certen kernel create --help',
+  // A key gets its scopes when it is made: a new one has what the old one lacks.
+  KERNEL_PAYER_SCOPE_MISSING: 'certen login',
+  KERNEL_PAYER_SCOPE_UNKNOWN: 'certen whoami',
+  KERNEL_REGISTERED_AGAIN: 'certen kernel accounts',
+  STOP_DECLINED: 'certen kernel accounts',
+  DEPOSIT_TOKEN_DIFFERS: 'certen fund --help',
   KERNEL_CONTROL_KEYS_MISSING: 'certen keys generate --name control-1',
   KERNEL_CONTROL_KEYS_TOO_FEW: 'certen keys generate --name control-2',
   KERNEL_CONTROL_KEY_SHARED: 'certen keys generate --name control-1',

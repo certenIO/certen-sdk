@@ -202,6 +202,26 @@ describe('lists and records', () => {
     expect(r.data).toEqual({ data });
     expect(r.text).toMatch(/84532.*0xabab.*acc:\/\/probe\.acme\/kernel/);
   });
+
+  it('kernel stop: shows the account, ends the paying, and says since when; without a yes it sends nothing', async () => {
+    const row = { id: ID, chain_id: 84532, kernel: `0x${'ab'.repeat(20)}`, principal: 'acc://probe.acme/kernel', control: 'acc://probe.acme/control', created_at: AT };
+    const answers = { 'GET /v1/kernel-accounts': { body: { data: [row] } }, 'DELETE /v1/kernel-accounts/{id}': { body: { ...row, stopped_at: AT } } };
+    const list = { method: 'GET', path: '/v1/kernel-accounts' };
+    const r = await both(answers, ['kernel', 'stop', ID, '--yes'], [list, { method: 'DELETE', path: `/v1/kernel-accounts/${ID}` }]);
+    expect(r.data).toEqual({ ...row, stopped_at: AT });
+    expect(r.text + r.plain.stderr).toMatch(/0xabab[\s\S]*stopped_at/);
+    const gateway = await startSpecStub(Object.fromEntries(Object.entries(answers).map(([name, reply]) => [name, () => reply])));
+    open.push(gateway);
+    const asked = await certen(['--json', 'kernel', 'stop', ID], { home: homeFor(gateway.url), apiUrl: gateway.url });
+    expect([asked.code, envelope(asked).error!.code, envelope(asked).error!.details.account, gateway.seen.map((q) => q.method)]).toEqual([2, 'CONFIRMATION_REQUIRED', row, ['GET']]);
+  });
+
+  it('kernel stop with a key of before kernel:write: the next step is to log in again', async () => {
+    const gateway = await startSpecStub({ 'GET /v1/kernel-accounts': () => ({ body: { data: [] } }), 'DELETE /v1/kernel-accounts/{id}': () => ({ status: 403, body: { code: 'FORBIDDEN', error: 'Insufficient scope. Required: kernel:write or billing:write.' } }) });
+    open.push(gateway);
+    const r = await certen(['--json', 'kernel', 'stop', ID, '--yes'], { home: homeFor(gateway.url), apiUrl: gateway.url });
+    expect([r.code === 0, envelope(r).error!.code, envelope(r).error!.next]).toEqual([false, 'KERNEL_PAYER_SCOPE_MISSING', 'certen login']);
+  });
 });
 
 describe('auth', () => {

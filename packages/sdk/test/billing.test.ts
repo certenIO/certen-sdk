@@ -76,6 +76,23 @@ describe('billing.openPayment', () => {
     } finally { await srv.close(); }
   });
 
+  it('names the token it will send, and takes no other for an answer', async () => {
+    const usdt = '0x' + 'C2'.repeat(20);
+    let answered: Record<string, unknown> = { token_symbol: 'USDT', token_address: usdt };
+    const srv = await startServer((_req, res) => json(res, 200, target(answered)));
+    try {
+      const { billing } = client(srv.url);
+      for (const token of ['usdt', usdt.toLowerCase()]) {
+        expect((await billing.openPayment({ chain: 'base', amountUsd: '25', token })).token_symbol).toBe('USDT');
+        expect(JSON.parse(srv.recorded.at(-1)!.body)).toEqual({ chain: 'base', amount_usd: '25', token });
+      }
+      // A gateway of before `token` drops it and answers with the first one of the chain: money sent there in USDT would be credited to nobody.
+      answered = {};
+      await expect(billing.openPayment({ chain: 'base', amountUsd: '25', token: 'USDT' })).rejects.toMatchObject({ code: 'DEPOSIT_TOKEN_DIFFERS', message: expect.stringMatching(/USDC.*Send nothing/s) });
+      await expect(billing.openPayment({ chain: 'base', token: '' })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    } finally { await srv.close(); }
+  });
+
   it('omits amount_usd entirely when no amount is given', async () => {
     const srv = await startServer((_req, res) => json(res, 200, target({ deposit_intent: null })));
     try {

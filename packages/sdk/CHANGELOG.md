@@ -4,6 +4,11 @@
 
 Requires `@certen.io/proof-verify` `^0.9.0` for `@certen.io/sdk/verify`.
 
+- **`kernelAccounts.stop(id)`** ends that your organization pays for a kernel account. What was admitted before is still sent and charged. `KERNEL_REGISTERED_AGAIN` names the id that still pays.
+- **Paying for kernel accounts needs the scope `kernel:write` (or `billing:write`).** A key of before it is told to run `certen login` again (`KERNEL_PAYER_SCOPE_MISSING`) in place of a bare 403, and `openKernelAccounts` looks (`GET /v1/me`)
+  before it signs, orders or pays anything. With `register: false` it does not ask.
+- `billing.openPayment` takes `token` where a chain takes more than one stablecoin, and `accepted_tokens` in the answer names them. An answer for another token is refused (`DEPOSIT_TOKEN_DIFFERS`).
+- **Breaking: `V1` proves nothing unless the release list names it in `somebodySigns`.** The validators are off since 2026-12-26. A list that marked it neither way let it count as one that can prove a change or a payment, so a change that nobody can prove passed.
 - **Breaking: a parameter that a call does not have is refused, by name** (`INVALID_ARGUMENT`; nothing is asked for or signed). `additional_authorities`, `approvers`, `deadline` or `idempotency_key` on `execute.send`, `transfer`,
   `contractCall`, `cosign`, `transaction.create` or an action of `CertenAgent` were dropped, and the payment was signed without its approver, its deadline or its key. The answer names the parameter that was probably meant.
   So is a limit that is there without a value: `additionalAuthorities`, `expiresAt`, a claim or a `vote` that is `undefined`, `null` or empty (`idempotencyKey` and `beforeSign` only when `null` or empty). **Leave out what you do not mean.** `additionalAuthorities: []` still means none.

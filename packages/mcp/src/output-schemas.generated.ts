@@ -2087,6 +2087,148 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
       }
     }
   },
+  "certen_kernel_account_stop": {
+    "description": "It is ended, now or before.",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "id",
+      "chain_id",
+      "kernel",
+      "principal",
+      "control",
+      "created_at",
+      "stopped_at"
+    ],
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "chain_id": {
+        "type": "integer"
+      },
+      "kernel": {
+        "type": "string",
+        "description": "Its name in payments and their legs. On a Midnight network: the last 20 bytes of its address."
+      },
+      "address": {
+        "type": "string",
+        "description": "On a Midnight network: its whole address, 32 bytes."
+      },
+      "deposit": {
+        "type": "object",
+        "description": "On a Midnight network, once the contract is there: how the account is filled. CERTEN does not do it.",
+        "properties": {
+          "network": {
+            "type": "string",
+            "description": "The Midnight network: preview, preprod or mainnet."
+          },
+          "address": {
+            "type": "string"
+          },
+          "circuit": {
+            "type": "string",
+            "description": "For unshielded tokens, NIGHT included."
+          },
+          "shielded_circuit": {
+            "type": "string"
+          },
+          "how": {
+            "type": "string"
+          }
+        }
+      },
+      "principal": {
+        "type": "string",
+        "description": "The Accumulate account whose entries the kernel executes."
+      },
+      "control": {
+        "type": "string",
+        "description": "The Accumulate account whose entries change the kernel's verifiers."
+      },
+      "created_at": {
+        "type": "string"
+      },
+      "stopped_at": {
+        "type": "string",
+        "description": "Since when this organization has not paid for it."
+      }
+    }
+  },
+  "certen_kernel_accounts": {
+    "description": "The accounts.",
+    "type": "object",
+    "required": [
+      "data"
+    ],
+    "properties": {
+      "data": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "chain_id",
+            "kernel",
+            "principal",
+            "control",
+            "created_at"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "chain_id": {
+              "type": "integer"
+            },
+            "kernel": {
+              "type": "string",
+              "description": "Its name in payments and their legs. On a Midnight network: the last 20 bytes of its address."
+            },
+            "address": {
+              "type": "string",
+              "description": "On a Midnight network: its whole address, 32 bytes."
+            },
+            "deposit": {
+              "type": "object",
+              "description": "On a Midnight network, once the contract is there: how the account is filled. CERTEN does not do it.",
+              "properties": {
+                "network": {
+                  "type": "string",
+                  "description": "The Midnight network: preview, preprod or mainnet."
+                },
+                "address": {
+                  "type": "string"
+                },
+                "circuit": {
+                  "type": "string",
+                  "description": "For unshielded tokens, NIGHT included."
+                },
+                "shielded_circuit": {
+                  "type": "string"
+                },
+                "how": {
+                  "type": "string"
+                }
+              }
+            },
+            "principal": {
+              "type": "string",
+              "description": "The Accumulate account whose entries the kernel executes."
+            },
+            "control": {
+              "type": "string",
+              "description": "The Accumulate account whose entries change the kernel's verifiers."
+            },
+            "created_at": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
   "certen_pending_list": {
     "description": "Pending actions page with aggregate stats and pagination.",
     "type": "object",

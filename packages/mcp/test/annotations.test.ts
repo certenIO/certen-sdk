@@ -16,6 +16,7 @@ const CAPS = 'io.modelcontextprotocol/clientCapabilities';
 const MUTATING: Record<string, { destructive: boolean; idempotent: boolean; why: string }> = {
   certen_webhook_redeliver: { destructive: false, idempotent: false, why: 'delivers again on every call' },
   certen_billing_register_payer: { destructive: false, idempotent: true, why: 'adds an address; a duplicate is rejected, not merged' },
+  certen_kernel_account_stop: { destructive: true, idempotent: true, why: 'ends the paying, and only a key of the account can begin it again; stopping a stopped one changes nothing' },
   certen_identity_create: { destructive: false, idempotent: false, why: 'provisions; a repeat is a new attempt' },
   certen_identity_update: { destructive: true, idempotent: true, why: 'overwrites chains / webhook url' },
   certen_identity_retire: { destructive: true, idempotent: true, why: 'retires; retiring a retired identity changes nothing' },

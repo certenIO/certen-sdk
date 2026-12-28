@@ -2281,11 +2281,13 @@
         ],
         "properties": [
           "chain",
-          "amount_usd"
+          "amount_usd",
+          "token"
         ],
         "propertyTypes": {
           "chain": "string",
-          "amount_usd": "string"
+          "amount_usd": "string",
+          "token": "string"
         },
         "query": [],
         "responses": {
@@ -2672,11 +2674,13 @@
         ],
         "properties": [
           "chain",
-          "amount_usd"
+          "amount_usd",
+          "token"
         ],
         "propertyTypes": {
           "chain": "string",
-          "amount_usd": "string"
+          "amount_usd": "string",
+          "token": "string"
         },
         "query": [],
         "responses": {},
@@ -3255,6 +3259,38 @@
               "principal",
               "control",
               "created_at"
+            ]
+          }
+        }
+      }
+    },
+    "/v1/kernel-accounts/{id}": {
+      "delete": {
+        "required": [],
+        "properties": [],
+        "propertyTypes": {},
+        "query": [],
+        "responses": {
+          "200": [
+            "id",
+            "chain_id",
+            "kernel",
+            "address",
+            "deposit",
+            "principal",
+            "control",
+            "created_at",
+            "stopped_at"
+          ]
+        },
+        "responseShapes": {
+          "200": {
+            "deposit": [
+              "network",
+              "address",
+              "circuit",
+              "shielded_circuit",
+              "how"
             ]
           }
         }

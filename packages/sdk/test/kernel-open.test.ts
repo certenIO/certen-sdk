@@ -61,6 +61,32 @@ describe('openKernelAccounts', () => {
     expect([world.log, world.signatures]).toEqual([[], 0]);
   });
 
+  it.each([
+    ['a login key of before kernel:write', ['identity:write', 'governance:write', 'billing:read', 'billing:fund'], /kernel:write.*certen login/s],
+    ['a key that may not read who pays', ['kernel:write'], /billing:read.*certen login/s],
+  ])('%s is told so before anything is signed, ordered or paid (T-422)', async (_n, scopes, says) => {
+    world.scopes = scopes;
+    await expect(open()).rejects.toMatchObject({ code: 'KERNEL_PAYER_SCOPE_MISSING', message: expect.stringMatching(says) });
+    expect([world.log, world.signatures, world.kernels]).toEqual([[], 0, []]);
+    world.scopes = ['*'];
+    expect((await open()).every((k) => k.registered)).toBe(true);
+  });
+
+  it('a gateway that does not say what the key may do: nothing is signed either', async () => {
+    world.scopes = undefined;
+    await expect(open()).rejects.toMatchObject({ code: 'KERNEL_PAYER_SCOPE_UNKNOWN' });
+    expect([world.log, world.signatures]).toEqual([[], 0]);
+  });
+
+  it('asks nothing of the key where nobody has to be registered: --no-register, or all paid already; billing:write does too', async () => {
+    world.scopes = ['billing:read', 'billing:write'];
+    await open();
+    world.scopes = ['billing:read'];
+    expect((await open()).every((k) => k.registered)).toBe(true);
+    world.scopes = [];
+    expect((await open({ register: false })).map((k) => k.state)).toEqual(['deployed', 'deployed']);
+  });
+
   it('needs a chain', async () => {
     await expect(open({ chains: [] })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
   });

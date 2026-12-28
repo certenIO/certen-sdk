@@ -21334,6 +21334,11 @@
                   "amount_usd": {
                     "type": "string",
                     "pattern": "^\\d+(\\.\\d{1,6})?$"
+                  },
+                  "token": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "Which token, by its symbol or address, where the chain takes several"
                   }
                 }
               }
@@ -24653,6 +24658,11 @@
                     "type": "string",
                     "pattern": "^\\d+(\\.\\d{1,6})?$",
                     "description": "Exact amount you will send, for one-off attribution without a registered address."
+                  },
+                  "token": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "Which token you will send, by its symbol or address, where the chain takes several: `accepted_tokens` of the answer names them. Without it: the first of the chain."
                   }
                 }
               }
@@ -28669,7 +28679,7 @@
     "/v1/kernel-accounts/challenge": {
       "post": {
         "summary": "Start paying for a kernel account: get the text to sign",
-        "description": "An organization pays for the proofs and the gas of a kernel account it registers. Registration needs a signature by a key that may write the account's principal on Accumulate: naming an address proves nothing. This returns the text to sign (UTF-8 bytes, ed25519, no hash before). It is valid once and for 30 minutes. A kernel account on a Midnight network is named by its whole address and by its two data accounts, which are compared with the contract. Requires billing:write.",
+        "description": "An organization pays for the proofs and the gas of a kernel account it registers. Registration needs a signature by a key that may write the account's principal on Accumulate: naming an address proves nothing. This returns the text to sign (UTF-8 bytes, ed25519, no hash before). It is valid once and for 30 minutes. A kernel account on a Midnight network is named by its whole address and by its two data accounts, which are compared with the contract. Requires kernel:write (or billing:write).",
         "requestBody": {
           "required": true,
           "content": {
@@ -28724,6 +28734,7 @@
         "x-retry-safety": "unsafe",
         "x-retry-note": "Each call returns a new challenge. An unanswered one only expires; it costs nothing and blocks nothing.",
         "x-required-scopes": [
+          "kernel:write",
           "billing:write"
         ],
         "x-scope-mode": "any",
@@ -28832,7 +28843,7 @@
             }
           },
           "403": {
-            "description": "Lacks billing:write.",
+            "description": "Lacks kernel:write.",
             "headers": {
               "x-ratelimit-limit": {
                 "schema": {
@@ -28853,7 +28864,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Lacks billing:write.",
+                  "description": "Lacks kernel:write.",
                   "type": "object",
                   "additionalProperties": true
                 }
@@ -29024,7 +29035,7 @@
     "/v1/kernel-accounts": {
       "post": {
         "summary": "Register a kernel account this organization pays for",
-        "description": "Answers a challenge. From then on the legs of this kernel are charged to this organization; an organization that paid for it before pays only for what was admitted before. Nothing else about the account changes. One challenge, one attempt. An account that could be lost or taken over as it is set up is refused, with every reason, because nobody can rescue it later. Requires billing:write.",
+        "description": "Answers a challenge. From then on the legs of this kernel are charged to this organization; an organization that paid for it before pays only for what was admitted before. Nothing else about the account changes. One challenge, one attempt. An account that could be lost or taken over as it is set up is refused, with every reason, because nobody can rescue it later. It goes on until DELETE /v1/kernel-accounts/{id} ends it, also after the API key is revoked. Requires kernel:write (or billing:write).",
         "requestBody": {
           "required": true,
           "content": {
@@ -29063,6 +29074,7 @@
         "x-retry-safety": "guarded-by-state",
         "x-retry-note": "A challenge is consumed by the first attempt, whatever its result. After a lost answer, list the accounts before asking for a new one.",
         "x-required-scopes": [
+          "kernel:write",
           "billing:write"
         ],
         "x-scope-mode": "any",
@@ -29506,6 +29518,288 @@
               "application/json": {
                 "schema": {
                   "description": "Missing or invalid authentication credentials.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded. Every response — not only this one — carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, so this is avoidable by watching `x-ratelimit-remaining` reach 0. **`x-ratelimit-reset` is SECONDS REMAINING, not a Unix timestamp** — reading it as an epoch yields an instant in 1970 and silently disables any throttle built on it. On this response, wait `retry-after` seconds and prefer that over any local backoff curve.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "retry-after": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Rate limit exceeded. Every response — not only this one — carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, so this is avoidable by watching `x-ratelimit-remaining` reach 0. **`x-ratelimit-reset` is SECONDS REMAINING, not a Unix timestamp** — reading it as an epoch yields an instant in 1970 and silently disables any throttle built on it. On this response, wait `retry-after` seconds and prefer that over any local backoff curve.",
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/kernel-accounts/{id}": {
+      "delete": {
+        "summary": "Stop paying for a kernel account",
+        "description": "From now on this organization is not charged for new payments of this kernel account; what was admitted before is still sent and charged. The account itself stays as it is, and nobody pays for it until somebody registers it again. It needs no signature by a key of the account. Taking away the API key that registered an account does not end the paying: if a key was stolen, revoke it first, then list the accounts, stop those that you do not know, and list them again. Requires kernel:write (or billing:write).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "The `id` that GET /v1/kernel-accounts names."
+          }
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "x-retry-safety": "idempotent",
+        "x-retry-note": "A second call finds the registration ended and gives the same answer.",
+        "x-required-scopes": [
+          "kernel:write",
+          "billing:write"
+        ],
+        "x-scope-mode": "any",
+        "responses": {
+          "200": {
+            "description": "It is ended, now or before.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "It is ended, now or before.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "chain_id",
+                    "kernel",
+                    "principal",
+                    "control",
+                    "created_at",
+                    "stopped_at"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "chain_id": {
+                      "type": "integer"
+                    },
+                    "kernel": {
+                      "type": "string",
+                      "description": "Its name in payments and their legs. On a Midnight network: the last 20 bytes of its address."
+                    },
+                    "address": {
+                      "type": "string",
+                      "description": "On a Midnight network: its whole address, 32 bytes."
+                    },
+                    "deposit": {
+                      "type": "object",
+                      "description": "On a Midnight network, once the contract is there: how the account is filled. CERTEN does not do it.",
+                      "properties": {
+                        "network": {
+                          "type": "string",
+                          "description": "The Midnight network: preview, preprod or mainnet."
+                        },
+                        "address": {
+                          "type": "string"
+                        },
+                        "circuit": {
+                          "type": "string",
+                          "description": "For unshielded tokens, NIGHT included."
+                        },
+                        "shielded_circuit": {
+                          "type": "string"
+                        },
+                        "how": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "principal": {
+                      "type": "string",
+                      "description": "The Accumulate account whose entries the kernel executes."
+                    },
+                    "control": {
+                      "type": "string",
+                      "description": "The Accumulate account whose entries change the kernel's verifiers."
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "stopped_at": {
+                      "type": "string",
+                      "description": "Since when this organization has not paid for it."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Missing or invalid authentication credentials.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Lacks kernel:write.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Lacks kernel:write.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This organization has no such registration.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "This organization has no such registration.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "KERNEL_REGISTERED_AGAIN: that registration is over, but this organization pays for the account under a newer one; the text names its id.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "KERNEL_REGISTERED_AGAIN: that registration is over, but this organization pays for the account under a newer one; the text names its id.",
                   "type": "object",
                   "additionalProperties": true
                 }

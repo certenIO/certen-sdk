@@ -52,7 +52,7 @@ are what enforce.
 
 Every tool also declares an **`outputSchema`** and returns **`structuredContent`** that conforms to it, alongside the JSON text. Most
 schemas are generated from the gateway's own response schemas (`npm run agentgen`; CI fails if they are stale); the 15 tools that
-build their own result have schemas written beside the server code, and a test runs all 60 tools and validates what each returns. A
+build their own result have schemas written beside the server code, and a test runs all 62 tools and validates what each returns. A
 `confirmation_required` stop and any failure are returned with `isError: true` and no `structuredContent`.
 
 ## It also serves the documentation
@@ -78,8 +78,8 @@ registered cannot be called by a confused model, a prompt injection, or a bug. A
 with "please don't call this" in its description can be called by all three.
 
 ```bash
-certen-mcp                              # 41 read tools
-CERTEN_MCP_ALLOW_WRITES=1 certen-mcp    # 60 tools
+certen-mcp                              # 42 read tools
+CERTEN_MCP_ALLOW_WRITES=1 certen-mcp    # 62 tools
 ```
 
 Every tool that changes something additionally requires `confirm: true`. Called without it, the tool
@@ -195,7 +195,7 @@ says whether its own hash came from the `proof` or only from the `validators`. `
 **Write tier** (`CERTEN_MCP_ALLOW_WRITES=1`)
 
 Identity `create` / `update` / `retire`; `credits_topup` and `gas_drip` (they spend the platform's funds); `transaction_open` and `transaction_submit_signature`;
-`sign_create` and `sign_submit_signature`; `kernel_control_open`; `governance_submit_signature`; and the admin tools
+`sign_create` and `sign_submit_signature`; `kernel_control_open`; `kernel_account_stop`; `governance_submit_signature`; and the admin tools
 (`list_api_keys`, `audit_log`, `usage`, `rotate_api_key`, `revoke_api_key`).
 
 The admin read tools sit in the write tier because they enumerate credentials and belong behind the

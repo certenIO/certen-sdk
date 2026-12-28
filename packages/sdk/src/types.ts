@@ -1658,6 +1658,8 @@ export interface DepositTarget {
   min_confirmations: number;
   /** Null when no amount was supplied — nothing was opened. */
   deposit_intent: DepositIntent | null;
+  /** Every token that is credited on this chain, the one above first. Name another one with `token` of `openPayment`. Absent from an older gateway. */
+  accepted_tokens?: Array<{ token_symbol: string; token_address: string; deposit_address: string }>;
   note: string;
 }
 

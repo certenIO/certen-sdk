@@ -96,7 +96,7 @@ The encoder writes the bytes of the validators' Go code and refuses what that co
 | `control_pair_order` | a new pair is added and verifiers are removed in one change, or every verifier is removed / the old pair is removed and it is not known whether the new one is there | refuse / warn |
 | `verifier_set_full` | the account would have more than four verifiers | refuse |
 | `verifier_there`, `verifier_not_there` | the change adds a verifier that the kernel has, or removes one that it has not (`currentVerifiers`): it can only fail | refuse |
-| `nobody_signs` | nobody signs any more for a verifier that is added, or for any that could prove the payment or change (`nobodySigns` in the release list) | refuse |
+| `nobody_signs` | nobody signs any more for a verifier that is added, or for any that could prove the payment or change (`nobodySigns` in the release list, and every verifier of the validators, such as `V1`, that the list does not name in `somebodySigns`) | refuse |
 | `epoch_passed` | another change of the kernel has run since this one was made (`currentEpochs`), so it can never run | refuse |
 | `control_after_payment` | a change of verifiers that runs only after a payment (`afterTx`): it may never run, and holds up the one that is needed | refuse |
 | `update_level` | at the level of Accumulate on the partition no verifier that stays can prove the change (`updateLevel`, read by `readKernelChangeFacts`) | refuse |
@@ -167,7 +167,7 @@ The next pair takes two changes, never one, because a verifier cannot prove its 
 1. Let the payments that are signed and have not run finish: every change of control voids them. Then add the new A and the new C, together. The verifiers of today prove this.
 2. When it has run, let payments finish again, and remove the old ones, together. The new A proves this; C does not take it. If the account trusts another verifier besides (one that is not on the
    list, for example), that one can prove it as well: then let one payment run through the new A first, or nobody has seen it work.
-   `V1` proves nothing: nobody signs for it since 2026-12-26 (`nobodySigns` in the release list). An account that has only `V1` cannot be moved by anybody
+   `V1` proves nothing: nobody signs for it since 2026-12-26, whether the release list says so (`nobodySigns`) or is silent; only a list that names it in `somebodySigns` says otherwise. An account that has only `V1` cannot be moved by anybody
    (`KERNEL_NOBODY_SIGNS`): send nothing to it, and make a new kernel account.
 
 **Coming from statement version 4, there is a deadline.** Accumulate has two levels at which the verifiers change over. It records them for each partition, and `kernel next` reads them there:
@@ -507,6 +507,21 @@ kernel account where it is the only one that can pay, or with `--execution kerne
 ask for no gas: CERTEN pays it. In the SDK this is `client.readiness({ identityId, chain, execution: 'auto' })`.
 
 ## Paying through `POST /v1/transaction`
+
+Registering needs an API key with the scope `kernel:write` (or `billing:write`). The key that `certen login` or the portal gave you before that scope existed does not have it: run `certen login` again. `openKernelAccounts` and `certen kernel create` look
+at the key first (`GET /v1/me`) and say so (`KERNEL_PAYER_SCOPE_MISSING`) before anything is signed, ordered or paid.
+
+To stop paying for an account, list the accounts and end the registration by its id. What was admitted before is still sent and charged; new payments wait until somebody registers the account again. Revoking the API key does not end the paying.
+
+```ts
+const { data } = await client.kernelAccounts.list();
+await client.kernelAccounts.stop(data[0].id);
+```
+
+```bash
+certen kernel accounts
+certen kernel stop <id>
+```
 
 The short way: the gateway builds the entry, the SDK reads it back from its bytes, compares every call with your request, and only then signs.
 

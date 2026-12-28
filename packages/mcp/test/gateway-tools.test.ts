@@ -91,6 +91,20 @@ async function harness(handler: (r: Seen, n: number) => Reply, clientOptions: Re
 const REQUEST_TOPUP = { identity_id: IDENTITY, credits: 300, confirm: true };
 const REQUEST_DRIP = { identity_id: IDENTITY, chain: 'base-sepolia', confirm: true };
 
+describe('who pays for a kernel account (T-422)', () => {
+  const ID = '6f1c1c5e-7a1b-4a55-9d1e-0b1c2d3e4f50';
+  const row = { id: ID, chain_id: 84532, kernel: `0x${'ab'.repeat(20)}`, principal: 'acc://probe.acme/kernel', control: 'acc://probe.acme/control', created_at: 'x' };
+
+  it('lists them in the read tier, and stops one only as a write that was confirmed', async () => {
+    const h = await harness((q: any) => (q.method === 'GET' ? { status: 200, body: { data: [row] } } : { status: 200, body: { ...row, stopped_at: 'y' } }));
+    expect((await h.call('certen_kernel_accounts', {}, {})).structured).toEqual({ data: [row] });
+    expect((await h.call('certen_kernel_account_stop', { id: ID, confirm: true }, {})).rpcError?.message).toMatch(/write tool/);
+    expect((await h.call('certen_kernel_account_stop', { id: ID }, WRITES)).isError).toBe(true);
+    expect((await h.call('certen_kernel_account_stop', { id: row.kernel, confirm: true }, WRITES)).isError).toBe(true);
+    expect((await h.call('certen_kernel_account_stop', { id: ID, confirm: true }, WRITES)).structured).toEqual({ ...row, stopped_at: 'y' });
+  });
+});
+
 // ── the gate ──────────────────────────────────────────────────────────────────────────────────────────────
 
 describe('the two tools that spend the platform\'s funds are behind CERTEN_MCP_ALLOW_WRITES=1', () => {

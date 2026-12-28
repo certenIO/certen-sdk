@@ -4,6 +4,10 @@
 
 Requires `@certen.io/sdk` `^0.22.0` and `@certen.io/proof-verify` `^0.9.0`.
 
+- **`certen kernel stop <id>`** ends that your organization pays for a kernel account; `certen kernel accounts` names the ids. It shows the account and asks; a script needs `--yes`.
+- `certen kernel create`, `register`, `stop` and `setup` say "run certen login again" when the API key lacks `kernel:write` (`KERNEL_PAYER_SCOPE_MISSING`), and `create` and `setup` say it before they sign, order or pay anything.
+- `certen fund --token <symbol|address>` for a chain that takes more than one stablecoin; without it the answer says which one to send and which others there are.
+- `V1` counts as a verifier for which nobody signs, also when the release list is silent about it (`KERNEL_NOBODY_SIGNS`).
 - `certen kernel build` refuses a member of the spec that it would drop (`after_tx`, `additionalAuthorities`), and `certen kernel send` an intent whose header has further authorities, an order or claims: it wrote them without.
 - An empty `--idempotency-key` is refused, and was no key before.
 - While it waits, `certen send`, `watch` and `tx status --wait` say once when the prover takes a payment later (`deferred`), and when CERTEN has no proof of it and makes none (`delayed`).

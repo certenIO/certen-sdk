@@ -4,6 +4,7 @@
  */
 import type { CertenClient } from '../client.js';
 import { CertenError } from '../errors.js';
+import { payerScopeMissing } from '../resources/kernel-accounts.js';
 import { checkParameters, type ParameterTable } from '../parameters.js';
 import { asOneWrite, type Left } from '../send-state.js';
 import type { IdentityKernel, KernelOrderCheck } from '../types.js';
@@ -23,7 +24,7 @@ export interface OpenKernelAccountsParams extends Pick<KernelSetupParams, 'contr
   /** Data account names under the identity. Default `kernel` and `control`. */
   account?: string;
   control?: string;
-  /** Ask that this organization pays for the accounts. Default true; needs `billing:read` and `billing:write`. */
+  /** Ask that this organization pays for the accounts. Default true; needs `billing:read` and `kernel:write` (or `billing:write`), and says so before anything is signed or ordered. */
   register?: boolean;
   /** Default 30 minutes. After it the result says how far each chain has come; the same call goes on from there. */
   timeoutMs?: number;
@@ -67,9 +68,22 @@ async function openKernelAccountsSteps(client: CertenClient, p: OpenKernelAccoun
   const { identityId: _id, chains: _chains, account: _account, register: _register, beforeSign, ...rest } = p;
   const setup = { ...rest, identity: identity.adi_url.toLowerCase(), page: page.toLowerCase(), principal: p.account ?? 'kernel', control: p.control ?? 'control' };
 
+  // Who pays is said last, when the accounts were ordered and paid for. So a key that may not say it stops here.
+  const payer = async () => (p.register === false ? [] : (await client.kernelAccounts.list()).data);
+  const urls = kernelAccountUrls(setup);
+  let registers: string[] = [];
+  if (p.register !== false) {
+    const may = (await client.me()).scopes as unknown;
+    if (!Array.isArray(may)) throw new CertenError('certen: the gateway did not say what this API key may do (`scopes` of GET /v1/me), so whether it may register the accounts is not known. Nothing was signed or ordered.', 0, 'KERNEL_PAYER_SCOPE_UNKNOWN');
+    const has = (...any: string[]) => ['*', ...any].some((x) => may.includes(x)), left = 'Nothing was signed, ordered or paid.';
+    if (!has('billing:read')) throw payerScopeMissing('billing:read', left);
+    const theirs = await payer();
+    registers = p.chains.filter((chain) => !identity.kernels?.some((k) => k.chain === chain && k.account === urls.account && k.control === urls.control && kernelAccountPaid(theirs, k)));
+    if (registers.length > 0 && !has('kernel:write', 'billing:write')) throw payerScopeMissing('kernel:write', left);
+  }
+
   // Before anything is signed: would the gateway take the order of each chain? It answers the order's own refusals that do not rest on the two
   // accounts, by their codes, and holds nothing. The accounts themselves are held to the gateway's rules by the set-up, before its first signature.
-  const urls = kernelAccountUrls(setup);
   const checked = new Map<string, KernelOrderCheck>();
   for (const chain of p.chains) {
     try { checked.set(chain, await client.identity.checkKernel(p.identityId, { chain, ...urls })); } catch (e) {
@@ -92,12 +106,8 @@ async function openKernelAccountsSteps(client: CertenClient, p: OpenKernelAccoun
     }
   }
   await checkKernelWarmUpSigners(client, setup);
-  const payer = async () => (p.register === false ? [] : (await client.kernelAccounts.list()).data);
   if (beforeSign) {
     // Asked once, for all of it: the set-up, the first entries, and that this organisation pays.
-    const theirs = await payer();
-    const done = (chain: string) => identity.kernels?.some((k) => k.chain === chain && k.account === urls.account && k.control === urls.control && kernelAccountPaid(theirs, k));
-    const registers = p.register === false ? [] : p.chains.filter((chain) => !done(chain));
     await approveKernelPlan(beforeSign, () => kernelSetupPlan(client, setup, 'all', registers));
   }
   const accounts = await setupKernelAccounts(client, setup);
