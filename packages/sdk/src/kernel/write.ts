@@ -16,7 +16,8 @@ import { checkGovernanceSigning } from '../signing-check.js';
 import type { PrincipalSigner } from '../principal-entries.js';
 import { KERNEL_ERROR_CODES, kernelFail } from './wire.js';
 import { checkKernelSigningData } from './signing.js';
-import type { KernelIntent } from './build.js';
+import { checkKernelHeaderFields, type KernelIntent } from './build.js';
+import { checkParameters } from '../parameters.js';
 import { describeControlVoids, describeKernelControl, describeUnseenVoids, type ControlVoidsShown, kernelReviewRefuses, reviewKernelIntent, type KernelReviewContext, type KernelReviewFinding } from './review.js';
 import { checkKernelIntentForA, type KernelAOptions } from './lightclient.js';
 
@@ -63,11 +64,23 @@ export async function sendWithVoidsSeen<T>(
 }
 
 /**
+ * What a header of `intent` says must be in what is written, or it is refused before anything is sent: this way (`POST /v1/governance`, write_data) has no place for
+ * further approvers, and none for the order of the legs or the claims, which stand in the header's metadata.
+ */
+function checkWritable(intent: KernelIntent): void {
+  checkKernelHeaderFields(intent.header, intent.account);
+  if (intent.header.metadata !== undefined && intent.header.metadata !== null) {
+    kernelFail(KERNEL_ERROR_CODES.header, 'this kernel intent has metadata in its header (the order of its legs, or what it claims), and this way of writing it has no place for that: it would run without. Nothing was sent. Pay with execute.send or transaction.create, which take an order and claims', { rule: 'metadata', fields: ['metadata'] });
+  }
+}
+
+/**
  * Have the gateway prepare a kernel intent, and check what it returns. Where CERTEN keeps the key, a change of control is refused with `CONTROL_VOIDS_UNSEEN` until
  * `controlVoidsSeen` names the payments that the person was shown. Nothing is signed here; but a gateway that holds the key signs at once, so review and ask
  * first. `check` refuses signing data that is anything else than this intent.
  */
 export async function openKernelIntent(client: CertenClient, a: { intent: KernelIntent; identity: string; page: string; signerPublicKey: string; controlVoidsSeen?: readonly string[] }) {
+  checkWritable(a.intent);
   const identity = a.identity.toLowerCase().replace(/\/+$/, '');
   const page = a.page.toLowerCase();
   const op = { type: 'write_data' as const, account_url: a.intent.account, entries: a.intent.items.map((h) => h.toLowerCase().replace(/^0x/, '')) };
@@ -83,6 +96,7 @@ export async function openKernelIntent(client: CertenClient, a: { intent: Kernel
 
 /** The review, and verifier A's limits when the intent is meant for it: nothing reaches the gateway that either refuses. */
 function checked(a: { intent: KernelIntent; review?: KernelReviewContext; lightClient?: KernelAOptions }): KernelReviewFinding[] {
+  checkWritable(a.intent);
   if (a.lightClient) checkKernelIntentForA(a.intent, { ...(a.review?.now !== undefined ? { now: a.review.now } : {}), ...(a.review?.accountAuthorities ? { accountAuthorities: a.review.accountAuthorities } : {}), ...a.lightClient });
   const findings = reviewKernelIntent(a.intent, a.review ?? {});
   if (kernelReviewRefuses(findings)) {
@@ -100,6 +114,7 @@ function checked(a: { intent: KernelIntent; review?: KernelReviewContext; lightC
  * list grows meanwhile, it is asked again. Without a yes, `SIGNING_DECLINED`: nothing is signed. Without `beforeVoids` a change that CERTEN would sign ends in `CONTROL_VOIDS_UNSEEN`.
  */
 export async function writeKernelIntent(client: CertenClient, a: { intent: KernelIntent; identity: string; page: string; signer: Pick<PrincipalSigner, 'publicKey'> & { sign: (hashHex: string) => string | Promise<string> }; review?: KernelReviewContext; lightClient?: KernelAOptions; beforeVoids?: (voids: { lines: string[]; payments: string[] | null }) => boolean | Promise<boolean>; beforeSign?: (seen: { text: string[]; findings: KernelReviewFinding[] }) => boolean | Promise<boolean> }): Promise<KernelWriteResult> {
+  checkParameters('a kernel intent to write', a, { intent: 0, identity: 0, page: 0, signer: 0, review: 0, lightClient: 1, beforeVoids: 1, beforeSign: 1 });
   let findings = checked(a);
   if (a.beforeSign) {
     if (!(await a.beforeSign({ text: describeKernelControl(a.intent, a.review?.release), findings }))) throw new CertenError('certen: signing was declined. Nothing was signed or sent.', 0, 'SIGNING_DECLINED');

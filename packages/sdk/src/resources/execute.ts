@@ -12,6 +12,7 @@ import { chainInfo, chainSlug } from '../chains.js';
 import { recipientAddress } from '../address.js';
 import { SignResource } from './sign.js';
 import { IdentityResource } from './identity.js';
+import { CLAIM_NAMES, LIMITS_TABLE, PAYMENT_LIMITS, checkParameters, givenOf, type ParameterTable } from '../parameters.js';
 import type { ContractAddresses, ContractCall, HeaderFields, KernelPaymentWarning, ProofClass, TransactionExecution, TransactionIntent, TransactionResponse } from '../types.js';
 
 /**
@@ -172,6 +173,8 @@ export interface SendParams extends HeaderFields, ClaimFields {
   identityId: string;
   /** The chain the value lands on, e.g. `base-sepolia`. */
   chain: string;
+  /** Not needed: when it is there it must be the id of `chain`. */
+  chainId?: number;
   /** The recipient: an EVM address. A mixed-case address whose EIP-55 checksum does not hold is refused. */
   toAddress: string;
   /** WHOLE UNITS as a decimal STRING (see `TransferParams.amount`). */
@@ -196,6 +199,17 @@ export interface SendParams extends HeaderFields, ClaimFields {
   proofClass?: ProofClass;
   idempotencyKey?: string;
   skipFundingCheck?: boolean;
+  beforeSign?: BeforeSign;
+}
+
+export interface CosignParams extends ControlVoteOptions {
+  accumTxHash: string;
+  identity: string;
+  signerUrl: string;
+  publicKey: string;
+  sign: SignFn;
+  /** Without it: approve. There and undefined is refused: a no that got lost would be signed as a yes. */
+  vote?: 'approve' | 'reject' | 'abstain';
   beforeSign?: BeforeSign;
 }
 
@@ -298,6 +312,7 @@ export class ExecuteResource {
    * signature is in — which on an M-of-N page is not the same as executed. Follow with `wait()`.
    */
   async contractCall(p: ProofGatedCallParams): Promise<OpenedIntent> {
+    checkParameters('a payment', p, CALL_PARAMETERS);
     // Local checks first: a malformed header field costs a message, not a portfolio read.
     const header = headerFieldsBody(p);
 
@@ -354,6 +369,7 @@ export class ExecuteResource {
 
   /** Authorize a native transfer, gated on proof. Same flow, simpler intent. */
   async transfer(p: TransferParams): Promise<OpenedIntent> {
+    checkParameters('a payment', p, TRANSFER_PARAMETERS);
     const header = headerFieldsBody(p);
 
     if (p.execution === 'kernel') {
@@ -420,9 +436,13 @@ export class ExecuteResource {
    * looks like wei, a chain the catalogue does not know. The signature check that follows (`transfer` → `checkIntentSigning`) is not optional.
    */
   async send(p: SendParams): Promise<SentIntent> {
+    checkParameters('a payment', p, SEND_PARAMETERS);
     const info = chainInfo(p.chain);
     if (!info) {
       throw new CertenError(`certen: send: "${p.chain}" is not a chain this client knows, so what a transfer there moves cannot be checked before signing.`, 0, 'UNSUPPORTED_CHAIN');
+    }
+    if (p.chainId !== undefined && p.chainId !== null && Number(p.chainId) !== info.chainId) {
+      throw new CertenError(`certen: send: chainId ${p.chainId} is not that of ${info.slug} (${info.chainId}). Nothing was asked for or signed.`, 0, 'INVALID_ARGUMENT');
     }
     // By the chain's family: an EVM address (EIP-55 checked) on an EVM chain; a wallet address or 32-byte hex on a Midnight network,
     // normalised to the 64 hex digits the leg signs, and refused when its prefix names another Midnight network.
@@ -467,7 +487,7 @@ export class ExecuteResource {
       toChain: info.slug,
       fromAddress,
       account: p.account,
-      ...claimFields(p),
+      ...givenOf(p, PAYMENT_LIMITS),
       toAddress,
       amount: p.amount,
       sign: p.sign,
@@ -475,11 +495,7 @@ export class ExecuteResource {
       signerPublicKey: p.signerPublicKey,
       signerKeyPage: p.signerKeyPage,
       proofClass: p.proofClass,
-      idempotencyKey: p.idempotencyKey,
       skipFundingCheck: p.skipFundingCheck,
-      beforeSign: p.beforeSign,
-      additionalAuthorities: p.additionalAuthorities,
-      expiresAt: p.expiresAt,
     });
     return { ...opened, adiUrl: adiUrl!, fromAddress, chain: info.slug };
   }
@@ -491,15 +507,8 @@ export class ExecuteResource {
    * vote is folded into the signature preimage, so it is fixed when the signing data is created — you
    * cannot ask for signing data and decide the vote afterwards.
    */
-  async cosign(p: {
-    accumTxHash: string;
-    identity: string;
-    signerUrl: string;
-    publicKey: string;
-    sign: SignFn;
-    vote?: 'approve' | 'reject' | 'abstain';
-    beforeSign?: BeforeSign;
-  } & ControlVoteOptions): Promise<Record<string, unknown>> {
+  async cosign(p: CosignParams): Promise<Record<string, unknown>> {
+    checkParameters('a vote', p, COSIGN_PARAMETERS);
     const prep = await new SignResource(this.http).create({
       type: 'pending_tx',
       targetId: p.accumTxHash,
@@ -521,7 +530,7 @@ export class ExecuteResource {
     // What is about to be signed is rebuilt from the transaction the gateway returned and checked against THIS request: the existing
     // transaction's own hash, the vote, the key and the page. A mismatch, or no transaction to rebuild, throws before any signature.
     const summary = await checkCosigning(prep.signing_data, { transactionHash: p.accumTxHash, signerPublicKey: p.publicKey, signerKeyPage: p.signerUrl, vote: p.vote ?? 'approve',
-      ...(p.release !== undefined ? { release: p.release } : {}), ...(p.acceptUnlistedVerifiers !== undefined ? { acceptUnlistedVerifiers: p.acceptUnlistedVerifiers } : {}) });
+      ...givenOf(p, ['release', 'partition', 'paymentPartition', 'movingTo', 'partitionOf', 'updateLevelOf', 'currentVerifiers', 'acceptUnlistedVerifiers']) });
     await confirm(p.beforeSign, summary);
 
     // The hash that was recomputed here, never a field of the answer.
@@ -750,37 +759,18 @@ export class ExecuteResource {
   }
 }
 
-const CLAIM_FIELDS = ['subject', 'grantRef', 'mandateRef', 'policyHash', 'exceptionRequested'] as const;
-/** One letter more, less, other, or two that changed places: 1 each. */
-function lettersApart(a: string, b: string): number {
-  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
-  for (let i = 1; i <= a.length; i++) {
-    for (let j = 1; j <= b.length; j++) {
-      const swapped = i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1] ? d[i - 2]![j - 2]! + 1 : Infinity;
-      d[i]![j] = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1), swapped);
-    }
-  }
-  return d[a.length]![b.length]!;
-}
-/** The claim that a parameter of another name was meant to be. */
-function claimMeantBy(name: string): string | undefined {
-  const plain = name.toLowerCase().replace(/[^a-z]/g, '');
-  const begins = /^(grant|mandate|exception|subject|claim|policyh)/.exec(plain)?.[1];
-  return CLAIM_FIELDS.find((k) => k.toLowerCase().startsWith(begins ?? '-')) ?? CLAIM_FIELDS.find((k) => lettersApart(plain, k.toLowerCase()) <= (k === 'subject' ? 1 : 2)) ?? (begins ? 'grantRef' : undefined);
-}
-/**
- * The claims among the parameters of an action, and nothing else of them. A payment without the claim that was meant would be signed as one that claims nothing, so a claim that is there without a value,
- * and a name that is nearly one, are refused.
- */
-export function claimFields(p: ClaimFields): ClaimFields {
-  const refuse = (why: string): never => { throw new CertenError(`certen: ${why}. Nothing was asked for or signed.`, 0, 'INVALID_ARGUMENT'); };
-  for (const k of Object.keys(p)) {
-    if ((CLAIM_FIELDS as readonly string[]).includes(k)) { if (p[k as keyof ClaimFields] === undefined) refuse(`${k} is there and undefined: leave it out for a payment that claims nothing by it, or give it its value`); continue; }
-    const meant = claimMeantBy(k);
-    if (meant !== undefined) refuse(`${JSON.stringify(k)} is no parameter of a payment. Is ${meant} meant? The claims are ${CLAIM_FIELDS.join(', ')}`);
-  }
-  return Object.fromEntries(CLAIM_FIELDS.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
-}
+// Every parameter of the four calls; the compiler holds each table to its type.
+const COMMON = { execution: 0, identityId: 0, account: 0, sign: 0, publicKey: 0, signerPublicKey: 0, signerKeyPage: 0, proofClass: 0, skipFundingCheck: 0, fromAddress: 0, adiUrl: 0, ...LIMITS_TABLE } as const;
+const CALL_PARAMETERS: ParameterTable<ProofGatedCallParams> = { ...COMMON, chain: 0, chainId: 0, contractCall: 0, contractAddresses: 0 };
+const TRANSFER_PARAMETERS: ParameterTable<TransferParams> = { ...COMMON, fromChain: 0, toChain: 0, toAddress: 0, amount: 0, tokenSymbol: 0, targetKind: 0, tokenAddress: 0, tokenDecimals: 0 };
+const SEND_PARAMETERS: ParameterTable<SendParams> = { ...COMMON, chain: 0, chainId: 0, toAddress: 0, amount: 0, asset: 0, fromChain: 0 };
+const COSIGN_PARAMETERS: ParameterTable<CosignParams> = {
+  accumTxHash: 0, identity: 0, signerUrl: 0, publicKey: 0, sign: 0, vote: 1, beforeSign: 1,
+  release: 0, partition: 0, paymentPartition: 0, movingTo: 0, partitionOf: 0, updateLevelOf: 0, currentVerifiers: 0, acceptUnlistedVerifiers: 0,
+};
+
+/** The claims among the parameters of an action, and nothing else of them. */
+export const claimFields = (p: ClaimFields): ClaimFields => givenOf(p, CLAIM_NAMES);
 
 /** Claims are never dropped without a word: only a payment from a kernel account has the place for them. */
 function refuseClaims(where: string, p: ClaimFields): void {

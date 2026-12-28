@@ -57,6 +57,27 @@ export function onlyKnown(tool: string, where: string, args: Record<string, unkn
   }
 }
 
+/** What this server calls the types of JSON. */
+const isOf = (type: unknown, v: unknown): boolean => (type === 'array' ? Array.isArray(v) : type === 'object' ? typeof v === 'object' && !Array.isArray(v) : type === 'integer' ? Number.isInteger(v)
+  : type === 'string' || type === 'number' || type === 'boolean' ? typeof v === type : true);
+
+/**
+ * For every tool: an argument that its schema does not have is refused by name, and one of another type too (a deadline given as a number would be dropped, and the
+ * payment opened without it). A client may check the schema, and need not. The tools that name what to do instead have checks of their own.
+ */
+export function checkArguments(tool: { name: string; inputSchema: Record<string, unknown> }, args: Record<string, unknown>): void {
+  if (OWN_CHECKS.has(tool.name)) return;
+  const properties = (tool.inputSchema.properties ?? {}) as Record<string, { type?: unknown }>;
+  onlyKnown(tool.name, 'arguments', args, Object.keys(properties), 'It asks the CERTEN gateway.');
+  for (const [key, v] of Object.entries(args)) {
+    const type = properties[key]!.type;
+    if (given(v) && type !== undefined && ![type].flat().some((t) => isOf(t, v))) {
+      throw refuse(`${tool.name}: "${key}" must be ${[type].flat().join(' or ')}, and not ${Array.isArray(v) ? 'array' : typeof v}. Nothing was sent.`, 'INVALID_ARGUMENT');
+    }
+  }
+}
+const OWN_CHECKS = new Set(['certen_kernel_next', 'certen_kernel_control_open', 'certen_readiness', 'certen_receipt', 'certen_chain_balance', 'certen_identity_readiness', 'certen_intent_quote', 'certen_credits_topup', 'certen_gas_drip']);
+
 /** An optional argument that was given. A model that sends `null` for "not provided" has not provided it; it is not a malformed value. */
 export const given = (value: unknown): boolean => value !== undefined && value !== null;
 

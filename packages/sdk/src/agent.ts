@@ -1,7 +1,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign as nodeSign, generateKeyPairSync } from 'node:crypto';
 import { checkGovernanceSigning, type ExpectedOperation } from './signing-check.js';
 import type { CertenClient } from './client.js';
-import { claimFields } from './resources/execute.js';
+import { LIMITS_TABLE, PAYMENT_LIMITS, checkParameters, givenOf, type ParameterTable } from './parameters.js';
 import type { BeforeSign, ClaimFields, SignFn, OpenedIntent } from './resources/execute.js';
 import { chainSlug } from './chains.js';
 import { DEFAULT_ACCUMULATE_RPC } from './defaults.js';
@@ -162,6 +162,8 @@ interface ActionOpts extends ClaimFields {
   /** Called with what the signature authorises, checked; `false` signs nothing. */
   beforeSign?: BeforeSign;
 }
+
+const ACTION: ParameterTable<ActionOpts> = { proofClass: 0, signerKeyPage: 0, skipFundingCheck: 0, ...LIMITS_TABLE };
 
 /** What a change of a required signer opened: the answer for the first account, and those for the kernel data accounts. */
 export type AuthorityChange = CreateGovernanceResponse & { kernel_accounts?: CreateGovernanceResponse[] };
@@ -349,6 +351,7 @@ export class CertenAgent {
 
   /** Move native value from the agent's account on `chain`. `amount` is WHOLE units, e.g. "0.001". */
   async transfer(p: { chain: string; to: string; amount: string } & ActionOpts): Promise<AgentIntent> {
+    checkParameters('a payment', p, { ...ACTION, chain: 0, to: 0, amount: 0 });
     this.requireIdentity();
     const kernel = this.kernelOn(p.chain);
     if (kernel) {
@@ -371,12 +374,8 @@ export class CertenAgent {
       publicKey: this.signer.publicKey,
       signerKeyPage: p.signerKeyPage,
       proofClass: p.proofClass,
-      idempotencyKey: p.idempotencyKey,
       skipFundingCheck: p.skipFundingCheck,
-      ...claimFields(p),
-      additionalAuthorities: p.additionalAuthorities,
-      expiresAt: p.expiresAt,
-      beforeSign: p.beforeSign,
+      ...givenOf(p, PAYMENT_LIMITS),
     });
   }
 
@@ -387,8 +386,7 @@ export class CertenAgent {
   private common(p: ActionOpts, kernel: AgentKernelAccount) {
     return {
       identityId: this.state.identityId, adiUrl: this.state.adiUrl, fromAddress: kernel.address, account: kernel.account, sign: this.signer.sign, publicKey: this.signer.publicKey, signerKeyPage: p.signerKeyPage,
-      proofClass: p.proofClass, idempotencyKey: p.idempotencyKey, additionalAuthorities: p.additionalAuthorities, expiresAt: p.expiresAt, beforeSign: p.beforeSign,
-      ...claimFields(p),
+      proofClass: p.proofClass, ...givenOf(p, PAYMENT_LIMITS),
     };
   }
 
@@ -398,6 +396,7 @@ export class CertenAgent {
    * the proof is of the effect, not merely of non-revert.
    */
   async call(p: { chain: string; call: ContractCall; chainId?: number } & ActionOpts): Promise<AgentIntent> {
+    checkParameters('a payment', p, { ...ACTION, chain: 0, call: 0, chainId: 0 });
     this.requireIdentity();
     const kernel = this.kernelOn(p.chain);
     if (kernel) {
@@ -418,12 +417,8 @@ export class CertenAgent {
       publicKey: this.signer.publicKey,
       signerKeyPage: p.signerKeyPage,
       proofClass: p.proofClass,
-      idempotencyKey: p.idempotencyKey,
       skipFundingCheck: p.skipFundingCheck,
-      ...claimFields(p),
-      additionalAuthorities: p.additionalAuthorities,
-      expiresAt: p.expiresAt,
-      beforeSign: p.beforeSign,
+      ...givenOf(p, PAYMENT_LIMITS),
     });
   }
 
@@ -433,11 +428,13 @@ export class CertenAgent {
    * one USDC). The policy signer decodes this calldata and gates on the token amount.
    */
   async token(p: { chain: string; token: string; to: string; amount: string; chainId?: number } & ActionOpts): Promise<AgentIntent> {
+    checkParameters('a payment', p, { ...ACTION, chain: 0, token: 0, to: 0, amount: 0, chainId: 0 });
     if (!/^\d+$/.test(p.amount)) {
       throw new CertenError(`token: amount must be an integer in the token's base units, got ${JSON.stringify(p.amount)}`, 0, 'BAD_AMOUNT');
     }
+    const { token: _token, to: _to, amount: _amount, ...rest } = p;
     return this.call({
-      ...p,
+      ...rest,
       call: {
         target: p.token,
         functionSignature: 'transfer(address,uint256)',
@@ -451,6 +448,7 @@ export class CertenAgent {
 
   /** Add this agent's vote to a pending action on a page it holds a seat on. */
   async cosign(p: { accumTxHash: string; signerUrl?: string; vote?: 'approve' | 'reject' | 'abstain' }): Promise<Record<string, unknown>> {
+    checkParameters('a vote', p, { accumTxHash: 0, signerUrl: 0, vote: 1 });
     this.requireIdentity();
     const signerUrl = p.signerUrl ?? this.state.keyPageUrl;
     if (!signerUrl) throw new CertenError('cosign: no key page known for this agent — pass signerUrl', 0, 'NO_KEY_PAGE');
@@ -460,7 +458,7 @@ export class CertenAgent {
       signerUrl,
       publicKey: this.signer.publicKey,
       sign: this.signer.sign,
-      vote: p.vote,
+      ...givenOf(p, ['vote']),
     });
   }
 

@@ -13,6 +13,8 @@
 import { CertenError } from './errors.js';
 import { chainInfo, type ChainCatalogueEntry } from './chains.js';
 import { recipientAddress } from './address.js';
+import { normalizeAdditionalAuthorities } from './header-fields.js';
+import { kernelIntentProblem } from './parameters.js';
 import { MIDNIGHT_CONTRACT_RECIPIENT_REASON } from './midnight-address.js';
 import { KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_OP_ADD, KERNEL_OP_REMOVE, KERNEL_OP_SET_HELPER, kernelKeccak } from './kernel/wire.js';
 import { hexToBytes as hexBytes } from './bytes.js';
@@ -379,8 +381,19 @@ export function kernelClaimsFromIntent(intent: Record<string, unknown>, adiUrl: 
   return claims;
 }
 
+/** The further approvers that the request asks for: beside the intent or in it, where the gateway reads them too. In both they must be the same. */
+function furtherBooks(c: IntentSigningContext): string[] {
+  const read = (v: unknown, where: string) => (v === undefined || v === null ? null : normalizeAdditionalAuthorities(v, where) ?? []);
+  const beside = read(c.additionalAuthorities, 'additionalAuthorities'), inner = read(c.intent.additionalAuthorities, 'intent.additionalAuthorities');
+  if (beside && inner && [...beside].sort().join('\n') !== [...inner].sort().join('\n')) return unavailable('additionalAuthorities and intent.additionalAuthorities differ');
+  return beside ?? inner ?? [];
+}
+
 /** The entry is read from its bytes and matched to the request; then the transaction must be exactly that entry, written by the stated key. */
 async function checkKernelPayment(signingData: unknown, c: IntentSigningContext): Promise<SigningSummary> {
+  const wrong = kernelIntentProblem(c.intent, false);
+  if (wrong !== null) return unavailable(wrong);
+  const books = furtherBooks(c);
   const chains = await kernelChainsFromIntent(c.intent);
   // The end the request sets: an entry good for longer is not what was asked for.
   const inner = c.intent.expiresAt;
@@ -401,7 +414,6 @@ async function checkKernelPayment(signingData: unknown, c: IntentSigningContext)
       }
     }
     const intent = matchKernelPayment(signingData, { adiUrl: c.adiUrl, chains, ...(account ? { account } : {}), ...(end ? { expiresAt: end } : {}), ...(order ? { order } : {}), ...(claims ? { claims } : {}) });
-    const books = c.additionalAuthorities ?? [];
     const s = await checkGovernanceSigning(signingData, {
       adiUrl: c.adiUrl, additionalAuthorities: books,
       operations: [{ type: 'write_data', account_url: intent.account, entries: intent.items.map((i) => i.slice(2)) }],
@@ -579,7 +591,7 @@ export async function checkIntentSigning(signingData: unknown, c: IntentSigningC
     legs,
     ...(c.signerPublicKey ? { signerPublicKey: c.signerPublicKey } : {}),
     ...(c.signerKeyPage ? { signerKeyPage: c.signerKeyPage } : {}),
-    additionalAuthorities: c.additionalAuthorities ?? [],
+    additionalAuthorities: furtherBooks(c),
     ...(c.expiresAt ? { expiresAt: c.expiresAt } : {}),
   }));
 }

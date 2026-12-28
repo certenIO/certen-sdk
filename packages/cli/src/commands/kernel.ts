@@ -320,7 +320,7 @@ export function registerKernelCommands(program: Command): void {
     .option(...PARTITION_OPTION)
     .option('--out <file>', 'Also write the intent JSON to this file')
     .action(async (opts: { spec: string; rpc: string[]; midnightIndexer: string[]; midnightNode: string[]; release?: string; context?: string; partition?: string; out?: string }) => {
-      const spec = readJson(opts.spec, 'spec') as Omit<BuildKernelIntentParams, 'evm' | 'midnight'>;
+      const { writtenBy: _writtenBy, ...spec } = readJson(opts.spec, 'spec') as Omit<BuildKernelIntentParams, 'evm' | 'midnight'> & { writtenBy?: string };
       const rpcs = urlsByChain(opts.rpc, '--rpc');
       const nodes = urlsByChain(opts.midnightNode, '--midnight-node');
       const midnight = Object.fromEntries(Object.entries(urlsByChain(opts.midnightIndexer, '--midnight-indexer')).map(([id, indexer]) => [id, { indexer, ...(nodes[id] ? { node: nodes[id] } : {}) }]));

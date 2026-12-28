@@ -12,6 +12,7 @@ import {
 } from './protocol.js';
 import { features, finishModern, resolveEra, type Era, type EraState, type LegacyVersion } from './era.js';
 import { activeTools, annotationsFor, writesAllowed, type ToolDef } from './tools.js';
+import { checkArguments } from './agent-tools.js';
 import { outputSchemaFor } from './output-schemas.js';
 import { availableResources, readResource } from './resources.js';
 
@@ -142,6 +143,13 @@ export function createHandlers(opts: ServerOptions = {}): Record<string, Handler
               + 'It is disabled by configuration, not missing — set CERTEN_MCP_ALLOW_WRITES=1 to enable it.'
             : `unknown tool: ${name}`,
         );
+      }
+
+      // Before the stop: an argument that is dropped without a word makes the confirmed call another one than was meant.
+      try {
+        checkArguments(tool, args);
+      } catch (err) {
+        return textResult(JSON.stringify(describeError(err, []), null, 2), true);
       }
 
       // The confirmation stop. A mutating tool called without confirm:true describes itself and

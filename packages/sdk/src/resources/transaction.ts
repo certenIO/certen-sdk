@@ -4,6 +4,7 @@ import { paginate } from '../client.js';
 import { MAX_EVIDENCE_FILE } from '../defaults.js';
 import { CertenError } from '../errors.js';
 import { headerFieldsBody } from '../header-fields.js';
+import { LIMITS_TABLE, checkParameters, kernelIntentProblem, type ParameterTable } from '../parameters.js';
 import { assertCallEffects } from '../call-effects.js';
 import { sha256 } from '../sha256.js';
 import type {
@@ -21,6 +22,12 @@ import type {
   ProofShare,
 } from '../types.js';
 
+const { grantRef: _g, mandateRef: _m, policyHash: _p, exceptionRequested: _e, beforeSign: _b, ...HEADER_LIMITS } = LIMITS_TABLE;
+/** The other claims stand in `intent`, and nothing is signed here that could be asked about. */
+const CREATE_PARAMETERS: ParameterTable<CreateTransactionParams> = {
+  ...HEADER_LIMITS, execution: 0, identityId: 0, intent: 0, contractAddresses: 0, proofClass: 0, signerKeyPage: 0, signerPublicKey: 0,
+};
+
 export class TransactionResource {
   constructor(private http: AxiosInstance) {}
 
@@ -33,12 +40,17 @@ export class TransactionResource {
    * `test/contract.test.ts` now validates request shapes against a snapshot of the live OpenAPI spec.
    */
   async create(params: CreateTransactionParams): Promise<CreateTransactionResponse> {
+    checkParameters('an intent', params, CREATE_PARAMETERS);
     // Validated before anything is sent — see header-fields.ts.
     const header = headerFieldsBody(params);
     if (params.execution === 'kernel' && !Array.isArray(params.intent?.legs)) {
       throw new CertenError('certen: a kernel payment states its transfers as `legs` (amounts in whole units). The single-transfer shape means base units there, so it is not sent.', 0, 'KERNEL_INTENT_INVALID');
     }
-    if (params.execution === 'kernel') assertCallEffects(params.intent);
+    if (params.execution === 'kernel') {
+      const why = kernelIntentProblem(params.intent);
+      if (why !== null) throw new CertenError(`certen: ${why}. Nothing was asked for or signed.`, 0, 'KERNEL_INTENT_INVALID');
+      assertCallEffects(params.intent);
+    }
     const headers: Record<string, string> = {};
     if (params.idempotencyKey) {
       headers['Idempotency-Key'] = params.idempotencyKey;

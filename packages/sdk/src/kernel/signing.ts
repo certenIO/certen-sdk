@@ -38,7 +38,7 @@ export function checkKernelSigningData(signingData: unknown, intent: KernelInten
   if (authorities !== 'any') {
     const names = (l: readonly string[]) => JSON.stringify(l.map((b) => lc(b).replace(/\/+$/, '')).sort());
     if (names(books) !== names(authorities)) {
-      kernelFail(KERNEL_ERROR_CODES.header, `the gateway's transaction header carries authorities ${books.join(', ') || '(none)'}; ${authorities.length ? `asked for were ${authorities.join(', ')}` : 'none were asked for'}`, { rule: 'D-2', fields: ['authorities'] });
+      kernelFail(KERNEL_ERROR_CODES.header, `the gateway's transaction header carries authorities ${books.join(', ') || '(none)'}; ${authorities.length ? `asked for were ${authorities.join(', ')}` : 'none were asked for'}${authorities.some((b) => !names(books).includes(names([b]).slice(1, -1))) ? '. It would run without an approval that was asked for' : ''}`, { rule: 'D-2', fields: ['authorities'] });
     }
   }
   if (body.type !== 'writeData') kernelFail(KERNEL_ERROR_CODES.signing, `the transaction is ${String(body.type)}, not writeData (D-1)`);
@@ -46,6 +46,10 @@ export function checkKernelSigningData(signingData: unknown, intent: KernelInten
   const writeToState = body.writeToState === true;
   const memo = typeof header.memo === 'string' && header.memo ? header.memo : undefined;
   const metadata = typeof header.metadata === 'string' && header.metadata ? header.metadata : undefined;
+  const asked = intent.header?.metadata ? lc(intent.header.metadata).replace(/^0x/, '') : undefined, there = metadata ? lc(metadata).replace(/^0x/, '') : undefined;
+  if (asked !== there) {
+    kernelFail(KERNEL_ERROR_CODES.signing, `refusing to sign: the header's metadata (the order of the legs, what is claimed) is ${there ?? 'not there'}, and this intent has ${asked ?? 'none'}`, { rule: 'metadata', field: 'transaction.header.metadata' });
+  }
   const initiator = typeof header.initiator === 'string' ? header.initiator : undefined;
   const headerBytes = encodeKernelHeader({
     principal: String(header.principal ?? ''),

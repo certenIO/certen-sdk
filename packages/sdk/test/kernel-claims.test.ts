@@ -200,7 +200,7 @@ describe('nothing is signed but the claims that were asked for', () => {
         await expect(client.execute.send({ ...plain, ...bad } as never), meant).rejects.toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringContaining(meant) });
       }
       expect(seen).toHaveLength(before);
-      await client.execute.send({ ...plain, chainId: 84532, signerPublicKey: undefined, signerKeyPage: undefined, account: undefined, proofClass: undefined, idempotencyKey: undefined, additionalAuthorities: undefined, expiresAt: undefined, beforeSign: undefined, memo: undefined } as never);
+      await client.execute.send({ ...plain, chainId: 84532, signerPublicKey: undefined, signerKeyPage: undefined, account: undefined, proofClass: undefined, memo: undefined } as never);
       expect(seen.length).toBeGreaterThan(before);
       await client.transaction.create({ identityId: 'i', execution: 'kernel', intent: { adiUrl: ADI, legs: [leg], ...asked }, subject });
       expect(seen.at(-1).body.subject).toEqual(subject);

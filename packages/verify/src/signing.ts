@@ -293,7 +293,7 @@ export function verifySigningData(signingData: unknown, expect: Expectation = {}
   const authorities = optList(header.authorities, 'transaction.header.authorities').map((a) => lc(String(a).replace(/\/+$/, '')));
   if (expect.additionalAuthorities !== undefined) {
     const want = expect.additionalAuthorities.map((a) => lc(a.replace(/\/+$/, ''))).sort();
-    if (JSON.stringify([...authorities].sort()) !== JSON.stringify(want)) throw new SigningDataMismatch('transaction.header.authorities', want, authorities, 'the transaction would add authorities that were not asked for');
+    if (JSON.stringify([...authorities].sort()) !== JSON.stringify(want)) throw new SigningDataMismatch('transaction.header.authorities', want, authorities, want.some((w) => !authorities.includes(w)) ? 'the transaction does not name every authority that was asked for, and would run without its approval' : 'the transaction would add authorities that were not asked for');
   }
   const expire = header.expire && typeof header.expire === 'object' ? (header.expire as Rec).atTime : undefined;
   const expiresAt = typeof expire === 'string' ? expire : undefined;

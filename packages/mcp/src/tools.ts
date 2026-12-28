@@ -1546,7 +1546,6 @@ const WRITE_TOOLS: ToolDef[] = [
         identityId: s(a, 'identityId'),
         execution: optS(a, 'execution'),
         intent: a.intent as never,
-        subject: a.subject as never,
         // Pass through only when it is the object the endpoint expects; an array here is the caller
         // misreading the field, and forwarding it just produces a confusing 400.
         contractAddresses: (a.contractAddresses && typeof a.contractAddresses === 'object'
@@ -1555,9 +1554,8 @@ const WRITE_TOOLS: ToolDef[] = [
         signerPublicKey: optS(a, 'signerPublicKey'),
         proofClass: optS(a, 'proofClass') as never,
         // Validated (and normalised) by the SDK before anything is sent; a bad value is refused there.
-        additionalAuthorities: a.additionalAuthorities as never,
-        expiresAt: optS(a, 'expiresAt'),
-        idempotencyKey: optS(a, 'idempotencyKey'),
+        // There and null or empty: handed on as it is, and refused there. A payment is not opened without what was named.
+        ...Object.fromEntries(['subject', 'additionalAuthorities', 'expiresAt', 'idempotencyKey'].filter((k) => k in a).map((k) => [k, a[k]])),
       } as never);
       // The intent is open now. Whether its signing data can be trusted is reported WITH it, never instead of it: an agent must see both.
       const intent = a.intent as Record<string, unknown>;
@@ -1570,7 +1568,7 @@ const WRITE_TOOLS: ToolDef[] = [
           subject: a.subject,
           signerPublicKey: optS(a, 'signerPublicKey'),
           signerKeyPage: optS(a, 'signerKeyPage'),
-          additionalAuthorities: a.additionalAuthorities as string[] | undefined,
+          ...(a.additionalAuthorities ? { additionalAuthorities: a.additionalAuthorities as string[] } : {}),
           expiresAt: optS(a, 'expiresAt'),
           ...(a.execution === 'kernel' ? { execution: 'kernel' as const } : {}),
         });
