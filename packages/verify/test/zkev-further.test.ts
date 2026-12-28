@@ -11,13 +11,13 @@ import { decodeTransaction } from '../src/zk/statement/transaction.js';
 
 const bytes = (p: string): Buffer => readFileSync(new URL(p, import.meta.url));
 const load = (p: string): any => JSON.parse(bytes(p).toString('utf8'));
-const vectors: { name: string; transaction: Hex; txHash: Hex; want: any }[] = load('./fixtures/zk/further-approvers.json');
+const vectors: { name: string; transaction: Hex; txHash: Hex; want: any }[] = load('./fixtures/zkev-further/further-approvers.json');
 const NAME = 'acc://zklc-other.acme/book';
 const pageOf = (authority: string): any => ({ authorities: [{ authority, page: `${authority}/2`, version: 7, threshold: 1, signers: [{ key: `0x${'ab'.repeat(32)}`, type: 'ed25519' }] }] });
 
 describe('the names in the header', () => {
   it('the file is the one that the Go verifier writes (proofs-service pkg/zkev/testdata)', () => {
-    expect(createHash('sha256').update(bytes('./fixtures/zk/further-approvers.json')).digest('hex')).toBe('fa79912f14544d187f6d790e2998974cfe1bbb2a20e99061e0add1ae16f45a6d');
+    expect(createHash('sha256').update(bytes('./fixtures/zkev-further/further-approvers.json')).digest('hex')).toBe('fa79912f14544d187f6d790e2998974cfe1bbb2a20e99061e0add1ae16f45a6d');
     expect(vectors.length).toBeGreaterThan(17);
   });
   for (const v of vectors) {
