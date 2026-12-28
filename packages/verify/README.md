@@ -169,6 +169,9 @@ The format is in `spec/ZKEV1.md`, in this package too.
 `r.instruction` says what the leg asks for: the chain by name, and each call with its target, its value and, for `transfer`, `approve` and `transferFrom`, payee and amount in the token's smallest unit (for `approve` and `transferFrom` the number of one item, if the token is an NFT). `r.outcome.status` says
 whether it ran. It is what the owners asked for only when `r.intentProven` is true. That the called contract then did what its function is named for is not checked, and the contract need not be a token.
 
+`r.claims` says what the payer claimed when it signed: `{ state: 'claims', claims, text }` with a Grant, a subject, a mandate or a policy hash, `{ state: 'none' }`, or `{ state: 'unreadable', why }`. It is the
+payer's word: nothing here checks it, and the kernel did not. `checkClaimsOfFile` of `@certen.io/sdk/verify` holds it to the documents that it names.
+
 An outcome can be corrected later. That stands on CERTEN's results account on Accumulate, and `verifyZkevFile` and `certen-verify` do not read it. Bring its entries to `withStanding(answer, read)`:
 a file whose outcome was corrected is then refused as `outcome_corrected`, and `standing` says what holds now and what was written first (`spec/ENTRIES.md`). `certen proof verify --results-account` and
 `readResultsAccount` of `@certen.io/sdk/verify` read the account.

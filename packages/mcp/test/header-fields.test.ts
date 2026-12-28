@@ -104,6 +104,16 @@ describe('certen_transaction_open execution: kernel', () => {
     expect(body).toMatchObject({ execution: 'kernel' });
     expect(out.signing).toMatchObject({ kind: 'kernel payment', legs: [{ valueWei: '500000000000000000' }] });
   });
+  it('the subject and the claims of the intent are passed on and shown, and without them nothing is claimed', async () => {
+    const subject = { adi: 'acc://fictional-agent.acme', type: 'agent' };
+    const claiming = { ...intent, grantRef: { grantId: 'g1', version: 1, grantHash: `0x${'ab'.repeat(32)}` } };
+    let body: Record<string, unknown> | undefined;
+    const client = { transaction: { create: async (p: Record<string, unknown>) => { body = p; return (await honestKernel({ intent: p.intent as never, subject: p.subject } as never, { publicKey: '11'.repeat(32) })).body; } }, chains: { list: async () => ({ chains: [] }) } };
+    const out = await open.run(client as never, { identityId: 'id', intent: claiming, subject, execution: 'kernel', confirm: true }) as Record<string, any>;
+    expect(body).toMatchObject({ subject });
+    expect(JSON.stringify(out.signing)).toContain('Claims to be for the agent acc://fictional-agent.acme');
+    expect(JSON.stringify((await run()).out.signing)).not.toContain('Claims');
+  });
   it('a call that names no event is refused before anything is opened, and the tool says that it needs one', async () => {
     const g = await gateway();
     const call = { target: `0x${'22'.repeat(20)}`, functionSignature: 'poke()', args: [], value: '0' };

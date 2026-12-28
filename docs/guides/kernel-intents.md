@@ -111,8 +111,39 @@ The encoder writes the bytes of the validators' Go code and refuses what that co
 | `window` | less than 1 h of the window left / at or after `notAfter` | warn / refuse |
 | `header_forbidden` | header fields D-2 forbids | refuse |
 | `index_rules` | the index, the item shape (`[index, payload…]`) or a payload breaks a rule | refuse |
+| `claims` | the header says under which Grant, for whom, by which mandate or after which policy the payment is made: shown in words / it begins like that and cannot be read | warn / refuse |
 
 The review re-derives everything from the intent's items before judging, so it reviews the bytes that will be signed.
+
+## What a payment claims: Grant, subject, mandate, policy
+
+A payment made by an agent can say under which Grant, for whom, by which mandate and after which policy it was made:
+
+```ts
+await client.execute.send({
+  identityId, chain: 'base-sepolia', toAddress, amount: '0.5', publicKey, sign, execution: 'kernel',
+  subject: { adi: 'acc://agent-7.acme', type: 'agent' },
+  grantRef: { grantId: 'vendors', version: 2, grantHash: '0x…' },
+  mandateRef: { mandateId: 'november', version: 1, mandateHash: '0x…' },
+  policyHash: '0x…',
+});
+```
+
+The claims are written in the metadata of the transaction's header (`certen-claims/1;` and canonical JSON, at most 2048 bytes), so whoever signs the payment signs them, and they are in its evidence file.
+
+| Who | Checks |
+|---|---|
+| The gateway, before it prepares the payment, when the signature comes in, and right before it hands the payment, or the last signature of a further signer, to Accumulate | On Accumulate: the Grant and the mandate are the newest versions and in force, the subject is the Grant's and has accepted, every call is within them. Else `GRANT_REFUSED`, `MANDATE_REFUSED` or `SUBJECT_UNPROVEN` with a `reason`; `CLAIMS_UNREADABLE` when it cannot read them. What else was spent in the same period is not counted |
+| This SDK, before you or a further signer signs | The header has exactly the claims you asked for, and says them in words. It does not read the Grant |
+| Anyone, afterwards | `verifyEvidenceFile` shows the claims (`claims`). `checkClaimsOfFile(answer, { at, grant, mandate, registration, subjectBooks })` holds these documents, which anybody can read from `<grantor>/certen-grants`, `<grantor>/certen-mandates`, `<grantor>/certen-subjects` and the subject's ADI, to the claims and to what the payment did, and names in `notShown` what that does not show. A file shows one leg: with others the verdict is at most `partial`, and `legs` says which was seen. Above a limit with an exception that the producer claims it says `needs_exception`, never `agrees` |
+
+**A kernel account does not read claims.** It runs what the authorities of its data account signed. A false claim that did not come through the gateway is stopped only by an authority that checks, such as a policy signer on
+that account. `policyHash` is your own word. Who approved the payment is not in the claims.
+
+A limit for one payment holds for each call and for all calls and legs of one asset together. `exceptionRequested: true` says that the payment is above a limit for one payment and waits for a signed exception.
+
+A payment whose chains run in an order carries claims too: the order stands first, `certen-order/1;on-failure=stop;certen-claims/1;{...}`, 2048 bytes for both. A payment with one of the two has that text
+alone. A program that knows only the order refuses such a payment or holds it; it never runs it without its order.
 
 ## Moving on to the next pair of adapters
 

@@ -1,7 +1,7 @@
 {
   "source": "api-gateway src/utils/error-codes.ts, ERROR_CODES",
-  "gateway_commit": "c13b90d",
-  "sha256": "78169714ed409877ac4b5d0279bbb62c8e6d132a19374a5f05142b6f32e4c670",
+  "gateway_commit": "c5b76f1",
+  "sha256": "3c12f36cabeae3f8b3cbed9027304fb0cf0b0a291e9e863f48ef252c2ad28c11",
   "codes": {
     "ACCOUNT_BUSY": {
       "status": 409,
@@ -78,6 +78,12 @@
       "status": 400,
       "retryable": false,
       "audience": "caller"
+    },
+    "CLAIMS_UNREADABLE": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform",
+      "nothing_done": true
     },
     "COMMITMENT_EXCEEDED": {
       "status": 402,
@@ -235,6 +241,11 @@
       "retryable": true,
       "audience": "platform",
       "nothing_done": true
+    },
+    "GRANT_REFUSED": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
     },
     "GRANT_REF_MALFORMED": {
       "status": 422,
@@ -568,6 +579,16 @@
       "status": 500,
       "retryable": false,
       "audience": "platform"
+    },
+    "MANDATE_REFUSED": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "MANDATE_REF_MALFORMED": {
+      "status": 422,
+      "retryable": false,
+      "audience": "caller"
     },
     "MIDNIGHT_CONTRACT_RECIPIENT": {
       "status": 422,

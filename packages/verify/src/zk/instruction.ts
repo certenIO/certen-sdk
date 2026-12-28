@@ -24,6 +24,8 @@ export interface Instruction {
   kind: 'calls' | 'control';
   /** Null for a CONTROL, and for a payload that is not a list of calls in its one right form. */
   calls: AskedCall[] | null;
+  /** How many legs the payment has. This is what one of them asks for (`actionKey.legIndex`); a file says nothing of what the others ask for. */
+  legCount: number;
 }
 
 interface Chain { name: string; coin: string }
@@ -87,15 +89,17 @@ function tokenCall(data: Uint8Array): AskedCall['token'] {
 /** What leg `legIndex` of this transaction asks. Null when its payload is not in the file or is not the one that the index names. */
 export function instructionOf(transaction: Hex, legIndex: number): Instruction | null {
   const { items } = decodeTransaction(unhex(transaction));
-  const leg = decodeIndex(items[0]!)[legIndex];
+  const legs = decodeIndex(items[0]!);
+  const leg = legs[legIndex];
+  const legCount = legs.length;
   const payload = items[legIndex + 1];
   if (leg === undefined || payload === undefined || keccak(payload) !== leg.payloadHash) return null;
   const id = String(leg.chainId);
   const c = known(id);
   const chain = { id, name: c?.name ?? null, testNetwork: c === undefined ? null : true };
-  if (leg.kind !== 1) return { chain, kind: 'control', calls: null };
+  if (leg.kind !== 1) return { chain, kind: 'control', calls: null, legCount };
   const calls = readCalls(payload);
-  return { chain, kind: 'calls', calls: calls && calls.map((x) => ({ to: x.to, value: String(x.value), token: tokenCall(x.data), data: hex(x.data), checkReturn: x.checkReturn })) };
+  return { chain, kind: 'calls', legCount, calls: calls && calls.map((x) => ({ to: x.to, value: String(x.value), token: tokenCall(x.data), data: hex(x.data), checkReturn: x.checkReturn })) };
 }
 
 const SHOWN = 16;

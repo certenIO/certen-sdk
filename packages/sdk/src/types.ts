@@ -1,4 +1,5 @@
 import type { KernelAccountRule } from './webhook-events.js';
+import type { ClaimFields } from './resources/execute.js';
 
 // ---- Client Options ----
 
@@ -289,8 +290,13 @@ export interface CreateTransactionParams {
   /** `kernel` is what the hosted gateway takes; without it the payment is in the format of before 2026-12-26, which that gateway refuses (`LEGACY_INTAKE_CLOSED`). A kernel payment states its transfers as `legs`, in whole units. */
   execution?: TransactionExecution;
   identityId: string;
-  /** REQUIRED by the API. */
+  /**
+   * REQUIRED by the API. A payment from a kernel account can name in it what it is made under: `grantRef`, `mandateRef`, `policyHash`, `exceptionRequested`
+   * (`ClaimFields` says what each means).
+   */
   intent: TransactionIntent;
+  /** Whom the payment is for or about, e.g. an agent. Needs `intent.grantRef`. */
+  subject?: ClaimFields['subject'];
   /**
    * Per-deployment contract addresses. An OBJECT keyed by role, not a list.
    *

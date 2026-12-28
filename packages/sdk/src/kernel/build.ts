@@ -34,6 +34,7 @@ import {
   type KernelMidnightPayload, type KernelMidnightRecord,
 } from './midnight.js';
 import type { KernelMidnightReader } from './midnight-state.js';
+import { claimsMetadata, claimsProblem, readClaims, type KernelClaims } from './claims.js';
 import { KERNEL_ORDER_DEFAULT_LEG_S, kernelOrderMetadata, kernelOrderOf, kernelOrderProblem, kernelOrderedEnds, type KernelLegOrder } from './order.js';
 
 /** Default `minGas` when the caller sets none (INTENT_WIRE section 5). */
@@ -122,6 +123,11 @@ export interface BuildKernelIntentParams {
    * `serviced`, not enforced.
    */
   order?: KernelLegOrder;
+  /**
+   * The Grant, subject, mandate and policy that this payment claims (kernel/claims.ts): written as the header's metadata, behind the order when
+   * there is one, so it does not go with `metadata`. The kernel does not read them.
+   */
+  claims?: KernelClaims;
   /** Seconds each leg takes, for the windows of an order. */
   orderLegSeconds?: number[];
   /**
@@ -303,8 +309,16 @@ export async function buildKernelIntent(params: BuildKernelIntentParams): Promis
     const ends = kernelOrderedEnds(Number(p.notAfter ?? now + KERNEL_DEFAULT_WINDOW_AHEAD_S), now, seconds);
     p = { ...p, metadata: kernelOrderMetadata(p.order), legs: p.legs.map((leg, i) => (leg.notAfter === undefined ? { ...leg, notAfter: ends[i] } : leg)) };
   }
+  if (p.claims !== undefined) {
+    if (params.metadata !== undefined || p.header?.metadata !== undefined) fail(KERNEL_ERROR_CODES.build, 'claims are the header\'s metadata; give no metadata with them', { rule: 'claims' });
+    const problem = claimsProblem(p.claims);
+    if (problem !== null) fail(KERNEL_ERROR_CODES.build, problem, { rule: 'claims' });
+    try { p = { ...p, metadata: `0x${claimsMetadata(p.claims, p.order)}` }; } catch (e) { fail(KERNEL_ERROR_CODES.build, (e as Error).message, { rule: 'claims' }); }
+  }
   const metadata = p.metadata ?? (p.header?.metadata as Hex | undefined);
   const order = kernelOrderOf(metadata);
+  const claimed = readClaims(metadata);
+  if (claimed.state === 'unreadable') fail(KERNEL_ERROR_CODES.build, claimed.why, { rule: 'claims' });
 
   // 1. payloads, windows, kinds: everything that needs no chain.
   const drafts = p.legs.map((leg, i) => {

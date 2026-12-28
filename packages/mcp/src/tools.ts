@@ -1502,6 +1502,20 @@ const WRITE_TOOLS: ToolDef[] = [
             + '(422 KERNEL_AUTHORITIES_ON_ACCOUNT): there, add the key book to the payment account (<adi>/kernel), and every payment waits for it. '
             + 'A gateway whose operator has opted out refuses it for every payment (HEADER_AUTHORITY_NOT_EXECUTABLE).',
         },
+        subject: {
+          type: 'object',
+          properties: {
+            adi: str('The ADI of the subject, e.g. acc://agent-7.acme'), type: { type: 'string', enum: ['agent', 'merchant', 'client'] },
+            grantor: { type: 'object', properties: { adi: { type: 'string' }, key_book: { type: 'string' } }, required: ['adi', 'key_book'], description: 'Who gave the Grant, when it is not the identity that pays.' },
+            key_book: { type: 'string' }, id: str('Your own reference. It is written on Accumulate, where everybody can read it.'),
+          },
+          required: ['adi', 'type'],
+          additionalProperties: false,
+          description:
+            'OPTIONAL. Whom a payment from a kernel account is for, e.g. the agent. Needs `intent.grantRef` {grantId, version, grantHash}; `intent.mandateRef` {mandateId, version, mandateHash}, '
+            + '`intent.policyHash` and `intent.exceptionRequested` go beside it. All of them are signed with the payment. The gateway holds the Grant, the subject and the mandate to '
+            + 'Accumulate and refuses by name what does not hold (GRANT_REFUSED, SUBJECT_UNPROVEN, MANDATE_REFUSED). The kernel account itself does not check them.',
+        },
         expiresAt: str(
           'OPTIONAL deadline, RFC 3339 with an offset (e.g. 2026-09-14T12:30:00Z), between 90 seconds and 7 days from now '
           + '(the gateway minimum is 60 s; 90 s leaves room for request latency). If signatures '
@@ -1531,6 +1545,7 @@ const WRITE_TOOLS: ToolDef[] = [
         identityId: s(a, 'identityId'),
         execution: optS(a, 'execution'),
         intent: a.intent as never,
+        subject: a.subject as never,
         // Pass through only when it is the object the endpoint expects; an array here is the caller
         // misreading the field, and forwarding it just produces a confusing 400.
         contractAddresses: (a.contractAddresses && typeof a.contractAddresses === 'object'
@@ -1551,6 +1566,7 @@ const WRITE_TOOLS: ToolDef[] = [
           intentId: (created as { intent_id?: string }).intent_id,
           adiUrl,
           intent,
+          subject: a.subject,
           signerPublicKey: optS(a, 'signerPublicKey'),
           signerKeyPage: optS(a, 'signerKeyPage'),
           additionalAuthorities: a.additionalAuthorities as string[] | undefined,

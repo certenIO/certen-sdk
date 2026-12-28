@@ -1,7 +1,8 @@
 import { createHash, createPrivateKey, createPublicKey, sign as nodeSign, generateKeyPairSync } from 'node:crypto';
 import { checkGovernanceSigning, type ExpectedOperation } from './signing-check.js';
 import type { CertenClient } from './client.js';
-import type { BeforeSign, SignFn, OpenedIntent } from './resources/execute.js';
+import { claimFields } from './resources/execute.js';
+import type { BeforeSign, ClaimFields, SignFn, OpenedIntent } from './resources/execute.js';
 import { chainSlug } from './chains.js';
 import { DEFAULT_ACCUMULATE_RPC } from './defaults.js';
 import { nativeAmountOf } from './funding.js';
@@ -143,7 +144,7 @@ export interface ProvisionParams {
 }
 
 /** Common knobs on every proof-gated action. */
-interface ActionOpts {
+interface ActionOpts extends ClaimFields {
   /**
    * Extra header authorities (`acc://` key books, at most 8). Not for a payment from a kernel account, which refuses it
    * (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`): there,
@@ -373,6 +374,7 @@ export class CertenAgent {
       proofClass: p.proofClass,
       idempotencyKey: p.idempotencyKey,
       skipFundingCheck: p.skipFundingCheck,
+      ...claimFields(p),
       additionalAuthorities: p.additionalAuthorities,
       expiresAt: p.expiresAt,
       beforeSign: p.beforeSign,
@@ -387,6 +389,7 @@ export class CertenAgent {
     return {
       identityId: this.state.identityId, adiUrl: this.state.adiUrl, fromAddress: kernel.address, account: kernel.account, sign: this.signer.sign, publicKey: this.signer.publicKey, signerKeyPage: p.signerKeyPage,
       proofClass: p.proofClass, idempotencyKey: p.idempotencyKey, additionalAuthorities: p.additionalAuthorities, expiresAt: p.expiresAt, beforeSign: p.beforeSign,
+      ...claimFields(p),
     };
   }
 
@@ -418,6 +421,7 @@ export class CertenAgent {
       proofClass: p.proofClass,
       idempotencyKey: p.idempotencyKey,
       skipFundingCheck: p.skipFundingCheck,
+      ...claimFields(p),
       additionalAuthorities: p.additionalAuthorities,
       expiresAt: p.expiresAt,
       beforeSign: p.beforeSign,

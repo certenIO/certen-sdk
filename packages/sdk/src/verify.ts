@@ -50,6 +50,7 @@ export { statedCorrectionsOf, describeStatedCorrection, type StatedCorrection, t
 export { readResultsAccount, RESULTS_ACCOUNT_LIMIT } from './results-account.js';
 export type { ResultsAccountOptions } from './results-account.js';
 export { readEvidenceFileKind, verifyEvidenceFile, paymentVerdictOfFile } from './evidence-file.js';
+export { actionsOfCalls, checkClaims, checkClaimsOfFile, type ClaimDocuments, type ClaimResult, type ClaimsCheck, type ClaimedAction } from './claims-check.js';
 export type { EvidenceFile, EvidenceFileVerdict, VerifyEvidenceFileOptions } from './evidence-file.js';
 
 /** Why a live proof has no portable document: the gateway route that serves it is not there (RB7b-F30). */

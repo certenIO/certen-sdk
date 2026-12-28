@@ -1,5 +1,6 @@
-/** The binary Accumulate transaction, read strictly (ZKEV1 7.1 and annex A.2). Header fields 3 to 8 are hashed and never read. */
-import { asText, concat, equal, sha256, unhex, type Hex } from '../bytes.js';
+/** The binary Accumulate transaction, read strictly (ZKEV1 7.1 and annex A.2). Header fields 3 and 5 to 8 are hashed and never read; field 4, the metadata, is handed on and
+ * judged by nothing here (it says what a payment claims: ../../claims.ts). */
+import { asText, concat, equal, hex, sha256, unhex, type Hex } from '../bytes.js';
 import { form } from '../refusal.js';
 
 const LONGEST = 1 << 24;
@@ -55,6 +56,8 @@ export function merkleRoot(leaves: readonly Hex[]): Hex {
 export interface Transaction {
   hash: Hex;
   principal: string;
+  /** field 4 of the header; null when it has none */
+  metadata: Hex | null;
   /** item 0 is the index, the others are the payloads */
   items: Uint8Array[];
   entryHash: Hex;
@@ -72,6 +75,7 @@ export function decodeTransaction(raw: Uint8Array): Transaction {
   const h = new Reader(header);
   let last = 0;
   let principal: string | null = null;
+  let metadata: Hex | null = null;
   while (!h.done) {
     const f = h.number();
     form(f <= 8 && (f > last || (f === last && f === 7)), 'the fields of the header');
@@ -81,6 +85,7 @@ export function decodeTransaction(raw: Uint8Array): Transaction {
       const v = h.value();
       form(v.length > 0, 'an empty field is written');
       if (f === 1) principal = asText(v);
+      if (f === 4) metadata = hex(v);
     }
   }
   form(principal !== null, 'no principal, or not in ASCII');
@@ -98,5 +103,5 @@ export function decodeTransaction(raw: Uint8Array): Transaction {
   form(items.length > 0, 'an entry without items');
   const entryHash = sha256(unhex(merkleRoot(items.map(sha256))));
   const bodyHash = sha256(concat(unhex(sha256(concat(Uint8Array.of(1, 5), rest))), unhex(entryHash)));
-  return { hash: sha256(concat(unhex(sha256(header)), unhex(bodyHash))), principal, items, entryHash };
+  return { hash: sha256(concat(unhex(sha256(header)), unhex(bodyHash))), principal, metadata, items, entryHash };
 }
