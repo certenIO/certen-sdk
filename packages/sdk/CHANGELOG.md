@@ -32,6 +32,8 @@ Requires `@certen.io/proof-verify` `^0.9.0` for `@certen.io/sdk/verify`.
 - `kernelNext` compares what a node shows of a written entry with the hash that names it, passes over an entry that is no list of items, and asks about the entries of strangers eight at a time.
 - `readKernelVerifiers` refuses an answer with no verifier: a kernel always has one.
 - A write of `replaceAgent` is refused (`INTERVENTION_STANDS`) also while the node does not show the registration that is retired, as it can while Accumulate moves the identity.
+- **`openKernelAccounts` waits until the public list of checked accounts names a new account**, within its `timeoutMs`. That list is some minutes behind a deployment, so opening an account could
+  end with `KERNEL_NOT_LISTED` after everything had been paid for; a second call then went through.
 
 ## 0.21.0 — what a payment claims, many kernel accounts at once, and replacing an agent in one go (unreleased; tag sdk-v0.21.0 publishes it)
 

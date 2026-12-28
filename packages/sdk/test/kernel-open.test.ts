@@ -13,8 +13,11 @@ const ACCOUNTS = ['createKeyBook control-book', 'updateKeyPage control-book/1', 
 const ALL = [...ACCOUNTS, 'order base-sepolia', 'order telcoin-adiri', 'register', 'register'];
 
 describe('openKernelAccounts', () => {
-  it('goes the whole way, and the second time does nothing', async () => {
-    const done = await open();
+  it('goes the whole way, and the second time does nothing; the list of checked accounts may name a new one some minutes late', async () => {
+    world.listedAfter = 3;
+    const steps: string[] = [];
+    const done = await open({ onStep: (t: string) => steps.push(t) });
+    expect(steps.filter((t) => /list/.test(t))).toEqual(['base-sepolia: deployed; waiting until the list of checked accounts names it']);
     expect(done.map((k) => [k.chain_id, k.state, k.address, k.registered])).toEqual([[84532, 'deployed', AT, true], [2017, 'deployed', AT, true]]);
     expect(world.log).toEqual(ALL);
     await open();
