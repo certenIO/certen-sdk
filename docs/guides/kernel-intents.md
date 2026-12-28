@@ -206,11 +206,14 @@ certen kernel next 0x<kernel> --control acc://harbor.acme/control --chain-id 845
 ```
 
 It adds the pair for the new partition beside the one that works, and that change has to have run before the move. Whoever signs it with `--context context.json` is told that it rests on your word: no chain says that a move is coming.
-Asked again, it says that the account is ready. Until the move the old pair pays, after it the new one does, and nothing stands still but the payments that were signed and not proven when the account was moved. Then ask without
+Asked again, it says that the account is ready. It says so only when the new partition runs a level of Accumulate at which the new pair works (`move.ready`), and it says when what the account has pays nothing until the move. An account
+that has only a verifier of statement version 4 has a second end, KourouPatch1 on the partition where it is now: from there until the move it can neither pay nor be changed. An account in the middle of a change of pairs has no room
+for a third: the older pair goes first, both halves in one change, and both changes have to have run before the move. Until the move the old pair pays, after it the new one does, and nothing stands still but the payments that were signed and not proven when the account was moved. Then ask without
 `--moving-to`: the next change removes the old pair. Do not make that one before the move.
+A partition that is empty, where the account is already, or that Accumulate does not have is refused with `KERNEL_MOVING_TO`; when your node does not list its partitions, the answer says that nobody checked.
 
 An account that was moved without this is refused with `KERNEL_PARTITION_MOVED`. Only Accumulate can help it, by moving it back; then get it ready as above. In code: `kernelNext({ ..., movingTo })`. The tools for agents do not take it:
-whether a move is coming is for a person to say.
+whether a move is coming is for a person to say, so `certen_kernel_control_open` drops the word from a `context` that has it and refuses the pair.
 
 ### Many accounts at once
 
@@ -227,13 +230,17 @@ account is in exactly one state:
 |---|---|
 | `sign` | the change can be made now, nobody has begun; `move/<chain>-<kernel>.change.json` and `.context.json` go to `kernel build` and `kernel send` as above |
 | `signing`, `running` | it waits for more signatures; it is signed and has not run |
-| `waiting` | something else has to end first, for example Accumulate's update |
+| `waiting` | something else has to end first, for example Accumulate's update, or the move that the account is ready for |
 | `refused` | this account cannot be moved as it is, and why; `KERNEL_UPDATE_PASSED` means that nobody can move it any more, `KERNEL_PARTITION_MOVED` that Accumulate has it on a partition which none of its verifiers reads, `KERNEL_FLEET_LIST` that the list is wrong about it. No failure of the command: look at `count.refused` |
 | `unread` | it could not be looked at, has no `--rpc`, or was there at the last look and is gone from the list (`--gone 84532:0x...` when that is right). Exit 1, `KERNEL_FLEET_UNREAD` |
 | `done` | nothing is left |
 
 With more than one pair for a partition name the anchor to move to, `--anchor`, once for each partition and chain: each is used where it fits. No account is left out, whatever happens to it. Run it again with the same `--dir`: it reads everything anew, replaces its files, and says since when each change is due, so an owner who does not sign is seen. `notices` in
 `move/fleet.json` has the words to send to each owner. In code: `kernelFleet`.
+
+When Accumulate is to move some of the owners, name them, `--moving-to harbor.acme=BVN2`, once for each identity: their accounts are got ready, and an account that is ready is `waiting` until the move. Without that, the fleet asks an
+account that was got ready to remove the new pair again; the row (`elsewhere`), the command and the notice to its owner then say which partition that pair reads, and not to do it if a move is coming. The word is never read from the list.
+In code: `movingTo` of an account.
 
 ## Verifier A, the ZK light client
 

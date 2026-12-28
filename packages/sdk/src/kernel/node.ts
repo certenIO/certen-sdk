@@ -45,6 +45,8 @@ export interface AccumulateNode {
   signers(books: readonly string[]): Promise<Signers>;
   /** The partition that this account is on, by the routing table of the node. */
   partition(url: string): Promise<string>;
+  /** The partitions that accounts can be on, by the node's list of all of them (`whole`), or, where it gives none, those that its routing table names: then there may be more. */
+  partitions(): Promise<{ names: string[]; whole: boolean }>;
   /** Every transaction of the account's main chain with its signatures, as the node gives them, and the time of the node's last block (null: it does not say). Refused when there are more than `most`. */
   mainChain(url: string, most: number): Promise<{ records: unknown[]; asOf: number | null }>;
 }
@@ -273,6 +275,14 @@ export function accumulateNode(rpc: string, o: { fetch?: typeof fetch; timeoutMs
   return {
     host: endpoint.host, account, signers, pending, mainChain, query: (scope, query) => ask(scope, query, 16_000_000),
     partition: async (url) => partitionByTable((await ask(`the partition of ${url}`, { partition: 'Directory' }, 1_000_000, 'network-status'))?.routing, url),
+    partitions: async () => {
+      const r = await ask('the partitions of Accumulate', { partition: 'Directory' }, 1_000_000, 'network-status');
+      const all: unknown = (r?.network as { partitions?: unknown } | undefined)?.partitions, table = r?.routing as { routes?: unknown; overrides?: unknown } | undefined;
+      const whole = Array.isArray(all) && all.length > 0;
+      const named = (whole ? (all as { id?: unknown; type?: unknown }[]).filter((x) => String(x?.type).toLowerCase() !== 'directory').map((x) => x?.id)
+        : [table?.routes, table?.overrides].flatMap((x) => (Array.isArray(x) ? (x as { partition?: unknown }[]) : [])).map((x) => x?.partition));
+      return { names: [...new Set(named.filter((x): x is string => typeof x === 'string' && x !== '' && x.toLowerCase() !== 'directory'))], whole };
+    },
     entries: async (url) => {
       const r = await ask(url, { queryType: 'data', range: { start: 0, count: 1 } });
       if (r === null) return 0;

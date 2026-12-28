@@ -10,6 +10,8 @@ import http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { reconstructSigning } from '@certen.io/proof-verify';
 import { honestIntent, honestGovernance, honestCosign } from '../../sdk/test/helpers/honest-gateway.js';
+import { KERNEL } from '../../sdk/test/helpers/honest-kernel.js';
+import { PAIRS, RELEASE } from '../../sdk/test/helpers/kernel-moving.js';
 import { broken, control, cosignData, payment, CODE, PAYEE, VERIFIER } from '../../sdk/test/helpers/kernel-pending.js';
 
 /**
@@ -258,6 +260,27 @@ describe('pending sign --sign-with', () => {
       expect(errorOf(r)).toMatchObject({ code: 'SIGNING_DATA_MISMATCH', details: { field: 'transaction_hash' } });
       expect(sigPosts(g)).toHaveLength(0);
     } finally { await g.close(); }
+  }, 120000);
+
+  it('`pending sign` and `keys sign` take the word for a move from the context, say it, and sign nothing without it', async () => {
+    const { home, publicKey } = await homeWithKey(), page = 'acc://panel.acme/book/1';
+    const tx = await control([PAIRS.A9, PAIRS.C9].map((v) => ({ kind: 'add', addr: v.address, codeHash: v.codeHash })));
+    const list = join(home, 'release.json'), context = join(home, 'context.json'), data = join(home, 'sd.json');
+    writeFileSync(list, JSON.stringify(RELEASE));
+    writeFileSync(data, JSON.stringify(cosignData(tx, 'approve', page, publicKey)));
+    for (const [movingTo, code] of [[undefined, 1], ['BVN3', 1], ['BVN2', 0]] as const) {
+      writeFileSync(context, JSON.stringify({ partition: 'BVN1', paymentPartition: 'BVN1', currentVerifiers: { [`84532:${KERNEL}`]: [PAIRS.A.address, PAIRS.C.address] }, movingTo }));
+      const g = await stub((e) => (e.path === '/v1/sign' ? honestCosign(tx, { publicKey, signer: page, vote: 'accept' }) : { body: { status: 'submitted' } }));
+      try {
+        const pending = await certen([...SIGN(publicKey).map((x) => (x === TXID ? tx.txid : x)), '--vote', 'approve', '--release', list, '--context', context], g.url, home);
+        const keys = await certen(['--json', 'keys', 'sign', '--name', 'dev', '--signing-data', `@${data}`, '--existing', '--release', list, '--context', context], g.url, home);
+        expect([movingTo, pending.code, sigPosts(g).length, keys.code], pending.stdout + pending.stderr + keys.stdout + keys.stderr).toEqual([movingTo, code, code ? 0 : 1, code]);
+        for (const r of [pending, keys]) {
+          if (code) expect(errorOf(r)?.message).toMatch(/A9 .*reads partition BVN2, but/);
+          else expect(r.stderr).toMatch(/nothing until Accumulate has moved the account to BVN2/);
+        }
+      } finally { await g.close(); }
+    }
   }, 120000);
 
   it('a yes to a change of control needs the list or the switch, and a second hash under the other name is never signed', async () => {

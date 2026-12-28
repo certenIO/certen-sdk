@@ -378,7 +378,8 @@ describe('certen kernel next', () => {
   let w: Moving;
   let home: string;
   beforeEach(async () => { w = await new Moving().start(); home = newHome(); close = () => w.stop(); writeFileSync(join(home, 'release.json'), JSON.stringify(RELEASE)); });
-  const next = (...more: string[]) => certen(['--json', 'kernel', 'next', MOVING.kernel, '--control', MOVING.control, '--chain-id', '84532', '--rpc', w.url, '--accumulate-rpc', w.url, '--release', 'release.json', ...more], { home });
+  const nextArgs = (...more: string[]) => ['--json', 'kernel', 'next', MOVING.kernel, '--control', MOVING.control, '--chain-id', '84532', '--rpc', w.url, '--accumulate-rpc', w.url, '--release', 'release.json', ...more];
+  const next = (...more: string[]) => certen(nextArgs(...more), { home });
   const to = ['--anchor', A2.anchor];
   const files = ['--spec-out', 'spec.json', '--context-out', 'context.json'];
 
@@ -438,8 +439,24 @@ describe('certen kernel next', () => {
     writeFileSync(join(home, 'context.json'), JSON.stringify(context));
     const refused = await build();
     expect([refused.code, envelope(refused).error!.code]).toEqual([1, 'KERNEL_REVIEW_REFUSED']);
+    // In the middle of a change of pairs: the older one makes room.
     w.has = [A, C, A2, C2];
-    expect(envelope(await next('--moving-to', 'BVN2')).error).toMatchObject({ code: 'KERNEL_NEXT_PAIR' });
+    expect(envelope(await next('--moving-to', 'BVN2')).data).toMatchObject({ state: 'clear', ready: true, ops: [{ addr: A.address }, { addr: C.address }] });
+    w.has = [A, C, A9, C9];
+    expect((await certen(nextArgs('--moving-to', 'BVN2').filter((x) => x !== '--json'), { home })).stdout).toContain('Before the move to BVN2: ready');
+    w.levels = { BVN2: 1 };
+    const early = await certen(nextArgs('--moving-to', 'BVN2').filter((x) => x !== '--json'), { home });
+    expect(early.stdout).toMatch(/not ready yet[^]*do not let the account be moved before that/);
+  }, 90_000);
+  it('--moving-to that names nothing, the partition where the account is, or one that Accumulate does not have: refused by name, and no file is touched', async () => {
+    expect((await next(...to, ...files)).code).toBe(0);
+    const spec = readFileSync(join(home, 'spec.json'), 'utf8');
+    const empty = await next('--moving-to', '', ...files);
+    expect([empty.code, envelope(empty).error!.code, readFileSync(join(home, 'spec.json'), 'utf8')]).toEqual([2, 'KERNEL_MOVING_TO', spec]);
+    for (const [where, says] of [['BVN1', /is on partition BVN1 already/], ['BVN7', /has no partition BVN7/]] as const) {
+      const r = await next('--moving-to', where, ...files);
+      expect([r.code, envelope(r).error, existsSync(join(home, 'spec.json'))]).toEqual([1, expect.objectContaining({ code: 'KERNEL_MOVING_TO', message: expect.stringMatching(says) }), false]);
+    }
   }, 90_000);
   it('names the entry of a stranger and goes on', async () => {
     const evil = await w.suggested([{ kind: 'add', addr: `0x${'66'.repeat(20)}`, codeHash: `0x${'66'.repeat(32)}` }], 3650 * 86_400);

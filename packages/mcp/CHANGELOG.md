@@ -6,6 +6,7 @@ Requires `@certen.io/sdk` `^0.20.0`.
 
 ### Security
 - The text of a tool's result shows control characters and direction marks as `\uXXXX`. JSON left those above U+007F raw, so a file or a gateway could steer the screen of a client that shows the text. The value is the same when it is parsed.
+- `certen_kernel_control_open` drops `movingTo` from the `context` that an agent gives. That Accumulate is about to move an account is a person's word; with it the pair of another partition would pass, and the text to say yes to did not name it.
 
 ## 0.15.0 — the partition of a kernel account's verifiers (unreleased; tag mcp-v0.15.0 publishes it)
 
