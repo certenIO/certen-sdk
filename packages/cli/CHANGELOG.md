@@ -5,7 +5,7 @@
 Requires `@certen.io/sdk` `^0.21.0` and `@certen.io/proof-verify` `^0.8.2`.
 
 ### Added
-- `certen transaction create` and `inspect` take `--subject <json|@file>`, for a payment that names a Grant (`grantRef`, `mandateRef` and `policyHash` are members of the intent).
+- `certen tx create` and `inspect` take `--subject <json|@file>`, for a payment that names a Grant (`grantRef`, `mandateRef` and `policyHash` are members of the intent).
 - `certen kernel next` and `fleet` say when nobody signs any more for the verifiers that an account has (`KERNEL_NOBODY_SIGNS`): nobody can move it, and a new account is the way. For that the release list has to have `nobodySigns`.
 - **`certen kernel fleet`** says for a list of kernel accounts who still has to move to the next pair of adapters and since when, and writes the spec and context files for each change that can be made now. It signs nothing.
   Exit 1 with `KERNEL_FLEET_UNREAD` as long as one account could not be read, and with `KERNEL_FLEET_REFUSED` when one cannot be moved as it is. Accounts that CERTEN has given up are named with the reason, also when no other is

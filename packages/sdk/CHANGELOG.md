@@ -45,7 +45,9 @@ Requires `@certen.io/proof-verify` `^0.8.2` for `@certen.io/sdk/verify`. Made fo
 
 ### Fixed
 - `replaceAgent` stops with `INTERVENTION_STOPPED`, and its `guidance` begins with the way on. A write that is in line is never called not made. An operation that ended without effect no longer blocks the repeat for a day: the next one has its
-  own idempotency key. Accumulate is read again before the second and the third write.
+  own idempotency key; so does the one after a write that failed, such as a retirement that a second signer refused. Accumulate is read again before the second and the third write. A write that Accumulate refuses ends the call, and
+  the writes after it are not made.
+- A claim that is there without a value (`grantRef: undefined`), and a name that is nearly one (`grantref`, `grant_ref`), are refused by `execute` and `CertenAgent`. Such a payment was signed as one that claims nothing.
 - `replaceAgent` and `reviewReplacement` refuse a new registration that is not `active`, one that lets the old agent submit for the new one, a retirement that is a version 1, a new Grant that has already ended, and a document that cannot be copied; `reviewReplacement` says in `notes` when the new Grant begins later. `replaceAgent` writes the documents as they were when it was called.
 - `secondAccumulateRpc` of `kernelNext` is asked where the payment account is too, and before an account is refused for having its two accounts on two partitions.
 - **An account that Accumulate has moved to another partition.** `kernelNext` offered a change that adds the pair of the new partition and said that the account's verifiers prove it. They read the old partition and prove nothing

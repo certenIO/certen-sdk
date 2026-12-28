@@ -471,6 +471,12 @@ export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
   }
   const meant = p.anchor ? [low(p.anchor)] : (p.anchors ?? []).map(low).filter((x) => pairs.some((y) => low(y.a.anchor!) === x));
   const wanted = pairs.filter((x) => (meant.length === 0 || meant.includes(low(x.a.anchor!))) && picked(p.paymentsAdapter, x.a.address) && picked(p.controlAdapter, x.c.address));
+  // Marked ones are in no pair. Where that leaves none, it is said which they are.
+  const unsignedHere = wanted.length ? [] : rows.filter((r) => r.nobodySigns === true && r.partition && samePartition(r.partition, goal) && (meant.length === 0 || (!!r.anchor && meant.includes(low(r.anchor))))
+    && ((r.role === 'payments' && picked(p.paymentsAdapter, r.address)) || (r.role === 'control' && picked(p.controlAdapter, r.address))));
+  if (unsignedHere.length > 0) {
+    return stop(`the release list says that nobody signs for ${unsignedHere.map((r) => `${r.name} (${low(r.address)})`).join(' and ')} any more, and has no other pair for partition ${goal} on chain ${p.chainId}${p.anchor ? ` with the anchor ${p.anchor}` : ''}. There is nothing to move to by this list. Is it the right one, and the newest?`);
+  }
   if (wanted.length === 0) return stop(`the release list has no pair of adapters for partition ${goal} on chain ${p.chainId}${[p.anchor && ` with the anchor ${p.anchor}`, p.paymentsAdapter && ` with ${p.paymentsAdapter} for payments`, p.controlAdapter && ` with ${p.controlAdapter} for changes of control`].filter(Boolean).join(',')}`);
   if (wanted.length > 1) return stop(`the release list has ${wanted.length} pairs for partition ${goal}; name the anchor of the one to move to, or its adapters where they share the anchor (paymentsAdapter, controlAdapter): ${wanted.map((x) => `${x.a.anchor} (${x.a.name} ${x.a.address}, ${x.c.name} ${x.c.address})`).join(', ')}`);
   const { a, c } = wanted[0]!;

@@ -77,10 +77,14 @@ describe('the step before a move, for an account that has V1', () => {
     expect(why([A9, C9], { release: { ...RELEASE, chains: { [MOVING.chainId]: { ...chain, nobodySigns: [A9.address] } } } }).message).toMatch(/moving the account back/);
     for (const [has, movingTo] of [[[V1, A9, C9], 'BVN3'], [[V1, A9], 'BVN2'], [[V1, A9, C9], undefined]] as [Has, string | undefined][]) expect(why(has, { movingTo }).message).toMatch(/moving the account back/);
   });
-  it('a pair that is marked itself is none to move to', () => {
-    for (const nobodySigns of [[A9.address, C9.address], [A9.address], [C9.address]]) {
-      expect(why([A, C], { release: { ...RELEASE, chains: { [MOVING.chainId]: { ...chain, nobodySigns } } } }).message).toMatch(/no pair of adapters for partition BVN2/);
+  it('a pair that is marked itself is none to move to, and the refusal names what is marked and the partition of the move', () => {
+    for (const bad of [[A9, C9], [A9], [C9]]) {
+      const names = bad.map((x) => `${x.name} \\(${x.address}\\)`).join(' and ');
+      expect(why([A, C], { release: { ...RELEASE, chains: { [MOVING.chainId]: { ...chain, nobodySigns: bad.map((x) => x.address) } } } }))
+        .toMatchObject({ code: 'KERNEL_NEXT_PAIR', message: expect.stringMatching(new RegExp(`nobody signs for ${names} any more, and has no other pair for partition BVN2`)) });
     }
+    // Nothing is marked there: the list just has no pair for it.
+    expect(why([A, C], { movingTo: 'BVN7' }).message).toMatch(/no pair of adapters for partition BVN7/);
   });
 });
 

@@ -28,6 +28,21 @@ describe('an account that has only a verifier for which nobody signs any more', 
   });
 });
 
+describe('a list that marks a verifier of the pair to move to', () => {
+  const marking = (...v: { address: string }[]) => ({ release: { ...RELEASE, chains: { [MOVING.chainId]: { ...chain, nobodySigns: v.map((x) => x.address) } } } });
+  it('gives nothing to move to: refused by name, whatever the account has, and never "done"', () => {
+    const stranger = { address: `0x${'66'.repeat(20)}` };
+    for (const has of [[A, C], [A2, C2, V1], [A2, C2, stranger], [stranger]]) {
+      for (const bad of [[A2], [C2], [A2, C2]]) {
+        expect(why(has, marking(...bad))).toMatchObject({ code: 'KERNEL_NEXT_PAIR', message: expect.stringMatching(new RegExp(`nobody signs for ${bad.map((x) => `${x.name} \\(${x.address}\\)`).join(' and ')} any more, and has no other pair for partition BVN1`)) });
+      }
+    }
+  });
+  it('leaves the other pair, which needs no anchor then', () => {
+    expect(step([OLD], { ...marking(A2), anchor: undefined, updateLevel: 2 - 2 }).pair).toEqual({ payments: 'A', control: 'C' });
+  });
+});
+
 describe('beside others it is held and never able', () => {
   it('beside version 4: a deadline before KourouPatch1, and given up after it', () => {
     expect(step([V1, OLD], { updateLevel: 0 })).toMatchObject({ state: 'add', waitsFor: null, deadline: expect.stringMatching(/has to have RUN before KourouPatch1/), others: [expect.stringMatching(/^V1/)], unsigned: [expect.stringMatching(/^V1/)] });

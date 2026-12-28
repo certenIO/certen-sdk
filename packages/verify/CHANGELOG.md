@@ -8,6 +8,7 @@
 - **Who paid.** `account` in the answer on a `zkev/1` file is the Accumulate account that signed the payment, read from the signed transaction.
 - **Who else had to approve.** A payment can name further approvers in its header. The hash covered them, and the answer never said so. `furtherApprovers` and `summary` name each one now, with the page that the evidence
   shows its approval by, or that it shows none. Names that cannot be read are said to be there.
+- **How many legs the payment has.** `instruction.legCount`: a file shows one of them.
 
 ## 0.8.1 (unreleased; tag verify-v0.8.1 publishes it)
 
@@ -20,7 +21,7 @@ Update from every earlier version that reads `zkev/1`: see the first line under 
 
 ### Added
 - **What was asked for.** The answer on a `zkev/1` file has `instruction`: the chain by name, and every call with its target, value and, for the three common token functions, payee and amount. `certen-verify` prints it, with the
-  transaction to look up in a block explorer, the name of the chain, and that it is a test network. `legCount` says how many legs the payment has: a file shows one. The verdict does not depend on it.
+  transaction to look up in a block explorer, the name of the chain, and that it is a test network. The verdict does not depend on it.
 - When blocks need your word, all of them are named at once, each with the option to give. A refusal says what it means for the reader. Times have a date.
 - The README begins with how to check a file, and `spec/ZKEV1.md`, `spec/ENTRIES.md` and `spec/REFUSALS.md` are in the package.
 
