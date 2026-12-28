@@ -441,9 +441,7 @@ export class ExecuteResource {
     if (!info) {
       throw new CertenError(`certen: send: "${p.chain}" is not a chain this client knows, so what a transfer there moves cannot be checked before signing.`, 0, 'UNSUPPORTED_CHAIN');
     }
-    if (p.chainId !== undefined && p.chainId !== null && Number(p.chainId) !== info.chainId) {
-      throw new CertenError(`certen: send: chainId ${p.chainId} is not that of ${info.slug} (${info.chainId}). Nothing was asked for or signed.`, 0, 'INVALID_ARGUMENT');
-    }
+    checkChainId('send', info.slug, p.chainId);
     // By the chain's family: an EVM address (EIP-55 checked) on an EVM chain; a wallet address or 32-byte hex on a Midnight network,
     // normalised to the 64 hex digits the leg signs, and refused when its prefix names another Midnight network.
     const recipient = recipientAddress(info.slug, p.toAddress);
@@ -768,6 +766,15 @@ const COSIGN_PARAMETERS: ParameterTable<CosignParams> = {
   accumTxHash: 0, identity: 0, signerUrl: 0, publicKey: 0, sign: 0, vote: 1, beforeSign: 2,
   release: 0, partition: 0, paymentPartition: 0, movingTo: 0, partitionOf: 0, updateLevelOf: 0, currentVerifiers: 0, acceptUnlistedVerifiers: 0,
 };
+
+/** A chain id beside the name of the chain must be that chain's. */
+export function checkChainId(call: string, chain: string, chainId: number | null | undefined): void {
+  if (chainId === undefined || chainId === null) return;
+  const info = chainInfo(chain);
+  if (Number(chainId) !== info?.chainId) {
+    throw new CertenError(`certen: ${call}: chainId ${chainId} is not that of ${info ? `${info.slug} (${info.chainId})` : `${chain}, a chain that this client does not know`}. Nothing was asked for or signed.`, 0, 'INVALID_ARGUMENT');
+  }
+}
 
 /** The claims among the parameters of an action, and nothing else of them. */
 export const claimFields = (p: ClaimFields): ClaimFields => givenOf(p, CLAIM_NAMES);

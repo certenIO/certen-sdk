@@ -3,6 +3,7 @@ import { checkGovernanceSigning, type ExpectedOperation } from './signing-check.
 import type { CertenClient } from './client.js';
 import { LIMITS_TABLE, PAYMENT_LIMITS, checkParameters, givenOf, type ParameterTable } from './parameters.js';
 import type { BeforeSign, ClaimFields, SignFn, OpenedIntent } from './resources/execute.js';
+import { checkChainId } from './resources/execute.js';
 import { chainSlug } from './chains.js';
 import { DEFAULT_ACCUMULATE_RPC } from './defaults.js';
 import { nativeAmountOf } from './funding.js';
@@ -350,8 +351,9 @@ export class CertenAgent {
   // ---- proof-gated actions --------------------------------------------------------------------
 
   /** Move native value from the agent's account on `chain`. `amount` is WHOLE units, e.g. "0.001". */
-  async transfer(p: { chain: string; to: string; amount: string } & ActionOpts): Promise<AgentIntent> {
-    checkParameters('a payment', p, { ...ACTION, chain: 0, to: 0, amount: 0 });
+  async transfer(p: { chain: string; to: string; amount: string; chainId?: number } & ActionOpts): Promise<AgentIntent> {
+    checkParameters('a payment', p, { ...ACTION, chain: 0, to: 0, amount: 0, chainId: 0 });
+    checkChainId('transfer', p.chain, p.chainId);
     this.requireIdentity();
     const kernel = this.kernelOn(p.chain);
     if (kernel) {

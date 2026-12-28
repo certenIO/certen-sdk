@@ -1460,7 +1460,8 @@ const WRITE_TOOLS: ToolDef[] = [
       + 'checked or did not match: DO NOT SIGN the hash; its `code` and `message` say why. '
       + 'THIS SERVER DOES NOT SIGN AND HOLDS NO KEY. Nothing executes until a signature is submitted '
       + 'with certen_transaction_submit_signature. Sign the RAW BYTES of the returned hex hash '
-      + 'wherever the key actually lives — do not hash it again and do not sign the ASCII of the hex.',
+      + 'wherever the key actually lives — do not hash it again and do not sign the ASCII of the hex. '
+      + '`null` for `subject`, `additionalAuthorities`, `expiresAt` or `idempotencyKey`, or for a limit inside `intent`, means that it is not given.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -8,11 +8,12 @@ Requires `@certen.io/proof-verify` `^0.9.0` for `@certen.io/sdk/verify`.
   `contractCall`, `cosign`, `transaction.create` or an action of `CertenAgent` were dropped, and the payment was signed without its approver, its deadline or its key. The answer names the parameter that was probably meant.
   So is a limit that is there without a value: `additionalAuthorities`, `expiresAt`, a claim or a `vote` that is `undefined`, `null` or empty (`idempotencyKey` and `beforeSign` only when `null` or empty). **Leave out what you do not mean.** `additionalAuthorities: []` still means none.
   The members of a kernel payment's `intent`, its legs and calls are held to the same rule (`KERNEL_INTENT_INVALID`), and so is the spec of `buildKernelIntent` (`after_tx`, `notafter`, `min_gas`).
+  `openKernelAccounts`, `setupKernelAccounts`, `warmUpKernelAccounts` and `separateKernelControl` refuse them too: `controlTreshold: 2` opened an account with a threshold of 1.
 - `writeKernelIntent` and `openKernelIntent` refuse an intent whose header has further authorities, or metadata: the order of the legs and the claims. That way of writing has no place for them, and they were left out. Pay with `execute.send` or
   `transaction.create`. `checkKernelSigningData` compares the metadata too.
 - `intent.additionalAuthorities`, which the gateway takes beside `additional_authorities`, is read and held to the transaction. When both are there they must be the same.
 - `execute.cosign` hands on every option of the check of a change of control (`partition`, `currentVerifiers` and the others), not only the release list.
-- `execute.send` takes `chainId` and refuses one that is not that of `chain`.
+- `execute.send` and `agent.transfer` take `chainId` and refuse one that is not that of `chain`.
 - `checkKernelFunds` says what a kernel account holds, by its own address, against what it is to pay; `payingAccount` says which account of an identity pays on a chain; `gasFundingPlan` takes `kernel: true`.
 - **An account can be got ready before Accumulate moves it to another partition** (`movingTo` of `kernelNext`, `nextAdapterStep`, `reviewKernelIntent` and the options for a yes to a change of control; `certen kernel next
   --moving-to`). The pair of adapters for the new partition is added beside the one that works. Without that word such a pair is refused as before (`verifier_partition`); with it, whoever signs is told what it rests on. The step that

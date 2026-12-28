@@ -76,6 +76,35 @@ export function checkArguments(tool: { name: string; inputSchema: Record<string,
     }
   }
 }
+
+/** What a payment may be given, and need not: beside the intent, and in it, its legs and their calls. */
+const MAY_BE_NULL = ['subject', 'additionalAuthorities', 'expiresAt', 'idempotencyKey'];
+const LIMITS_IN_INTENT = ['executionMode', 'rollbackPolicy', 'rollback_policy', 'additionalAuthorities', 'expiresAt', 'grantRef', 'mandateRef', 'policyHash', 'exceptionRequested',
+  'dependsOnLegs', 'depends_on_legs', 'afterTx', 'expectedEvents', 'expectedState'];
+/**
+ * A model whose client asks for every field sends `null` for what it does not mean. That is taken out here, at the door and for a payment only: the SDK refuses a
+ * limit without a value, because in code it is one that got lost. Any other name keeps its null, and is refused as before where it is nearly one of these.
+ */
+export function leaveOutNull(tool: string, args: Record<string, unknown>): Record<string, unknown> {
+  if (tool !== 'certen_transaction_open') return args;
+  const out = without(args, MAY_BE_NULL);
+  if (plain(out.subject)) out.subject = without(plain(out.subject)!, ['grantor', 'key_book', 'id']);
+  if (plain(out.intent)) {
+    const intent = without(plain(out.intent)!, LIMITS_IN_INTENT);
+    if (Array.isArray(intent.legs)) {
+      intent.legs = intent.legs.map((l: unknown) => {
+        if (!plain(l)) return l;
+        const leg = without(plain(l)!, LIMITS_IN_INTENT);
+        for (const k of ['contractCall', 'contract_call']) if (plain(leg[k])) leg[k] = without(plain(leg[k])!, LIMITS_IN_INTENT);
+        return leg;
+      });
+    }
+    out.intent = intent;
+  }
+  return out;
+}
+const without = (o: Record<string, unknown>, names: readonly string[]): Record<string, unknown> => Object.fromEntries(Object.entries(o).filter(([k, v]) => v !== null || !names.includes(k)));
+
 const OWN_CHECKS = new Set(['certen_kernel_next', 'certen_kernel_control_open', 'certen_readiness', 'certen_receipt', 'certen_chain_balance', 'certen_identity_readiness', 'certen_intent_quote', 'certen_credits_topup', 'certen_gas_drip']);
 
 /** An optional argument that was given. A model that sends `null` for "not provided" has not provided it; it is not a malformed value. */

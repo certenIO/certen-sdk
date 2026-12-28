@@ -287,7 +287,7 @@ passes never runs, also a payment that you signed; when a required signature was
 A payment takes about half an hour for each proof, one after the other: leave hours, not minutes. Too short a time is refused (`CAPACITY_EXHAUSTED`) or runs out first.
 `certen tx status <id>` shows `expires_at`, and the reason once it has ended. Also on `tx create`.
 
-### Extra header authorities: `--authority` (not from a kernel account)
+### Extra header authorities: `--authority`
 
 ```bash
 certen governance add-authority --identity acc://you.acme --account acc://you.acme/kernel \
