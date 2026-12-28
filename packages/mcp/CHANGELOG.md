@@ -1,12 +1,20 @@
 # Changelog — @certen.io/mcp
 
+## 0.17.0 — an argument that a tool does not have is refused (unreleased; tag mcp-v0.17.0 publishes it)
+
+Requires `@certen.io/sdk` `^0.22.0` and `@certen.io/proof-verify` `^0.9.0`.
+
+- **Every tool refuses an argument that its schema does not have** (`UNKNOWN_ARGUMENT`), and one of another type (`INVALID_ARGUMENT`), before anything is sent. `additional_authorities` or `expiresAt: 1800000000` on `certen_transaction_open` was
+  dropped, and the payment opened without its approver or its deadline. There, `null` for one of these is refused too: leave it out.
+- `certen_kernel_next` waits (`unseen`) when more entries wait on an account than are looked at; `acceptUnseen` goes on, when the person said so. `certen_sign_create` refuses a yes to a change of verifiers that nothing left can prove at the level of Accumulate now (with `releaseList` and `context`).
+- `certen_kernel_control_open` drops `movingTo` from the `context` that an agent gives. That Accumulate is about to move an account is a person's word; with it the pair of another partition would pass, and the text to say yes to did not name it.
+
 ## 0.16.0 — payments under a Grant (unreleased; tag mcp-v0.16.0 publishes it)
 
 Requires `@certen.io/sdk` `^0.21.0` and `@certen.io/proof-verify` `^0.8.2`.
 
 ### Added
 - `certen_transaction_open` takes `subject`: with `grantRef`, `mandateRef` and `policyHash` in the intent, a payment from a kernel account says under which Grant and for whom it is made, and that is signed with it.
-- `certen_kernel_next` waits (`unseen`) when more entries wait on an account than are looked at; `acceptUnseen` goes on, when the person said so. `certen_sign_create` refuses a yes to a change of verifiers that nothing left can prove at the level of Accumulate now (with `releaseList` and `context`).
 - `certen_kernel_next` says when nobody signs any more for the verifiers that an account has (`KERNEL_NOBODY_SIGNS`), and `unsigned` names such verifiers beside others. For that the release list has to have `nobodySigns`.
 
 ## 0.15.1 — the text of a tool's result cannot steer a screen (unreleased; tag mcp-v0.15.1 publishes it)
@@ -15,7 +23,6 @@ Requires `@certen.io/sdk` `^0.20.0`.
 
 ### Security
 - The text of a tool's result shows control characters and direction marks as `\uXXXX`. JSON left those above U+007F raw, so a file or a gateway could steer the screen of a client that shows the text. The value is the same when it is parsed.
-- `certen_kernel_control_open` drops `movingTo` from the `context` that an agent gives. That Accumulate is about to move an account is a person's word; with it the pair of another partition would pass, and the text to say yes to did not name it.
 
 ## 0.15.0 — the partition of a kernel account's verifiers (unreleased; tag mcp-v0.15.0 publishes it)
 

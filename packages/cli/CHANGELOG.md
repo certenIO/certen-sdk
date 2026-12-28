@@ -1,5 +1,18 @@
 # Changelog — @certen.io/cli
 
+## 0.23.0 — `certen gas` and `certen quote` for kernel accounts, and an account that Accumulate is about to move (unreleased; tag cli-v0.23.0 publishes it)
+
+Requires `@certen.io/sdk` `^0.22.0` and `@certen.io/proof-verify` `^0.9.0`.
+
+- `certen kernel build` refuses a member of the spec that it would drop (`after_tx`, `additionalAuthorities`), and `certen kernel send` an intent whose header has further authorities, an order or claims: it wrote them without.
+- An empty `--idempotency-key` is refused, and was no key before.
+- **`certen kernel next --moving-to <partition>`** gets an account ready before Accumulate moves it to another partition: the pair for that one is added beside the one that works. `kernel send`, `pending sign` and `keys sign` take the
+  word from `--context` and say it to whoever signs. A partition that is empty, the present one, or none of Accumulate's is refused (`KERNEL_MOVING_TO`). `kernel fleet --moving-to <identity=partition>` does the same for many accounts.
+- `certen kernel next` writes no spec when more than 1000 entries wait on an account (`unseen` in `details.waits`); `--accept-unseen` goes on.
+- `certen pending sign` reads which level of Accumulate runs now, for a yes to a change of verifiers, and refuses one that nothing left on the account can prove (with `--release` and `--context`).
+- **`certen gas` and `certen quote <amount> <asset> --to` work for a kernel account.** `gas` reads what the account holds by its own address, against `--amount` alone, because CERTEN pays the gas; `--wait` waits for it, and `--drip` asks the platform
+  to send it. `quote` prices the payment that `send` would open. Both choose the account as `send` does, and take `--execution kernel`. `gas` sends nobody to an abstract account that the gateway takes no payment from.
+
 ## 0.22.0 — `certen kernel fleet`, payments under a Grant, and `certen agent replace` that goes on (unreleased; tag cli-v0.22.0 publishes it)
 
 Requires `@certen.io/sdk` `^0.21.0` and `@certen.io/proof-verify` `^0.8.2`.
@@ -10,14 +23,8 @@ Requires `@certen.io/sdk` `^0.21.0` and `@certen.io/proof-verify` `^0.8.2`.
 - **`certen kernel fleet`** says for a list of kernel accounts who still has to move to the next pair of adapters and since when, and writes the spec and context files for each change that can be made now. It signs nothing.
   Exit 1 with `KERNEL_FLEET_UNREAD` as long as one account could not be read, and with `KERNEL_FLEET_REFUSED` when one cannot be moved as it is. Accounts that CERTEN has given up are named with the reason, also when no other is
   left. It says when the second Accumulate node was silent, and who else can move an account, also for one that is done.
-- **`certen kernel next --moving-to <partition>`** gets an account ready before Accumulate moves it to another partition: the pair for that one is added beside the one that works. `kernel send`, `pending sign` and `keys sign` take the
-  word from `--context` and say it to whoever signs. A partition that is empty, the present one, or none of Accumulate's is refused (`KERNEL_MOVING_TO`). `kernel fleet --moving-to <identity=partition>` does the same for many accounts.
 
 ### Changed
-- `certen kernel next` writes no spec when more than 1000 entries wait on an account (`unseen` in `details.waits`); `--accept-unseen` goes on.
-- `certen pending sign` reads which level of Accumulate runs now, for a yes to a change of verifiers, and refuses one that nothing left on the account can prove (with `--release` and `--context`).
-- **`certen gas` and `certen quote <amount> <asset> --to` work for a kernel account.** `gas` reads what the account holds by its own address, against `--amount` alone, because CERTEN pays the gas; `--wait` waits for it, and `--drip` asks the platform
-  to send it. `quote` prices the payment that `send` would open. Both choose the account as `send` does, and take `--execution kernel`. `gas` sends nobody to an abstract account that the gateway takes no payment from.
 - **`certen agent replace` can be run again after it stopped in the middle.** It reads Accumulate first (`--accumulate-rpc`), writes nothing twice, and refuses what would stand beside another entry (`INTERVENTION_STANDS`). The error
   names the writes that are out and those that are left, and gives the command that goes on.
 - `certen agent replace` says how far each write is, and calls the old agent retired only when that stands on Accumulate (`oldAgentRetired`, `writes`, `say`; the fields `retired`, `registered` and `grant` are now in `writes`).

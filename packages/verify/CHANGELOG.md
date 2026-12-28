@@ -1,13 +1,17 @@
 # Changelog — @certen.io/proof-verify
 
+## 0.9.0 — who else had to approve a payment (unreleased; tag verify-v0.9.0 publishes it)
+
+- What is refused before signing says which it is: an authority that is missing from the transaction, or one that was not asked for.
+- **Who else had to approve.** A payment can name further approvers in its header. The hash covered them, and the answer never said so. `furtherApprovers` and `summary` name each one now, with the page that the evidence
+  shows its approval by, or that it shows none. Names that cannot be read are said to be there.
+
 ## 0.8.2 — what the payment claims, and who paid (unreleased; tag verify-v0.8.2 publishes it)
 
 ### Added
 - **What the payment claims.** The answer on a `zkev/1` file has `claims`: the Grant, the subject, the mandate and the policy hash that the payer signed with the payment, and `summary` says that nobody checked
   them here. An order of the legs can stand before the claims, and `claims.order` names it. The verdict does not depend on it.
 - **Who paid.** `account` in the answer on a `zkev/1` file is the Accumulate account that signed the payment, read from the signed transaction.
-- **Who else had to approve.** A payment can name further approvers in its header. The hash covered them, and the answer never said so. `furtherApprovers` and `summary` name each one now, with the page that the evidence
-  shows its approval by, or that it shows none. Names that cannot be read are said to be there.
 - **How many legs the payment has.** `instruction.legCount`: a file shows one of them.
 
 ## 0.8.1 (unreleased; tag verify-v0.8.1 publishes it)

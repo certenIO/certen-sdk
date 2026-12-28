@@ -1,10 +1,18 @@
 # Changelog — @certen.io/sdk
 
-## 0.21.0 — what a payment claims, many kernel accounts at once, and replacing an agent in one go (unreleased; tag sdk-v0.21.0 publishes it)
+## 0.22.0 — further approvers of one payment, an account that Accumulate is about to move, and nothing dropped without a word (unreleased; tag sdk-v0.22.0 publishes it)
 
-Requires `@certen.io/proof-verify` `^0.8.2` for `@certen.io/sdk/verify`. Made for the gateway whose description is in `spec/openapi.json`.
+Requires `@certen.io/proof-verify` `^0.9.0` for `@certen.io/sdk/verify`.
 
-### Added
+- **Breaking: a parameter that a call does not have is refused, by name** (`INVALID_ARGUMENT`; nothing is asked for or signed). `additional_authorities`, `approvers`, `deadline` or `idempotency_key` on `execute.send`, `transfer`,
+  `contractCall`, `cosign`, `transaction.create` or an action of `CertenAgent` were dropped, and the payment was signed without its approver, its deadline or its key. The answer names the parameter that was probably meant.
+  So is a limit that is there without a value: `additionalAuthorities`, `expiresAt`, `idempotencyKey`, `beforeSign`, a claim or a `vote` that is `undefined`, `null` or empty. **Leave out what you do not mean.** `additionalAuthorities: []` still means none.
+  The members of a kernel payment's `intent`, its legs and calls are held to the same rule (`KERNEL_INTENT_INVALID`), and so is the spec of `buildKernelIntent` (`after_tx`, `notafter`, `min_gas`).
+- `writeKernelIntent` and `openKernelIntent` refuse an intent whose header has further authorities, or metadata: the order of the legs and the claims. That way of writing has no place for them, and they were left out. Pay with `execute.send` or
+  `transaction.create`. `checkKernelSigningData` compares the metadata too.
+- `intent.additionalAuthorities`, which the gateway takes beside `additional_authorities`, is read and held to the transaction. When both are there they must be the same.
+- `execute.cosign` hands on every option of the check of a change of control (`partition`, `currentVerifiers` and the others), not only the release list.
+- `execute.send` takes `chainId` and refuses one that is not that of `chain`.
 - `checkKernelFunds` says what a kernel account holds, by its own address, against what it is to pay; `payingAccount` says which account of an identity pays on a chain; `gasFundingPlan` takes `kernel: true`.
 - **An account can be got ready before Accumulate moves it to another partition** (`movingTo` of `kernelNext`, `nextAdapterStep`, `reviewKernelIntent` and the options for a yes to a change of control; `certen kernel next
   --moving-to`). The pair of adapters for the new partition is added beside the one that works. Without that word such a pair is refused as before (`verifier_partition`); with it, whoever signs is told what it rests on. The step that
@@ -14,6 +22,22 @@ Requires `@certen.io/proof-verify` `^0.8.2` for `@certen.io/sdk/verify`. Made fo
   A pair for a third partition is cleared away first, both halves together; `keepAnchor` (`--keep-anchor`) names which of two pairs stays. The review warns of every removal of verifiers that read another partition, so a further signer sees it,
   and the text of `certen_kernel_control_open` has it. A preparation that some have signed is named as one (`differing[].forPartition`) and not as a change to turn down. `kernelFleet` keeps the word of an earlier look (`moveUnsaid`,
   taken back with `movingTo: null`), and refuses one word for all accounts.
+- **Further approvers of one kernel payment** (`additionalAuthorities`). `encodeKernelHeader` writes them, `checkKernelSigningData` takes the ones that were asked for and refuses a transaction that names others, fewer or none, and
+  the text before signing lists them ("also requires"). It needs a gateway whose proofs carry them; until then the answer is `KERNEL_AUTHORITIES_ON_ACCOUNT`, as before.
+  Each must be the URL of a key book in the spelling that signers write (`acc://firm.acme/book`). `additionalAuthorities` mends capitals and a trailing slash; a user, a port, a path of dots, a host that
+  ends in a number or a letter outside ASCII is refused, and a transaction that has such a name in its header gets no yes: nobody could sign it, and it would stand still.
+- `readUpdateLevel`, and `updateLevelOf` in the options for a yes to a change of control: a further signer is refused a change that nothing left on the account can prove at the level that Accumulate runs now.
+- `kernelNext` waits (`unseen`) when more than 1000 entries wait on an account, and goes on with `acceptUnseen`. It was a note before.
+- A stranger can no longer stop a set-up. Of a waiting step whose header has more than the set-up writes, only one that a key book of the account has signed is refused (`KERNEL_WAITING_DIFFERS`).
+- `kernelNext` compares what a node shows of a written entry with the hash that names it, passes over an entry that is no list of items, and asks about the entries of strangers eight at a time.
+- `readKernelVerifiers` refuses an answer with no verifier: a kernel always has one.
+- A write of `replaceAgent` is refused (`INTERVENTION_STANDS`) also while the node does not show the registration that is retired, as it can while Accumulate moves the identity.
+
+## 0.21.0 — what a payment claims, many kernel accounts at once, and replacing an agent in one go (unreleased; tag sdk-v0.21.0 publishes it)
+
+Requires `@certen.io/proof-verify` `^0.8.2` for `@certen.io/sdk/verify`. Made for the gateway whose description is in `spec/openapi.json`.
+
+### Added
 - **A kernel payment can say under which Grant, for whom, by which mandate and after which policy it was made**: `subject`, `grantRef`, `mandateRef`, `policyHash` and `exceptionRequested` in `execute.send`,
   `transaction.create` and `CertenAgent`. They are signed in the header of the payment. The SDK signs only exactly the claims that were asked for and says them in words, also to a further signer, who gives
   no approval to claims that cannot be read. The gateway checks them on Accumulate (`GRANT_REFUSED`, `MANDATE_REFUSED`, `CLAIMS_UNREADABLE`); a kernel account does not.
@@ -25,27 +49,18 @@ Requires `@certen.io/proof-verify` `^0.8.2` for `@certen.io/sdk/verify`. Made fo
 - **A verifier for which nobody signs any more.** The validators were stopped on 2026-12-26, so `V1` proves nothing. The release list can say so for a chain (`nobodySigns`, addresses beside the rows; readers before this one pass over it).
   `kernelNext`, `kernelFleet` and `reviewKernelIntent` count such a verifier as held and never as one that can prove. An account that has nothing else is refused with `KERNEL_NOBODY_SIGNS`: nobody can move it, and a new account is the
   way. Review rule `nobody_signs`; `unsigned` in the answers names them. A mark that cannot be read is `KERNEL_RELEASE_MALFORMED`. A list without the mark is read as before.
-- **Further approvers of one kernel payment** (`additionalAuthorities`). `encodeKernelHeader` writes them, `checkKernelSigningData` takes the ones that were asked for and refuses a transaction that names others, fewer or none, and
-  the text before signing lists them ("also requires"). It needs a gateway whose proofs carry them; until then the answer is `KERNEL_AUTHORITIES_ON_ACCOUNT`, as before.
-  Each must be the URL of a key book in the spelling that signers write (`acc://firm.acme/book`). `additionalAuthorities` mends capitals and a trailing slash; a user, a port, a path of dots, a host that
-  ends in a number or a letter outside ASCII is refused, and a transaction that has such a name in its header gets no yes: nobody could sign it, and it would stand still.
 - **`kernelFleet`**: `kernelNext` for a list of kernel accounts. Each account comes out in one state (`sign`, `signing`, `running`, `waiting`, `refused`, `unread`, `done`), also one that cannot be read, cannot be moved or is
   gone from the list since the last look; with since when its change is due, the change for `buildKernelIntent`, and the words for its owner. Reads only. Each row says which verifiers the validators sign for (`others`),
   what was not confirmed (`notes`), and which Accumulate nodes said the same (`nodes`).
-- `readUpdateLevel`, and `updateLevelOf` in the options for a yes to a change of control: a further signer is refused a change that nothing left on the account can prove at the level that Accumulate runs now.
-- `kernelNext` waits (`unseen`) when more than 1000 entries wait on an account, and goes on with `acceptUnseen`. It was a note before.
 - `planReplacement`: what `replaceAgent` would write, beside what stands on Accumulate. Reads only.
 - `kernelNext` gives `notes` and `nodes`: a second Accumulate node that did not answer, and which nodes agreed.
 - The result of a principal's write has `writeStatus`, how far the write is. `governance.create` takes an `idempotencyKey`.
 
 ### Changed
-- A stranger can no longer stop a set-up. Of a waiting step whose header has more than the set-up writes, only one that a key book of the account has signed is refused (`KERNEL_WAITING_DIFFERS`).
-- `kernelNext` compares what a node shows of a written entry with the hash that names it, passes over an entry that is no list of items, and asks about the entries of strangers eight at a time.
-- `readKernelVerifiers` refuses an answer with no verifier: a kernel always has one.
 - `doctor` says what stands still when the gateway reports that its background worker is not alive (`worker`). The entitlement of the validators, which it named before, does not exist any more; `ENTITLEMENT_UNAVAILABLE` left the
   gateway's error codes, and `KERNEL_GIVEN_UP` came.
 - **`replaceAgent` reads Accumulate before it writes** (`accumulateRpc`; default the public Kermit node). A document that is there already, or waits there for signatures, is not written again; one that would stand beside
-  another entry is refused with `INTERVENTION_STANDS`, and so is every write while the node does not show the registration that is retired, as it can while Accumulate moves the identity. After a stop in the middle the same call goes on, and the error says which writes are out, which are left, and how to go on. Before, a second call wrote everything
+  another entry is refused with `INTERVENTION_STANDS`. After a stop in the middle the same call goes on, and the error says which writes are out, which are left, and how to go on. Before, a second call wrote everything
   again and spoiled the registrations and the Grant for good.
 - The result of `replaceAgent` has the `status` of each write, `oldAgentRetired`, and `say`. The old agent is called retired only when that stands on Accumulate. `writeOperationId` is absent for a write that an earlier call made.
 - `say` says that the old agent's Grant and key stay valid, and what ends both.
