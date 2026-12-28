@@ -14,6 +14,8 @@ Requires `@certen.io/sdk` `^0.21.0` and `@certen.io/proof-verify` `^0.8.2`.
   word from `--context` and say it to whoever signs. A partition that is empty, the present one, or none of Accumulate's is refused (`KERNEL_MOVING_TO`). `kernel fleet --moving-to <identity=partition>` does the same for many accounts.
 
 ### Changed
+- `certen kernel next` writes no spec when more than 1000 entries wait on an account (`unseen` in `details.waits`); `--accept-unseen` goes on.
+- `certen pending sign` reads which level of Accumulate runs now, for a yes to a change of verifiers, and refuses one that nothing left on the account can prove (with `--release` and `--context`).
 - **`certen gas` and `certen quote <amount> <asset> --to` work for a kernel account.** `gas` reads what the account holds by its own address, against `--amount` alone, because CERTEN pays the gas; `--wait` waits for it, and `--drip` asks the platform
   to send it. `quote` prices the payment that `send` would open. Both choose the account as `send` does, and take `--execution kernel`. `gas` sends nobody to an abstract account that the gateway takes no payment from.
 - **`certen agent replace` can be run again after it stopped in the middle.** It reads Accumulate first (`--accumulate-rpc`), writes nothing twice, and refuses what would stand beside another entry (`INTERVENTION_STANDS`). The error

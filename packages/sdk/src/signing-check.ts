@@ -14,7 +14,7 @@ import { CertenError } from './errors.js';
 import { chainInfo, type ChainCatalogueEntry } from './chains.js';
 import { recipientAddress } from './address.js';
 import { MIDNIGHT_CONTRACT_RECIPIENT_REASON } from './midnight-address.js';
-import { KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_OP_ADD, KERNEL_OP_SET_HELPER, kernelKeccak } from './kernel/wire.js';
+import { KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_OP_ADD, KERNEL_OP_REMOVE, KERNEL_OP_SET_HELPER, kernelKeccak } from './kernel/wire.js';
 import { hexToBytes as hexBytes } from './bytes.js';
 import { checkKernelSigningData, matchKernelPayment, readKernelEntry, type KernelPaymentChain } from './kernel/signing.js';
 import { needsPartition } from './kernel/partition.js';
@@ -522,12 +522,18 @@ async function checkKernelEntry(signingData: unknown, check: (v: Verifier) => Si
   const unlisted: string[] = [];
   // Only an added verifier that reads one partition needs it, or a removal, for what stays, and only a yes: a no needs no node.
   let partition = list.partition;
-  if (!partition && yes && list.partitionOf && intent.legs.some((l) => needsPartition(list.release, l.chainId, l.ops ?? []))) {
+  // Whether anything that stays can prove the change hangs on the level of Accumulate on that partition now, so that is asked and not taken from a file. Without the verifiers of now it would say nothing.
+  const byLevel = yes && list.updateLevelOf !== undefined && !!list.release && list.currentVerifiers !== undefined && intent.legs.some((l) => l.ops?.some((o) => o.kind === KERNEL_OP_ADD || o.kind === KERNEL_OP_REMOVE));
+  if (!partition && yes && list.partitionOf && (byLevel || intent.legs.some((l) => needsPartition(list.release, l.chainId, l.ops ?? [])))) {
     try { partition = await list.partitionOf(intent.account); } catch (e) { return asSigningError(e); }
+  }
+  let updateLevel: number | null | undefined;
+  if (byLevel && partition) {
+    try { updateLevel = await list.updateLevelOf!(partition); } catch (e) { return asSigningError(e); }
   }
   let findings: KernelReviewFinding[];
   try {
-    findings = reviewKernelIntent(intent, { release: list.release ?? null, ...(partition ? { partition } : {}), ...(list.paymentPartition ? { paymentPartition: list.paymentPartition } : {}), ...(list.movingTo ? { movingTo: list.movingTo } : {}), ...(list.currentVerifiers ? { currentVerifiers: list.currentVerifiers } : {}) });
+    findings = reviewKernelIntent(intent, { release: list.release ?? null, ...(partition ? { partition } : {}), ...(updateLevel !== undefined ? { updateLevel } : {}), ...(list.paymentPartition ? { paymentPartition: list.paymentPartition } : {}), ...(list.movingTo ? { movingTo: list.movingTo } : {}), ...(list.currentVerifiers ? { currentVerifiers: list.currentVerifiers } : {}) });
   } catch (e) {
     // A list of the wrong shape names nobody. It must not keep anybody from a no.
     if (yes) return asSigningError(new CertenError(`refusing to sign: the release list cannot be read: ${e instanceof Error ? e.message : String(e)}. Nothing was signed.`, 0, 'kernel_release_list_missing'));
@@ -598,6 +604,8 @@ export interface ControlVoteOptions {
   movingTo?: string;
   /** Reads it when it is needed and not given: `(account) => readAccountPartition(account, { rpc })`. */
   partitionOf?: (account: string) => Promise<string>;
+  /** Reads which level of Accumulate runs on that partition, for a yes to a change of verifiers: `(partition) => readUpdateLevel(partition, { rpc })`. Null: it could not be read. Asked only with `release` and `currentVerifiers`; else nothing is judged by the level. */
+  updateLevelOf?: (partition: string) => Promise<number | null>;
   /** The verifiers that each kernel has now, keyed `<chain id>:<kernel>` (`readKernelVerifiers`). Without it a change to one half of a pair is refused. */
   currentVerifiers?: Record<string, string[]>;
   /** You have looked at every verifier the change puts in and know it: sign although no list names it. The text still says that it was not checked. */

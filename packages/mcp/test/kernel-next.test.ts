@@ -4,7 +4,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import { CertenClient, buildKernelIntent, kernelIntentToJson, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL } from '@certen.io/sdk';
 import { ALL_TOOLS } from '../src/tools.js';
 import { outputSchemaFor } from '../src/output-schemas.js';
-import { MOVING, Moving, PAIRS, RELEASE, ran } from '../../sdk/test/helpers/kernel-moving.js';
+import { MOVING, Moving, PAIRS, RELEASE, STRANGER, ran } from '../../sdk/test/helpers/kernel-moving.js';
 
 /** `certen_kernel_next`, and what it gives to `certen_kernel_control_open`: the way to the next pair of adapters for an agent, with nothing signed or sent. */
 const { A, C, A2, C2 } = PAIRS;
@@ -45,6 +45,13 @@ describe('certen_kernel_next', () => {
     ran(w, [A2, C2]);
     expect(await next()).toMatchObject({ state: 'done', intent: null, how: expect.stringMatching(/old pair is gone/) });
   });
+  it('says that more wait than are looked at, and goes on when the person has said so', async () => {
+    const e = w.signed(await w.payment(), STRANGER);
+    w.waiting = Array.from({ length: 1001 }, () => e);
+    expect(await next()).toMatchObject({ state: 'not_yet', intent: null, waits: [{ why: 'unseen', account: MOVING.account }], how: expect.stringMatching(/acceptUnseen: true only when the PERSON/) });
+    expect(await next({ acceptUnseen: true })).toMatchObject({ state: 'add', waits: [] });
+    await expect(next({ acceptUnseen: 'yes' })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+  }, 60_000);
   it('an agent cannot say that a move to another partition is coming: that word is dropped, and the pair for it is refused', async () => {
     const first = await next(), pair = [PAIRS.A9, PAIRS.C9].map((v) => ({ kind: 'add', addr: v.address, codeHash: v.codeHash }));
     const k = await buildKernelIntent({ principalOrControlUrl: MOVING.control, evm: { getCode: async () => '0x6080', call: async () => `0x${'1'.padStart(64, '0')}` }, legs: [{ chainId: MOVING.chainId, kernel: MOVING.kernel, ops: pair }] } as never);

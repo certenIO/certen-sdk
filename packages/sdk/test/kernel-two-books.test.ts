@@ -337,6 +337,14 @@ describe('a creation that waits already', () => {
     await expect(setupKernelAccounts(client, two as any)).rejects.toMatchObject({ code: 'KERNEL_WAITING_DIFFERS', details: { header: [name] } });
     expect([world.signatures - before, world.pending.size]).toEqual([0, 1]);
   });
+  it.each([['holdUntil', false], ['expire', true]] as const)('with %s in its header, put there by a stranger, holds nothing up', async (name, delegate) => {
+    await start();
+    const page = 'acc://stranger.acme/book/1', key = 'ee'.repeat(32);
+    world.pending.set('cd'.repeat(32), { transaction: { header: { principal: ADI, initiator: 'ab'.repeat(32), [name]: 'x' }, body: { type: 'createKeyBook', url: `${ADI}/control-book`, publicKeyHash: hashOf(c1.publicKey) } }, votes: new Map([[page, new Set([key])]]), ...(delegate ? { agreed: new Map([['acc://stranger.acme/book', page]]) } : {}) });
+    const [, control] = await setupKernelAccounts(client, two as any);
+    expect(control).toMatchObject({ role: 'control', state: 'created' });
+    expect([...world.pending.keys()]).toEqual(['cd'.repeat(32)]);
+  });
   it('is not one for the same account under another book', async () => {
     await start();
     world.pending.set('cd'.repeat(32), { transaction: { header: { principal: ADI }, body: { type: 'createDataAccount', url: `${ADI}/control`, authorities: ['acc://evil.acme/book'] } }, votes: new Map() });

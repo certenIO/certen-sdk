@@ -4,16 +4,21 @@ import { CertenClient } from '@certen.io/sdk';
 import { dispatch } from '../src/protocol.js';
 import { createHandlers } from '../src/server.js';
 import { honestCosign } from '../../sdk/test/helpers/honest-gateway.js';
+import { KERNEL } from '../../sdk/test/helpers/honest-kernel.js';
 import { CODE, PAYEE, SECOND, VERIFIER, broken, control, payment, type Pending } from '../../sdk/test/helpers/kernel-pending.js';
 
 /** The sign tools on a waiting payment of a kernel account: what it says comes from the transaction's own bytes, and nothing is signed here. */
-async function call(name: string, args: Record<string, unknown>, tx: Pending) {
+async function call(name: string, args: Record<string, unknown>, tx: Pending, level: number | null = 0) {
   const srv = http.createServer(async (req, res) => {
     let raw = '';
     for await (const c of req) raw += c;
     const q = JSON.parse(raw);
     // The operator's Accumulate node: no test asks the public one.
     if (q.method === 'network-status') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: q.id, result: { routing: { routes: [{ length: 1, partition: 'BVN1' }, { length: 1, value: 1, partition: 'BVN1' }] } } }));
+    if (q.method === 'query') {
+      const url = q.params.scope, activations = [{ block: 3, version: 'v2-jiuquan' }, ...Array.from({ length: level ?? 0 }, (_, i) => ({ block: 5 + i, version: 'v2-kourou', kourouPatch: i + 1 }))];
+      return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: q.id, result: { account: { type: 'systemLedger', url, activations: level === null ? 'x' : activations }, lastBlockTime: new Date().toISOString() } }));
+    }
     const v = q.vote;
     const out = honestCosign(tx, { publicKey: SECOND.publicKey, signer: SECOND.page, vote: v === 'approve' ? 'accept' : v });
     res.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify(out.body));
@@ -49,6 +54,18 @@ describe('a waiting kernel payment', () => {
     const releaseList = { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: CODE, name: 'V1' }] } } };
     expect((await call('certen_sign_create', { targetId: tx.txid, vote: 'approve', releaseList }, tx)).signing).toMatchObject({ kind: 'kernel control change' });
     expect((await call('certen_sign_create', { targetId: tx.txid, vote: 'reject' }, tx)).signing.text[1]).toMatch(/WARNING/);
+  });
+
+  it('an approve of a change that nothing left on the account can prove at the level of Accumulate is refused', async () => {
+    const old = { address: `0x${'d4'.repeat(20)}`, codeHash: `0x${'d4'.repeat(32)}`, name: 'A4', partition: 'BVN1' };
+    const tx = await control([{ kind: 'add', addr: VERIFIER, codeHash: CODE }]);
+    const context = { currentVerifiers: { [`84532:${KERNEL.toLowerCase()}`]: [old.address] } };
+    const releaseList = { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: CODE, name: 'V1' }, old] } } };
+    const ask = (level: number | null, vote = 'approve') => call('certen_sign_create', { targetId: tx.txid, vote, releaseList, context }, tx, level);
+    expect((await ask(0)).signing).toMatchObject({ kind: 'kernel control change' });
+    expect((await ask(1)).signing_check).toMatchObject({ ok: false, details: { rule: 'kernel_update_level' } });
+    expect((await ask(null)).signing_check).toMatchObject({ ok: false, details: { rule: 'kernel_update_level_unknown' } });
+    expect((await ask(1, 'reject')).signing).toMatchObject({ kind: 'kernel control change' });
   });
 
   it('certen_agent_cancel_by_reject_vote turns it down, also when nobody can read it', async () => {

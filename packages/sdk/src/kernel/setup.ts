@@ -242,7 +242,8 @@ async function lookControlBook(node: AccumulateNode, c: KernelControlPlan): Prom
 /** The key that a control book is made with: that of a creation that waits already, else the first that signs. */
 async function firstKey(node: AccumulateNode, identity: string, c: KernelControlPlan, wanted: string): Promise<string> {
   const open = await node.pending(identity);
-  return [wanted, ...c.keyHashes].find((k) => waitingAs(open, { principal: identity, expected: [bookOperation(c, k)] })) ?? wanted;
+  for (const k of [wanted, ...c.keyHashes]) if (await waitingAs(node, open, { principal: identity, expected: [bookOperation(c, k)] })) return k;
+  return wanted;
 }
 
 /** The control book, whole: made if it is not there, its keys and threshold set if that is still to do, and with credits to sign. */

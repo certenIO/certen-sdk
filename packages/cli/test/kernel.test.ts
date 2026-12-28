@@ -9,7 +9,7 @@ import { existsSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildKernelIntent, kernelIntentToJson } from '@certen.io/sdk';
 import { AT, World, hashOf } from '../../sdk/test/helpers/kernel-world.js';
-import { MOVING, Moving, PAIRS, RELEASE, ran } from '../../sdk/test/helpers/kernel-moving.js';
+import { MOVING, Moving, PAIRS, RELEASE, STRANGER, ran } from '../../sdk/test/helpers/kernel-moving.js';
 import { askBeforeVoids } from '../src/kernel-plan.js';
 import { certen, envelope, newHome, readKeyFile } from './helpers/run-cli.js';
 
@@ -599,6 +599,15 @@ describe('certen kernel next', () => {
     expect(envelope(await next(...to)).error).toMatchObject({ code: 'KERNEL_NEXT_NOT_YET', details: { waits: [{ why: 'payment', txHash: w.written[0]!.hash }] } });
     expect(envelope(await next(...to, '--void-payments')).data).toMatchObject({ state: 'add', ready: true });
   }, 90_000);
+  it('writes no spec when more entries wait than are looked at, until somebody says that it may go on', async () => {
+    const e = w.signed(await w.payment(), STRANGER);
+    w.waiting = Array.from({ length: 1001 }, () => e);
+    const r = await next(...to, ...files);
+    expect([r.code, envelope(r).error]).toMatchObject([1, { code: 'KERNEL_NEXT_NOT_YET', message: expect.stringMatching(/1001 entries wait.*--accept-unseen/), details: { waits: [{ why: 'unseen', account: MOVING.account }] } }]);
+    expect(existsSync(join(home, 'spec.json'))).toBe(false);
+    expect((await next(...to, ...files, '--accept-unseen')).code).toBe(0);
+    expect(existsSync(join(home, 'spec.json'))).toBe(true);
+  }, 120_000);
   it('refuses a kernel whose two accounts are on two partitions, and send reads both again', async () => {
     const far = 'acc://elsewhere.acme/kernel';
     w.account = far;

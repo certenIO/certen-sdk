@@ -153,6 +153,63 @@ describe('a list of the node', () => {
   });
 });
 
+describe('an entry that is written', () => {
+  const plain = async (entry: object) => w.with(await w.payment(), { entry });
+  it('of another form than a list of items holds nothing up: an entry for a kernel has one form', async () => {
+    w.written = [await plain({ type: 'factom', accountId: 'ab'.repeat(32), data: 'cd', extIds: ['ef'] })];
+    expect((await next()).ready).toBe(true);
+  });
+  it('with no items at all holds nothing up when its hash says so, and is not known when it does not', async () => {
+    const none = w.with(await w.payment(), { data: [] });
+    w.written = [none];
+    expect((await next()).ready).toBe(true);
+    w.written = [{ ...none, hash: 'ab'.repeat(32) }];
+    await expect(next()).rejects.toMatchObject({ code: UNREADABLE });
+    // The same with the list left out: Accumulate leaves an empty one out.
+    const { data: _, ...entry } = none.transaction.body.entry;
+    w.written = [{ ...none, transaction: { ...none.transaction, body: { ...none.transaction.body, entry } } }];
+    expect((await next()).ready).toBe(true);
+  });
+  it('is taken for what its hash names, and not for what a node leaves of it', async () => {
+    const e = await w.payment();
+    const { data } = e.transaction.body.entry;
+    w.written = [{ ...e, transaction: { ...e.transaction, body: { ...e.transaction.body, entry: { type: 'doubleHash', data: data.slice(1) } } } }];
+    await expect(next()).rejects.toMatchObject({ code: UNREADABLE, message: expect.stringMatching(/is not what its hash names/) });
+    // Everything in it that this library knows is part of the hash.
+    for (const more of [{ body: { writeToState: true } }, { header: { memo: 'x' } }, { header: { metadata: 'ab' } }, { header: { authorities: ['acc://else.acme/book'] } }]) {
+      const t = w.with(e, { ...more, data: ['aa'] });
+      w.written = [t];
+      expect((await next()).ready, JSON.stringify(more)).toBe(true);
+      w.written = [{ ...t, hash: e.hash }];
+      await expect(next(), JSON.stringify(more)).rejects.toMatchObject({ code: UNREADABLE });
+    }
+  });
+});
+
+describe('more entries than are looked at', () => {
+  const crowd = async (account: 'control' | 'account', ours = 0) => {
+    const e = w.signed(account === 'control' ? await w.change([{ kind: 'remove', addr: V1.address }]) : await w.payment(), STRANGER);
+    w.waiting = Array.from({ length: 1001 + ours }, () => e);
+  };
+  it('hold the change up by name, on each of the two accounts, until somebody says that it may go on', async () => {
+    for (const at of ['control', 'account'] as const) {
+      await crowd(at);
+      const r = await next();
+      expect(r).toMatchObject({ ready: false, spec: null, waits: [{ why: 'unseen', account: MOVING[at] }] });
+      expect(r.say[0]).toMatch(/1001 entries wait on .*only the first 1000 were looked at.*acceptUnseen/);
+      const on = await next({ acceptUnseen: true });
+      expect([on.ready, on.notes.filter((n) => /1001 entries wait/.test(n)).length]).toEqual([true, 1]);
+    }
+    // Payments that may be lost need no look.
+    expect((await next({ voidPayments: true })).ready).toBe(true);
+  }, 60_000);
+  it('leave it unsaid that all is done', async () => {
+    w.has = [A2, C2];
+    await crowd('control');
+    expect(await next()).toMatchObject({ state: 'done', ready: false, waits: [{ why: 'unseen' }] });
+  }, 60_000);
+});
+
 describe('who signs for the account', () => {
   it('is read whether a stranger has put something there or not, and without the books that only govern', async () => {
     const evil = w.signed(await w.payment(), STRANGER);
@@ -219,15 +276,13 @@ describe('any answer of the node that is changed in one place', () => {
     walk(answer, []);
     return out;
   };
-  /** What is left of an entry without its first item is an entry of another kind: only its hash would show it, and the hash is not computed again. */
-  const wholeItem = (c: Change): boolean => c.to === 'missing' && c.path.slice(-2).join('.') === 'data.0';
   /** Runs `next` once for each change of each answer, and gives those after which it was ready. */
   const readyAfter = async (keep: (c: Change) => boolean = () => true): Promise<{ ready: string[]; tried: number }> => {
     const answers = new Map<string, any>();
     w.alter = (r, q) => { answers.set(key(q), structuredClone(r)); return r; };
     await next().catch(() => {});
     w.alter = undefined;
-    const all = [...answers].flatMap(([at, r]) => changesOf(at, r)).filter((c) => keep(c) && !wholeItem(c)), ready: string[] = [];
+    const all = [...answers].flatMap(([at, r]) => changesOf(at, r)).filter((c) => keep(c)), ready: string[] = [];
     for (let i = 0; i < all.length; i += 16) {
       await Promise.all(all.slice(i, i + 16).map(async (c) => {
         const fetched: typeof fetch = async (url, init) => {

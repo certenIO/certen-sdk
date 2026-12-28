@@ -223,6 +223,21 @@ describe('a change that waits already', () => {
     world.pending.set('ef'.repeat(32), { ...t, transaction: { ...t.transaction, header } });
     expect((await give({ beforeSign: undefined, moreSigners: [c1] })).plan!.pending).toBe('ef'.repeat(32));
   });
+  it('one of a stranger with something in its header holds nothing up: only a book of the account can', async () => {
+    await two();
+    await give({ othersSignLater: true });
+    const [hash, t] = [...world.pending][0]!;
+    t.transaction.header.memo = 'x';
+    // Nobody of the account has signed this one.
+    t.agreed = t.past = undefined;
+    t.votes = new Map([['acc://stranger.acme/book/1', new Set(['ee'.repeat(32)])]]);
+    const r = await give({ othersSignLater: true });
+    expect([r.state, r.tx!.includes(hash), world.pending.size]).toEqual(['waiting', false, 2]);
+    // The bank holds the identity too: with its name on it, it is one of the account.
+    world.pending.delete([...world.pending.keys()][1]!);
+    t.votes = new Map([[`${BANK}/1`, new Set(['ee'.repeat(32)])]]);
+    await expect(give({ othersSignLater: true })).rejects.toMatchObject({ code: 'KERNEL_WAITING_DIFFERS' });
+  });
   it('nor when the gateway puts it into a new one, or the node does not show it', async () => {
     await two();
     world.header = { holdUntil: { minorBlock: 99_999_999 } };

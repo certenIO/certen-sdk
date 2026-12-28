@@ -143,7 +143,7 @@ export function voidsSeenOf(args: Record<string, unknown>): string[] | undefined
  * and never from one that the caller names; the change is built here, so that certen_kernel_control_open can take it as it is.
  */
 export async function runKernelNext(client: CertenClient, args: Record<string, unknown>, env: Env): Promise<Record<string, unknown>> {
-  onlyKnown('certen_kernel_next', 'arguments', args, ['chain', 'kernel', 'control', 'account', 'release', 'anchor', 'paymentsAdapter', 'controlAdapter', 'voidPayments'],
+  onlyKnown('certen_kernel_next', 'arguments', args, ['chain', 'kernel', 'control', 'account', 'release', 'anchor', 'paymentsAdapter', 'controlAdapter', 'voidPayments', 'acceptUnseen'],
     `It reads the nodes of the operator: ${RPC_URL_ENV_PREFIX}<CHAIN> and ${ACCUMULATE_RPC_ENV_VAR}.`);
   const text = (key: string): string | undefined => {
     const v = args[key];
@@ -151,7 +151,7 @@ export async function runKernelNext(client: CertenClient, args: Record<string, u
     if (typeof v !== 'string') throw refuse(`${key} must be a string`, 'INVALID_ARGUMENT');
     return v;
   };
-  if (given(args.voidPayments) && typeof args.voidPayments !== 'boolean') throw refuse('voidPayments must be true or false', 'INVALID_ARGUMENT');
+  for (const key of ['voidPayments', 'acceptUnseen']) if (given(args[key]) && typeof args[key] !== 'boolean') throw refuse(`${key} must be true or false`, 'INVALID_ARGUMENT');
   const release = plain(args.release);
   if (!release || !plain(release.chains)) throw refuse('release must be the release list, as the person trusts it. There is no default: ask for it.', 'KERNEL_RELEASE_LIST_MISSING');
   const chain = await assertChainUsable(client, text('chain') ?? '', env);
@@ -165,7 +165,7 @@ export async function runKernelNext(client: CertenClient, args: Record<string, u
   const next = await kernelNext({
     ...(second ? { secondAccumulateRpc: second } : {}),
     chainId: info.chainId, kernel: text('kernel') ?? '', control: text('control') ?? '', evm, release: release as unknown as KernelReleaseList, accumulateRpc: env[ACCUMULATE_RPC_ENV_VAR]?.trim() || DEFAULT_ACCUMULATE_RPC,
-    ...(account ? { account } : {}), ...(anchor ? { anchor } : {}), ...(paymentsAdapter ? { paymentsAdapter } : {}), ...(controlAdapter ? { controlAdapter } : {}), voidPayments: args.voidPayments === true,
+    ...(account ? { account } : {}), ...(anchor ? { anchor } : {}), ...(paymentsAdapter ? { paymentsAdapter } : {}), ...(controlAdapter ? { controlAdapter } : {}), voidPayments: args.voidPayments === true, acceptUnseen: args.acceptUnseen === true,
   });
   // A change that gets the account ready for a move is not one to turn down, and that a move is coming is the person's to say.
   const early = next.differing.find((d) => d.forPartition !== undefined)?.forPartition;
@@ -179,7 +179,7 @@ export async function runKernelNext(client: CertenClient, args: Record<string, u
     pair: next.pair, context: next.context, intent,
     how: next.state === 'done' && !next.waits.length ? early !== undefined ? ready : `Nothing is left to do. Say to the person that the account has moved on and the old pair is gone${next.unsigned.length ? `, that it still has ${next.unsigned.join(' and ')}, for which nobody signs any more` : ''}${next.others.length > next.unsigned.length ? `, and that it still trusts ${next.others.filter((x) => !next.unsigned.includes(x)).join(' and ')}` : ''}.`
       : next.ready ? 'Nothing was sent or signed. Give `intent`, `context` and the same release to certen_kernel_control_open, which shows the change in words for the person to say yes to. Say all of `say` too: it has the deadline, when there is one. After it has run, call this again.'
-        : 'Nothing to sign now. Tell the person what it waits for (`waits`), and call this again later. Make no second change meanwhile. Entries in `not_yours` are not part of this: nobody has to sign them, also when one looks like this change. For one in `differing` say what differs' + (early === undefined ? ', and ask nobody to sign it. ' : `. ${ready} `) + 'voidPayments: true only when the PERSON says that the payments named may be lost.',
+        : 'Nothing to sign now. Tell the person what it waits for (`waits`), and call this again later. Make no second change meanwhile. Entries in `not_yours` are not part of this: nobody has to sign them, also when one looks like this change. For one in `differing` say what differs' + (early === undefined ? ', and ask nobody to sign it. ' : `. ${ready} `) + 'voidPayments: true only when the PERSON says that the payments named may be lost; acceptUnseen: true only when the PERSON says that the signers have signed nothing else.',
   };
 }
 

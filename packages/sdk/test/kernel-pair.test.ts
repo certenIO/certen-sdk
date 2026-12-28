@@ -265,7 +265,7 @@ describe('readKernelVerifiers', () => {
     expect(await readKernelVerifiers(e.evm, CHAIN, K)).toEqual([A.address, C.address]);
     expect(e.asked).toEqual([`${K} ${kernelKeccak(new TextEncoder().encode('verifiers()')).slice(0, 10)}`]);
   });
-  it.each(['0x', `0x${'00'.repeat(32)}`, `0x${'ff'.repeat(256)}`])('refuses another answer (%#)', async (raw) => { await expect(readKernelVerifiers(answers(raw).evm, CHAIN, K)).rejects.toThrow(/verifiers\(\)/); });
+  it.each(['0x', `0x${'00'.repeat(256)}`, `0x${'00'.repeat(32)}`, `0x${'ff'.repeat(256)}`])('refuses another answer (%#)', async (raw) => { await expect(readKernelVerifiers(answers(raw).evm, CHAIN, K)).rejects.toThrow(/verifiers\(\)/); });
 });
 
 describe('a further signer', () => {
@@ -292,6 +292,16 @@ describe('a further signer', () => {
     asked.length = 0;
     expect(await vote(add(A9, C9), { partitionOf }, 'reject')).toMatch(/a no to/);
     expect(asked).toEqual([]);
+  });
+  it('is told when nothing that stays can prove the change at the level that Accumulate runs, read only for a yes', async () => {
+    const asked: string[] = [], at = (n: number | null) => ({ partition: 'BVN1', updateLevelOf: async (p: string) => { asked.push(p); return n; } });
+    expect(await vote(add(A, C), { ...at(1), ...has(OLD) })).toBe('kernel_update_level');
+    expect(await vote(add(A, C), { ...at(null), ...has(OLD) })).toBe('kernel_update_level_unknown');
+    expect(await vote(add(A, C), { ...at(0), ...has(OLD) })).toMatch(/You are about to sign/);
+    expect(await vote(add(A, C), { partitionOf: async () => 'BVN1', updateLevelOf: at(1).updateLevelOf, ...has(OLD) })).toBe('kernel_update_level');
+    expect(asked).toEqual(['BVN1', 'BVN1', 'BVN1', 'BVN1']);
+    expect(await vote(add(A, C), { ...at(1), ...has(OLD) }, 'reject')).toMatch(/a no to/);
+    expect(asked).toHaveLength(4);
   });
   it('a node that does not answer is no yes, and keeps nobody from a no', async () => {
     const down = async () => { throw Object.assign(new Error('x'), { code: 'KERNEL_ACCOUNT_UNREADABLE' }); };

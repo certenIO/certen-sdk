@@ -357,11 +357,12 @@ export function registerKernelCommands(program: Command): void {
     .option('--moving-to <partition>', 'The partition that Accumulate will move the account to, when the people who run it have said so, e.g. BVN2: adds the pair for it beside the one that works now, while that one can still prove it. Refused when it is empty, or where the account is already')
     .option('--keep-anchor <address>', 'With --moving-to, when the account has two whole pairs for the partition it is on: the anchor of the pair that stays until the move. Else the one stays that the release list names last')
     .option('--void-payments', 'Go on although payments that have not run are lost by the change')
+    .option('--accept-unseen', 'Go on although more entries wait on an account than are looked at (1000). Anybody can put them there; ask the signers of the account first whether they have signed another one')
     .option('--wait <minutes>', 'When it is not yet time for the next change, ask again until it is, at most this long')
     .option('--every <seconds>', 'How often to ask while waiting', '30')
     .option('--spec-out <file>', 'Write the change for `kernel build --spec`: a new file, or the one this command wrote the last time')
     .option('--context-out <file>', 'Write what was read for `--context` of `kernel build`, `kernel send`, `pending sign` and `keys sign`: a new file, or the one this command wrote the last time')
-    .action(async (address: string, opts: { control: string; account?: string; chainId: string; rpc: string; release: string; voidPayments?: boolean; wait?: string; every: string; anchor?: string; paymentsAdapter?: string; controlAdapter?: string; accumulateRpc?: string; secondAccumulateRpc?: string; movingTo?: string; keepAnchor?: string; specOut?: string; contextOut?: string }) => {
+    .action(async (address: string, opts: { control: string; account?: string; chainId: string; rpc: string; release: string; voidPayments?: boolean; acceptUnseen?: boolean; wait?: string; every: string; anchor?: string; paymentsAdapter?: string; controlAdapter?: string; accumulateRpc?: string; secondAccumulateRpc?: string; movingTo?: string; keepAnchor?: string; specOut?: string; contextOut?: string }) => {
       if (!/^\d+$/.test(opts.chainId)) throw new UsageError('--chain-id takes a number, e.g. 84532', 'INVALID_ARGUMENT');
       const chainId = String(BigInt(opts.chainId));
       // Before a file is touched: an unset variable would else ask the ordinary question, whose answer takes away what was got ready.
@@ -374,7 +375,7 @@ export function registerKernelCommands(program: Command): void {
       if (!(every > 0 && every <= 3600)) throw new UsageError('--every takes seconds, at most 3600', 'INVALID_ARGUMENT');
       const ask = () => kernelNext({
         chainId, kernel: address, control: opts.control, ...(opts.account ? { account: opts.account } : {}), evm: kernelEvmReaderFromRpc({ [chainId]: opts.rpc }), release,
-        accumulateRpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC, ...(opts.anchor ? { anchor: opts.anchor } : {}), voidPayments: opts.voidPayments === true, ...(second ? { secondAccumulateRpc: second } : {}), ...(opts.movingTo !== undefined ? { movingTo: opts.movingTo } : {}),
+        accumulateRpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC, ...(opts.anchor ? { anchor: opts.anchor } : {}), voidPayments: opts.voidPayments === true, acceptUnseen: opts.acceptUnseen === true, ...(second ? { secondAccumulateRpc: second } : {}), ...(opts.movingTo !== undefined ? { movingTo: opts.movingTo } : {}),
         ...(opts.keepAnchor ? { keepAnchor: opts.keepAnchor } : {}), ...(opts.paymentsAdapter ? { paymentsAdapter: opts.paymentsAdapter } : {}), ...(opts.controlAdapter ? { controlAdapter: opts.controlAdapter } : {}),
       });
       // A spec of the change before must not be built once more, so it goes before anything is asked. The context stays until there is a new one: while a change waits, its other signers check it with this file.

@@ -208,7 +208,8 @@ certen pending sign <hash> --identity acc://harbor.acme --signer-url acc://harbo
   --sign-with <their key> --vote approve --context context.json --release release.json
 ```
 
-A payment that has not run and would be void is also a "not yet", `payment`; `--void-payments` goes on all the same. "Not yet" exits 1 with `KERNEL_NEXT_NOT_YET` and writes no spec. With `--wait`, a node that does not
+A payment that has not run and would be void is also a "not yet", `payment`; `--void-payments` goes on all the same.
+So are more than 1000 entries that wait on an account, `unseen`: anybody can put them there, and one that your signers have signed may be among those not looked at. Ask them, then `--accept-unseen`. "Not yet" exits 1 with `KERNEL_NEXT_NOT_YET` and writes no spec. With `--wait`, a node that does not
 answer once ends nothing.
 
 **Entries of strangers.** Anybody with a key page can put a transaction on the list of what waits on your account, also one that looks like this change. `kernel next` waits only for what a page of your account has

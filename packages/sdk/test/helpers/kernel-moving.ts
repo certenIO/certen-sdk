@@ -27,6 +27,18 @@ const [VERIFIERS, EPOCH, CONTROL_HASH, PRINCIPAL_HASH, IS_USED] = ['verifiers()'
 export const OURS = { page: 'acc://harbor.acme/control-book/1', publicKey: '31'.repeat(32) }, STRANGER = { page: 'acc://stranger.acme/book/1', publicKey: '66'.repeat(32) };
 type Entry = { hash: string; transaction: any; signatures?: any };
 
+const sha = (...b: Uint8Array[]): Buffer => { const h = createHash('sha256'); b.forEach((x) => h.update(x)); return h.digest(); };
+const root = (h: Buffer[]): Buffer => { if (h.length < 2) return h[0] ?? Buffer.alloc(0); let n = 1; while (n * 2 < h.length) n *= 2; return sha(root(h.slice(0, n)), root(h.slice(n))); };
+/** The hash of a data entry's transaction as Accumulate makes it (protocol/transaction_hash.go). Null where it has what is not written out here. */
+export function hashOf(t: { header: any; body: any }): string | null {
+  const { principal, initiator, memo, metadata, authorities = [], ...rest } = t.header, { type, entry, writeToState, ...more } = t.body;
+  if (type !== 'writeData' || entry?.type !== 'doubleHash' || Object.keys({ ...rest, ...more }).length || Object.keys(entry).some((k) => !['type', 'data'].includes(k)) || !(entry.data ?? []).every((x: unknown) => typeof x === 'string')) return null;
+  const field = (n: number, v?: Buffer): Buffer => { if (!v?.length) return Buffer.alloc(0); const len: number[] = []; let l = v.length; for (; l > 127; l >>= 7) len.push((l & 127) | 128); return Buffer.concat([Buffer.from([n, ...len, l]), v]); };
+  const header = Buffer.concat([field(1, Buffer.from(principal)), initiator ? Buffer.concat([Buffer.from([2]), Buffer.from(initiator, 'hex')]) : Buffer.alloc(0), field(3, Buffer.from(memo ?? '')), field(4, Buffer.from(metadata ?? '', 'hex')), ...authorities.map((a: string) => field(7, Buffer.from(a)))]);
+  const body = sha(sha(Buffer.from(writeToState ? '01050401' : '0105', 'hex')), sha(root((entry.data ?? []).map((x: string) => sha(Buffer.from(x, 'hex'))))));
+  return sha(sha(header), body).toString('hex');
+}
+
 export class Moving {
   /** The KourouPatch level in the ledger of the partition; null: no answer that says it. */
   level: number | null = 2;
@@ -166,7 +178,8 @@ export class Moving {
   /** The entry with other fields, and a hash of its own. */
   with(e: Entry, more: { header?: object; body?: object; entry?: object; data?: string[] }): Entry {
     const t = e.transaction, entry = { ...t.body.entry, ...(more.data ? { data: more.data } : {}), ...more.entry };
-    return { ...e, hash: createHash('sha256').update(e.hash + JSON.stringify(more)).digest('hex'), transaction: { header: { ...t.header, ...more.header }, body: { ...t.body, entry, ...more.body } } };
+    const transaction = { header: { ...t.header, ...more.header }, body: { ...t.body, entry, ...more.body } };
+    return { ...e, hash: hashOf(transaction) ?? createHash('sha256').update(e.hash + JSON.stringify(more)).digest('hex'), transaction };
   }
   payment(ends = 3600) { return this.entry(this.account, { calls: [{ target: `0x${'22'.repeat(20)}`, value: 1n, data: '0x' }] }, this.window(ends)); }
 }

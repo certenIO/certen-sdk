@@ -17,7 +17,7 @@ export interface AccumulateAccount {
 /** What was said yes with for a key page: keys, each with the versions of the page it was given to, and delegates. */
 export interface PageVotes { keys: Map<string, Set<number>>; delegates: Set<string> }
 /** A transaction that waits for signatures on an account: the votes given for each key page (`votesOn` says which count), and the key books that have voted for it. */
-export interface PendingTransaction { hash: string; principal: string; body: Record<string, unknown>; signed: Map<string, PageVotes>; voted: Set<string>; /** What its header has besides `OWN_HEADER`. */ extra: { name: string; value: unknown }[] }
+export interface PendingTransaction { hash: string; principal: string; body: Record<string, unknown>; signed: Map<string, PageVotes>; voted: Set<string>; /** Every page and book that has signed it in whatever way, also with a vote that does not count or is not understood; `` where the node does not say whose it is. */ by: Set<string>; /** What its header has besides `OWN_HEADER`. */ extra: { name: string; value: unknown }[] }
 
 /**
  * What the header of every step of these set-ups has. Whatever else stands in one (holdUntil, expire, authorities, a memo, or what nobody knows yet) was put there by
@@ -109,12 +109,14 @@ export function readPending(x: any, account: string): PendingTransaction { // es
   const principal = lower(t.header.principal);
   const signed = new Map<string, PageVotes>();
   const voted = new Set<string>();
+  const by = new Set<string>();
   for (const set of (x.signatures?.records ?? []) as Record<string, any>[]) {
     const at = lower(set?.account?.url);
     for (const m of (set?.signatures?.records ?? []) as Record<string, any>[]) {
       let s = m?.message?.signature as { type?: unknown; signature?: unknown; publicKey?: unknown; authority?: unknown; delegator?: unknown; vote?: unknown; signerVersion?: unknown } | undefined;
       const delegated = Array.isArray(s?.delegator) ? s.delegator.length > 0 : Boolean(s?.delegator);
       const byBook = s?.type === 'authority';
+      if (!NOBODYS.has(String(m?.message?.type).toLowerCase()) && !NOBODYS.has(String(s?.type).toLowerCase())) by.add(byBook && at === principal ? lower(s!.authority) : at);
       if (byBook && at === principal && !delegated) {
         if (yes(s)) voted.add(lower(s!.authority));
         continue;
@@ -132,8 +134,11 @@ export function readPending(x: any, account: string): PendingTransaction { // es
       signed.set(at, votes);
     }
   }
-  return { hash, principal, body: t.body, signed, voted, extra: extraOf(t.header) };
+  return { hash, principal, body: t.body, signed, voted, by: by.size > 0 ? by : new Set(['']), extra: extraOf(t.header) };
 }
+
+/** What stands among the signatures and is nobody's: messages (pkg/types/messaging) and signatures that the network makes for itself. */
+const NOBODYS = new Set(['creditpayment', 'signaturerequest', 'blockanchor', 'receipt', 'partition', 'internal']);
 
 /** A signature without a vote says yes. */
 const yes = (s: { vote?: unknown } | undefined): boolean => String(s?.vote ?? 'accept').toLowerCase() === 'accept';
@@ -141,14 +146,25 @@ const yes = (s: { vote?: unknown } | undefined): boolean => String(s?.vote ?? 'a
 /** A transaction waits that does what was asked for, on conditions that were not. */
 export const KERNEL_WAITING_DIFFERS = 'KERNEL_WAITING_DIFFERS';
 
+/** The key books whose word can count for this account: its own, or those of the nearest account above it that has some, with all that they take as delegates. */
+async function booksOver(node: AccumulateNode, url: string): Promise<Set<string>> {
+  for (let at = lower(url); at.length > 'acc://'.length; at = at.slice(0, at.lastIndexOf('/'))) {
+    const list = (await node.account(at))?.authorities ?? [];
+    if (list.length > 0) return (await node.signers(list.map((x) => lower(x.url)))).books;
+  }
+  return bad(`the node names no key book that signs for ${url}`);
+}
+
 /**
  * Of several copies of one change, the one that is nearest to its end. Only one whose header is that of these set-ups is ever signed. When all have something else
- * in it, it is refused by name: signed, the change could run at another time, never, or need a book that nobody was shown; and a second one beside it could run twice.
+ * in it, and a book of the account has signed one, that is refused by name: signed further, the change could run at another time, never, or need a book that nobody was
+ * shown; and a second one beside it could run twice. One that only strangers have signed is left alone: anybody can put it there, and without the account it never runs.
  */
-export function furthest(copies: readonly PendingTransaction[]): PendingTransaction | undefined {
+export async function furthest(node: AccumulateNode, copies: readonly PendingTransaction[]): Promise<PendingTransaction | undefined> {
   const all = copies.filter((t) => t.extra.length === 0);
-  const odd = copies[0];
-  if (odd && all.length === 0) {
+  const books = copies[0] && all.length === 0 ? await booksOver(node, copies[0].principal) : undefined;
+  const odd = books && copies.find((t) => [...t.by].some((x) => x === '' || books.has(x) || books.has(x.slice(0, x.lastIndexOf('/')))));
+  if (odd) {
     const extra = odd.extra.map((x) => `${JSON.stringify(x.name).slice(0, 60)}: ${JSON.stringify(x.value)?.slice(0, 160)}`).join(', ');
     return kernelFail(KERNEL_WAITING_DIFFERS, `Transaction ${odd.hash} waits on ${odd.principal} and makes this very change, but its header has more than this command puts there: ${extra}. Nothing was signed. Ask who made it. This can be done when that one has run, has expired or was voted down.`, { transaction: odd.hash, account: odd.principal, header: odd.extra.map((x) => x.name) });
   }

@@ -7,7 +7,8 @@ import { keyHashesOf } from '../key-page.js';
 import { KERNEL_ACCOUNT_LIMITS } from './control.js';
 import { KERNEL_ACCOUNT_UNREADABLE, type AccumulateNode } from './node.js';
 import { readKernelEntry } from './signing.js';
-import { kernelFail, type Hex } from './wire.js';
+import { encodeKernelHeader, kernelEntryHash, kernelTxHash, kernelFail, type Hex } from './wire.js';
+import { sha256 } from '../sha256.js';
 import type { KernelIntentLeg } from './build.js';
 
 export type Read<T> = { readonly known: true; readonly value: T } | { readonly known: false; readonly why: string };
@@ -208,11 +209,32 @@ function entryOf(message: unknown, account: string, signed: boolean): Entry {
   // On the main chain of an account stands also what another account did to it: the first entry of all is the transaction of the identity that made it.
   return signed || lower(t.header.principal) === account ? { hash, transaction: { header: t.header, body: t.body }, signed } : unknown(`${hash} stands on ${account} and is of ${t.header.principal}`);
 }
+/**
+ * The hash of a transaction that writes a data entry, from what the node shows of it (protocol/transaction_hash.go). Null when it has something whose bytes are not known here (`expire`,
+ * `holdUntil`, `scratch`, another kind of entry): then nothing is said by it.
+ */
+function writtenHash(t: Rec): string | null {
+  const { principal, initiator, memo, metadata, authorities, ...header } = t.header as Rec, { type: _, entry, writeToState, ...body } = t.body as Rec;
+  const { type, data = [], ...more } = entry as Rec, hex = (v: unknown): v is string => typeof v === 'string' && /^([0-9a-f]{2})*$/i.test(v);
+  if (Object.keys({ ...header, ...body, ...more }).length || String(type).toLowerCase() !== 'doublehash' || !Array.isArray(data) || !data.every(hex)) return null;
+  if (!(initiator === undefined || (hex(initiator) && initiator.length === 64)) || !(memo === undefined || typeof memo === 'string') || !(metadata === undefined || hex(metadata)) || !(writeToState === undefined || typeof writeToState === 'boolean')) return null;
+  if (!(authorities === undefined || (Array.isArray(authorities) && authorities.every((x) => typeof x === 'string')))) return null;
+  const bytes = encodeKernelHeader({ principal: principal as string, ...(initiator ? { initiator: `0x${initiator}` as Hex } : {}), ...(memo ? { memo } : {}), ...(metadata ? { metadata: `0x${metadata}` as Hex } : {}), ...(authorities ? { authorities: authorities as string[] } : {}) });
+  // With no items there is no tree, and what is hashed is nothing.
+  return kernelTxHash(bytes, data.length ? kernelEntryHash(data.map((x: string) => `0x${x}` as Hex)) : sha256(new Uint8Array(0)), writeToState === true).replace(/^0x/, '').toLowerCase();
+}
+
 function contentOf(e: Entry, account: string): Content {
   const body = e.transaction.body as Rec, kind = String(body.type).toLowerCase(), principal = String((e.transaction.header as Rec).principal);
   if (kind === 'writedata') {
     if (lower(principal) !== account) return unknown(`${e.hash} is written on ${account} and is of ${principal}`);
-    const data = rec(body.entry) ? body.entry.data : undefined;
+    if (!rec(body.entry) || typeof body.entry.type !== 'string') return unknown(`what ${e.hash} writes to ${account} cannot be read`);
+    // An entry for a kernel has one form, a list of items. This one has another (protocol/data_entry.go).
+    if (body.entry.type.toLowerCase() === 'factom') return { is: 'other' };
+    const { data } = body.entry, hash = writtenHash(e.transaction);
+    if (hash !== null && hash !== e.hash) return unknown(`what the node shows of ${e.hash} on ${account} is not what its hash names`);
+    // Its hash says that there is nothing in it.
+    if (hash !== null && (data === undefined || (Array.isArray(data) && data.length === 0))) return { is: 'other' };
     if (!Array.isArray(data) || data.length === 0 || data.some((x) => typeof x !== 'string' || !/^([0-9a-f]{2})*$/i.test(x))) return unknown(`what ${e.hash} writes to ${account} cannot be read`);
     const k = readKernelEntry({ transaction: e.transaction });
     return k?.unreadable ? { is: 'torn' } : k?.intent ? { is: 'kernel', legs: k.intent.legs } : { is: 'other' };
@@ -226,6 +248,8 @@ function contentOf(e: Entry, account: string): Content {
 const WAITING = 1000, WRITTEN_FIRST = 100;
 export const WRITTEN = 1000;
 const PAGE = 20;
+/** So many questions to the node at a time. */
+const AT_ONCE = 8;
 /** The verifiers take no entry whose window ends more than this after it was written (kernel-spec DERIVATION_V1, D-8). */
 const LONGEST = 7 * 86_400;
 
@@ -299,15 +323,19 @@ export const readEntries = (node: AccumulateNode, account: string, k: KernelNow)
 
   // Those that wait first: one that gets its last signature meanwhile is then found among the written ones.
   const waiting = await waitingOn(node, mine, now);
-  for (const { hash, entry, signatures } of waiting.list) {
-    const content = await reading(() => contentOf(known(entry), mine));
-    if (content.known && (content.value.is === 'other' || (content.value.is === 'kernel' && !content.value.legs.some((l) => same(l) && l.epoch === k.epoch)))) continue;
-    // Anybody with a key page of their own can put an entry there, also one that looks like this change. So whatever is in it, it counts only when a page of the account has said yes to it.
-    let whose: Whose;
-    try { whose = await judged(node, hash, signatures, who, now); } catch (e) {
-      if (e instanceof CertenError && e.code === KERNEL_ACCOUNT_UNREADABLE) return unknown(`it cannot be told who has signed ${hash}, which waits on ${mine}: ${e.message}`);
-      throw e;
-    }
+  const matter: (Waiting & { content: Read<Content> })[] = [];
+  for (const x of waiting.list) {
+    const content = await reading(() => contentOf(known(x.entry), mine));
+    if (!content.known || content.value.is === 'torn' || (content.value.is === 'kernel' && content.value.legs.some((l) => same(l) && l.epoch === k.epoch))) matter.push({ ...x, content });
+  }
+  // Anybody with a key page of their own can put an entry there, also one that looks like this change. So whatever is in it, it counts only when a page of the account has said yes to it.
+  // A book of another identity is asked about each of them, so several are asked at a time: a crowd of strangers must not make this take minutes.
+  const signers: Read<Whose>[] = [];
+  for (let i = 0; i < matter.length; i += AT_ONCE) signers.push(...await Promise.all(matter.slice(i, i + AT_ONCE).map((x) => reading(() => judged(node, x.hash, x.signatures, who, now)))));
+  for (const [i, { hash, entry, content }] of matter.entries()) {
+    const read = signers[i]!;
+    if (!read.known) return unknown(`it cannot be told who has signed ${hash}, which waits on ${mine}: ${read.why}`);
+    const whose = read.value;
     if (whose.whose === 'stranger') strangers.push({ hash, outdated: whose.outdated, unread: [...whose.unread, ...(content.known ? [] : [content.why])] });
     else { const c = known(content); if (c.is !== 'other') accepted.push({ ...known(entry), content: c }); }
   }

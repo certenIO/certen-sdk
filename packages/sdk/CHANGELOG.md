@@ -32,11 +32,16 @@ Requires `@certen.io/proof-verify` `^0.8.2` for `@certen.io/sdk/verify`. Made fo
 - **`kernelFleet`**: `kernelNext` for a list of kernel accounts. Each account comes out in one state (`sign`, `signing`, `running`, `waiting`, `refused`, `unread`, `done`), also one that cannot be read, cannot be moved or is
   gone from the list since the last look; with since when its change is due, the change for `buildKernelIntent`, and the words for its owner. Reads only. Each row says which verifiers the validators sign for (`others`),
   what was not confirmed (`notes`), and which Accumulate nodes said the same (`nodes`).
+- `readUpdateLevel`, and `updateLevelOf` in the options for a yes to a change of control: a further signer is refused a change that nothing left on the account can prove at the level that Accumulate runs now.
+- `kernelNext` waits (`unseen`) when more than 1000 entries wait on an account, and goes on with `acceptUnseen`. It was a note before.
 - `planReplacement`: what `replaceAgent` would write, beside what stands on Accumulate. Reads only.
 - `kernelNext` gives `notes` and `nodes`: a second Accumulate node that did not answer, and which nodes agreed.
 - The result of a principal's write has `writeStatus`, how far the write is. `governance.create` takes an `idempotencyKey`.
 
 ### Changed
+- A stranger can no longer stop a set-up. Of a waiting step whose header has more than the set-up writes, only one that a key book of the account has signed is refused (`KERNEL_WAITING_DIFFERS`).
+- `kernelNext` compares what a node shows of a written entry with the hash that names it, passes over an entry that is no list of items, and asks about the entries of strangers eight at a time.
+- `readKernelVerifiers` refuses an answer with no verifier: a kernel always has one.
 - `doctor` says what stands still when the gateway reports that its background worker is not alive (`worker`). The entitlement of the validators, which it named before, does not exist any more; `ENTITLEMENT_UNAVAILABLE` left the
   gateway's error codes, and `KERNEL_GIVEN_UP` came.
 - **`replaceAgent` reads Accumulate before it writes** (`accumulateRpc`; default the public Kermit node). A document that is there already, or waits there for signatures, is not written again; one that would stand beside

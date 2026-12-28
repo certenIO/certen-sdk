@@ -133,6 +133,12 @@ export async function readKernelChangeFacts(p: KernelChangeFactsParams): Promise
 
 // ── from one pair of adapters to the next ──────────────────────────────────────────────────────────────────────
 
+/** Which KourouPatch level runs on this partition, by one node: `updateLevelOf` of `checkCosigning`. Null when that could not be read. */
+export async function readUpdateLevel(partition: string, o: { rpc: string; fetch?: typeof fetch; timeoutMs?: number; now?: number }): Promise<number | null> {
+  const r = await readLevel(accumulateNode(o.rpc, o), partition, o.now ?? clock());
+  return r.known ? r.value : null;
+}
+
 /** An entry whose window begins later than this many seconds from now is not the change that comes now. */
 const EARLY = 900;
 /** Something that has to end first. */
@@ -140,10 +146,11 @@ export interface KernelNextWait {
   /**
    * `signatures`: exactly this change, which a page of the account has accepted, waits for more signatures on Accumulate. `execution`: it is signed and has not run on the chain. `different`: the account has
    * accepted another change of verifiers (`differing` says which); after it, another change may come next. `payment`: a payment that the change would void, or an entry that may be one.
+   * `unseen`: more entries wait on that account than are looked at, and one that the account has accepted may be among the others (`acceptUnseen` goes on all the same).
    * `update`: the change can be proven only from a later level of Accumulate on. `update_unknown`: that level could not be read. `special_proof`: at this level only the verifier for changes of control is
    * left to prove the change, and only by a proof that gives no results; `say` has the two ways out. The last three have no transaction and no end.
    */
-  why: 'signatures' | 'execution' | 'different' | 'payment' | 'update' | 'update_unknown' | 'special_proof';
+  why: 'signatures' | 'execution' | 'different' | 'payment' | 'unseen' | 'update' | 'update_unknown' | 'special_proof';
   txHash?: string;
   account: string;
   /** Unix seconds: after this it cannot run any more. */
@@ -167,6 +174,8 @@ export interface KernelNextParams extends KernelContextParams, Pick<NextAdapterP
   release: KernelReleaseList;
   /** Go on although payments that have not run are lost by it. */
   voidPayments?: boolean;
+  /** Go on although more than 1000 entries wait on an account and only the first 1000 were looked at. Anybody can put them there, so this may be the only way on; ask the signers of the account first whether they have signed another one. */
+  acceptUnseen?: boolean;
   /** A second Accumulate node, of somebody else. Which partition the account is on, and what level Accumulate runs at, has to be the same at both; without it, that rests on one node, and no answer tells anybody to give an account up. */
   secondAccumulateRpc?: string;
   /** The partition that Accumulate will move the account to, when its operators have said so (`NextAdapterParams.movingTo`). Refused (`KERNEL_MOVING_TO`) when the node lists the partitions of
@@ -245,7 +254,14 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
   // What cannot be told about one of the two accounts ends here, by name (KERNEL_ACCOUNT_UNREADABLE): from here on everything is known.
   const entriesOf = async (account: string): Promise<AccountEntries> => {
     const e = known(await readEntries(node, account, { chainId, kernel, epoch, now }));
-    if (e.waitingInAll !== undefined) notes.push(`${e.waitingInAll} entries wait on ${account}, and only the first 1000 were looked at. If somebody of the account has signed one of the others, let that one finish first.`);
+    if (e.waitingInAll !== undefined) {
+      const crowd = `${e.waitingInAll} entries wait on ${account}, and only the first 1000 were looked at. If somebody of the account has signed one of the others, let that one finish first`;
+      if (p.acceptUnseen) notes.push(`${crowd}.`);
+      else {
+        waits.push({ why: 'unseen', account });
+        told.push(`Not yet: ${crowd}. Anybody can put entries there: when its signers know of no other one, say so (acceptUnseen, --accept-unseen), and this goes on.`);
+      }
+    }
     for (const x of e.strangers) {
       notYours.push({ txHash: x.hash, account });
       if (x.outdated.length) notes.push(`About ${x.hash} on ${account}: ${x.outdated.join('; ')}.`);

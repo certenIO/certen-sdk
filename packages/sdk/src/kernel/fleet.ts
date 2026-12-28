@@ -86,7 +86,7 @@ export interface KernelFleet {
   notices: { control: string; text: string }[];
 }
 
-export interface KernelFleetParams extends Omit<KernelNextParams, 'chainId' | 'kernel' | 'control' | 'account' | 'evm' | 'anchor' | 'keepAnchor' | 'movingTo'> {
+export interface KernelFleetParams extends Omit<KernelNextParams, 'chainId' | 'kernel' | 'control' | 'account' | 'evm' | 'anchor' | 'keepAnchor' | 'movingTo' | 'acceptUnseen'> {
   accounts: readonly KernelFleetAccount[];
   evm: KernelEvmReader;
   /** For which chains there is a node; default all. An account on another chain is `unread`, not left out. */
@@ -143,7 +143,7 @@ export async function kernelFleet(p: KernelFleetParams): Promise<KernelFleet> {
     if (isKernelMidnightChain(BigInt(a.chainId))) return blind('refused', 'KERNEL_FLEET_MIDNIGHT', 'An account on Midnight has attestors and no adapters: its change is made with `change`, not with this.');
     if (hasNode && !hasNode(base.chainId)) return blind('unread', 'KERNEL_NODE_MISSING', `No node was named for chain ${base.chainId}, so this account was not looked at.`);
     try {
-      const next = (to: string | undefined): Promise<KernelNext> => kernelNext({ ...rest, chainId: a.chainId, kernel: a.kernel, control: a.control, ...(a.account ? { account: a.account } : {}), ...(to !== undefined ? { movingTo: to } : {}), now });
+      const next = (to: string | undefined): Promise<KernelNext> => kernelNext({ ...rest, acceptUnseen: false, chainId: a.chainId, kernel: a.kernel, control: a.control, ...(a.account ? { account: a.account } : {}), ...(to !== undefined ? { movingTo: to } : {}), now });
       let there = false;
       const n = await next(word).catch((e: unknown) => {
         const at = e instanceof CertenError && e.code === KERNEL_MOVING_TO ? (e.details as { partition?: string } | undefined)?.partition : undefined;

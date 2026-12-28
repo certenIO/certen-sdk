@@ -74,6 +74,9 @@ const blobs = (tx: any) => tx.body.entry.data.map((h: string) => JSON.parse(Buff
 const setBlobs = (tx: any, b: unknown[]) => { tx.body.entry.data = b.map((x) => Buffer.from(JSON.stringify(x)).toString('hex')); };
 
 const CREATE = ['--json', 'tx', 'create', '--identity', ID, '--to-chain', 'ethereum-sepolia', '--from', ABSTRACT, '--to', TO, '--amount', '0.001', '--sign-with', 'dev', '--no-wait', '--force'];
+/** The ledger of a partition at this level of Accumulate; null: one that cannot be read. */
+const ledger = (e: Req, level: number | null) => ({ jsonrpc: '2.0', id: (e.body as any).id, result: { lastBlockTime: new Date().toISOString(), account: { type: 'systemLedger', url: (e.body as any).params.scope,
+  activations: level === null ? 'x' : [{ block: 3, version: 'v2-jiuquan' }, ...Array.from({ length: level }, (_, i) => ({ block: 5 + i, version: 'v2-kourou', kourouPatch: i + 1 }))] } } });
 const isOpen = (e: Req) => e.path === '/v1/transaction' && e.method === 'POST';
 const sigPosts = (g: { seen: Req[] }) => g.seen.filter((e) => e.path.endsWith('/signature') && e.method === 'POST');
 
@@ -270,15 +273,30 @@ describe('pending sign --sign-with', () => {
     writeFileSync(data, JSON.stringify(cosignData(tx, 'approve', page, publicKey)));
     for (const [movingTo, code] of [[undefined, 1], ['BVN3', 1], ['BVN2', 0]] as const) {
       writeFileSync(context, JSON.stringify({ partition: 'BVN1', paymentPartition: 'BVN1', currentVerifiers: { [`84532:${KERNEL}`]: [PAIRS.A.address, PAIRS.C.address] }, movingTo }));
-      const g = await stub((e) => (e.path === '/v1/sign' ? honestCosign(tx, { publicKey, signer: page, vote: 'accept' }) : { body: { status: 'submitted' } }));
+      const g = await stub((e) => (e.body?.method === 'query' ? { body: ledger(e, 2) } : e.path === '/v1/sign' ? honestCosign(tx, { publicKey, signer: page, vote: 'accept' }) : { body: { status: 'submitted' } }));
       try {
-        const pending = await certen([...SIGN(publicKey).map((x) => (x === TXID ? tx.txid : x)), '--vote', 'approve', '--release', list, '--context', context], g.url, home);
+        const pending = await certen([...SIGN(publicKey).map((x) => (x === TXID ? tx.txid : x)), '--vote', 'approve', '--release', list, '--context', context, '--accumulate-rpc', g.url], g.url, home);
         const keys = await certen(['--json', 'keys', 'sign', '--name', 'dev', '--signing-data', `@${data}`, '--existing', '--release', list, '--context', context], g.url, home);
         expect([movingTo, pending.code, sigPosts(g).length, keys.code], pending.stdout + pending.stderr + keys.stdout + keys.stderr).toEqual([movingTo, code, code ? 0 : 1, code]);
         for (const r of [pending, keys]) {
           if (code) expect(errorOf(r)?.message).toMatch(/A9 .*reads partition BVN2, but/);
           else expect(r.stderr).toMatch(/nothing until Accumulate has moved the account to BVN2/);
         }
+      } finally { await g.close(); }
+    }
+  }, 120000);
+
+  it('`pending sign` asks which level of Accumulate runs now, and says no yes to a change that nothing can prove at it', async () => {
+    const { home, publicKey } = await homeWithKey(), page = 'acc://panel.acme/book/1';
+    const tx = await control([PAIRS.A, PAIRS.C].map((v) => ({ kind: 'add', addr: v.address, codeHash: v.codeHash })));
+    const list = join(home, 'release.json'), context = join(home, 'context.json');
+    writeFileSync(list, JSON.stringify(RELEASE));
+    writeFileSync(context, JSON.stringify({ partition: 'BVN1', paymentPartition: 'BVN1', currentVerifiers: { [`84532:${KERNEL}`]: [PAIRS.OLD.address] }, updateLevel: 0 }));
+    for (const [level, vote, code] of [[1, 'approve', 'kernel_update_level'], [null, 'approve', 'kernel_update_level_unknown'], [0, 'approve', undefined], [1, 'reject', undefined]] as const) {
+      const g = await stub((e) => (e.body?.method === 'query' ? { body: ledger(e, level) } : e.path === '/v1/sign' ? honestCosign(tx, { publicKey, signer: page, vote: vote === 'approve' ? 'accept' : vote }) : { body: { status: 'submitted' } }));
+      try {
+        const r = await certen([...SIGN(publicKey).map((x) => (x === TXID ? tx.txid : x)), '--vote', vote, '--release', list, '--context', context, '--accumulate-rpc', g.url], g.url, home);
+        expect([level, vote, r.code === 0 ? undefined : errorOf(r)?.details?.rule, sigPosts(g).length], r.stdout + r.stderr).toEqual([level, vote, code, code ? 0 : 1]);
       } finally { await g.close(); }
     }
   }, 120000);

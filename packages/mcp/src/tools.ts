@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { EXPOSURE_WINDOW_STATEMENT, openRejectVote } from '@certen.io/sdk';
 import { CertenError, CertenSigningDataError, describeKernelEnd, intentOutcome, kernelEffectsOpen, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
-import { DEFAULT_ACCUMULATE_RPC, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, readAccountPartition, type CertenClient, type KernelReleaseList, type KernelReviewContext, type WebhookDeliveryStatus } from '@certen.io/sdk';
+import { DEFAULT_ACCUMULATE_RPC, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, readAccountPartition, readUpdateLevel, type CertenClient, type KernelReleaseList, type KernelReviewContext, type WebhookDeliveryStatus } from '@certen.io/sdk';
 import { assertChainUsable, assertIntentChains, enabledChainReport } from './chains.js';
 import { ACCUMULATE_RPC_ENV_VAR, voidsSeenOf, runKernelControlOpen, runKernelNext, runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
 import { assertKernelLegs, assertLegAmounts } from './amounts.js';
@@ -1024,7 +1024,7 @@ const READ_TOOLS: ToolDef[] = [
     description:
       'Moving a kernel account on to the next pair of adapters takes TWO changes of control: add the new pair, and when that has run, remove the old one. This says where the account is on that way, from the chain and '
       + 'from Accumulate: `add` or `remove` (make this change now; `intent` and `context` are ready for certen_kernel_control_open), `not_yet` (`waits` says for what: signatures, the run of a signed change, a payment '
-      + 'that the change would void, another change that the account has accepted, a later level of Accumulate, `update_unknown`: that level could not be read, or `special_proof`: the account can be saved, but not in the usual way; `say` has the two ways, and it must NOT be given up), or `done` (the old pair is gone; `others` is what the account still trusts besides the new one). A verifier of statement version 4 proves nothing from ' + `KourouPatch${KERNEL_V4_ENDS_AT_LEVEL} of Accumulate on, one of version 5 nothing before KourouPatch${KERNEL_V5_BEGINS_AT_LEVEL}` + '. So coming from version 4 there is a DEADLINE: the first change must have RUN before '
+      + 'that the change would void, another change that the account has accepted, `unseen`: more entries wait there than are looked at, a later level of Accumulate, `update_unknown`: that level could not be read, or `special_proof`: the account can be saved, but not in the usual way; `say` has the two ways, and it must NOT be given up), or `done` (the old pair is gone; `others` is what the account still trusts besides the new one). A verifier of statement version 4 proves nothing from ' + `KourouPatch${KERNEL_V4_ENDS_AT_LEVEL} of Accumulate on, one of version 5 nothing before KourouPatch${KERNEL_V5_BEGINS_AT_LEVEL}` + '. So coming from version 4 there is a DEADLINE: the first change must have RUN before '
       + `KourouPatch${KERNEL_V4_ENDS_AT_LEVEL}` + '; after it nobody can change the account any more (`KERNEL_UPDATE_PASSED`; when it says that it rests on one node, do not tell the person to give the account up). `KERNEL_PARTITION_MOVED`: Accumulate has the account on another partition than its verifiers read, so nothing that it has can prove a change or a payment; have a second node asked before anybody gives it up. `KERNEL_NOBODY_SIGNS`: nobody signs any more for any verifier that it has, so nobody can move it or pay from it, for good; say so, and that a new kernel account is the way. `not_yours` are entries that no page of the account has accepted: nobody has to sign them. `differing` are accepted changes that are not this one, with what differs. Ask it again after each change, and whenever somebody stopped halfway: everything is read anew. Sends and signs nothing. Refused by name: the payment and the control account on two '
       + 'partitions of Accumulate (`KERNEL_TWO_PARTITIONS`), a kernel that obeys other accounts than the ones named (`KERNEL_ACCOUNT_DIFFERS`), no node of the operator for the chain (`KERNEL_NODE_NOT_CONFIGURED`), '
       + 'and a pair that is not clear from the list (`KERNEL_NEXT_PAIR`: ask the person for the anchor).',
@@ -1040,6 +1040,7 @@ const READ_TOOLS: ToolDef[] = [
         paymentsAdapter: str('Its adapter for payments, when the anchor has more than one'),
         controlAdapter: str('Its adapter for changes of control, when the anchor has more than one'),
         voidPayments: { type: 'boolean', description: 'true: go on although payments that have not run are lost. Only when the PERSON said so' },
+        acceptUnseen: { type: 'boolean', description: 'true: go on although more entries wait on an account than are looked at (`unseen`). Only when the PERSON said that its signers have signed no other one' },
       },
       required: ['chain', 'kernel', 'control', 'release'],
       additionalProperties: false,
@@ -1654,6 +1655,7 @@ const WRITE_TOOLS: ToolDef[] = [
       const list = a.releaseList ? {
         release: a.releaseList as KernelReleaseList, ...(known?.currentVerifiers ? { currentVerifiers: known.currentVerifiers } : {}), ...(known?.paymentPartition ? { paymentPartition: known.paymentPartition } : {}),
         partitionOf: (account: string) => readAccountPartition(account, { rpc: env[ACCUMULATE_RPC_ENV_VAR]?.trim() || DEFAULT_ACCUMULATE_RPC }),
+        updateLevelOf: (partition: string) => readUpdateLevel(partition, { rpc: env[ACCUMULATE_RPC_ENV_VAR]?.trim() || DEFAULT_ACCUMULATE_RPC }),
       } : {};
       if (target.type === 'pending_action') {
         const created = await c.sign.create({

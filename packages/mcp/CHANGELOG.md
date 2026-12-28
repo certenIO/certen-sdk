@@ -6,6 +6,7 @@ Requires `@certen.io/sdk` `^0.21.0` and `@certen.io/proof-verify` `^0.8.2`.
 
 ### Added
 - `certen_transaction_open` takes `subject`: with `grantRef`, `mandateRef` and `policyHash` in the intent, a payment from a kernel account says under which Grant and for whom it is made, and that is signed with it.
+- `certen_kernel_next` waits (`unseen`) when more entries wait on an account than are looked at; `acceptUnseen` goes on, when the person said so. `certen_sign_create` refuses a yes to a change of verifiers that nothing left can prove at the level of Accumulate now (with `releaseList` and `context`).
 - `certen_kernel_next` says when nobody signs any more for the verifiers that an account has (`KERNEL_NOBODY_SIGNS`), and `unsigned` names such verifiers beside others. For that the release list has to have `nobodySigns`.
 
 ## 0.15.1 — the text of a tool's result cannot steer a screen (unreleased; tag mcp-v0.15.1 publishes it)
