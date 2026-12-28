@@ -39,6 +39,8 @@ Requires `@certen.io/proof-verify` `^0.8.2` for `@certen.io/sdk/verify`. Made fo
   the writes after it are not made.
 - A claim that is there without a value (`grantRef: undefined`), and a name that is nearly one (`grantref`, `grant_ref`), are refused by `execute` and `CertenAgent`. Such a payment was signed as one that claims nothing.
 - `replaceAgent` and `reviewReplacement` refuse a new registration that is not `active`, one that lets the old agent submit for the new one, a retirement that is a version 1, a new Grant that has already ended, and a document that cannot be copied; `reviewReplacement` says in `notes` when the new Grant begins later. `replaceAgent` writes the documents as they were when it was called.
+- `writeKernelIntent` and `openKernelIntent` refuse a kernel intent with an order of its legs, claims or other metadata in its header (`KERNEL_HEADER_FORBIDDEN`). They wrote it without, so that legs ran without their order. Pay with
+  `execute.send` or `transaction.create`.
 - `secondAccumulateRpc` of `kernelNext` is asked where the payment account is too, and before an account is refused for having its two accounts on two partitions.
 - **An account that Accumulate has moved to another partition.** `kernelNext` offered a change that adds the pair of the new partition and said that the account's verifiers prove it. They read the old partition and prove nothing
   there. It now refuses with `KERNEL_PARTITION_MOVED` when nothing the account has can prove the change, and otherwise says who can. Where there is no room for the
