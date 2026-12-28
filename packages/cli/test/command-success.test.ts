@@ -216,6 +216,25 @@ describe('lists and records', () => {
     expect([asked.code, envelope(asked).error!.code, envelope(asked).error!.details.account, gateway.seen.map((q) => q.method)]).toEqual([2, 'CONFIRMATION_REQUIRED', row, ['GET']]);
   });
 
+  it('kernel stop with a key that may not read the list: with --yes by the id alone, and it says so; without it nothing is stopped', async () => {
+    const row = { id: ID, chain_id: 84532, kernel: `0x${'ab'.repeat(20)}`, principal: 'acc://probe.acme/kernel', control: 'acc://probe.acme/control', created_at: AT, stopped_at: AT };
+    let refusal = { status: 403, body: { code: 'FORBIDDEN', error: 'Insufficient scope. Required: billing:read.' } };
+    const gateway = await startSpecStub({ 'GET /v1/kernel-accounts': () => refusal, 'DELETE /v1/kernel-accounts/{id}': () => ({ body: row }) });
+    open.push(gateway);
+    const at = { home: homeFor(gateway.url), apiUrl: gateway.url };
+    const no = await certen(['--json', 'kernel', 'stop', ID], at);
+    expect([no.code, envelope(no).error!.code, envelope(no).error!.next, gateway.seen.map((q) => q.method)]).toEqual([1, 'KERNEL_PAYER_SCOPE_MISSING', 'certen login', ['GET']]);
+    expect(envelope(no).error!.message).toMatch(/billing:read[^]*Nothing was stopped[^]*--yes/);
+    const yes = await certen(['--json', 'kernel', 'stop', ID, '--yes'], at);
+    expect([yes.code, envelope(yes).data], yes.stderr).toEqual([0, row]);
+    expect(yes.stderr).toMatch(/could not be shown/);
+    // Only a refusal is passed over: a gateway that is in trouble has not said that the key may not read.
+    refusal = { status: 500, body: { code: 'INTERNAL_ERROR', error: 'no' } };
+    const before = gateway.seen.length;
+    expect((await certen(['--json', 'kernel', 'stop', ID, '--yes'], at)).code).not.toBe(0);
+    expect(gateway.seen.slice(before).every((q) => q.method === 'GET')).toBe(true);
+  });
+
   it('kernel stop with a key of before kernel:write: the next step is to log in again', async () => {
     const gateway = await startSpecStub({ 'GET /v1/kernel-accounts': () => ({ body: { data: [] } }), 'DELETE /v1/kernel-accounts/{id}': () => ({ status: 403, body: { code: 'FORBIDDEN', error: 'Insufficient scope. Required: kernel:write or billing:write.' } }) });
     open.push(gateway);

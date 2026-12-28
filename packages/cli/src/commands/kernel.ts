@@ -228,8 +228,15 @@ export function registerKernelCommands(program: Command): void {
     .action(async (id: string, opts: { yes?: boolean }) => {
       const client = await getClient();
       // Shown before it is ended. One that is not in the list can be over already, or older than the 500 newest: the gateway's answer says which.
-      const account = (await client.kernelAccounts.list()).data.find((k) => k.id === id.toLowerCase()) ?? null;
-      human(account ? `  ${account.address ?? account.kernel} on chain ${account.chain_id}, which obeys ${account.principal}` : `  ${id} is not among the accounts that your organization pays for now.`);
+      const listed = await client.kernelAccounts.list().catch((e: unknown) => {
+        if (!(e instanceof CertenError && e.status === 403)) throw e;
+        if (opts.yes) return null;
+        throw new CliError('This API key may not list the kernel accounts that your organization pays for (it lacks the scope billing:read), so the account cannot be shown. Nothing was stopped. '
+          + 'Run `certen login` again, or give --yes to stop paying by the id alone.', 'KERNEL_PAYER_SCOPE_MISSING', EXIT.FAILED, false, { id });
+      });
+      const account = listed?.data.find((k) => k.id === id.toLowerCase()) ?? null;
+      if (!listed) hint(`  The account of ${id} could not be shown before it is stopped: this API key lacks the scope billing:read. Going on by the id alone, as --yes says.`);
+      else human(account ? `  ${account.address ?? account.kernel} on chain ${account.chain_id}, which obeys ${account.principal}` : `  ${id} is not among the accounts that your organization pays for now${listed.data.length >= 500 ? ' (the 500 newest; it can be an older one)' : ''}.`);
       if (!opts.yes && (isJsonMode() || !commandPrompter().interactive)) {
         throw new CliError('Nothing was stopped. Look at the account in the details, then run the same command with --yes.', 'CONFIRMATION_REQUIRED', EXIT.USAGE, false, { id, account });
       }
