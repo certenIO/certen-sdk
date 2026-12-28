@@ -1,5 +1,13 @@
 # Changelog — @certen.io/mcp
 
+## 0.16.0 — payments under a Grant (unreleased; tag mcp-v0.16.0 publishes it)
+
+Requires `@certen.io/sdk` `^0.21.0` and `@certen.io/proof-verify` `^0.8.2`.
+
+### Added
+- `certen_transaction_open` takes `subject`: with `grantRef`, `mandateRef` and `policyHash` in the intent, a payment from a kernel account says under which Grant and for whom it is made, and that is signed with it.
+- `certen_kernel_next` says when nobody signs any more for the verifiers that an account has (`KERNEL_NOBODY_SIGNS`), and `unsigned` names such verifiers beside others. For that the release list has to have `nobodySigns`.
+
 ## 0.15.1 — the text of a tool's result cannot steer a screen (unreleased; tag mcp-v0.15.1 publishes it)
 
 Requires `@certen.io/sdk` `^0.20.0`.
@@ -16,7 +24,6 @@ Requires `@certen.io/sdk` `^0.20.0`.
   that is added while the old one is removed. The release list names the `partition` of such a verifier. `certen_sign_create` takes `context`: the verifiers the account has now.
 
 ### Added
-- `certen_transaction_open` takes `subject`: with `grantRef`, `mandateRef` and `policyHash` in the intent, a payment from a kernel account says under which Grant and for whom it is made, and that is signed with it.
 - `certen_kernel_next`: which of the two changes to the next pair of adapters comes now, or what has to end first, with `intent` and `context` for `certen_kernel_control_open`. It reads the operator's node of the chain (`CERTEN_RPC_URL_<CHAIN>`).
   It names entries of strangers (`not_yours`), what else the account trusts (`others`) accepted changes that are not this one (`differing`) and the level of Accumulate (`update_level`, with `update`, `update_unknown` and `special_proof` as reasons to wait). `CERTEN_ACCUMULATE_RPC_SECOND` names a second Accumulate node.
 - `certen_kernel_control_open` reads both partitions of a change of verifiers again, always; with the operator's node of the chain the kernel itself says its accounts, verifiers and epoch.

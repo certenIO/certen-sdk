@@ -1,6 +1,6 @@
 # CERTEN TypeScript SDK
 
-> Proof-gated cross-chain execution on Accumulate. Package: `@certen.io/sdk` (v0.20.1).
+> Proof-gated cross-chain execution on Accumulate. Package: `@certen.io/sdk` (v0.21.0).
 
 ## Install
 ```
@@ -347,6 +347,6 @@ not proof**; `destination_note` says so beside it.
   - `certen.webhooks.delivery()` — One delivery, including the response body the endpoint returned.
   - `certen.webhooks.redeliver()` — Send a delivery again.
 
-The gateway exposes 143 operations; the SDK wraps 93 of them. Anything not listed
+The gateway exposes 142 operations; the SDK wraps 93 of them. Anything not listed
 above has **no SDK method** — see the closing section of `llms-full.txt` for what is reachable only
 by raw HTTP. Do not invent a method name.

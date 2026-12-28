@@ -1,8 +1,21 @@
 # Changelog — @certen.io/sdk
 
-## Unreleased — many kernel accounts at once
+## 0.21.0 — what a payment claims, many kernel accounts at once, and replacing an agent in one go (unreleased; tag sdk-v0.21.0 publishes it)
+
+Requires `@certen.io/proof-verify` `^0.8.2` for `@certen.io/sdk/verify`. Made for the gateway whose description is in `spec/openapi.json`.
 
 ### Added
+- **A kernel payment can say under which Grant, for whom, by which mandate and after which policy it was made**: `subject`, `grantRef`, `mandateRef`, `policyHash` and `exceptionRequested` in `execute.send`,
+  `transaction.create` and `CertenAgent`. They are signed in the header of the payment. The SDK signs only exactly the claims that were asked for and says them in words, also to a further signer, who gives
+  no approval to claims that cannot be read. The gateway checks them on Accumulate (`GRANT_REFUSED`, `MANDATE_REFUSED`, `CLAIMS_UNREADABLE`); a kernel account does not.
+  They can stand behind an order of the legs (`certen-order/1;on-failure=stop;certen-claims/1;{...}`); an SDK before this one refuses such a payment. `checkClaims` and
+  `checkClaimsOfFile` (`@certen.io/sdk/verify`) hold the Grant and the mandate to a payment afterwards, and the subject's registration and key books when they are given. They never say `agrees` on the producer's word: for
+  a payer that the grantor has no say over it is `differs` (`payerBooks`: the authorities of an agent that pays from its own account); above
+  the limit for one payment (each call, and all calls of one asset together) with an exception that the producer claims it is `needs_exception`; the subject's `id`, and a key book without `subjectBooks`, are `not_compared`; and
+  a file that shows one leg of several is at most `partial`, with the legs that were seen in `legs`. Before, such a payment was refused.
+- **A verifier for which nobody signs any more.** The validators were stopped on 2026-12-26, so `V1` proves nothing. The release list can say so for a chain (`nobodySigns`, addresses beside the rows; readers before this one pass over it).
+  `kernelNext`, `kernelFleet` and `reviewKernelIntent` count such a verifier as held and never as one that can prove. An account that has nothing else is refused with `KERNEL_NOBODY_SIGNS`: nobody can move it, and a new account is the
+  way. Review rule `nobody_signs`; `unsigned` in the answers names them. A mark that cannot be read is `KERNEL_RELEASE_MALFORMED`. A list without the mark is read as before.
 - **`kernelFleet`**: `kernelNext` for a list of kernel accounts. Each account comes out in one state (`sign`, `signing`, `running`, `waiting`, `refused`, `unread`, `done`), also one that cannot be read, cannot be moved or is
   gone from the list since the last look; with since when its change is due, the change for `buildKernelIntent`, and the words for its owner. Reads only. Each row says which verifiers the validators sign for (`others`),
   what was not confirmed (`notes`), and which Accumulate nodes said the same (`nodes`).
@@ -11,6 +24,8 @@
 - The result of a principal's write has `writeStatus`, how far the write is. `governance.create` takes an `idempotencyKey`.
 
 ### Changed
+- `doctor` says what stands still when the gateway reports that its background worker is not alive (`worker`). The entitlement of the validators, which it named before, does not exist any more; `ENTITLEMENT_UNAVAILABLE` left the
+  gateway's error codes, and `KERNEL_GIVEN_UP` came.
 - **`replaceAgent` reads Accumulate before it writes** (`accumulateRpc`; default the public Kermit node). A document that is there already, or waits there for signatures, is not written again; one that would stand beside
   another entry is refused with `INTERVENTION_STANDS`. After a stop in the middle the same call goes on, and the error says which writes are out, which are left, and how to go on. Before, a second call wrote everything
   again and spoiled the registrations and the Grant for good.
@@ -19,6 +34,8 @@
 - `replaceAgent` takes `reviewed`, the hashes that a person has read, and refuses other documents.
 
 ### Fixed
+- `replaceAgent` stops with `INTERVENTION_STOPPED`, and its `guidance` begins with the way on. A write that is in line is never called not made. An operation that ended without effect no longer blocks the repeat for a day: the next one has its
+  own idempotency key. Accumulate is read again before the second and the third write.
 - `replaceAgent` and `reviewReplacement` refuse a new registration that is not `active`, one that lets the old agent submit for the new one, a retirement that is a version 1, a new Grant that has already ended, and a document that cannot be copied; `reviewReplacement` says in `notes` when the new Grant begins later. `replaceAgent` writes the documents as they were when it was called.
 - `secondAccumulateRpc` of `kernelNext` is asked where the payment account is too, and before an account is refused for having its two accounts on two partitions.
 - **An account that Accumulate has moved to another partition.** `kernelNext` offered a change that adds the pair of the new partition and said that the account's verifiers prove it. They read the old partition and prove nothing
@@ -58,14 +75,6 @@ Requires `@certen.io/proof-verify` `^0.8.0`.
   and a refusal of false leaves the payment spent and nothing moved. Any other call can still turn it off.
 
 ### Added
-- **A kernel payment can say under which Grant, for whom, by which mandate and after which policy it was made**: `subject`, `grantRef`, `mandateRef`, `policyHash` and `exceptionRequested` in `execute.send`,
-  `transaction.create` and `CertenAgent`. They are signed in the header of the payment. The SDK signs only exactly the claims that were asked for and says them in words, also to a further signer, who gives
-  no approval to claims that cannot be read. The gateway checks them on Accumulate (`GRANT_REFUSED`, `MANDATE_REFUSED`, `CLAIMS_UNREADABLE`); a kernel account does not.
-  They can stand behind an order of the legs (`certen-order/1;on-failure=stop;certen-claims/1;{...}`); an SDK before this one refuses such a payment. `checkClaims` and
-  `checkClaimsOfFile` (`@certen.io/sdk/verify`) hold the Grant and the mandate to a payment afterwards, and the subject's registration and key books when they are given. They never say `agrees` on the producer's word: for
-  a payer that the grantor has no say over it is `differs` (`payerBooks`: the authorities of an agent that pays from its own account); above
-  the limit for one payment (each call, and all calls of one asset together) with an exception that the producer claims it is `needs_exception`; the subject's `id`, and a key book without `subjectBooks`, are `not_compared`; and
-  a file that shows one leg of several is at most `partial`, with the legs that were seen in `legs`. Before, such a payment was refused.
 - `kernelNext` waits only for an entry that a page of the account has accepted, whatever is in it; the others are in `notYours` and hold up nothing. An accepted change that is not exactly this one is in `differing`, with what
   is different. It reads the level of Accumulate on the partition (`updateLevel`): statement version 4 proves nothing from KourouPatch1 on (`KERNEL_V4_ENDS_AT_LEVEL`), version 5 nothing before KourouPatch2
   (`KERNEL_V5_BEGINS_AT_LEVEL`). Coming from version 4 the first change has to run before the one and the second waits for the other (`update`); a level that cannot be read is a wait of its own (`update_unknown`). An account that

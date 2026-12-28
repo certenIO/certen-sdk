@@ -1,6 +1,6 @@
 # Changelog — @certen.io/proof-verify
 
-## 0.8.2 (unreleased)
+## 0.8.2 — what the payment claims, and who paid (unreleased; tag verify-v0.8.2 publishes it)
 
 ### Added
 - **What the payment claims.** The answer on a `zkev/1` file has `claims`: the Grant, the subject, the mandate and the policy hash that the payer signed with the payment, and `summary` says that nobody checked
