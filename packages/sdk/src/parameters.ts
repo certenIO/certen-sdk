@@ -5,9 +5,10 @@ import { CertenError } from './errors.js';
  * order or its Grant is another payment than was meant, and neither the gateway nor the summary can tell. So
  * - a name that the call does not have is refused, with the one that was probably meant (a name without a value only when it is nearly one of a limit);
  * - a LIMIT that is there without a value (undefined, null, empty text) is refused. An empty list is an answer: none.
- * A table names all parameters of a call; 1 marks a limit: what holds the payment back, or asks before it.
+ * A table names all parameters of a call; 1 marks a limit: what holds the payment back, or asks before it. 2 is one that the signers
+ * do not sign (an idempotency key, a question before signing): undefined is the usual way to hand on that there is none, and only null or an empty text is refused.
  */
-export type ParameterTable<T> = Readonly<Record<keyof T & string, 0 | 1>>;
+export type ParameterTable<T> = Readonly<Record<keyof T & string, 0 | 1 | 2>>;
 
 export const CLAIM_NAMES = ['subject', 'grantRef', 'mandateRef', 'policyHash', 'exceptionRequested'] as const;
 
@@ -36,25 +37,25 @@ function lettersApart(a: string, b: string): number {
 const plain = (x: string): string => x.toLowerCase().replace(/[^a-z]/g, '');
 
 /** The parameter that a name was probably meant to be: a limit first. */
-function meant(name: string, table: Readonly<Record<string, 0 | 1>>): string | undefined {
+function meant(name: string, table: Readonly<Record<string, 0 | 1 | 2>>): string | undefined {
   const x = plain(name), names = Object.keys(table);
   const near = (list: string[]) => list.filter((k) => lettersApart(x, plain(k)) <= (k.length < 8 ? 1 : 2)).sort((a, b) => lettersApart(x, plain(a)) - lettersApart(x, plain(b)))[0];
-  const limits = names.filter((k) => table[k] === 1);
+  const limits = names.filter((k) => table[k]! > 0);
   return near(limits) ?? WORDS.find(([w, k]) => w.test(x) && limits.includes(k))?.[1] ?? near(names);
 }
 
 const empty = (v: unknown): boolean => v === undefined || v === null || v === '';
 
 /** Why these parameters are not taken, or null. `what` says what is called, e.g. `a payment`. `lost`: whether a limit without a value counts; in what was sent already it is not there. */
-export function parameterProblem(what: string, given: unknown, table: Readonly<Record<string, 0 | 1>>, lost = true): string | null {
+export function parameterProblem(what: string, given: unknown, table: Readonly<Record<string, 0 | 1 | 2>>, lost = true): string | null {
   if (given === null || typeof given !== 'object' || Array.isArray(given)) return `${what} takes an object`;
   for (const [k, v] of Object.entries(given)) {
     if (Object.hasOwn(table, k)) {
-      if (lost && table[k] === 1 && empty(v)) return `${k} is there and ${v === '' ? 'empty' : String(v)}: leave it out for ${what} without it, or give it its value`;
+      if (lost && table[k]! > 0 && empty(v) && !(table[k] === 2 && v === undefined)) return `${k} is there and ${v === '' ? 'empty' : String(v)}: leave it out for ${what} without it, or give it its value`;
       continue;
     }
     const is = meant(k, table);
-    if (empty(v) && (!lost || is === undefined || table[is] !== 1)) continue;
+    if (empty(v) && (!lost || is === undefined || table[is] === 0)) continue;
     const claim = (CLAIM_NAMES as readonly string[]).includes(is ?? '');
     return `${JSON.stringify(k)} is no parameter of ${what}.${is === undefined ? ` It takes ${Object.keys(table).join(', ')}` : ` Is ${is} meant?`}${claim ? ` The claims are ${CLAIM_NAMES.join(', ')}` : ''}`;
   }
@@ -62,7 +63,7 @@ export function parameterProblem(what: string, given: unknown, table: Readonly<R
 }
 
 /** Refuse them before anything is asked for or signed. */
-export function checkParameters(what: string, given: unknown, table: Readonly<Record<string, 0 | 1>>): void {
+export function checkParameters(what: string, given: unknown, table: Readonly<Record<string, 0 | 1 | 2>>): void {
   const why = parameterProblem(what, given, table);
   if (why !== null) throw new CertenError(`certen: ${why}. Nothing was asked for or signed.`, 0, 'INVALID_ARGUMENT');
 }
@@ -76,7 +77,7 @@ export function givenOf<T extends object, K extends keyof T>(p: T, names: readon
 export const PAYMENT_LIMITS = [...CLAIM_NAMES, 'additionalAuthorities', 'expiresAt', 'idempotencyKey', 'beforeSign'] as const;
 
 const all = <K extends string>(names: readonly K[], v: 0 | 1) => Object.fromEntries(names.map((k) => [k, v])) as Record<K, 0 | 1>;
-export const LIMITS_TABLE = all(PAYMENT_LIMITS, 1);
+export const LIMITS_TABLE = { ...all(PAYMENT_LIMITS, 1), idempotencyKey: 2, beforeSign: 2 } as const;
 
 // The members of an intent, as the gateway reads them for a payment from a kernel account. It refuses others too; this holds where one did not.
 const INTENT = {

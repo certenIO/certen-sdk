@@ -90,14 +90,15 @@ describe('further approvers', () => {
 describe('the other limits', () => {
   it.each(WAYS)('%s: a deadline, an idempotency key or the last question that got lost is no payment without it', async (_n, way) => {
     for (const k of ['expiresAt', 'idempotencyKey', 'beforeSign']) {
-      for (const v of [undefined, null]) await expect(way({ [k]: v }), k).rejects.toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringContaining(`${k} is there and`) });
+      for (const v of k !== 'expiresAt' ? [null, ''] : [undefined, null]) await expect(way({ [k]: v }), k).rejects.toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringContaining(`${k} is there and`) });
     }
     for (const [k, is] of [['expires_at', 'expiresAt'], ['expiry', 'expiresAt'], ['deadline', 'expiresAt'], ['notAfter', 'expiresAt'], ['idempotency_key', 'idempotencyKey'], ['idempotencykey', 'idempotencyKey'], ['onSign', 'beforeSign'], ['beforeSigning', 'beforeSign']]) {
       await expect(way({ [k!]: 'x' }), k).rejects.toThrow(`Is ${is} meant?`);
     }
     await expect(way({ zebra: 1 })).rejects.toThrow(/"zebra" is no parameter of a payment\. It takes /);
     expect(seen).toEqual([]);
-    await way({ zebra: undefined });
+    await way({ zebra: undefined, idempotencyKey: undefined, beforeSign: undefined });           // the usual way to say that there is none
+    expect(seen).toHaveLength(2);
   });
   it('send: a token that it cannot pay, and a chainId of another chain, are refused', async () => {
     const send = WAYS[0]![1];
@@ -117,7 +118,7 @@ describe('the other limits', () => {
   });
   it('a vote that got lost is not signed as a yes', async () => {
     const vote = { accumTxHash: 'ab'.repeat(32), identity: ADI, signerUrl: `${ADI}/book/1`, publicKey: key.publicKey, sign };
-    for (const bad of [{ vote: undefined }, { Vote: 'reject' }, { decision: 'reject' }, { beforeSign: undefined }]) await expect(client.execute.cosign({ ...vote, ...bad } as never)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    for (const bad of [{ vote: undefined }, { Vote: 'reject' }, { decision: 'reject' }, { beforeSign: null }]) await expect(client.execute.cosign({ ...vote, ...bad } as never)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
     for (const bad of [{ vote: undefined }, { votes: 'reject' }, { beforeSign: () => false }]) await expect(agent().cosign({ accumTxHash: vote.accumTxHash, ...bad } as never)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
     expect(seen).toEqual([]);
   });
@@ -143,7 +144,7 @@ describe('a kernel intent built and written here', () => {
     for (const more of [{ order: 'stop' }, { claims: { policyHash: `0x${'c'.repeat(64)}` } }, { metadata: '0xabcd' }]) {
       await expect(write(await buildKernelIntent(spec(more)))).rejects.toMatchObject({ code: 'KERNEL_HEADER_FORBIDDEN', message: expect.stringMatching(/no place for that/) });
     }
-    await expect(write(intent, { beforeSign: undefined })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await expect(write(intent, { beforeSign: null })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
     await expect(write(intent, { before_sign: () => false })).rejects.toThrow(/Is beforeSign meant/);
     expect([seen, signed]).toEqual([[], 0]);
     expect((await write(intent)).signedBy).toBe('principal');

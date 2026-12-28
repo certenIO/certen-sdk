@@ -6,7 +6,7 @@ Requires `@certen.io/proof-verify` `^0.9.0` for `@certen.io/sdk/verify`.
 
 - **Breaking: a parameter that a call does not have is refused, by name** (`INVALID_ARGUMENT`; nothing is asked for or signed). `additional_authorities`, `approvers`, `deadline` or `idempotency_key` on `execute.send`, `transfer`,
   `contractCall`, `cosign`, `transaction.create` or an action of `CertenAgent` were dropped, and the payment was signed without its approver, its deadline or its key. The answer names the parameter that was probably meant.
-  So is a limit that is there without a value: `additionalAuthorities`, `expiresAt`, `idempotencyKey`, `beforeSign`, a claim or a `vote` that is `undefined`, `null` or empty. **Leave out what you do not mean.** `additionalAuthorities: []` still means none.
+  So is a limit that is there without a value: `additionalAuthorities`, `expiresAt`, a claim or a `vote` that is `undefined`, `null` or empty (`idempotencyKey` and `beforeSign` only when `null` or empty). **Leave out what you do not mean.** `additionalAuthorities: []` still means none.
   The members of a kernel payment's `intent`, its legs and calls are held to the same rule (`KERNEL_INTENT_INVALID`), and so is the spec of `buildKernelIntent` (`after_tx`, `notafter`, `min_gas`).
 - `writeKernelIntent` and `openKernelIntent` refuse an intent whose header has further authorities, or metadata: the order of the legs and the claims. That way of writing has no place for them, and they were left out. Pay with `execute.send` or
   `transaction.create`. `checkKernelSigningData` compares the metadata too.

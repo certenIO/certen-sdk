@@ -197,7 +197,7 @@ const OP: ParameterTable<KernelOpInput> = { kind: 0, addr: 0, codeHash: 0 };
 const PAYMENT: ParameterTable<KernelMidnightPaymentInput> = { to: 0, toKind: 0, amount: 0, token: 0 };
 /** Refuse a member that the builder does not read: it would be dropped, and the payment signed without what it says. */
 function checkSpec(p: BuildKernelIntentParams): void {
-  const check = (what: string, given: unknown, table: Readonly<Record<string, 0 | 1>>) => {
+  const check = (what: string, given: unknown, table: Readonly<Record<string, 0 | 1 | 2>>) => {
     const why = parameterProblem(what, given, table);
     if (why !== null) fail(KERNEL_ERROR_CODES.build, why, { rule: 'unknown_member' });
   };

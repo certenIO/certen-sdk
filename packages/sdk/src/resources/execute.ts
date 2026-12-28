@@ -765,7 +765,7 @@ const CALL_PARAMETERS: ParameterTable<ProofGatedCallParams> = { ...COMMON, chain
 const TRANSFER_PARAMETERS: ParameterTable<TransferParams> = { ...COMMON, fromChain: 0, toChain: 0, toAddress: 0, amount: 0, tokenSymbol: 0, targetKind: 0, tokenAddress: 0, tokenDecimals: 0 };
 const SEND_PARAMETERS: ParameterTable<SendParams> = { ...COMMON, chain: 0, chainId: 0, toAddress: 0, amount: 0, asset: 0, fromChain: 0 };
 const COSIGN_PARAMETERS: ParameterTable<CosignParams> = {
-  accumTxHash: 0, identity: 0, signerUrl: 0, publicKey: 0, sign: 0, vote: 1, beforeSign: 1,
+  accumTxHash: 0, identity: 0, signerUrl: 0, publicKey: 0, sign: 0, vote: 1, beforeSign: 2,
   release: 0, partition: 0, paymentPartition: 0, movingTo: 0, partitionOf: 0, updateLevelOf: 0, currentVerifiers: 0, acceptUnlistedVerifiers: 0,
 };
 

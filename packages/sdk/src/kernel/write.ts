@@ -114,7 +114,7 @@ function checked(a: { intent: KernelIntent; review?: KernelReviewContext; lightC
  * list grows meanwhile, it is asked again. Without a yes, `SIGNING_DECLINED`: nothing is signed. Without `beforeVoids` a change that CERTEN would sign ends in `CONTROL_VOIDS_UNSEEN`.
  */
 export async function writeKernelIntent(client: CertenClient, a: { intent: KernelIntent; identity: string; page: string; signer: Pick<PrincipalSigner, 'publicKey'> & { sign: (hashHex: string) => string | Promise<string> }; review?: KernelReviewContext; lightClient?: KernelAOptions; beforeVoids?: (voids: { lines: string[]; payments: string[] | null }) => boolean | Promise<boolean>; beforeSign?: (seen: { text: string[]; findings: KernelReviewFinding[] }) => boolean | Promise<boolean> }): Promise<KernelWriteResult> {
-  checkParameters('a kernel intent to write', a, { intent: 0, identity: 0, page: 0, signer: 0, review: 0, lightClient: 1, beforeVoids: 1, beforeSign: 1 });
+  checkParameters('a kernel intent to write', a, { intent: 0, identity: 0, page: 0, signer: 0, review: 0, lightClient: 2, beforeVoids: 2, beforeSign: 2 });
   let findings = checked(a);
   if (a.beforeSign) {
     if (!(await a.beforeSign({ text: describeKernelControl(a.intent, a.review?.release), findings }))) throw new CertenError('certen: signing was declined. Nothing was signed or sent.', 0, 'SIGNING_DECLINED');
