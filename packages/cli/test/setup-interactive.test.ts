@@ -250,6 +250,7 @@ describe('waitableGas: when waiting for a faucet is worth starting', () => {
     }
     // A fresh account may not be indexed for a minute: the next poll may see it.
     expect(setup.waitableGas(readiness([...ok, check('gas', 'unknown', { data: { reading: 'no-balances' } })]))).toBeDefined();
+    expect(setup.waitableGas(readiness([...ok, check('gas', 'fail', { code: 'KERNEL_ACCOUNT_UNDERFUNDED' })]))).toBeUndefined(); // the abstract account is not the one that is short
   });
 
   it('is not the case when something else is wrong, however empty the account is', async () => {

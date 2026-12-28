@@ -85,7 +85,7 @@ export { askFirst, onWriteLeft, sentInWords, type SendState, type SentWrite } fr
 // Every error code this release knew the gateway to raise (the CLI uses it to tell a code `certen errors <CODE>` explains from one it cannot). See error-codes.ts.
 export { VENDORED_ERROR_CODES } from './error-codes.js';
 // Readiness for one identity on one chain, and the Accumulate key page read behind it. See readiness.ts and key-page.ts.
-export { runReadiness, checkGas, summarizeReadiness, READINESS_CHECKS, CONTEXT_CHECKS } from './readiness.js';
+export { runReadiness, checkGas, checkKernelFunds, payingAccount, summarizeReadiness, READINESS_CHECKS, CONTEXT_CHECKS } from './readiness.js';
 export type {
   Readiness, ReadinessCheck, ReadinessContext, ReadinessFix, ReadinessParams, ReadinessState, ReadinessStatus,
 } from './readiness.js';

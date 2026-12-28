@@ -272,6 +272,8 @@ describe('next-step: the drift gate', () => {
       'KERNEL_CONTROL_BOOK_DIFFERS', 'KERNEL_SPONSOR_KEY', 'KERNEL_SPONSOR_KEYS_UNKNOWN', 'KERNEL_SETUP_WAITING',
       // The SDK's refusal of `kernel own-authority` (kernel/own-authority.ts).
       'KERNEL_AUTHORITY_SIGNERS_MISSING',
+      // The SDK's readiness check of a kernel account's money, which `gas` and `funds` carry on under its code.
+      'KERNEL_ACCOUNT_UNDERFUNDED',
       // The SDK's refusals of `kernel next` (kernel/partition.ts, kernel/context.ts).
       'KERNEL_NEXT_PAIR', 'KERNEL_MOVING_TO', 'KERNEL_TWO_PARTITIONS', 'KERNEL_ACCOUNT_DIFFERS', 'KERNEL_UPDATE_PASSED', 'KERNEL_PARTITION_DIFFERS', 'KERNEL_PARTITION_MOVED', 'KERNEL_NOBODY_SIGNS', 'KERNEL_RELEASE_MALFORMED', 'KERNEL_PARTITION_UNKNOWN', 'KERNEL_ACCOUNT_UNREADABLE',
       // The SDK's refusal to replace an agent beside what stands on Accumulate (principal-intervention.ts).

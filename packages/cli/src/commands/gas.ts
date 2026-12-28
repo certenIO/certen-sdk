@@ -1,6 +1,6 @@
-import { Command } from 'commander';
+import { Command, Option } from 'commander';
 import {
-  CertenClient, checkGas, gasFundingPlan, wholeUnitAmountProblem, type ChainDripResponse, type GasFundingPlan, type ReadinessCheck,
+  CertenClient, checkGas, checkKernelFunds, gasFundingPlan, wholeUnitAmountProblem, type ChainDripResponse, type GasFundingPlan, type ReadinessCheck,
 } from '@certen.io/sdk';
 import { getApiKey, getApiUrl } from '../config.js';
 import { printOutput, hint, human, isJsonMode } from '../output.js';
@@ -8,7 +8,7 @@ import { CliError, UsageError, EXIT } from '../errors.js';
 import { chainArg, uuidArg } from '../next-step.js';
 import { assertChain } from '../chains.js';
 import { resolveContext, requireIdentity, requireChain, echoFromContext, sourceLabel } from '../context.js';
-import { noAbstractAccount, resolveCommandIdentity } from '../command-context.js';
+import { EXECUTION_HELP, kernelThatPays, noAbstractAccount, resolveCommandIdentity } from '../command-context.js';
 import { trapSigint } from '../interrupt.js';
 import { gasGapIsFundable, parseWaitBudget, waitForGas, GAS_WAIT } from '../wait.js';
 import { parseGasReserve } from '../flag-parsers.js';
@@ -19,7 +19,10 @@ import { printable } from '../gateway-text.js';
 import { assertCanSpend, confirmSpend, resolveIdempotencyKey, spendClient, spendFailure } from '../spend.js';
 
 /**
- * `certen gas`: the gas an abstract account needs on a chain, where to get it, and (with `--wait`) the moment it arrives.
+ * `certen gas`: what the account that pays on a chain still needs there, where to get it, and (with `--wait`) the moment it arrives.
+ *
+ * **A kernel account** needs no gas: CERTEN pays it. The question is then what the account itself holds, read from the chain by its own address, against `--amount`. Without an amount the command says what is there and exits 0;
+ * `--wait` and `--drip` then ask for any coin at all. The rest is about an abstract account.
  *
  * Two different things have been called "funding". `certen fund` tops up the ORGANIZATION's balance at the gateway, in stablecoin, and pays
  * CERTEN's fees. This is the other one: the native token (ETH, TEL) the identity's abstract account on a chain spends to execute, which
@@ -42,7 +45,7 @@ import { assertCanSpend, confirmSpend, resolveIdempotencyKey, spendClient, spend
 
 interface GasFlags {
   chain?: string; identity?: string; amount?: string; gasReserve?: string; wait?: boolean; fromWallet?: boolean;
-  timeout?: string; pollInterval?: string; drip?: boolean; yes?: boolean; idempotencyKey?: string;
+  execution?: 'kernel'; timeout?: string; pollInterval?: string; drip?: boolean; yes?: boolean; idempotencyKey?: string;
 }
 
 /** A gas reading that could not be taken becomes the failure it is, with the exit code that tells a script what to do. */
@@ -59,6 +62,14 @@ function unreadable(check: ReadinessCheck, chain: string): CliError {
 function describeHeld(plan: GasFundingPlan | undefined, check: ReadinessCheck): string {
   if (plan?.balance != null) return `${plan.balance} ${plan.symbol}`;
   return typeof check.data?.balance === 'string' ? `${check.data.balance} ${String(check.data.symbol ?? '')}`.trim() : 'not reported (unknown)';
+}
+
+/** The same for a kernel account, whose balance is asked by its address. On Midnight nobody reads it, and what to do is in the check. */
+function unreadableKernel(check: ReadinessCheck, chain: string): CliError {
+  const http = check.data?.status;
+  if (http === undefined) return new CliError([check.detail, ...(check.fix ? [check.fix.text] : [])], 'GAS_UNREADABLE', EXIT.FAILED, false);
+  if (http === 401 || http === 0 || http === null) return unreadable(check, chain);
+  return new CliError(check.detail, 'GAS_UNREADABLE', EXIT.FAILED, Number(http) >= 500 || http === 429);
 }
 
 /** The same error with the plan attached, so a script gets the address and the manual steps whatever the drip said. Other errors are left alone. */
@@ -86,11 +97,12 @@ function describeDrip(r: ChainDripResponse): string[] {
 export function registerGasCommands(program: Command): void {
   program
     .command('gas')
-    .description("Gas for the identity's abstract account on a chain: where to send it, and (with --wait) when it arrives. Not `fund`, which is the gateway balance. A kernel account needs none: CERTEN pays its gas")
+    .description("What the account that pays on a chain holds and still needs, where to send it, and (with --wait) when it arrives. A kernel account needs only what it is to send: CERTEN pays its gas. Not `fund`, which is the gateway balance")
     .option('--chain <chain>', 'Chain to check, e.g. base-sepolia (default: your context)')
     .option('--identity <ref>', 'Identity: UUID, ADI URL or name (default: your context, see `certen context`)')
-    .option('--amount <amount>', 'The amount you mean to send, in whole units, so the gas asked for covers it as well')
-    .option('--gas-reserve <amount>', 'Gas to hold back, in whole native units, or "none". The default is an estimate, not a quote')
+    .addOption(new Option('--execution <how>', EXECUTION_HELP).choices(['kernel']))
+    .option('--amount <amount>', 'The amount you mean to send, in whole units, so what is asked for covers it as well')
+    .option('--gas-reserve <amount>', 'Gas to hold back, in whole native units, or "none". The default is an estimate, not a quote. Not for a kernel account')
     .option('--wait', 'Wait until the gas arrives (Ctrl-C is safe; run it again to continue)')
     .option('--from-wallet', 'Print the two-step route for a faucet that refuses a contract address: a wallet you control, then the transfer from it')
     .option('--timeout <duration>', `With --wait: how long to wait (90s, 6m, 1h; a bare number is minutes. Default ${GAS_WAIT.timeoutMin}m)`)
@@ -129,22 +141,29 @@ export function registerGasCommands(program: Command): void {
       echoFromContext('chain', ctx.chain);
 
       const params = { identityId: who.id!, chain, amount: flags.amount, gasReserve };
-      let check = await checkGas(client, params);
-      if (check.status === 'unknown' && check.code === 'GAS_UNREADABLE') throw unreadable(check, chain);
+      // An identity that cannot be read is reported by the reading of its gas below, with the words for it.
+      const identity = await client.identity.get(who.id!, { include: [] }).catch(() => undefined);
+      const pays = identity && await kernelThatPays(client, identity, chain, flags.execution);
+      const kernel = typeof pays === 'object' ? pays : undefined;
+      const read = kernel
+        ? () => checkKernelFunds(client, { chain, address: kernel.address, amount: flags.amount, needsSome: Boolean(flags.wait || flags.drip) })
+        : () => checkGas(client, params);
+      const coin = kernel ? 'coin' : 'gas';
+      /** The same command, for whoever goes on by hand. */
+      const again = (more: string): string => `certen gas --chain ${chainArg(chain)}${kernel && flags.execution ? ' --execution kernel' : ''}${kernel && flags.amount !== undefined ? ` --amount ${flags.amount}` : ''}${more}`;
+      if (kernel && flags.gasReserve !== undefined) hint('  --gas-reserve: a kernel account holds nothing back for gas, so it was not used.');
+      let check = pays === 'none' ? undefined : await read();
+      if (check?.status === 'unknown' && check.code === 'GAS_UNREADABLE') throw (kernel ? unreadableKernel : unreadable)(check, chain);
 
-      const address = typeof check.data?.abstract_account === 'string' ? check.data.abstract_account : undefined;
-      if (!address) {
-        const no = await noAbstractAccount(client, await client.identity.get(who.id!, { include: [] }), chain,
-          `This identity has no abstract account on ${chain}, so there is nowhere to send gas.`,
-          (kernel) => ({
-            message: `No gas is needed: CERTEN pays the gas of a payment from the kernel account ${kernel} on ${chain}. The account needs only what it is to send: send the coin to that address.`,
-            next: `certen status --chain ${chainArg(chain)} --amount <amount>`,
-          }));
+      const address = kernel ? kernel.address : typeof check?.data?.abstract_account === 'string' ? check.data.abstract_account : undefined;
+      if (!address || !check) {
+        const no = await noAbstractAccount(client, identity ?? await client.identity.get(who.id!, { include: [] }), chain,
+          `This identity has no abstract account on ${chain}, so there is nowhere to send gas.`);
         throw new CliError(no.message, 'CHAIN_NOT_LINKED', EXIT.FAILED, false, undefined, no.next);
       }
 
       const plan = (c: ReadinessCheck): GasFundingPlan | undefined => gasFundingPlan({
-        chain, address, balance: typeof c.data?.balance === 'string' ? c.data.balance : null, amount: flags.amount, reserve: gasReserve,
+        chain, address, balance: typeof c.data?.balance === 'string' ? c.data.balance : null, amount: flags.amount, ...(kernel ? { kernel: true } : { reserve: gasReserve }),
       });
       const funded = (c: ReadinessCheck): boolean => c.status === 'ok' || c.status === 'warn';
       let current = plan(check);
@@ -154,7 +173,7 @@ export function registerGasCommands(program: Command): void {
 
       // `funded` is the readiness check's verdict; the rest is the same plan `setup` carries (one function builds both).
       const envelope = (c: ReadinessCheck, p: GasFundingPlan | undefined, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
-        identity_id: who.id, abstract_account: address, funded: funded(c),
+        identity_id: who.id, ...(kernel ? { execution: 'kernel', kernel_account: address, account: kernel.account, gas_paid_by: 'certen' } : { abstract_account: address }), funded: funded(c),
         ...(p ? fundingJson(p) : { chain }),
         check: c, ...(dripInfo ? { drip: dripInfo } : {}), ...extra,
       });
@@ -172,8 +191,8 @@ export function registerGasCommands(program: Command): void {
       const dripWanted = Boolean(flags.drip) && gasGapIsFundable(check);
       if (!isJsonMode()) {
         human('');
-        human(`  Gas on ${chain}`);
-        human(`    account   ${address}${who.adi_url ? `   (abstract account of ${who.adi_url})` : ''}`);
+        human(kernel ? `  The kernel account on ${chain}` : `  Gas on ${chain}`);
+        human(`    account   ${address}${who.adi_url ? `   (${kernel ? 'kernel' : 'abstract'} account of ${who.adi_url})` : ''}`);
         human(`    holds     ${describeHeld(current, check)}`);
         human(`    verdict   ${check.detail}`);
         if (!funded(check) && !dripWanted) printSteps(current);
@@ -186,7 +205,7 @@ export function registerGasCommands(program: Command): void {
       }
 
       if (flags.drip && !dripWanted) {
-        hint('  --drip: this is a gap that gas cannot fix, so no drip was requested.');
+        hint(`  --drip: this is a gap that ${coin} cannot fix, so no drip was requested.`);
       }
 
       if (dripWanted) {
@@ -202,18 +221,18 @@ export function registerGasCommands(program: Command): void {
           printSteps(current);
           throw new CliError(
             'No drip requested. Nothing was sent and nothing was charged. The manual steps are above.', 'DRIP_DECLINED', EXIT.FAILED, false,
-            envelope(check, current), `certen gas --chain ${chainArg(chain)} --wait`,
+            envelope(check, current), again(' --wait'),
           );
         }
 
         let dripped: ChainDripResponse;
         try {
-          dripped = await spend.identity.drip(who.id!, chain, { idempotencyKey: key });
+          dripped = await spend.identity.drip(who.id!, chain, { idempotencyKey: key, ...(kernel ? { account: kernel.account } : {}) });
         } catch (err) {
           dripInfo = { requested: true, idempotency_key: key };
           const explained = spendFailure(err, {
             what: 'gas drip', mayHave: 'the drip may have been sent', key, chain,
-            repeat: `certen gas --drip --chain ${chainArg(chain)} --identity ${uuidArg(who.id, '<id>')} --idempotency-key ${key} --yes`,
+            repeat: `${again('')} --drip --identity ${uuidArg(who.id, '<id>')} --idempotency-key ${key} --yes`,
             instead: 'Fund the account by hand instead (the steps are below).',
           });
           // A refusal says what to do by hand; an unknown outcome (the gateway did not answer) may have sent it, so the steps would mislead.
@@ -235,8 +254,8 @@ export function registerGasCommands(program: Command): void {
         if (dripped.status !== 'sent' && dripped.status !== 'skipped' && !flags.wait) {
           throw new CliError(
             `The drip is UNCONFIRMED: the platform does not know whether it was sent, so gas MAY be on its way to ${address}. Do not ask again with a new key (that is a second drip). `
-            + `Look for the gas: certen gas --chain ${chain} --wait. Repeating with the same key (--idempotency-key ${key}) returns this same answer.`,
-            'DRIP_UNCONFIRMED', EXIT.FAILED, false, envelope(check, current), `certen gas --chain ${chainArg(chain)} --wait`,
+            + `Look for it: ${again(' --wait')}. Repeating with the same key (--idempotency-key ${key}) returns this same answer.`,
+            'DRIP_UNCONFIRMED', EXIT.FAILED, false, envelope(check, current), again(' --wait'),
           );
         }
         if (dripped.status !== 'sent' && dripped.status !== 'skipped') {
@@ -244,7 +263,7 @@ export function registerGasCommands(program: Command): void {
         }
 
         // Read again: the drip is only worth anything if the gas is there. The gateway may not show it at once, which is the wait's business.
-        check = await checkGas(client, params);
+        check = await read();
         current = plan(check);
         if (funded(check)) {
           human('  Funds arrived.');
@@ -256,13 +275,13 @@ export function registerGasCommands(program: Command): void {
       }
 
       if (!flags.wait || !gasGapIsFundable(check)) {
-        if (gasGapIsFundable(check)) hint('Send the gas, then check again with: certen gas --wait   (it waits for the gas to arrive)');
+        if (gasGapIsFundable(check)) hint(kernel ? `Send it, then check again with: ${again(' --wait')}   (it waits for it to arrive)` : 'Send the gas, then check again with: certen gas --wait   (it waits for the gas to arrive)');
         // After a drip, say what became of it before saying the account is still short: "holds 0 ETH" alone would read as if nothing had been sent.
-        const afterDrip = dripInfo?.status === 'sent' ? 'The drip was sent, but the account does not show the gas yet (the gateway can lag a block). '
+        const afterDrip = dripInfo?.status === 'sent' ? 'The drip was sent, but the account does not show ' + (kernel ? 'enough' : 'the gas') + ' yet (the gateway can lag a block). '
           : dripInfo?.status === 'skipped' ? 'The gateway skipped the drip (it found enough), but the account is still short of what you asked for. ' : '';
         throw new CliError(
           `${afterDrip}${check.detail}`, check.code ?? 'ABSTRACT_ACCOUNT_UNFUNDED', EXIT.FAILED, false, envelope(check, current),
-          gasGapIsFundable(check) ? `certen gas --chain ${chainArg(chain)} --wait` : undefined,
+          gasGapIsFundable(check) ? again(' --wait') : undefined,
         );
       }
 
@@ -273,6 +292,7 @@ export function registerGasCommands(program: Command): void {
       try {
         waited = await waitForGas(client, params, budget, {
           signal: stop.signal,
+          ...(kernel ? { read } : {}),
           onCheck: (c) => {
             const line = `  ${address} holds ${describeHeld(plan(c), c)}`;
             if (line !== lastLine) { lastLine = line; human(line); }
@@ -287,8 +307,8 @@ export function registerGasCommands(program: Command): void {
       }
       if (waited.result === 'timeout') {
         throw new CliError(
-          `No gas arrived on ${chain} in ${Math.round(waited.waitedMs / 60_000)} minutes. Send it, then run \`certen gas --wait\` again (or wait longer with --timeout).`,
-          'FUNDS_WAIT_TIMEOUT', EXIT.FAILED, false, envelope(waited.check, plan(waited.check), { timed_out: true }),
+          `${kernel ? 'Not enough arrived' : 'No gas arrived'} on ${chain} in ${Math.round(waited.waitedMs / 60_000)} minutes. Send it, then run \`${kernel ? again(' --wait') : 'certen gas --wait'}\` again (or wait longer with --timeout).`,
+          'FUNDS_WAIT_TIMEOUT', EXIT.FAILED, false, envelope(waited.check, plan(waited.check), { timed_out: true }), ...(kernel ? [again(' --wait')] : []),
         );
       }
       check = waited.check;

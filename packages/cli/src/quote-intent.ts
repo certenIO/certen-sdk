@@ -5,7 +5,7 @@ import { CliError, UsageError, EXIT } from './errors.js';
 import { assertChain } from './chains.js';
 import { chainArg } from './next-step.js';
 import { resolveContext, requireIdentity, requireChain, echoFromContext, sourceLabel } from './context.js';
-import { resolveCommandIdentity, abstractAccountFor, noAbstractAccount } from './command-context.js';
+import { resolveCommandIdentity, abstractAccountFor, kernelThatPays, noAbstractAccount } from './command-context.js';
 import { assertTransferInputs, estimateLines, nativeAssetFor, transferIntent } from './estimate.js';
 
 /**
@@ -26,6 +26,8 @@ export interface IntentQuoteFlags {
   identity?: string;
   /** Only when the person gave one: unlike the price quote's, this has no default (omitted, the gateway prices it as admission does). */
   proofClass?: 'on_demand' | 'on_cadence';
+  /** The kernel account, also where an abstract one could pay. */
+  execution?: 'kernel';
 }
 
 export async function runIntentQuote(amount: string | undefined, asset: string | undefined, flags: IntentQuoteFlags): Promise<void> {
@@ -49,32 +51,31 @@ export async function runIntentQuote(amount: string | undefined, asset: string |
   echoFromContext('chain', ctx.chain);
 
   const identity = await client.identity.get(who.id!, { include: [] });
-  const fromAddress = abstractAccountFor(identity, chain);
+  const kernel = await kernelThatPays(client, identity, chain, flags.execution);
+  const execution = typeof kernel === 'object' ? 'kernel' as const : undefined;
+  const fromAddress = typeof kernel === 'object' ? kernel.address : kernel === 'none' ? undefined : abstractAccountFor(identity, chain);
   if (!fromAddress) {
     const no = await noAbstractAccount(client, identity, chain,
-      `This identity has no abstract account on ${chain}, so there is no sender to quote.`,
-      (kernel) => ({
-        message: `This identity pays from its kernel account ${kernel} on ${chain}, and this command estimates only a send from an abstract account. \`certen send\` with --dry-run shows the estimate, and signs nothing.`,
-        next: `certen send ${amount} ${symbol} --to ${flags.to} --chain ${chainArg(chain)} --dry-run`,
-      }));
+      `This identity has no abstract account on ${chain}, so there is no sender to quote.`);
     throw new CliError(no.message, 'CHAIN_NOT_LINKED', EXIT.FAILED, false, undefined, no.next);
   }
 
   // Errors are the command's own here: this is the question that was asked, not a convenience on something else, so a refusal or a gateway
   // without the route is reported as a failure (with the gateway's code), unlike the same call on `send`'s card.
   const quote = await client.transaction.quote({
-    intent: transferIntent({ adiUrl: identity.adi_url, chain, fromAddress, toAddress: flags.to, amount }),
+    intent: transferIntent({ adiUrl: identity.adi_url, chain, fromAddress, toAddress: flags.to, amount, execution }),
+    ...(execution ? { execution, identityId: who.id! } : {}),
     ...(flags.proofClass ? { proofClass: flags.proofClass } : {}),
   });
 
   printOutput(quote as unknown as Record<string, unknown>, { machineOnly: true });
   human('');
   human(`  Estimate for sending ${amount} ${symbol} on ${chain}`);
-  human(`    from  ${identity.adi_url}  ->  ${fromAddress} (abstract account)`);
+  human(`    from  ${identity.adi_url}  ->  ${fromAddress} (${execution ? 'kernel' : 'abstract'} account)`);
   human(`    to    ${flags.to}`);
   human('');
   for (const line of estimateLines({ state: 'available', quote })) human(`  ${line}`);
   human('');
-  human(`  To send it: certen send ${amount} ${symbol} --to ${flags.to}`);
+  human(`  To send it: certen send ${amount} ${symbol} --to ${flags.to}${flags.execution ? ' --execution kernel' : ''}`);
   human('');
 }

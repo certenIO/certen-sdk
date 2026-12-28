@@ -44,11 +44,12 @@ own channel), and `--token crt_…` redeems a registration token, for CI. At a t
 CERTEN pays the gas of a payment from a kernel account. `certen status --amount 0.0001` says whether it holds enough. `certen fund` is something else: it tops up the organization's
 gateway balance (the stablecoin that pays CERTEN's fees).
 
-`certen gas`, and the wait for funds in `setup`, are for an **abstract account**, the account in the format of before 2026-12-26. The hosted gateway takes no payment from one any more.
+`certen gas --amount 0.0001 --wait` waits until it holds enough, and without `--amount` until anything is there. The wait for funds in `setup` is for an **abstract account**, the account in the format of before 2026-12-26. The hosted gateway takes
+no payment from one any more.
 
 ### Asking the platform for gas or credits: `gas --drip`, `credits topup`
 
-Two commands spend **the platform's** money, not yours: `certen gas --drip` asks it to send testnet gas to an abstract account that is short, and
+Two commands spend **the platform's** money, not yours: `certen gas --drip` asks it to send a testnet's coin to the account that is short (a kernel account too), and
 `certen credits topup --credits 500` adds credits to an identity's key page (1 credit = $0.01; `--credits` is a **count of credits, never ACME**). The
 operator switches both off by default, so against most gateways today they answer `DRIP_DISABLED` / `CREDIT_TOPUP_DISABLED` in plain words, and the
 manual route (`certen gas` without the flag) is still there.
@@ -408,7 +409,7 @@ certen pricing                                   # everything CERTEN charges for
 certen balance | quote --chain <chain> [--sku <sku>] | fund <amount> --chain <chain>
 certen balance <address> [--chain <chain>]       # the native balance of ANY EVM address, as the gateway's node answers (a failed read is an error, never a 0)
 certen send <amount> <asset> --to <address> --dry-run   # the gateway's ESTIMATE for that send, and every check: creates, charges and signs nothing; lists what it did not check
-                                                 # (`certen quote <amount> <asset>` does it only for an account of before 2026-12-26)
+certen quote <amount> <asset> --to <address>     # that ESTIMATE alone, for the account that would pay
 certen identity readiness [ref] [--chain <chain>]  # facts from ONE gateway read (key on its key page, credits, a chain's balance, the org's balance); no verdict
 certen credits topup --credits <n>               # credits for a key page, paid by the platform (asks first; see above)
 certen governance add-key | remove-key | set-threshold | add-authority | remove-authority | add-delegate | sign

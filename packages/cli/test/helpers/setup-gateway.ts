@@ -349,6 +349,11 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
       if (method === 'GET' && path === `/v1/chains/${FAKE.chain}/addresses/${FAKE.kernel}/balance`) {
         return send(200, { chain: FAKE.chain, chain_id: FAKE.chainId, address: FAKE.kernel, balance: state.funded ? o.fundedBalance : '0', symbol: 'ETH', read_at: 'x' });
       }
+      if (method === 'POST' && path === '/v1/transaction/quote') {
+        const q = body as any;
+        if (q.execution !== 'kernel') return send(422, { message: 'closed', code: 'LEGACY_INTAKE_CLOSED' });
+        return send(200, { estimate: true, evaluated_at: 'x', request: { chain: q.intent.legs[0].chain, from: q.intent.legs[0].fromAddress }, checked: [], not_checked: [], billing: { state: 'disabled' } });
+      }
       if (method === 'POST' && path === '/v1/transaction') {
         if ((body as any).execution !== 'kernel') return send(410, { message: 'closed', code: 'LEGACY_INTAKE_CLOSED' });
         const r = await honestKernel(body, { adi: who.adi, publicKey });

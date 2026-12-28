@@ -1,10 +1,11 @@
-import { Command } from 'commander';
+import { Command, Option } from 'commander';
 import { CertenClient, CertenError, type DepositIntentStatus, type QuoteResponse } from '@certen.io/sdk';
 import { getApiKey, getApiUrl, getPortalUrl, getOutputFormat } from '../config.js';
 import { printOutput, human, hint, isJsonMode, usd } from '../output.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
 import { runAddressBalance } from '../address-balance.js';
 import { runIntentQuote } from '../quote-intent.js';
+import { EXECUTION_HELP } from '../command-context.js';
 import { assertChain } from '../chains.js';
 import { resolveContext, echoFromContext, sourceLabel } from '../context.js';
 import { buildPaymentUri, estimateWait, preciseDuration } from '../payment-uri.js';
@@ -316,17 +317,18 @@ export function registerBillingCommands(program: Command): void {
     .option('--to <address>', 'An estimate for a send: the recipient, as for `certen send`')
     .option('--identity <ref>', 'An estimate for a send: the identity that would send (default: your context)')
     .option('--chain <chain>', 'Chain the work executes on, e.g. base-sepolia (an estimate for a send: default your context)')
+    .addOption(new Option('--execution <how>', `An estimate for a send, from which account: ${EXECUTION_HELP}`).choices(['kernel']))
     .option('--id <quote-id>', 'Read back a quote you already have, instead of asking for a new one')
     .option('--sku <sku>', 'Operation to price, e.g. identity.provision. See: certen pricing')
     .option('--proof-class <class>', 'on_cadence (batched, cheaper) or on_demand (immediate). An estimate for a send: only when you give it', 'on_cadence')
     .option('--legs <n>', 'Number of legs in the intent', '1')
     .action(async (amount: string | undefined, asset: string | undefined, opts: {
-      to?: string; identity?: string; chain?: string; id?: string; sku?: string; proofClass: string; legs: string;
+      to?: string; identity?: string; chain?: string; id?: string; sku?: string; proofClass: string; legs: string; execution?: 'kernel';
     }, command: Command) => {
       const given = (name: string): boolean => command.getOptionValueSource(name) !== 'default' && command.getOptionValueSource(name) !== undefined;
 
       // An estimate for a send is asked for by giving it a send: an amount, an asset, a recipient or an identity.
-      if (amount !== undefined || asset !== undefined || opts.to !== undefined || opts.identity !== undefined) {
+      if (amount !== undefined || asset !== undefined || opts.to !== undefined || opts.identity !== undefined || opts.execution !== undefined) {
         if (opts.id !== undefined || opts.sku !== undefined || given('legs')) {
           throw new CliError(
             '--id, --sku and --legs price an operation by name; an amount, an asset and --to ask for an estimate of a send. Pass one kind or the other.',
@@ -337,7 +339,7 @@ export function registerBillingCommands(program: Command): void {
           throw new CliError(`"${opts.proofClass}" is not a proof class. Use on_cadence or on_demand.`, 'INVALID_PROOF_CLASS', EXIT.USAGE);
         }
         await runIntentQuote(amount, asset, {
-          to: opts.to, chain: opts.chain, identity: opts.identity,
+          to: opts.to, chain: opts.chain, identity: opts.identity, execution: opts.execution,
           ...(given('proofClass') ? { proofClass: opts.proofClass as 'on_demand' | 'on_cadence' } : {}),
         });
         return;

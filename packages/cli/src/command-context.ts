@@ -1,5 +1,6 @@
-import type { CertenClient, Identity } from '@certen.io/sdk';
-import { UsageError } from './errors.js';
+import { payingAccount, type CertenClient, type Identity } from '@certen.io/sdk';
+import { CliError, UsageError, EXIT } from './errors.js';
+import { printable } from './gateway-text.js';
 import { normalizeChain } from './chains.js';
 import { keyExists } from './keystore.js';
 import {
@@ -73,6 +74,30 @@ export function abstractAccountFor(identity: Identity, chain: string): string | 
     .find((account) => normalizeChain(account.chain_id) === want && account.address)?.address;
 }
 
+/** `--execution kernel`, as the commands that ask about a payment take it. */
+export const EXECUTION_HELP = 'kernel: the identity\'s kernel account (default: where it is the only one that can pay)';
+
+/**
+ * The kernel account that pays on a chain, by the rule of `status` and `send`. Undefined where an abstract account pays; `none` where the gateway takes payments only from kernel accounts and the identity has none there.
+ * The registry is asked only where it decides. One that cannot be read says nothing: then the abstract account is meant, as it was.
+ */
+export async function kernelThatPays(
+  client: Pick<CertenClient, 'chains'>, identity: Pick<Identity, 'chain_accounts' | 'kernels'>, chain: string, execution?: 'kernel',
+): Promise<{ address: string; account: string } | 'none' | undefined> {
+  const alone = payingAccount(identity, chain, { execution: execution ?? 'auto' });
+  const registry = alone.byKernel || !alone.account ? undefined : await client.chains.list().catch(() => undefined);
+  const { byKernel, kernel } = registry ? payingAccount(identity, chain, { execution: 'auto', registry }) : alone;
+  if (!byKernel) return undefined;
+  if (!kernel) return 'none';
+  if (kernel.state !== 'deployed' || !kernel.address) {
+    const said = `This identity's kernel account on ${chain} is ${printable(kernel.state, 40)}${kernel.reason ? ` (${printable(kernel.reason, 200)})` : ''}, so it can neither hold nor pay anything yet.`;
+    const next = `certen status --chain ${chainArg(chain)}`;
+    if (kernel.state === 'failed') throw new CliError(said, 'KERNEL_ACCOUNT_FAILED', EXIT.FAILED, false, undefined, next);
+    throw new CliError(said, 'KERNEL_ACCOUNT_PENDING', EXIT.FAILED, true, undefined, next);
+  }
+  return { address: kernel.address, account: kernel.account };
+}
+
 /**
  * What to say, and the next command, where an identity has no abstract account on a chain. An account linked with `identity link-chain` is in the format of before
  * 2026-12-26: a gateway that takes payments only from kernel accounts refuses it, so there the fix is the kernel account. `old` is what the command says else, and
@@ -83,10 +108,10 @@ export async function noAbstractAccount(
   identity: Pick<Identity, 'id' | 'adi_url' | 'kernels'>,
   chain: string,
   old: string,
-  withKernel: (address: string) => { message: string; next: string },
+  withKernel?: (address: string) => { message: string; next: string },
 ): Promise<{ message: string | string[]; next: string }> {
   const kernel = (identity.kernels ?? []).find((k) => normalizeChain(k.chain) === chain && k.state === 'deployed' && k.address);
-  if (kernel) return withKernel(kernel.address!);
+  if (kernel && withKernel) return withKernel(kernel.address!);
   const open = `certen kernel create ${uuidArg(identity.id)} --chain ${chainArg(chain)} --sign-with <key> --control-sign-with <key> --control-key <key>`;
   // A registry that cannot be read says nothing: then both ways are named.
   const required = await client.chains.list().then((r) => r.chains.find((c) => normalizeChain(c.id) === chain)?.kernel?.required, () => undefined);

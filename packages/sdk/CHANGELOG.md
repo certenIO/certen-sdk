@@ -5,6 +5,7 @@
 Requires `@certen.io/proof-verify` `^0.8.2` for `@certen.io/sdk/verify`. Made for the gateway whose description is in `spec/openapi.json`.
 
 ### Added
+- `checkKernelFunds` says what a kernel account holds, by its own address, against what it is to pay; `payingAccount` says which account of an identity pays on a chain; `gasFundingPlan` takes `kernel: true`.
 - **An account can be got ready before Accumulate moves it to another partition** (`movingTo` of `kernelNext`, `nextAdapterStep`, `reviewKernelIntent` and the options for a yes to a change of control; `certen kernel next
   --moving-to`). The pair of adapters for the new partition is added beside the one that works. Without that word such a pair is refused as before (`verifier_partition`); with it, whoever signs is told what it rests on. The step that
   removes a pair for another partition says to keep it when a move is coming (`elsewhere`), and so does the notice of `kernelFleet`, which takes `movingTo` for each account. An account with two whole pairs is told to remove the older one

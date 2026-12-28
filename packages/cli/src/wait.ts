@@ -307,7 +307,7 @@ export function exitForEnd(tx: Record<string, unknown>, signed?: string): ExitCo
  * anything, and waiting for it would be waiting for nothing. Used by `setup` and `gas` so they agree on when a wait is worth starting.
  */
 export function gasGapIsFundable(check: ReadinessCheck): boolean {
-  if (check.status === 'fail') return check.code === 'ABSTRACT_ACCOUNT_UNFUNDED' || check.code === 'ABSTRACT_ACCOUNT_UNDERFUNDED';
+  if (check.status === 'fail') return check.code === 'KERNEL_ACCOUNT_UNDERFUNDED' || check.code === 'ABSTRACT_ACCOUNT_UNFUNDED' || check.code === 'ABSTRACT_ACCOUNT_UNDERFUNDED';
   return check.status === 'unknown' && check.data?.reading === 'no-balances';
 }
 
@@ -338,6 +338,8 @@ export async function waitForGas(
     sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
     now?: () => number;
     signal?: AbortSignal;
+    /** The reading, where it is not the gas of an abstract account: what a kernel account holds. */
+    read?: () => Promise<ReadinessCheck>;
   } = {},
 ): Promise<FundsWait> {
   const nap = hooks.sleep ?? sleepUnlessAborted;
@@ -348,7 +350,7 @@ export async function waitForGas(
 
   for (;;) {
     if (hooks.signal?.aborted) return { result: 'interrupted', check: last };
-    const check = await checkGas(client, params);
+    const check = await (hooks.read ? hooks.read() : checkGas(client, params));
     last = check;
     hooks.onCheck?.(check);
 
@@ -358,7 +360,7 @@ export async function waitForGas(
     if (check.status === 'unknown' && http === 401) {
       throw new CliError('The gateway rejected this API key while waiting for gas. Sign in again, then run the command again.', 'CREDENTIAL_REJECTED', EXIT.FAILED);
     }
-    if (check.status === 'unknown' && http === 404) {
+    if (check.status === 'unknown' && http === 404 && !hooks.read) {
       throw new CliError(`The gateway has no identity ${params.identityId} in this organization any more. Nothing to wait for.`, 'IDENTITY_NOT_FOUND', EXIT.FAILED);
     }
 
