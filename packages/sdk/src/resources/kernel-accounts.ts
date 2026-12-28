@@ -1,6 +1,7 @@
 import type { AxiosInstance } from 'axios';
 import { utf8, bytesToHex } from '../bytes.js';
 import { CertenAuthError, CertenError } from '../errors.js';
+import { apiPath } from '../internal.js';
 import { isKernelMidnightChain } from '../kernel/midnight.js';
 import type { SignFn } from './execute.js';
 
@@ -111,7 +112,7 @@ export class KernelAccountsResource {
    */
   async stop(id: string): Promise<StoppedKernelAccount> {
     if (typeof id !== 'string' || !UUID.test(id)) throw new CertenError('certen: stop() takes the id of a registration, a UUID, as kernelAccounts.list() names it, and not the address of the account. Nothing was sent.', 0, 'INVALID_ARGUMENT');
-    const { data } = await mayPay('Nothing was stopped.', () => this.http.delete(`/v1/kernel-accounts/${id}`));
+    const { data } = await mayPay('Nothing was stopped.', () => this.http.delete(apiPath`/v1/kernel-accounts/${id}`));
     return data;
   }
 }
