@@ -89,6 +89,13 @@ describe('billing.openPayment', () => {
       // A gateway of before `token` drops it and answers with the first one of the chain: money sent there in USDT would be credited to nobody.
       answered = {};
       await expect(billing.openPayment({ chain: 'base', amountUsd: '25', token: 'USDT' })).rejects.toMatchObject({ code: 'DEPOSIT_TOKEN_DIFFERS', message: expect.stringMatching(/USDC.*Send nothing/s) });
+      // It opened a payment for its own token all the same: the caller has to know which, and that it ends by itself.
+      const opened = target({}).deposit_intent as { reference: string; expires_at: string };
+      answered = { deposit_intent: opened };
+      const left = await billing.openPayment({ chain: 'base', amountUsd: '25', token: 'USDT' }).catch((e) => e.message);
+      for (const part of [opened.reference, opened.expires_at]) expect(left).toContain(part);
+      answered = { deposit_intent: null };
+      expect(await billing.openPayment({ chain: 'base', token: 'USDT' }).catch((e) => e.message)).toMatch(/No payment was opened/);
       await expect(billing.openPayment({ chain: 'base', token: '' })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
     } finally { await srv.close(); }
   });

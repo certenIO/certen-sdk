@@ -949,7 +949,7 @@ temporary directory.
 | `KERNEL_PAYER_SCOPE_UNKNOWN` | 1 | `kernel create`, `setup`: what the API key may do could not be read; nothing was signed or ordered |
 | `KERNEL_REGISTERED_AGAIN` | 1 | `kernel stop`: that registration is over, and the organization pays for the account under a newer one, whose id the message names |
 | `STOP_DECLINED` | 1 | `kernel stop`: a person answered no; nothing was stopped. With no terminal or with `--json` and without `--yes` it is `CONFIRMATION_REQUIRED` (2), with the account in `details.account` |
-| `DEPOSIT_TOKEN_DIFFERS` | 1 | `fund --token`: the gateway answered with another token than the one asked for; no address is shown. `fund --json` has `accepted_tokens` where a chain takes more than one |
+| `DEPOSIT_TOKEN_DIFFERS` | 1 | `fund --token`: the gateway answered with another token than the one asked for; no address is shown, and the message names the payment that such a gateway opened and when it ends. `fund --json` has `accepted_tokens` where a chain takes more than one |
 | `KERNEL_RELEASE_MALFORMED` | 1 | `kernel next`, `kernel fleet`: `nobodySigns` in the release list is not a list of addresses |
 | `KERNEL_MOVING_TO` | 1, 2 | `kernel next --moving-to`: the partition is empty (2), the one that the account is on already, or none that Accumulate has (`details.partitions`); no spec is written. `kernel fleet` looks at an account that is there already without the word |
 | `KERNEL_SPEC_FILE_TAKEN` | 2 | `kernel next --spec-out` or `--context-out`: a file is there that this command did not write, or that came while it waited; it is left as it is |

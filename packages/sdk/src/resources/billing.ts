@@ -326,7 +326,9 @@ export class BillingResource {
     });
     // A gateway that does not know `token` drops it and names its first one: another token sent to that address would be credited to nobody.
     if (token && ![data?.token_symbol, data?.token_address].some((x) => String(x).toLowerCase() === token.toLowerCase())) {
-      throw new CertenError(`certen: ${token} was asked for and the gateway answered with ${data?.token_symbol} on ${data?.chain}. Send nothing to the address of that answer in ${token}. Either this gateway does not know the choice of a token yet, or take ${data?.token_symbol}.`, 0, 'DEPOSIT_TOKEN_DIFFERS');
+      const opened = data?.deposit_intent;
+      const left = opened ? `The gateway opened payment ${opened.reference} for it, which stays open until ${opened.expires_at} and then ends by itself: send nothing for it.` : 'No payment was opened.';
+      throw new CertenError(`certen: ${token} was asked for and the gateway answered with ${data?.token_symbol} on ${data?.chain}. Send nothing to the address of that answer in ${token}. Either this gateway does not know the choice of a token yet, or take ${data?.token_symbol}. ${left}`, 0, 'DEPOSIT_TOKEN_DIFFERS');
     }
     return data;
   }
