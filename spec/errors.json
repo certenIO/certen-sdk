@@ -309,13 +309,6 @@
       "action": "State an event that the call causes, instead of a dataHash of zeros or the Executed event of the kernel itself, and in expectedState a slot of another contract than the kernel."
     },
     {
-      "code": "ENTITLEMENT_UNAVAILABLE",
-      "status": 503,
-      "retryable": true,
-      "audience": "platform",
-      "meaning": "No entitlement epoch has been published yet. Validators enforcing the gate refuse every intent."
-    },
-    {
       "code": "EXPIRES_AT_INVALID",
       "status": 400,
       "retryable": false,
@@ -363,14 +356,6 @@
       "meaning": "No signed FX observation is available, so a gas-priced charge cannot be converted to USD."
     },
     {
-      "code": "GRANT_REFUSED",
-      "status": 422,
-      "retryable": false,
-      "audience": "caller",
-      "meaning": "The Grant named by intent.grantRef does not allow this payment, read on Accumulate before it was prepared, or again right before it, or the last signature of a further signer, was sent. `reason` says why. The version: grant_version_unknown, grant_hash_mismatch, grant_superseded, grant_revoked, grant_expired, grant_not_yet_valid, or a rule of the lineage (lineage_empty: there is no such Grant). The parties: grant_subject_mismatch, subject_key_book_mismatch, grant_payer_not_agent_subject, grantor_not_overseer_of_payer. The payment: action_not_in_scope, source_not_in_scope, beneficiary_not_in_scope, asset_not_in_scope, raw_requires_exception, limit_per_transaction_exceeded, limit_cumulative_exceeded and limit_count_exceeded (each call, and all calls of this one payment together), condition_failed.",
-      "action": "Name the newest version of the Grant, or change the payment. For a payment above the limit of one payment that waits for a signed exception, send intent.exceptionRequested."
-    },
-    {
       "code": "GRANT_REF_MALFORMED",
       "status": 422,
       "retryable": false,
@@ -379,12 +364,20 @@
       "action": "Send grantRef inside intent as {\"grantId\":\"...\",\"version\":1,\"grantHash\":\"0x...\"}, or omit it."
     },
     {
+      "code": "GRANT_REFUSED",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "The Grant named by intent.grantRef does not allow this payment, read on Accumulate before it was prepared, or again right before it, or the last signature of a further signer, was sent. `reason` says why. The version: grant_version_unknown, grant_hash_mismatch, grant_superseded, grant_revoked, grant_expired, grant_not_yet_valid, or a rule of the lineage (lineage_empty: there is no such Grant). The parties: grant_subject_mismatch, subject_key_book_mismatch, grant_payer_not_agent_subject, grantor_not_overseer_of_payer. The payment: action_not_in_scope, source_not_in_scope, beneficiary_not_in_scope, asset_not_in_scope, raw_requires_exception, limit_per_transaction_exceeded, limit_cumulative_exceeded and limit_count_exceeded (each call, and all calls of this one payment together), condition_failed.",
+      "action": "Name the newest version of the Grant, or change the payment. For a payment above the limit of one payment that waits for a signed exception, send intent.exceptionRequested."
+    },
+    {
       "code": "HEADER_AUTHORITY_NOT_EXECUTABLE",
       "status": 422,
       "retryable": false,
       "audience": "caller",
-      "meaning": "This deployment has turned off additional_authorities on intents (INTENT_HEADER_AUTHORITIES=reject). CERTEN validators count and prove transaction-header authorities; the operator has opted out of them.",
-      "action": "Ask the operator to set INTENT_HEADER_AUTHORITIES=allow, or make the party an account-level authority instead: add its key book to the principal's <adi>/data account with POST /v1/governance add_authority, and omit additional_authorities."
+      "meaning": "This deployment has turned off additional_authorities on intents (INTENT_HEADER_AUTHORITIES=reject).",
+      "action": "Ask the operator to set INTENT_HEADER_AUTHORITIES=allow, or make the party an account-level authority instead: add its key book to the account that pays (<adi>/kernel) with POST /v1/governance add_authority, and omit additional_authorities."
     },
     {
       "code": "IDEMPOTENCY_KEY_IN_FLIGHT",
@@ -596,6 +589,14 @@
       "retryable": true,
       "audience": "platform",
       "meaning": "The evidence files of a kernel payment cannot be read now, or what was read is not the file with that hash."
+    },
+    {
+      "code": "KERNEL_GIVEN_UP",
+      "status": 409,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "That kernel account can no longer be repaired, so CERTEN does not serve it. The text says why. Nothing was prepared or registered.",
+      "action": "Pay from another account of the identity, or have a new one made. Send no money to this one."
     },
     {
       "code": "KERNEL_INTENT_INVALID",
@@ -858,8 +859,8 @@
       "status": 422,
       "retryable": false,
       "audience": "caller",
-      "meaning": "This gateway no longer accepts payments or accounts in the validator-settled format, or an approval of a payment already written in it. Nothing was charged, signed or written.",
-      "action": "Use a kernel account. Rejecting a waiting payment is still possible."
+      "meaning": "This gateway no longer accepts payments or accounts in the validator-settled format, or an approval of a payment already written in it, nor quotes its price. Nothing was charged, signed or written.",
+      "action": "Use a kernel account; the refusal of a quote states what one costs in kernel_prices. Rejecting a waiting payment is still possible."
     },
     {
       "code": "LOG_DIVERGENCE",
@@ -876,19 +877,19 @@
       "meaning": "A stored transparency-log tree node needed for this proof is missing. No proof is served rather than one that could not be built."
     },
     {
+      "code": "MANDATE_REF_MALFORMED",
+      "status": 422,
+      "retryable": false,
+      "audience": "caller",
+      "meaning": "intent.mandateRef is not exactly {mandateId, version, mandateHash}, or is sent without subject and intent.grantRef."
+    },
+    {
       "code": "MANDATE_REFUSED",
       "status": 422,
       "retryable": false,
       "audience": "caller",
       "meaning": "The mandate named by intent.mandateRef does not allow this payment. `reason` says why: mandate_missing, mandate_not_of_grant, mandate_hash_mismatch, mandate_superseded, mandate_withdrawn, mandate_expired, mandate_not_yet_valid, mandate_grant_not_head, mandate_exceeds_grant, mandate_asset_mismatch, mandate_beneficiary_not_listed, mandate_per_payment_exceeded and mandate_cumulative_exceeded (each call, and all calls of this one payment together), or a rule of its account.",
       "action": "Name the newest version of the mandate, or change the payment."
-    },
-    {
-      "code": "MANDATE_REF_MALFORMED",
-      "status": 422,
-      "retryable": false,
-      "audience": "caller",
-      "meaning": "intent.mandateRef is not exactly {mandateId, version, mandateHash}, or is sent without subject and intent.grantRef."
     },
     {
       "code": "MIDNIGHT_CONTRACT_RECIPIENT",

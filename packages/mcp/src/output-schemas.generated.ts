@@ -611,7 +611,7 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
       },
       "status": {
         "type": "string",
-        "description": "Where the intent is: `created`, `signing_required`, `submitted`, `processing`, `anchoring` (in flight); `executed` - the action EXECUTED on its chain and its proof bundle is pending; CERTEN produces it automatically, the fee is held meanwhile, and the intent then reads `completed`. Not a failure. `completed` (executed and proven); `completed_unproven` - executed, and its proof can never be produced (declared by an operator with the evidence; billed gas only, fee waived); `failed`; `expired`."
+        "description": "Where the intent is: `created`, `signing_required`, `submitted`, `processing`, `anchoring` (in flight); `executed` - the action EXECUTED on its chain and its proof bundle is pending; CERTEN produces it automatically, the fee is held meanwhile, and the intent then reads `completed`. Not a failure. `completed` (executed and proven); `completed_unproven` - executed, and its proof can never be produced (declared by an operator with the evidence: billed gas only, fee waived; or never made because CERTEN stopped its validators: nothing billed); `failed`; `expired`."
       },
       "intent_type": {
         "type": "string"
@@ -1589,7 +1589,7 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
             "properties": {
               "state": {
                 "type": "string",
-                "description": "`not_linked`, or the account's status: `deploying`, `deployed`, `failed`."
+                "description": "`not_linked`, or the account's status: `deploying`, `deployed`, `failed`, or `generation_retired` (an account of before the kernel whose deploy was never confirmed)."
               },
               "address": {
                 "type": [
@@ -1857,7 +1857,7 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
     }
   },
   "certen_intent_quote": {
-    "description": "The estimate. `billing.state` is `priced`, `disabled` or `not_gated`.",
+    "description": "The estimate. `billing.state` is `priced` or `disabled`.",
     "type": "object",
     "additionalProperties": true,
     "required": [
@@ -1950,7 +1950,7 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
       "kernel_rules": {
         "type": "object",
         "additionalProperties": false,
-        "description": "A kernel payment only: whether the verifiers that the paying kernel account trusts can prove a payment under the rules that Accumulate runs now. `mismatch`: POST /v1/transaction would refuse it with `code` (KERNEL_RULES_MISMATCH), and `reason` says what to do; `unknown`: the account, its chain or Accumulate could not be read here.",
+        "description": "A kernel payment only: whether the verifiers that the paying kernel account trusts can prove a payment under the rules that Accumulate runs now. `mismatch`: POST /v1/transaction would refuse it with `code` (KERNEL_RULES_MISMATCH, or KERNEL_GIVEN_UP for an account that CERTEN does not serve any more), and `reason` says what to do; `unknown`: the account, its chain or Accumulate could not be read here.",
         "required": [
           "state"
         ],
@@ -1980,13 +1980,12 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
       "billing": {
         "type": "object",
         "additionalProperties": true,
-        "description": "`{state:\"disabled\"}` or `{state:\"not_gated\"}` where nothing is priced; otherwise `state:\"priced\"` with `enforcing`, `price` and `funds`.",
+        "description": "`{state:\"disabled\"}` where nothing is priced; otherwise `state:\"priced\"` with `enforcing`, `price` and `funds`.",
         "properties": {
           "state": {
             "type": "string",
             "enum": [
               "disabled",
-              "not_gated",
               "priced"
             ]
           },
@@ -2584,7 +2583,7 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
       },
       "status": {
         "type": "string",
-        "description": "Where the intent is: `created`, `signing_required`, `submitted`, `processing`, `anchoring` (in flight); `executed` - the action EXECUTED on its chain and its proof bundle is pending; CERTEN produces it automatically, the fee is held meanwhile, and the intent then reads `completed`. Not a failure. `completed` (executed and proven); `completed_unproven` - executed, and its proof can never be produced (declared by an operator with the evidence; billed gas only, fee waived); `failed`; `expired`."
+        "description": "Where the intent is: `created`, `signing_required`, `submitted`, `processing`, `anchoring` (in flight); `executed` - the action EXECUTED on its chain and its proof bundle is pending; CERTEN produces it automatically, the fee is held meanwhile, and the intent then reads `completed`. Not a failure. `completed` (executed and proven); `completed_unproven` - executed, and its proof can never be produced (declared by an operator with the evidence: billed gas only, fee waived; or never made because CERTEN stopped its validators: nothing billed); `failed`; `expired`."
       },
       "intent_type": {
         "type": "string"
@@ -3264,6 +3263,11 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
       "account": {
         "type": "string",
         "description": "Kernel payment: the data account the payment is written to."
+      },
+      "claims": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Kernel payment that claims something: `grant`, `subject`, `mandate`, `policyHash`, `exception` as they are signed, `metadata` (the text in the header of the transaction, `certen-claims/1;` and canonical JSON), and in words what was `checked` and what was `not_checked`."
       },
       "kernel_legs": {
         "type": "array",

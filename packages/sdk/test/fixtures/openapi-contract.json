@@ -72,7 +72,8 @@
               "database",
               "api_bridge",
               "proofs_service",
-              "accumulate"
+              "accumulate",
+              "worker"
             ]
           }
         }
@@ -1017,6 +1018,7 @@
             "submit_url",
             "execution",
             "account",
+            "claims",
             "kernel_legs",
             "warnings",
             "tx_hash",
@@ -1944,9 +1946,17 @@
     },
     "/v1/oauth/revoke": {
       "post": {
-        "required": [],
-        "properties": [],
-        "propertyTypes": {},
+        "required": [
+          "token"
+        ],
+        "properties": [
+          "token",
+          "token_type_hint"
+        ],
+        "propertyTypes": {
+          "token": "string",
+          "token_type_hint": "string"
+        },
         "query": [],
         "responses": {},
         "responseShapes": {}
@@ -2868,26 +2878,6 @@
         "responseShapes": {}
       }
     },
-    "/v1/entitlement/current": {
-      "get": {
-        "required": [],
-        "properties": [],
-        "propertyTypes": {},
-        "query": [],
-        "responses": {},
-        "responseShapes": {}
-      }
-    },
-    "/v1/entitlement/health": {
-      "get": {
-        "required": [],
-        "properties": [],
-        "propertyTypes": {},
-        "query": [],
-        "responses": {},
-        "responseShapes": {}
-      }
-    },
     "/v1/admin/billing/chain-coverage": {
       "get": {
         "required": [],
@@ -3001,6 +2991,16 @@
         "propertyTypes": {
           "org_id": "string"
         },
+        "query": [],
+        "responses": {},
+        "responseShapes": {}
+      }
+    },
+    "/v1/admin/billing/price-books/assignments/{orgId}": {
+      "delete": {
+        "required": [],
+        "properties": [],
+        "propertyTypes": {},
         "query": [],
         "responses": {},
         "responseShapes": {}

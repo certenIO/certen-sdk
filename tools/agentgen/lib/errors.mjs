@@ -615,6 +615,13 @@ export const ERROR_CODES = [
     fix: 'Evidence exists when a leg states evidence_sha256.',
   },
   {
+    code: 'KERNEL_GIVEN_UP',
+    status: 409,
+    retryable: false,
+    meaning: 'That kernel account can no longer be repaired, so CERTEN does not serve it. The text says why. Nothing was prepared or registered.',
+    fix: 'Pay from another account of the identity, or have a new one made. Send no money to this one.',
+  },
+  {
     code: 'KERNEL_INTENT_INVALID',
     status: 400,
     retryable: false,
@@ -751,8 +758,8 @@ export const ERROR_CODES = [
     code: 'LEGACY_INTAKE_CLOSED',
     status: 422,
     retryable: false,
-    meaning: 'This gateway no longer accepts payments or accounts in the validator-settled format, or an approval of a payment already written in it. Nothing was charged, signed or written.',
-    fix: 'Use a kernel account. Rejecting a waiting payment is still possible.',
+    meaning: 'This gateway no longer accepts payments or accounts in the validator-settled format, or an approval of a payment already written in it, nor quotes its price. Nothing was charged, signed or written.',
+    fix: 'Use a kernel account; the refusal of a quote states what one costs in `kernel_prices`. Rejecting a waiting payment is still possible.',
   },
   {
     code: 'MIDNIGHT_CONTRACT_RECIPIENT',

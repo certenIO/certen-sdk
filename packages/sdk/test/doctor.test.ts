@@ -580,23 +580,23 @@ describe('telling a CERTEN outage apart from a broken setup', () => {
   });
 });
 
-describe('an entitlement gap stops execution, not creation', () => {
-  it('says work will not execute, rather than naming a component', async () => {
+describe('a dead worker stops what comes after a payment, not creation', () => {
+  it('says what stands still and that nothing is to be sent again, rather than naming a component', async () => {
     // The two not-ready causes have different consequences and different advice. A dry sponsor
-    // stops identity CREATION silently, behind a 202. An entitlement gap stops EXECUTION of work
-    // that already exists — reporting it as "Affected: entitlement_expired" would leave the reader
-    // to guess which.
+    // stops identity CREATION silently, behind a 202. A dead worker stops the settling of work
+    // that already exists — reporting it as "Affected: worker" would leave the reader to guess which,
+    // and a payment that seems to stand still invites a second one.
     const stub = await startServer(gateway({
       '/v1/health/ready': {
         __status: 503,
-        __body: { status: 'not_ready', reasons: ['entitlement_expired'] },
+        __body: { status: 'not_ready', reasons: ['worker'] },
       },
     }));
     try {
       const report = await client(stub.url).doctor();
       const check = byName(report.checks, 'platform ready');
       expect(check.status).toBe('fail');
-      expect(check.detail).toMatch(/refusing every intent/);
+      expect(check.detail).toMatch(/not followed to their outcome or settled.*do not send it again/);
       expect(check.fix).toMatch(/Nothing on your side/);
     } finally {
       await stub.close();
@@ -607,14 +607,14 @@ describe('an entitlement gap stops execution, not creation', () => {
     const stub = await startServer(gateway({
       '/v1/health/ready': {
         __status: 503,
-        __body: { status: 'not_ready', reasons: ['entitlement_unpublished', 'api_bridge'] },
+        __body: { status: 'not_ready', reasons: ['worker', 'api_bridge'] },
       },
     }));
     try {
       const report = await client(stub.url).doctor();
       const check = byName(report.checks, 'platform ready');
-      expect(check.detail).toMatch(/refusing every intent/);
-      expect(check.detail).toMatch(/api_bridge/);
+      expect(check.detail).toMatch(/not followed to their outcome or settled/);
+      expect(check.detail).toMatch(/Also affected: api_bridge\./);
     } finally {
       await stub.close();
     }

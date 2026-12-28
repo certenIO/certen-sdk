@@ -1,7 +1,7 @@
 {
   "source": "api-gateway src/utils/error-codes.ts, ERROR_CODES",
-  "gateway_commit": "c5b76f1",
-  "sha256": "3c12f36cabeae3f8b3cbed9027304fb0cf0b0a291e9e863f48ef252c2ad28c11",
+  "gateway_commit": "7aa0d49",
+  "sha256": "703d253fb5c93983ce6a32b2bfbc0666cc552a9cb8eafff73ad24ccba1bb57b4",
   "codes": {
     "ACCOUNT_BUSY": {
       "status": 409,
@@ -205,11 +205,6 @@
       "retryable": false,
       "audience": "caller"
     },
-    "ENTITLEMENT_UNAVAILABLE": {
-      "status": 503,
-      "retryable": true,
-      "audience": "platform"
-    },
     "EXPIRES_AT_INVALID": {
       "status": 400,
       "retryable": false,
@@ -242,12 +237,12 @@
       "audience": "platform",
       "nothing_done": true
     },
-    "GRANT_REFUSED": {
+    "GRANT_REF_MALFORMED": {
       "status": 422,
       "retryable": false,
       "audience": "caller"
     },
-    "GRANT_REF_MALFORMED": {
+    "GRANT_REFUSED": {
       "status": 422,
       "retryable": false,
       "audience": "caller"
@@ -312,16 +307,6 @@
       "retryable": false,
       "audience": "caller"
     },
-    "KERNEL_ACCOUNTS_INVALID": {
-      "status": 400,
-      "retryable": false,
-      "audience": "caller"
-    },
-    "KERNEL_ACCOUNTS_NOT_READY": {
-      "status": 409,
-      "retryable": false,
-      "audience": "caller"
-    },
     "KERNEL_ACCOUNT_AMBIGUOUS": {
       "status": 409,
       "retryable": false,
@@ -333,6 +318,16 @@
       "audience": "caller"
     },
     "KERNEL_ACCOUNT_UNSAFE": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_ACCOUNTS_INVALID": {
+      "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "KERNEL_ACCOUNTS_NOT_READY": {
       "status": 409,
       "retryable": false,
       "audience": "caller"
@@ -394,6 +389,11 @@
       "retryable": true,
       "audience": "platform"
     },
+    "KERNEL_GIVEN_UP": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
+    },
     "KERNEL_INTENT_INVALID": {
       "status": 400,
       "retryable": false,
@@ -436,14 +436,14 @@
       "retryable": false,
       "audience": "caller"
     },
-    "KERNEL_ORDERED_ELSEWHERE": {
-      "status": 409,
-      "retryable": false,
-      "audience": "caller"
-    },
     "KERNEL_ORDER_CHANGED": {
       "status": 409,
       "retryable": true,
+      "audience": "caller"
+    },
+    "KERNEL_ORDERED_ELSEWHERE": {
+      "status": 409,
+      "retryable": false,
       "audience": "caller"
     },
     "KERNEL_OUTCOME_CONFLICT": {
@@ -580,12 +580,12 @@
       "retryable": false,
       "audience": "platform"
     },
-    "MANDATE_REFUSED": {
+    "MANDATE_REF_MALFORMED": {
       "status": 422,
       "retryable": false,
       "audience": "caller"
     },
-    "MANDATE_REF_MALFORMED": {
+    "MANDATE_REFUSED": {
       "status": 422,
       "retryable": false,
       "audience": "caller"
@@ -606,16 +606,16 @@
       "audience": "platform",
       "nothing_done": true
     },
-    "NOT_FOUND": {
-      "status": 404,
-      "retryable": false,
-      "audience": "caller"
-    },
     "NO_PRICE_BOOK": {
       "status": 503,
       "retryable": true,
       "audience": "platform",
       "nothing_done": true
+    },
+    "NOT_FOUND": {
+      "status": 404,
+      "retryable": false,
+      "audience": "caller"
     },
     "ORDER_NEEDS_LINKED_INTENTS": {
       "status": 422,
@@ -652,16 +652,6 @@
       "retryable": false,
       "audience": "caller"
     },
-    "PROOFS_TENANT_KEY_ORG_REQUIRED": {
-      "status": 500,
-      "retryable": false,
-      "audience": "platform"
-    },
-    "PROOFS_TENANT_KEY_SECRET_MISSING": {
-      "status": 500,
-      "retryable": false,
-      "audience": "platform"
-    },
     "PROOF_V2_BODY_UNFRAMED": {
       "status": 502,
       "retryable": false,
@@ -684,6 +674,16 @@
     },
     "PROOF_V2_TOO_LARGE": {
       "status": 502,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "PROOFS_TENANT_KEY_ORG_REQUIRED": {
+      "status": 500,
+      "retryable": false,
+      "audience": "platform"
+    },
+    "PROOFS_TENANT_KEY_SECRET_MISSING": {
+      "status": 500,
       "retryable": false,
       "audience": "platform"
     },

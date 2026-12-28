@@ -1366,8 +1366,8 @@ export interface SharedProof {
  * - `sponsor_below_floor` — identity creation will return 202 and then NEVER complete. Do not
  *   create identities until this clears; every signal you would normally trust says it worked.
  * - `sponsor_low_warning` — appears alongside `ready: true`. A scheduling signal, not an outage.
- * - `entitlement_unpublished` / `entitlement_expired` — validators are refusing EVERY intent on the
- *   fleet right now. Work will not execute until this clears; nothing is wrong with your request.
+ * - `worker` — the background worker has not been alive for five minutes. Payments already sent are not
+ *   followed or settled, and deposits are not credited, until it is back; do not send anything again.
  * - `database`, `api_bridge`, `proofs_service`, `accumulate` — a component is down. None of these
  *   are anything a caller can fix by changing their own setup.
  */
@@ -1998,7 +1998,7 @@ export interface TransactionQuoteResponse {
    * would be refused with `code`, and `reason` says what to do. `unknown`: something could not be read. Absent where the gateway cannot judge it.
    */
   kernel_rules?: { state: 'fits' | 'mismatch' | 'unknown'; chain?: string; kernel?: string; code?: 'KERNEL_RULES_MISMATCH' | (string & {}); reason?: string };
-  /** `{ state: 'disabled' }` or `{ state: 'not_gated' }` where nothing is priced; otherwise `state: 'priced'` with `enforcing`, `price` and `funds`. */
+  /** `{ state: 'disabled' }` where nothing is priced (an older gateway also said `not_gated`); otherwise `state: 'priced'` with `enforcing`, `price` and `funds`. */
   billing: {
     state?: 'disabled' | 'not_gated' | 'priced';
     /** Whether a shortfall is refused (true) or only recorded (false). */

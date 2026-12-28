@@ -40,6 +40,7 @@ const DELIBERATELY_UNREACHABLE: Record<string, string> = {
   'POST /v1/admin/billing/payments/{}/attribute': 'Operator action — assign a payment to an org.',
   'POST /v1/admin/billing/price-books': 'Operator action — publish a price book.',
   'POST /v1/admin/billing/price-books/{}/assign': 'Operator action — put an org on a price book.',
+  'DELETE /v1/admin/billing/price-books/assignments/{}': 'Operator action — take an org off a price book.',
   'POST /v1/admin/billing/reconcile': 'Operator action — run reconciliation.',
   'POST /v1/admin/billing/run-balance-check': 'Operator action — force a balance check.',
   'POST /v1/admin/billing/signing-keys': 'Operator action — mint a receipt-signing key.',
@@ -74,10 +75,6 @@ const DELIBERATELY_UNREACHABLE: Record<string, string> = {
   // ── Not API calls ───────────────────────────────────────────────────────────────────────────
   'GET /metrics': 'Prometheus scrape format, not JSON. Consumed by monitoring.',
   'GET /reference': 'An HTML documentation page.',
-
-  // ── Self-authenticating, and not for customers ──────────────────────────────────────────────
-  'GET /v1/entitlement/current': 'Validator-facing signed entitlement. Consumed by validators.',
-  'GET /v1/entitlement/health': 'Validator-facing entitlement health.',
 
   // ── Health: covered by a narrower method ────────────────────────────────────────────────────
   //
