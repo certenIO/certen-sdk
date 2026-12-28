@@ -57,7 +57,14 @@ describe('estimateLines: every figure comes with its caveat', () => {
       billing: { ...QUOTE.billing, enforcing, funds: { state: 'ok', covered: false, shortfall_usd: '0.350000', gate } },
     })).join('\n');
     expect(short(true, 'PAYMENT_REQUIRED')).toContain('does NOT cover it: short by $0.35 and admission would answer PAYMENT_REQUIRED now');
+    expect(short(false, 'WAITS_FOR_FUNDS')).toContain('does NOT cover it: short by $0.35. The payment is accepted, but CERTEN does not carry it out before the balance covers it, and it ends with its window');
     expect(short(false, 'passes')).toContain('does NOT cover it: short by $0.35 (this gateway records a shortfall without refusing it)');
+  });
+
+  it('a balance that covers the price and not the cap: the payment waits, and that is said', () => {
+    const text = estimateLines(available({ billing: { ...QUOTE.billing, enforcing: false, funds: { state: 'ok', covered: true, remaining_usd: '0.500000', gate: 'WAITS_FOR_FUNDS' } } })).join('\n');
+    expect(text).toContain('but not the cap of');
+    expect(text).toContain('the payment waits, and it ends with its window');
   });
 
   it('a balance that could not be read is not a yes', () => {

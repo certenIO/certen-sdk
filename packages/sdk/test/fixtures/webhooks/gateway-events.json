@@ -1,7 +1,7 @@
 {
   "source": "api-gateway src/webhooks/event-types.ts, WEBHOOK_EVENTS",
-  "gateway_commit": "8f85057",
-  "sha256": "9eb73c2557122d976de0ae058f66c154f7059350febe1b11501baf802f148b71",
+  "gateway_commit": "3070dd3",
+  "sha256": "5cd7288f34a2ae90036cdcee4e52e7f0d3a90856aaa5f5d27121918fda971978",
   "events": {
     "TransactionCompleted": "transaction.completed",
     "TransactionFailed": "transaction.failed",
@@ -10,6 +10,7 @@
     "TransactionProofUnavailable": "transaction.proof_unavailable",
     "TransactionEffectNotShown": "transaction.effect_not_shown",
     "TransactionApproversShown": "transaction.approvers_shown",
+    "TransactionWaiting": "transaction.waiting",
     "GovernanceCompleted": "governance.completed",
     "InboxActionPending": "inbox.action_pending",
     "InboxActionSigned": "inbox.action_signed",

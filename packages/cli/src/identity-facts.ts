@@ -66,7 +66,7 @@ function orgLines(r: IdentityReadinessResponse): string[] {
   const o = r.org ?? {};
   switch (o.state) {
     case 'ok': {
-      const enforcing = o.enforcing === true ? 'a shortfall is refused' : o.enforcing === false ? 'a shortfall is only recorded' : 'enforcement not given';
+      const enforcing = o.enforcing === true ? 'a shortfall is refused' : o.enforcing === false ? (o.payments_wait_without_funds ? 'on a shortfall no call is refused, but a payment waits until the balance covers it' : 'a shortfall is only recorded') : 'enforcement not given';
       const out = [row('organisation', `spendable ${dollars(o.spendable_usd)}, remaining ${dollars(o.remaining_usd)} after what pending intents will consume`)];
       out.push(more(`billing account ${printable(o.status) || 'status not given'}; ${enforcing}`));
       return out;

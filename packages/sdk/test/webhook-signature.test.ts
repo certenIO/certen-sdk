@@ -560,7 +560,7 @@ describe('the event registry', () => {
       'billing.account_reinstated', 'billing.account_suspended', 'billing.balance_low', 'billing.charged', 'billing.credit_warning',
       'billing.deposit_unattributed', 'billing.payment_received', 'billing.trial_expiring', 'governance.completed', 'inbox.action_pending',
       'inbox.action_signed', 'kernel_account.at_risk', 'kernel_account.well', 'transaction.approvers_shown', 'transaction.completed', 'transaction.effect_not_shown', 'transaction.evidence_pending',
-      'transaction.executed', 'transaction.failed', 'transaction.proof_unavailable',
+      'transaction.executed', 'transaction.failed', 'transaction.proof_unavailable', 'transaction.waiting',
       'webhook.verify',
     ]);
   });

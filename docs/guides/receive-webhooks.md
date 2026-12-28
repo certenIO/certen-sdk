@@ -225,7 +225,7 @@ accept a forgery. It fails loudly, on every delivery, so that you notice.
 ## Events
 
 `WEBHOOK_EVENTS` lists them and `WebhookEventPayloads` types each payload (`isWebhookEvent(hook, name)` narrows to it):
-`transaction.completed` · `transaction.failed` · `transaction.evidence_pending` · `transaction.executed` · `transaction.effect_not_shown` · `transaction.approvers_shown` · `transaction.proof_unavailable` ·
+`transaction.completed` · `transaction.failed` · `transaction.evidence_pending` · `transaction.executed` · `transaction.effect_not_shown` · `transaction.approvers_shown` · `transaction.waiting` · `transaction.proof_unavailable` ·
 `governance.completed` · `inbox.action_pending` · `inbox.action_signed` · `webhook.verify` · `billing.payment_received` ·
 `billing.charged` · `billing.balance_low` · `billing.deposit_unattributed` · `billing.credit_warning` ·
 `billing.account_suspended` · `billing.account_reinstated` · `billing.trial_expiring` · `kernel_account.at_risk` · `kernel_account.well`.
@@ -236,6 +236,9 @@ contract call was to cause is not in the receipt (`effects: unmet`), or the run 
 
 `transaction.approvers_shown` says that the evidence of a leg now shows who approved the payment, and that CERTEN's separate verifier confirmed the names (`approvers`, by authority, page and key). It can come long after
 the outcome, once per leg and evidence, and changes nothing of it. To check the names yourself: `certen proof verify`.
+
+`transaction.waiting` says that CERTEN does not take up a leg of a payment for a reason that you can change (`code`): `insufficient_funds`, `account_suspended` or `kernel_unregistered`. It goes on by itself once that
+has changed. At `until` its window ends, and the payment with it (`transaction.failed`, `reason_code: not_paid_for`).
 
 **A payment from a kernel account can be told again.** When the outcome of a leg is corrected after the payment has ended, because its chain replaced a block or a person ruled, you get its event once more, with
 `corrected_from`: the status that was told before. It can be the same status, with another transaction. `legs[].corrections` says what held before. Act on the new outcome, and undo what you did on the old one.

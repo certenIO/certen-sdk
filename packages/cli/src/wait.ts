@@ -2,6 +2,7 @@ import type { CertenClient, Identity, ReadinessCheck, TransactionResponse } from
 import { CertenError, CertenIntentFailedError, CertenWaitTimeoutError, checkGas, describeKernelEnd, describeReasonCode, intentOutcome, kernelEffectsOpen } from '@certen.io/sdk';
 import { CliError, EXIT, type ExitCode } from './errors.js';
 import { uuidArg } from './next-step.js';
+import { printable } from './gateway-text.js';
 import { hint, human, isJsonMode } from './output.js';
 import { parseSpanMs } from './duration.js';
 
@@ -225,13 +226,19 @@ export async function waitForTransaction(
 ): Promise<Record<string, unknown>> {
   const say = progress();
   say(`Waiting for the proof cycle. It takes minutes, not seconds (about half an hour for each proof). Ctrl-C is safe: certen watch ${intentId} picks it up.`);
+  let told = '';
 
   try {
     const result = await client.execute.wait(intentId, {
       timeoutMs: budget.timeoutMs,
       intervalMs: budget.intervalMs,
       ...(hooks.signal ? { signal: hooks.signal } : {}),
-      ...(hooks.onPoll ? { onPoll: hooks.onPoll } : {}),
+      onPoll: (tx) => {
+        hooks.onPoll?.(tx);
+        const waits = printable(tx.waits_for?.message, 400);
+        if (waits && waits !== told) say(waits);
+        told = waits;
+      },
       onState: (event) => {
         if (event.class === 'executed' && !intentOutcome(event.transaction).terminal) {
           say('Status: executed. The action ran on its chain; its proof is still being produced.');

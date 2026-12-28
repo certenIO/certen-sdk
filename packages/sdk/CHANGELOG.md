@@ -34,6 +34,10 @@ Requires `@certen.io/proof-verify` `^0.9.0` for `@certen.io/sdk/verify`.
 - A write of `replaceAgent` is refused (`INTERVENTION_STANDS`) also while the node does not show the registration that is retired, as it can while Accumulate moves the identity.
 - **`openKernelAccounts` waits until the public list of checked accounts names a new account**, within its `timeoutMs`. That list is some minutes behind a deployment, so opening an account could
   end with `KERNEL_NOT_LISTED` after everything had been paid for; a second call then went through.
+- **What a payment waits for, and why one ended.** `TransactionResponse.waits_for` and the webhook event `transaction.waiting` say when CERTEN does not take up a payment for want of something that you can change: the
+  balance does not cover it, the billing account is not active, or nobody pays for the kernel account. The estimate has the gate `WAITS_FOR_FUNDS`, and readiness `payments_wait_without_funds`.
+- New reason code `not_paid_for`: the window of the payment passed while it waited so. A payment that an authority voted down ends with `policy_denied`, and one whose approvers came too late with `expired`; the gateway
+  gave both as `validator_expired`. The words for `policy_denied` name the authority.
 
 ## 0.21.0 — what a payment claims, many kernel accounts at once, and replacing an agent in one go (unreleased; tag sdk-v0.21.0 publishes it)
 

@@ -29,6 +29,8 @@ export const WEBHOOK_EVENTS = {
   TransactionEffectNotShown: 'transaction.effect_not_shown',
   /** The evidence of a leg of a payment from a kernel account now shows who approved it, and CERTEN's separate verifier confirmed the names. It can come long after the outcome, and changes nothing of it. */
   TransactionApproversShown: 'transaction.approvers_shown',
+  /** CERTEN does not take up a leg of a kernel payment for want of something that you can change: money, an active billing account, or an organisation that pays for the kernel account. No end. */
+  TransactionWaiting: 'transaction.waiting',
   GovernanceCompleted: 'governance.completed',
   /** A transaction is NEWLY awaiting this organization's signature — the push signal that replaces polling `GET /v1/pending`. */
   InboxActionPending: 'inbox.action_pending',
@@ -189,6 +191,22 @@ export interface WebhookEventPayloads {
     evidence_sha256: string;
     evidence_url: string;
     approvers: Extract<StatedApprovers, { state: 'checked' }>;
+  };
+  /** Once each time a leg comes to wait. It goes on by itself when that has changed, and ends with its window (`until`). */
+  'transaction.waiting': {
+    intent_id: string;
+    identity_id: string | null;
+    tx_hash: string;
+    execution_mode: 'kernel';
+    /** The status of the payment, which this event does not change. */
+    status: string;
+    leg_index: number;
+    chain_id: number;
+    code: 'insufficient_funds' | 'account_suspended' | 'kernel_unregistered' | (string & {});
+    message: string;
+    /** The figures, for the organisation that pays only. */
+    reason?: string;
+    until: string;
   };
   'transaction.proof_unavailable': {
     intent_id: string;

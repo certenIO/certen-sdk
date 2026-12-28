@@ -13,7 +13,7 @@ export const REASON_CODE_DESCRIPTIONS: Readonly<Record<TransactionReasonCode, st
   target_reverted:
     'The destination contract rejected the call. CERTEN completed its part; retrying the identical call reverts again.',
   policy_denied:
-    'A policy refused the intent. Nothing executed.',
+    'An authority that has to approve it voted no. Nothing executed.',
   network_failed:
     'The network failed the transaction. Nothing is known to have executed.',
   post_submission_timeout:
@@ -32,6 +32,8 @@ export const REASON_CODE_DESCRIPTIONS: Readonly<Record<TransactionReasonCode, st
     'No leg of the payment can run any more: its window passed, or its kernel changed, before it ran. Nothing executed and nothing is charged.',
   proof_not_made:
     'The window of the payment passed because CERTEN could not make its proof. Nothing executed and nothing is charged.',
+  not_paid_for:
+    'The window of the payment passed while it waited for its payer: not enough balance, a billing account that is not active, or a kernel account that nobody pays for. Nothing executed and nothing is charged.',
   proof_history_unavailable:
     'The Accumulate node that was read no longer has what the proof needs. Nothing executed and nothing is charged. A new intent can work.',
   generation_retired:

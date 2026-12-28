@@ -237,7 +237,12 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
         ]
       },
       "enforcing": {
-        "type": "boolean"
+        "type": "boolean",
+        "description": "Whether a call is refused with 402 when the balance does not cover it. False does not mean that payments go through: see `payments_wait_without_funds`."
+      },
+      "payments_wait_without_funds": {
+        "type": "boolean",
+        "description": "Always true: whatever `enforcing` says, CERTEN carries out a payment from a kernel account only once the balance covers it. Until then the payment has `waits_for` with code `insufficient_funds` (`GET /v1/transaction/{id}`, webhook `transaction.waiting`), and it ends with its window."
       },
       "credit": {
         "type": "object",
@@ -609,6 +614,11 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
       "identity_id": {
         "type": "string"
       },
+      "waits_for": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Kernel payment that is not carried out for want of something that you can change, and is not over: {code, message, until}. `insufficient_funds`, `account_suspended`, `kernel_unregistered` (with `leg_index`; `reason` has the figures, for the organisation that pays), whatever `enforcing` of `GET /v1/billing/balance` says; or, with status `queued`, why its write waits ({reason, since})."
+      },
       "status": {
         "type": "string",
         "description": "Where the intent is: `created`, `signing_required`, `submitted`, `processing`, `anchoring` (in flight); `executed` - the action EXECUTED on its chain and its proof bundle is pending; CERTEN produces it automatically, the fee is held meanwhile, and the intent then reads `completed`. Not a failure. `completed` (executed and proven); `completed_unproven` - executed, and its proof can never be produced (declared by an operator with the evidence: billed gas only, fee waived; or never made because CERTEN stopped its validators: nothing billed); `failed`; `expired`."
@@ -974,7 +984,7 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           "string",
           "null"
         ],
-        "description": "Why the intent ended where it did, as a stable value rather than prose. `target_reverted` is the one to branch on: CERTEN validated, proved, anchored and submitted, and the DESTINATION CONTRACT rejected the call. That is a business outcome — it is billed, and retrying the identical call reverts again. `validator_refused`: the validators refused the intent itself (it cannot be settled as written, no entitlement, or its governance fell short); nothing executed. `proof_history_unavailable`: the validators could not capture the intent's required proof v2 because the Accumulate node they read no longer serves the block a governing key page had to be read at (an infrastructure limit of that node, not a verdict on the intent); nothing executed and nothing is charged, and `completion_evidence.validator.proof_history_unavailable` names the `partition` and `height`. `validator_unprocessed`, `validator_expired`: a kernel intent none of whose legs can run any more (its window passed unused, the epoch of the kernel moved, its afterTx never ran, or Accumulate executed it after its window); nothing executed and nothing is charged; the reason from the validators names each leg. `proof_not_made`: a payment from a kernel account whose window passed unused because CERTEN could not make its proof; nothing executed and nothing is charged. Until then its leg says so in `delayed` (`reason`, `message`, `since`), and whoever has a proof can still run it. `generation_retired`: a payment that only the validators could settle, signed after they were stopped; nothing executed and nothing is charged. `chain_settlement_failed`, `validator_failed_unclassified`, `post_submission_timeout`, `network_failed`, `pre_submission_error`, `relayer_exhausted`, `expectation_unmet`, `expectation_unverifiable`: CERTEN did not complete. `execution_proof_unavailable` (status `completed_unproven`): the action executed, and its proof can never be produced. Null when the intent has not ended, or ended without a recorded reason. `expired` means the `expires_at` deadline passed before every required authority signed; nothing executed and nothing is charged. A deadline-derived `expired` on a submitted transaction is re-checked for INTENT_EXPIRY_RECHECK_HOURS and reopened if Accumulate reports it delivered after all."
+        "description": "Why the intent ended where it did, as a stable value rather than prose. `target_reverted` is the one to branch on: CERTEN validated, proved, anchored and submitted, and the DESTINATION CONTRACT rejected the call. That is a business outcome — it is billed, and retrying the identical call reverts again. `validator_refused`: the validators refused the intent itself (it cannot be settled as written, no entitlement, or its governance fell short); nothing executed. `proof_history_unavailable`: the validators could not capture the intent's required proof v2 because the Accumulate node they read no longer serves the block a governing key page had to be read at (an infrastructure limit of that node, not a verdict on the intent); nothing executed and nothing is charged, and `completion_evidence.validator.proof_history_unavailable` names the `partition` and `height`. `validator_unprocessed`, `validator_expired`: a kernel intent none of whose legs can run any more (its window passed unused, the epoch of the kernel moved, its afterTx never ran, its kernel never existed, or Accumulate executed it after its window); nothing executed and nothing is charged; the `reason` of each leg says which. `policy_denied`: an authority that has to approve the payment voted no, so Accumulate rejected it; nothing executed, and for a payment from a kernel account nothing is charged. `proof_not_made`: a payment from a kernel account whose window passed unused because CERTEN could not make its proof; nothing executed and nothing is charged. Until then its leg says so in `delayed` (`reason`, `message`, `since`), and whoever has a proof can still run it. `not_paid_for`: a payment from a kernel account whose window passed while it waited for its payer (`waits_for`: no money, a billing account that is not active, or a kernel account that nobody pays for); nothing executed and nothing is charged. `generation_retired`: a payment that only the validators could settle, signed after they were stopped; nothing executed and nothing is charged. `chain_settlement_failed`, `validator_failed_unclassified`, `post_submission_timeout`, `network_failed` (Accumulate refused it), `pre_submission_error` (Accumulate never had it), `relayer_exhausted`, `expectation_unmet`, `expectation_unverifiable`: CERTEN did not complete. `execution_proof_unavailable` (status `completed_unproven`): the action executed, and its proof can never be produced. Null when the intent has not ended, or ended without a recorded reason. `expired` means the `expires_at` deadline passed before every required authority signed; nothing executed and nothing is charged. A deadline-derived `expired` on a submitted transaction is re-checked for INTENT_EXPIRY_RECHECK_HOURS and reopened if Accumulate reports it delivered after all."
       },
       "additional_authorities": {
         "type": [
@@ -1309,6 +1319,11 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           "string",
           "null"
         ]
+      },
+      "page_funding": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Of an operation that makes a key page: the credits that CERTEN buys for it ({funded, page_url, acme, at}). `waiting: true` with `reason` and `next_at`: the page is not there yet, as its creation still lacks signatures, or the purchase failed. CERTEN tries again by itself. `funded: false` without `waiting`: it will not, and `reason` says why."
       }
     }
   },
@@ -1658,7 +1673,11 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           },
           "enforcing": {
             "type": "boolean",
-            "description": "With `ok`: whether a shortfall is refused (true) or only recorded."
+            "description": "With `ok`: whether a call is refused on a shortfall (true) or it is only recorded."
+          },
+          "payments_wait_without_funds": {
+            "type": "boolean",
+            "description": "With `ok`, always true: a payment from a kernel account waits until the balance covers it, whatever `enforcing` says."
           },
           "status": {
             "type": "string",
@@ -1950,7 +1969,7 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
       "kernel_rules": {
         "type": "object",
         "additionalProperties": false,
-        "description": "A kernel payment only: whether the verifiers that the paying kernel account trusts can prove a payment under the rules that Accumulate runs now. `mismatch`: POST /v1/transaction would refuse it with `code` (KERNEL_RULES_MISMATCH, or KERNEL_GIVEN_UP for an account that CERTEN does not serve any more), and `reason` says what to do; `unknown`: the account, its chain or Accumulate could not be read here.",
+        "description": "A kernel payment only: whether the verifiers that the paying kernel account trusts can prove a payment under the rules that Accumulate runs now. `mismatch`: POST /v1/transaction would refuse it with `code` (KERNEL_RULES_MISMATCH, KERNEL_GIVEN_UP for an account that CERTEN does not serve any more, or CHAIN_NOT_SERVED, CHAIN_PAUSED, VERIFIER_NOT_SERVED or SERVED_LIST_UNREAD by the served list on Accumulate), and `reason` says what to do; `unknown`: the account, its chain or Accumulate could not be read here.",
         "required": [
           "state"
         ],
@@ -1991,7 +2010,7 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           },
           "enforcing": {
             "type": "boolean",
-            "description": "Whether a shortfall is refused (true) or only recorded (false)."
+            "description": "Whether the call is refused on a shortfall (true). Where it is not, a payment without money waits: `funds.gate`."
           },
           "price": {
             "type": "object",
@@ -2057,9 +2076,10 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
                 "enum": [
                   "passes",
                   "PAYMENT_REQUIRED",
-                  "COMMITMENT_EXCEEDED"
+                  "COMMITMENT_EXCEEDED",
+                  "WAITS_FOR_FUNDS"
                 ],
-                "description": "The 402 admission would answer with now, only where that gate enforces; otherwise `passes` (read `covered`)."
+                "description": "The 402 the call would be answered with now, only where that gate enforces. `WAITS_FOR_FUNDS`: the payment is not refused, but CERTEN does not carry it out before the balance covers `max_total_usd`; it ends with its window."
               }
             }
           }
@@ -2581,6 +2601,11 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
       "identity_id": {
         "type": "string"
       },
+      "waits_for": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Kernel payment that is not carried out for want of something that you can change, and is not over: {code, message, until}. `insufficient_funds`, `account_suspended`, `kernel_unregistered` (with `leg_index`; `reason` has the figures, for the organisation that pays), whatever `enforcing` of `GET /v1/billing/balance` says; or, with status `queued`, why its write waits ({reason, since})."
+      },
       "status": {
         "type": "string",
         "description": "Where the intent is: `created`, `signing_required`, `submitted`, `processing`, `anchoring` (in flight); `executed` - the action EXECUTED on its chain and its proof bundle is pending; CERTEN produces it automatically, the fee is held meanwhile, and the intent then reads `completed`. Not a failure. `completed` (executed and proven); `completed_unproven` - executed, and its proof can never be produced (declared by an operator with the evidence: billed gas only, fee waived; or never made because CERTEN stopped its validators: nothing billed); `failed`; `expired`."
@@ -2946,7 +2971,7 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
           "string",
           "null"
         ],
-        "description": "Why the intent ended where it did, as a stable value rather than prose. `target_reverted` is the one to branch on: CERTEN validated, proved, anchored and submitted, and the DESTINATION CONTRACT rejected the call. That is a business outcome — it is billed, and retrying the identical call reverts again. `validator_refused`: the validators refused the intent itself (it cannot be settled as written, no entitlement, or its governance fell short); nothing executed. `proof_history_unavailable`: the validators could not capture the intent's required proof v2 because the Accumulate node they read no longer serves the block a governing key page had to be read at (an infrastructure limit of that node, not a verdict on the intent); nothing executed and nothing is charged, and `completion_evidence.validator.proof_history_unavailable` names the `partition` and `height`. `validator_unprocessed`, `validator_expired`: a kernel intent none of whose legs can run any more (its window passed unused, the epoch of the kernel moved, its afterTx never ran, or Accumulate executed it after its window); nothing executed and nothing is charged; the reason from the validators names each leg. `proof_not_made`: a payment from a kernel account whose window passed unused because CERTEN could not make its proof; nothing executed and nothing is charged. Until then its leg says so in `delayed` (`reason`, `message`, `since`), and whoever has a proof can still run it. `generation_retired`: a payment that only the validators could settle, signed after they were stopped; nothing executed and nothing is charged. `chain_settlement_failed`, `validator_failed_unclassified`, `post_submission_timeout`, `network_failed`, `pre_submission_error`, `relayer_exhausted`, `expectation_unmet`, `expectation_unverifiable`: CERTEN did not complete. `execution_proof_unavailable` (status `completed_unproven`): the action executed, and its proof can never be produced. Null when the intent has not ended, or ended without a recorded reason. `expired` means the `expires_at` deadline passed before every required authority signed; nothing executed and nothing is charged. A deadline-derived `expired` on a submitted transaction is re-checked for INTENT_EXPIRY_RECHECK_HOURS and reopened if Accumulate reports it delivered after all."
+        "description": "Why the intent ended where it did, as a stable value rather than prose. `target_reverted` is the one to branch on: CERTEN validated, proved, anchored and submitted, and the DESTINATION CONTRACT rejected the call. That is a business outcome — it is billed, and retrying the identical call reverts again. `validator_refused`: the validators refused the intent itself (it cannot be settled as written, no entitlement, or its governance fell short); nothing executed. `proof_history_unavailable`: the validators could not capture the intent's required proof v2 because the Accumulate node they read no longer serves the block a governing key page had to be read at (an infrastructure limit of that node, not a verdict on the intent); nothing executed and nothing is charged, and `completion_evidence.validator.proof_history_unavailable` names the `partition` and `height`. `validator_unprocessed`, `validator_expired`: a kernel intent none of whose legs can run any more (its window passed unused, the epoch of the kernel moved, its afterTx never ran, its kernel never existed, or Accumulate executed it after its window); nothing executed and nothing is charged; the `reason` of each leg says which. `policy_denied`: an authority that has to approve the payment voted no, so Accumulate rejected it; nothing executed, and for a payment from a kernel account nothing is charged. `proof_not_made`: a payment from a kernel account whose window passed unused because CERTEN could not make its proof; nothing executed and nothing is charged. Until then its leg says so in `delayed` (`reason`, `message`, `since`), and whoever has a proof can still run it. `not_paid_for`: a payment from a kernel account whose window passed while it waited for its payer (`waits_for`: no money, a billing account that is not active, or a kernel account that nobody pays for); nothing executed and nothing is charged. `generation_retired`: a payment that only the validators could settle, signed after they were stopped; nothing executed and nothing is charged. `chain_settlement_failed`, `validator_failed_unclassified`, `post_submission_timeout`, `network_failed` (Accumulate refused it), `pre_submission_error` (Accumulate never had it), `relayer_exhausted`, `expectation_unmet`, `expectation_unverifiable`: CERTEN did not complete. `execution_proof_unavailable` (status `completed_unproven`): the action executed, and its proof can never be produced. Null when the intent has not ended, or ended without a recorded reason. `expired` means the `expires_at` deadline passed before every required authority signed; nothing executed and nothing is charged. A deadline-derived `expired` on a submitted transaction is re-checked for INTENT_EXPIRY_RECHECK_HOURS and reopened if Accumulate reports it delivered after all."
       },
       "additional_authorities": {
         "type": [
@@ -3279,7 +3304,7 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
       },
       "warnings": {
         "type": "array",
-        "description": "Kernel payment: what you should know before you sign. None of it stops the payment.",
+        "description": "Kernel payment: what you should know before you sign. None of it refuses the payment; with `insufficient_funds`, `account_suspended` or `unregistered` CERTEN does not carry it out as things stand.",
         "items": {
           "type": "object",
           "properties": {
@@ -3382,6 +3407,11 @@ export const GENERATED_OUTPUT_SCHEMAS: Readonly<Record<string, Readonly<Record<s
       "writes_before": {
         "type": "integer",
         "description": "Kernel payment with status `queued`: how many writes to the same account go first."
+      },
+      "waits_for": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Kernel payment with status `queued` whose turn has come, but what it claims (its Grant, its mandate) cannot be read now: {code, reason, message, since, until}. It is asked for again by itself; after `until` it is `signing_required` again."
       }
     }
   },

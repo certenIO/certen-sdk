@@ -12,6 +12,8 @@ Requires `@certen.io/sdk` `^0.22.0` and `@certen.io/proof-verify` `^0.9.0`.
 - `certen pending sign` reads which level of Accumulate runs now, for a yes to a change of verifiers, and refuses one that nothing left on the account can prove (with `--release` and `--context`).
 - **`certen gas` and `certen quote <amount> <asset> --to` work for a kernel account.** `gas` reads what the account holds by its own address, against `--amount` alone, because CERTEN pays the gas; `--wait` waits for it, and `--drip` asks the platform
   to send it. `quote` prices the payment that `send` would open. Both choose the account as `send` does, and take `--execution kernel`. `gas` sends nobody to an abstract account that the gateway takes no payment from.
+- `certen watch` and every `--wait` say what a payment waits for when CERTEN does not take it up (no money, an inactive billing account, nobody who pays for the kernel account). `certen quote`, `--dry-run` and
+  `certen identity readiness` say that a payment without enough balance is accepted and then waits, where they called it a shortfall that is only recorded.
 
 ## 0.22.0 — `certen kernel fleet`, payments under a Grant, and `certen agent replace` that goes on (unreleased; tag cli-v0.22.0 publishes it)
 
