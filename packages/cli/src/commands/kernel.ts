@@ -438,6 +438,7 @@ export function registerKernelCommands(program: Command): void {
           if (r.state !== 'sign' && r.state !== 'done') human(`           ${printable(r.say[0] ?? '', 1200)}`);
           if (r.unknown?.length) human(`           It has ${r.unknown.join(' and ')} too, which the release list does not name: whoever stands behind it can move what the account holds.`);
           if (r.others?.length) human(`           It trusts ${r.others.join(' and ')} too, for which the validators sign: whoever has their keys can move what the account holds.`);
+          if (r.unsigned?.length) human(`           It has ${r.unsigned.join(' and ')} too, for which nobody signs any more: it proves nothing, and whoever still has its keys can move what the account holds.`);
           for (const n of r.notes ?? []) human(`           ${printable(n, 600)}`);
         }
         for (const g of givenUp) human(`  given up ${g.chainId.padEnd(9)} ${g.kernel}: ${printable(g.reason, 400)}. CERTEN serves it no more. Send no money to it.${g.was?.change ? ` At the last look that saw it, it was in the middle: ${CHANGE[g.was.change].toLowerCase()} (${g.was.state}).` : ''}`);
@@ -452,7 +453,7 @@ export function registerKernelCommands(program: Command): void {
       // An account on Midnight is moved in another way, and says nothing against this list.
       const refused = f.rows.filter((r) => r.state === 'refused' && r.code !== 'KERNEL_FLEET_MIDNIGHT');
       if (refused.length > 0) {
-        throw new CliError(`${refused.length} of ${f.rows.length} accounts cannot be moved as they are; asking again changes nothing. Everything is in ${JSON.stringify(join(opts.dir, 'fleet.json'))}.`, 'KERNEL_FLEET_REFUSED', EXIT.FAILED, false,
+        throw new CliError(`${refused.length} of ${f.rows.length} accounts cannot be moved as they are, each for its own reason. Everything is in ${JSON.stringify(join(opts.dir, 'fleet.json'))}.`, 'KERNEL_FLEET_REFUSED', EXIT.FAILED, false,
           { count: f.count, refused: refused.map((r) => ({ chainId: r.chainId, kernel: r.kernel, code: r.code, why: r.say[0] })) });
       }
       printOutput({ ...f, notKernels, notLookedAt, givenUp, dir: opts.dir, files } as unknown as Record<string, unknown>, { machineOnly: true });

@@ -95,6 +95,7 @@ The encoder writes the bytes of the validators' Go code and refuses what that co
 | `control_pair_order` | a new pair is added and verifiers are removed in one change, or every verifier is removed / the old pair is removed and it is not known whether the new one is there | refuse / warn |
 | `verifier_set_full` | the account would have more than four verifiers | refuse |
 | `verifier_there`, `verifier_not_there` | the change adds a verifier that the kernel has, or removes one that it has not (`currentVerifiers`): it can only fail | refuse |
+| `nobody_signs` | nobody signs any more for a verifier that is added, or for any that could prove the payment or change (`nobodySigns` in the release list) | refuse |
 | `epoch_passed` | another change of the kernel has run since this one was made (`currentEpochs`), so it can never run | refuse |
 | `control_after_payment` | a change of verifiers that runs only after a payment (`afterTx`): it may never run, and holds up the one that is needed | refuse |
 | `update_level` | at the level of Accumulate on the partition no verifier that stays can prove the change (`updateLevel`, read by `readKernelChangeFacts`) | refuse |
@@ -157,8 +158,10 @@ such a one can never pay and be changed through one pair, and `kernelContext`, `
 The next pair takes two changes, never one, because a verifier cannot prove its own removal:
 
 1. Let the payments that are signed and have not run finish: every change of control voids them. Then add the new A and the new C, together. The verifiers of today prove this.
-2. When it has run, let payments finish again, and remove the old ones, together. The new A proves this; C does not take it. If the account trusts another verifier besides (`V1`, or one that is not on the
-   list), that one can prove it as well: then let one payment run through the new A first, or nobody has seen it work.
+2. When it has run, let payments finish again, and remove the old ones, together. The new A proves this; C does not take it. If the account trusts another verifier besides (one that is not on the
+   list, for example), that one can prove it as well: then let one payment run through the new A first, or nobody has seen it work.
+   `V1` proves nothing: nobody signs for it since 2026-12-26 (`nobodySigns` in the release list). An account that has only `V1` cannot be moved by anybody
+   (`KERNEL_NOBODY_SIGNS`): send nothing to it, and make a new kernel account.
 
 **Coming from statement version 4, there is a deadline.** Accumulate has two levels at which the verifiers change over. It records them for each partition, and `kernel next` reads them there:
 
@@ -242,7 +245,7 @@ account is in exactly one state:
 | `sign` | the change can be made now, nobody has begun; `move/<chain>-<kernel>.change.json` and `.context.json` go to `kernel build` and `kernel send` as above |
 | `signing`, `running` | it waits for more signatures; it is signed and has not run |
 | `waiting` | something else has to end first, for example Accumulate's update |
-| `refused` | this account cannot be moved as it is, and why; `KERNEL_UPDATE_PASSED` means that nobody can move it any more, `KERNEL_PARTITION_MOVED` that Accumulate has it on a partition which none of its verifiers reads, `KERNEL_FLEET_LIST` that the list is wrong about it. Exit 1, `KERNEL_FLEET_REFUSED`, except for an account on Midnight, which is moved with `change` |
+| `refused` | this account cannot be moved as it is, and why; `KERNEL_UPDATE_PASSED` means that nobody can move it any more, `KERNEL_NOBODY_SIGNS` the same, because nobody signs any more for the verifiers that it has (make a new account), `KERNEL_PARTITION_MOVED` that Accumulate has it on a partition which none of its verifiers reads, `KERNEL_FLEET_LIST` that the list is wrong about it. Exit 1, `KERNEL_FLEET_REFUSED`, except for an account on Midnight, which is moved with `change` |
 | `unread` | it could not be looked at, has no `--rpc`, or was there at the last look and is gone from the list (`--gone 84532:0x...` when that is right). Exit 1, `KERNEL_FLEET_UNREAD` |
 | `done` | nothing is left |
 

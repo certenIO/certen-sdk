@@ -23,7 +23,7 @@ export interface KernelFleetAccount {
 
 /**
  * `sign`: the change can be made now, and nobody has begun. `signing`: it waits for more signatures. `running`: it is signed and has not run. `waiting`: something else has to end first
- * (`waits` says what). `done`: nothing is left. `refused`: this account cannot be moved as it is, `code` and `say` say why; asking again changes nothing. `unread`: it could not be looked at now.
+ * (`waits` says what). `done`: nothing is left. `refused`: this account cannot be moved as it is, `code` and `say` say why, and what can be done about it. `unread`: it could not be looked at now.
  */
 export type KernelFleetState = 'sign' | 'signing' | 'running' | 'waiting' | 'done' | 'refused' | 'unread';
 
@@ -44,6 +44,8 @@ export interface KernelFleetRow {
   unknown?: string[];
   /** The verifiers besides the pair that the release list does name and for which the validators sign, by name: whoever has their keys can move what the account holds. Also when all is done. */
   others?: string[];
+  /** The verifiers for which nobody signs any more, by name: they prove nothing, and whoever still has their keys can move what the account holds. Also when all is done. */
+  unsigned?: string[];
   /** On whose word this is, where that has to be said: a second Accumulate node that did not answer. Also in `say`. */
   notes?: string[];
   /** The Accumulate nodes that said where the account is and which level runs, and said the same. */
@@ -129,8 +131,8 @@ export async function kernelFleet(p: KernelFleetParams): Promise<KernelFleet> {
       const whys = n.waits.map((w) => w.why);
       const state: KernelFleetState = n.state === 'done' ? (n.waits.length ? 'waiting' : 'done') : n.ready ? 'sign'
         : whys.every((w) => w === 'signatures') ? 'signing' : whys.every((w) => w === 'signatures' || w === 'execution') ? 'running' : 'waiting';
-      const change = n.state === 'done' ? null : n.state, others = n.others.filter((x) => !n.unknown.includes(x));
-      return { ...base, state, change, since: change === null ? null : was?.change === change && was.since !== null ? was.since : now, say: n.say, ...(n.unknown.length ? { unknown: n.unknown } : {}), ...(others.length ? { others } : {}), ...(n.notes.length ? { notes: n.notes } : {}), nodes: n.nodes, ...(n.deadline ? { deadline: n.deadline } : {}), waits: n.waits, spec: n.spec, context: n.context };
+      const change = n.state === 'done' ? null : n.state, others = n.others.filter((x) => !n.unknown.includes(x) && !n.unsigned.includes(x));
+      return { ...base, state, change, since: change === null ? null : was?.change === change && was.since !== null ? was.since : now, say: n.say, ...(n.unknown.length ? { unknown: n.unknown } : {}), ...(others.length ? { others } : {}), ...(n.unsigned.length ? { unsigned: n.unsigned } : {}), ...(n.notes.length ? { notes: n.notes } : {}), nodes: n.nodes, ...(n.deadline ? { deadline: n.deadline } : {}), waits: n.waits, spec: n.spec, context: n.context };
     } catch (e) {
       const code = e instanceof CertenError ? e.code : 'KERNEL_FLEET_UNREAD', why = e instanceof Error ? e.message : String(e);
       return blind(e instanceof CertenError && !LATER.has(code) ? 'refused' : 'unread', code, why);

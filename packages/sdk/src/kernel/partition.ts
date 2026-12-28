@@ -12,6 +12,8 @@ import { utf8 } from '../bytes.js';
 import { KERNEL_OP_ADD, KERNEL_OP_REMOVE, kernelFail, type KernelOp } from './wire.js';
 import type { KernelReleaseList, KernelReleaseVerifier, KernelReviewRule } from './review.js';
 
+/** The release list says something that cannot be read. */
+export const KERNEL_RELEASE_MALFORMED = 'KERNEL_RELEASE_MALFORMED';
 export const KERNEL_PARTITION_UNKNOWN = 'KERNEL_PARTITION_UNKNOWN';
 /** The gateway names another partition for the identity than Accumulate does. */
 export const KERNEL_PARTITION_DIFFERS = 'KERNEL_PARTITION_DIFFERS';
@@ -68,8 +70,24 @@ export const isPaired = (v: KernelReleaseVerifier): boolean => v.role !== undefi
  * begins with a V, a light-client verifier would go uncompared.
  */
 export const isValidatorVerifier = (v: KernelReleaseVerifier): boolean => !isPaired(v) && v.partition === undefined && /^v\d*$/i.test(v.name);
+/** A row of a release list, with what the list says beside its rows. */
+export type ReleaseRow = KernelReleaseVerifier & { nobodySigns?: true };
+/** The verifiers of a chain, with the mark on those for which nobody signs any more. One that has the mark and no row gets one without a code hash: it is known, and not released. */
+export function releaseRows(release: KernelReleaseList | null | undefined, chainId: bigint | number | string): ReleaseRow[] {
+  const chain = release?.chains?.[BigInt(chainId).toString()], rows = Array.isArray(chain?.verifiers) ? chain.verifiers : [], marked = chain?.nobodySigns;
+  if (marked === undefined) return rows;
+  // A mark that cannot be read would let a dead verifier count as one that proves.
+  if (!Array.isArray(marked) || marked.some((a) => typeof a !== 'string' || !/^0x([0-9a-f]{40}|[0-9a-f]{64})$/i.test(a))) return kernelFail(KERNEL_RELEASE_MALFORMED, `nobodySigns of chain ${chainId} in the release list is not a list of addresses`);
+  const dead = new Set(marked.map(low));
+  return [
+    ...rows.map((r) => (dead.has(low(r?.address)) ? { ...r, nobodySigns: true as const } : r)),
+    ...[...dead].filter((a) => !rows.some((r) => low(r?.address) === a)).map((a) => ({ address: a, codeHash: '', name: a, nobodySigns: true as const })),
+  ];
+}
+/** Those of `held` for which nobody signs any more. */
+export const unsignedOf = (rows: readonly ReleaseRow[], held: readonly string[]): ReleaseRow[] => rows.filter((r) => r.nobodySigns === true && held.some((x) => low(x) === low(r.address)));
 /** Reads the blocks of one partition. */
-const readsOnePartition = (v: KernelReleaseVerifier): boolean => !isValidatorVerifier(v);
+const readsOnePartition = (v: ReleaseRow): boolean => !isValidatorVerifier(v) && v.nobodySigns !== true;
 
 /** Whether the account's partition has to be known for these operations: one adds a verifier that reads one partition, or removes any, and what stays has to work there. */
 export function needsPartition(release: KernelReleaseList | null | undefined, chainId: bigint, ops: readonly KernelOp[]): boolean {
@@ -192,6 +210,8 @@ export const KERNEL_NEXT_PAIR = 'KERNEL_NEXT_PAIR';
 export const KERNEL_UPDATE_PASSED = 'KERNEL_UPDATE_PASSED';
 /** Accumulate has the account on another partition than all of the kernel's verifiers read: none can prove a payment or a change that is made there. */
 export const KERNEL_PARTITION_MOVED = 'KERNEL_PARTITION_MOVED';
+/** Nobody signs any more for any verifier that the kernel has: nobody can move or change the account, for good. */
+export const KERNEL_NOBODY_SIGNS = 'KERNEL_NOBODY_SIGNS';
 
 /**
  * The two levels of Accumulate (KourouPatch, as the ledger of a partition records them) at which the verifiers change over. Everything that judges or says it reads these two.
@@ -204,12 +224,13 @@ export const patchName = (level: number): string => `KourouPatch${level}`;
 
 /**
  * What a verifier can do about a change of verifiers at this level. `special`: only by a proof that gives no results. `later`: not yet, but at a later level. `never`: not now and not later.
- * One that the validators sign for, or that the list does not name, does not read the level. The adapter for changes of control (certen-contracts, KernelAdapterV9Control._admits) takes every change under rules that its
+ * One that the validators sign for, or that the list does not name, does not read the level; one for which nobody signs any more (`nobodySigns`) proves nothing at any. The adapter for changes of control (certen-contracts, KernelAdapterV9Control._admits) takes every change under rules that its
  * partner does not know. Under those that the partner knows it takes one only while no proof with results is there for it (GEN2-DESIGN E5, STATEMENTS 19.5), and an ordinary proof gives results.
  */
 export type ChangeProof = 'proves' | 'special' | 'later' | 'never';
 const BEST: readonly ChangeProof[] = ['proves', 'special', 'later', 'never'];
-function changeProofOf(r: KernelReleaseVerifier | undefined, level: number): ChangeProof {
+function changeProofOf(r: ReleaseRow | undefined, level: number): ChangeProof {
+  if (r?.nobodySigns === true) return 'never';
   if (r === undefined || !readsOnePartition(r)) return 'proves';
   if (!isPaired(r)) return level < KERNEL_V4_ENDS_AT_LEVEL ? 'proves' : 'never';
   if (level < KERNEL_V5_BEGINS_AT_LEVEL) return 'later';
@@ -260,6 +281,8 @@ export interface NextAdapterStep {
   others: string[];
   /** Of these, the ones that the release list does not name: whoever stands behind one can move what the account holds. */
   unknown: string[];
+  /** Of these, the ones for which nobody signs any more: they prove nothing, and whoever still has their keys can move what the account holds. */
+  unsigned: string[];
   /** By when this change has to have run, in words, when there is an end. */
   deadline: string | null;
   /** The two verifiers it is about, by name. */
@@ -271,17 +294,23 @@ export interface NextAdapterStep {
 /** Moving a kernel account on to the next pair of adapters: which of the two changes comes now, and what to do before and after it. Nothing is read or sent. */
 export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
   const stop = (m: string): never => kernelFail(KERNEL_NEXT_PAIR, m);
-  const rows = p.release?.chains?.[BigInt(p.chainId).toString()]?.verifiers ?? [];
+  const rows = releaseRows(p.release, p.chainId);
   const pairs = rows.filter((r) => r.role === 'payments' && r.partition && samePartition(r.partition, p.partition)).flatMap((a) => partnersOf(rows, a).map((c) => ({ a, c })));
   const picked = (given: string | undefined, is: string): boolean => !given || low(is) === low(given);
   const held = p.current.map(low).filter((x) => x !== NOBODY);
   // Those that read another partition prove nothing here, whatever the level: they count as held and never as able.
   const elsewhere = readsElsewhere(rows, held, p.partition), away = new Set(elsewhere.map((r) => low(r.address)));
-  const able = held.filter((x) => !away.has(x));
+  const silent = unsignedOf(rows, held), dead = new Set(silent.map((r) => low(r.address)));
+  const able = held.filter((x) => !away.has(x) && !dead.has(x));
+  const nobody = silent.length ? `nobody signs for ${silent.map((r) => (low(r.name) === low(r.address) ? r.name : `${r.name} (${low(r.address)})`)).join(' and ')} any more` : '';
+  if (silent.length === held.length && silent.length) {
+    return kernelFail(KERNEL_NOBODY_SIGNS, `The account has only ${silent.map((r) => r.name).join(' and ')}, and ${nobody}. So no payment from it and no change of its verifiers can be proven, by anybody, CERTEN included, and that does not come back: what it holds stays there. `
+      + 'Sign nothing for it and send nothing to it. Make a new kernel account and use that one.', { partition: p.partition, verifiers: held });
+  }
   // Before a pair is chosen: that nothing can prove anything here is so whatever there is to move to.
   if (elsewhere.length && able.length === 0) {
     const from = [...new Set(p.partitionFrom ?? [])];
-    return kernelFail(KERNEL_PARTITION_MOVED, `Accumulate says that the account is on partition ${p.partition}, and of its verifiers ${elsewhere.map((r) => `${r.name} (${low(r.address)}) reads ${r.partition}`).join(', ')}. So none of them can prove a change of its verifiers, nor a payment. `
+    return kernelFail(KERNEL_PARTITION_MOVED, `Accumulate says that the account is on partition ${p.partition}, and of its verifiers ${elsewhere.map((r) => `${r.name} (${low(r.address)}) reads ${r.partition}`).join(', ')}${nobody ? `, and ${nobody}` : ''}. So none of them can prove a change of its verifiers, nor a payment. `
       + `Do not sign one now, and send nothing to the account. ${from.length > 1 ? `${from.join(' and ')} both say so: only Accumulate can help, by moving the account back.`
         : 'Do not give it up on the answer of one Accumulate node: ask a second one of somebody else where the account is (secondAccumulateRpc, --second-accumulate-rpc). If that says the same, only Accumulate can help, by moving the account back.'}`,
       { partition: p.partition, verifiers: held, reads: [...new Set(elsewhere.map((r) => r.partition))] });
@@ -300,9 +329,12 @@ export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
   const known = [
     ...(elsewhere.length ? [`${elsewhere.map((r) => `${r.name} (${low(r.address)}) reads partition ${r.partition}`).join(' and ')}, and the account is on ${p.partition}: ${elsewhere.length > 1 ? 'they prove' : 'it proves'} nothing that the account does there.`] : []),
     ...(strangers.length ? [`The account has ${strangers.join(' and ')} too, which the release list does not name. Find out what it is: whoever stands behind it can move what the account holds.`] : []),
-    ...(others.length > strangers.length ? [`The account also trusts ${others.filter((x) => !strangers.includes(x)).map(nameOf).join(' and ')}, for which the validators sign, and keeps it: whoever has their keys can move what the account holds.`] : []),
+    ...(others.length > strangers.length + dead.size ? [`The account also trusts ${others.filter((x) => !strangers.includes(x) && !dead.has(x)).map(nameOf).join(' and ')}, for which the validators sign, and keeps it: whoever has their keys can move what the account holds.`] : []),
+    ...(silent.length ? [`The account also has ${[...dead].map(nameOf).join(' and ')}, for which nobody signs any more, and keeps it: it proves nothing, and whoever still has its keys can move what the account holds. When the account has a pair that works, remove it in a change of its own.`] : []),
   ];
-  const rest = { pair, others: others.map(nameOf), unknown: strangers, deadline: null };
+  const rest = { pair, others: others.map(nameOf), unknown: strangers, unsigned: [...dead].map(nameOf), deadline: null };
+  /** Those besides the pair that can prove something. */
+  const helpers = others.filter((x) => !dead.has(x));
   const isOld = (x: string): boolean => { const r = rows.find((y) => low(y.address) === x); return r !== undefined && readsOnePartition(r) && !isPaired(r) && !away.has(x); };
   const level = p.updateLevel ?? null;
   const ends = patchName(KERNEL_V4_ENDS_AT_LEVEL), begins = patchName(KERNEL_V5_BEGINS_AT_LEVEL), here = `on partition ${p.partition}`;
@@ -324,7 +356,7 @@ export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
     const can = changeProof(rows, able, level);
     if (held.length > 0 && can === 'never') {
       const from = [...new Set(p.levelFrom ?? [])];
-      return kernelFail(KERNEL_UPDATE_PASSED, `Accumulate runs ${patchName(level)} ${here}, and the account has only ${list(able)}, which proves nothing from ${ends} on. So nobody can prove the change that adds ${both}: it would have had to run before. Do not sign one now. ${from.length > 1
+      return kernelFail(KERNEL_UPDATE_PASSED, `Accumulate runs ${patchName(level)} ${here}, and the account has only ${list(able)}, which proves nothing from ${ends} on${nobody ? `, and ${nobody}` : ''}. So nobody can prove the change that adds ${both}: it would have had to run before. Do not sign one now. ${from.length > 1
         ? `${from.join(' and ')} both say so. Make a new kernel account, and send nothing more to this one.`
         : `This rests on the answer of one Accumulate node${from.length ? ` (${from[0]})` : ''}: do not give the account up on it. Ask a second node of somebody else first (secondAccumulateRpc, --second-accumulate-rpc), and send nothing to the account meanwhile.`}`, { partition: p.partition, level, verifiers: held, nodes: from });
     }
@@ -338,15 +370,15 @@ export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
     }
     const wait = between || can !== 'proves';
     // When version 4 ends, somebody has to be left who can prove a change: the validators' verifier, one that is not on the list, or a pair.
-    const deadline = level < KERNEL_V4_ENDS_AT_LEVEL && held.some(isOld) && others.length === 0 && !pays;
+    const deadline = level < KERNEL_V4_ENDS_AT_LEVEL && held.some(isOld) && helpers.length === 0 && !pays;
     const by = deadline ? `It has to have RUN before ${ends} comes ${here}: signed is not enough. ${list(held.filter(isOld))} proves nothing from there on, and ${savers.length ? `then the account cannot pay. It could still be changed: ${bySaver}.` : 'an account with nothing else can then neither pay nor be changed, by anybody.'}` : null;
     const doing = clear ? `This change removes ${elsewhere.map((r) => r.name).join(' and ')}${elsewhere.length > 1 ? ' together' : ''}, to make room for ${both}: an account has room for four.` : `This change adds ${both}.`;
     return {
       state, ...rest, deadline: by, waitsFor: can === 'special' ? 'special_proof' : wait ? 'update' : null, ops,
       say: [
         ...(can === 'special' ? [`Not yet in the usual way: Accumulate runs ${patchName(level)} ${here}, and of what the account has only ${list(savers)} can prove this change now, by a proof that gives no results; an ordinary proof gives them. The account is not lost, so do not give it up. There are two ways: have such a proof made for this change (${ops.map((o) => ('codeHash' in o ? `add ${o.addr} with code ${o.codeHash}` : `remove ${o.addr}`)).join(', ')}; \`kernel build\` and \`kernel send\` take it), or ask again when the level after ${begins} is on, from which ${list(savers)} proves it as usual.`]
-          : wait ? [`Not yet: ${between ? `${neither} Make no change now.` : `no verifier that the account has proves a change before ${begins} runs ${here}, and it does not yet.`}${!pays && savers.length && others.length === 0 ? ` The account is not lost: ${bySaver}.` : ''} Ask again when ${begins} is on.`] : []),
-        first, `${doing} ${!wait ? `${away.size ? list(able) : 'The verifiers that the account has now'} ${away.size && able.length === 1 ? 'proves' : 'prove'} it.` : can !== 'special' && (pays || others.length > 0) ? `The verifiers that the account has now prove it from ${begins} on.` : ''}`.trim(),
+          : wait ? [`Not yet: ${between ? `${neither} Make no change now.` : `no verifier that the account has proves a change before ${begins} runs ${here}, and it does not yet.`}${!pays && savers.length && helpers.length === 0 ? ` The account is not lost: ${bySaver}.` : ''} Ask again when ${begins} is on.`] : []),
+        first, `${doing} ${!wait ? `${away.size || dead.size ? list(able) : 'The verifiers that the account has now'} ${(away.size || dead.size) && able.length === 1 ? 'proves' : 'prove'} it.` : can !== 'special' && (pays || helpers.length > 0) ? `The verifiers that the account has now prove it from ${begins} on.` : ''}`.trim(),
         ...(by ? [by] : []),
         ...(clear ? [`When it has run, ask again: the next change adds ${both}.`] : old.length ? [`Remove nothing in this change. When it has run, ask again: the second change removes the old one. ${old.some(isOld)
           ? `The two never work at the same time: ${list(old.filter(isOld))} proves payments and changes until ${ends} comes, ${a.name} and ${c.name} from ${begins} on, and between the two nothing is proven. The second change can be proven only from ${begins} on, and then there is no hurry.`
@@ -360,12 +392,12 @@ export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
       state, ...rest, waitsFor: wait ? 'update' : null, ops,
       say: [
         ...(wait ? [`Not yet: ${between ? `${neither} Make no change now.` : `${a.name} and ${c.name} prove nothing before ${begins} runs ${here}, and it does not yet.${old.some(isOld) ? ` Until ${ends} comes, ${list(old.filter(isOld))} is what works: do not remove it.` : ''}`} Ask again when ${begins} is on.`] : []),
-        first, `This change removes ${names} together.${old.some(isOld) ? ` There is no hurry: ${list(old.filter(isOld))} proves nothing any more from ${ends} on.` : ''} ${others.length === 0
+        first, `This change removes ${names} together.${old.some(isOld) ? ` There is no hurry: ${list(old.filter(isOld))} proves nothing any more from ${ends} on.` : ''} ${helpers.length === 0
           ? `It has to be proven through ${a.name}: a verifier cannot prove its own removal, and ${c.name} takes a change with an ordinary proof only under rules that ${a.name} does not know.`
-          : `${others.map(nameOf).join(' and ')} stays too and can prove it in the place of ${a.name}, so that it runs does not show that ${a.name} works. Let one payment from this account run through ${a.name} first, and see in its receipt that it did.`}`, ...newer, ...known],
+          : `${helpers.map(nameOf).join(' and ')} stays too and can prove it in the place of ${a.name}, so that it runs does not show that ${a.name} works. Let one payment from this account run through ${a.name} first, and see in its receipt that it did.`}`, ...newer, ...known],
     };
   }
   return { state, ...rest, waitsFor: null, ops: [], say: [
-    `Done: the account has ${a.name} and ${c.name}, and no older adapter. The old pair is gone; nothing is left to change.${others.length ? ` It still trusts ${others.map(nameOf).join(' and ')} as well.` : ''}`,
+    `Done: the account has ${a.name} and ${c.name}, and no older adapter. The old pair is gone; nothing is left to change.${helpers.length ? ` It still trusts ${helpers.map(nameOf).join(' and ')} as well.` : ''}`,
     ...(level < KERNEL_V5_BEGINS_AT_LEVEL ? [`${between ? neither : `${begins} is not on yet ${here}.`} Until ${begins} is on, ${a.name} and ${c.name} prove nothing.`] : []), ...newer, ...known] };
 }
