@@ -44,6 +44,8 @@ jobs:
     # and the step tests that instead.
     env:
       HAS_SIGNING_KEY: ${{ secrets.E2E_SIGNING_KEY != '' }}
+      # All four or none: with one of them missing the payment is made against the stand-in.
+      CAN_PAY: ${{ secrets.E2E_PROOF_IDENTITY != '' && secrets.E2E_PROOF_API_KEY != '' && secrets.E2E_SIGNING_KEY != '' && secrets.E2E_SIGNING_KEY_NAME != '' }}
     runs-on: ubuntu-latest
     # Generous: the run waits on real identity provisioning, which is a chain of Accumulate
     # transactions each waiting for the previous to anchor. Bounded so a hung downstream cannot hold
@@ -65,6 +67,13 @@ jobs:
       # The e2e drives the built CLI, not the sources — so this exercises what a customer installs.
       - name: Build
         run: npm run build
+
+      # Without the secrets no payment is made on the live gateway. The same script then pays from a kernel
+      # account against the stand-in gateway of the tests, so the way a customer pays is walked every week.
+      - name: Pay from a kernel account against the stand-in (no secrets here)
+        if: env.CAN_PAY != 'true'
+        working-directory: packages/cli
+        run: npx vitest run test/e2e-script.test.ts
 
       # Fails the job before the e2e runs if the deployment cannot serve this build. Without it a
       # 404 on a moved path would surface as a mysterious step failure rather than as version skew,
@@ -112,10 +121,10 @@ jobs:
           PROOF_KEY: ${{ secrets.E2E_SIGNING_KEY_NAME }}
         run: |
           ARGS="--url $CERTEN_API_URL"
-          if [ -n "$PROOF_IDENTITY" ] && [ -n "$CERTEN_E2E_API_KEY" ] && [ -n "$PROOF_KEY" ]; then
+          if [ "$CAN_PAY" = "true" ]; then
             ARGS="$ARGS --proof-identity $PROOF_IDENTITY --sign-with $PROOF_KEY --proof-rpc $PROOF_RPC"
           else
-            echo "Payment not configured: set E2E_PROOF_IDENTITY, E2E_PROOF_API_KEY,"
+            echo "No payment on this gateway (it was made against the stand-in, above): set E2E_PROOF_IDENTITY, E2E_PROOF_API_KEY,"
             echo "E2E_SIGNING_KEY and E2E_SIGNING_KEY_NAME to exercise it."
           fi
           node scripts/e2e-onboarding.mjs $ARGS

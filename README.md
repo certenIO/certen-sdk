@@ -195,7 +195,8 @@ still passes and reports the two payment steps as *skipped*, never as passed:
 `E2E_SIGNING_KEY` is a real private key in CI, so make it a **dedicated** one: used for nothing else,
 controlling a single testnet identity whose account holds a trivial balance. It authorizes transfers
 from that account and nothing more. Keep that account topped up (0.0001 ETH a week; CERTEN pays the gas), or the payment step starts failing for
-lack of money rather than for a real regression. The repository variable `E2E_PROOF_RPC` names another node of the chain than `sepolia.base.org`.
+lack of money rather than for a real regression. While one of the four secrets is missing, the workflow makes the payment against the
+stand-in gateway of the tests instead, with the same script. The repository variable `E2E_PROOF_RPC` names another node of the chain than `sepolia.base.org`.
 
 It runs weekly via `.github/workflows/e2e-onboarding.yml`, and on demand through
 `workflow_dispatch`. **It cannot pass until the gateway is deployed** — `/v1/signup/challenge` is one
