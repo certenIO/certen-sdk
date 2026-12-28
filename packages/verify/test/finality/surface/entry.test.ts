@@ -60,13 +60,15 @@ const ENTRY_NAMES = [
 ];
 /** the names the offline check of a Midnight write-back entry (src/mn/verify.ts, certen-exec-result/1 module mn) adds */
 const MIDNIGHT_ENTRY_NAMES = ['verifyMidnightEntry', 'MIDNIGHT_ENTRY_REFUSALS'];
+/** the names the check of the officers' signatures on a Grant (src/grant-envelope.ts) adds */
+const GRANT_ENVELOPE_NAMES = ['verifyGrantEnvelope', 'verifyPrincipalEnvelope', 'countGrantSigners', 'pageCountText', 'grantHashOfDocument', 'GRANT_ENVELOPE_NOT_VERIFIED'];
 
 describe('the public entry', () => {
   it('adds exactly the names `finality` and `identity` (the S8 contract-identity namespace) to the 171 names it exported at the base commit', () => {
     expect(captured.exports.length).toBe(171);
     expect(captured.exports).not.toContain('finality');
     expect(captured.exports).not.toContain('identity');
-    expect(Object.keys(entry).sort()).toEqual([...captured.exports, 'finality', 'identity', ...AGENT_PACK_NAMES, ...MIDNIGHT_LEG_NAMES, ...MIDNIGHT_EXECUTION_NAMES, ...ZKEV_NAMES, ...ENTRY_NAMES, ...MIDNIGHT_ENTRY_NAMES].sort());
+    expect(Object.keys(entry).sort()).toEqual([...captured.exports, 'finality', 'identity', ...AGENT_PACK_NAMES, ...MIDNIGHT_LEG_NAMES, ...MIDNIGHT_EXECUTION_NAMES, ...ZKEV_NAMES, ...ENTRY_NAMES, ...MIDNIGHT_ENTRY_NAMES, ...GRANT_ENVELOPE_NAMES].sort());
   });
 
   it('adds the offline check of a Midnight write-back entry and the names of its refusals', () => {
