@@ -68,7 +68,6 @@ export function registerAgentCommands(program: Command): void {
   // Each writes one entry to the principal's own data account through the gateway's two-phase governance route (create_data_account
   // when the account is absent, then write_data). Every signature is the principal's key on the principal's page: the command signs
   // ONLY with an explicit --sign-with key. --json, --yes, a pipe or a key in the environment never make it sign without one (F9).
-  /** The SDK makes an account that is not there, in a transaction of its own that needs a signature too. */
   /** Judge what will be written before a key is opened or a request made; a refusal is the caller's input. */
   const judged = <T>(make: () => T): T => {
     try { return make(); } catch (e) {
@@ -82,6 +81,7 @@ export function registerAgentCommands(program: Command): void {
       }
     }
   };
+  /** The SDK makes an account that is not there, in a transaction of its own that needs a signature too. */
   const accountFirst = (accounts: string[]): string => `up to: for each document one for itself and one for its transaction; one more first for each account that is not there yet and is made: ${accounts.join(', ')}`;
   const principalCommand = (name: string, kind: PrincipalEntryKind, what: string) => agent
     .command(name)
@@ -226,7 +226,7 @@ export function registerAgentCommands(program: Command): void {
       // All three documents are judged before the card and the first write: a Grant refused later would leave the old agent retired and the new one without a Grant.
       judged(() => reviewReplacement({ principal, page, retiredRegistration, newRegistration, newGrant, seat: opts.seat, reason: opts.reason }));
       const signer = await resolveSigner(opts.signWith!);
-      await confirmBeforeSigning({ headline: `Replace an agent of ${principal}`, rows: [['retire', stated(retiredRegistration, 'adi')], ['register', stated(newRegistration, 'adi')], ['grant', `${stated(newGrant, 'grantId')} to ${stated(newGrant, 'subject', 'adi')}`], ...documentRows(retiredRegistration, 'retired'), ...documentRows(newRegistration, 'registration'), ...documentRows(newGrant, 'grant'), ['signatures', accountFirst([`${principal}/certen-subjects`, `${principal}/certen-grants`])], ['signed by', page], ...held(opts)], keyName: opts.signWith!, fromContext: [], summary: 'opened after the yes' }, { yes: opts.yes });
+      await confirmBeforeSigning({ headline: `Replace an agent of ${principal}`, rows: [['retire', stated(retiredRegistration, 'adi')], ['register', stated(newRegistration, 'adi')], ['grant', `${stated(newGrant, 'grantId')} to ${stated(newGrant, 'subject', 'adi')}`], ...documentRows(retiredRegistration, 'retired'), ...documentRows(newRegistration, 'registration'), ...documentRows(newGrant, 'grant'), ['order', 'three writes, one after the other: retire, register, grant. If the connection is lost in between, the later ones are not done, and the error names those that were sent'], ['not compared', 'whether each version and priorHash follows what stands on Accumulate, and whether the grantId is another than that of the old agent'], ['signatures', accountFirst([`${principal}/certen-subjects`, `${principal}/certen-grants`])], ['signed by', page], ...held(opts)], keyName: opts.signWith!, fromContext: [], summary: 'opened after the yes' }, { yes: opts.yes });
       const r = await replaceAgent(await clientNow(), { principal, page, signer: { publicKey: signer.publicKey, sign: (h: string) => signer.sign(h) }, retiredRegistration, newRegistration, newGrant, seat: opts.seat, reason: opts.reason }).catch(asUsage);
       printOutput({ retired: r.retired.entry.hash, registered: r.registered.entry.hash, grant: r.grant.entry.hash, seat: r.seat, reason: r.reason, exposureWindow: r.exposureWindow, seatRecord: r.seatRecord, recordedAtSeat: r.recordedAtSeat, seatRecordStatement: r.seatRecordStatement });
     });

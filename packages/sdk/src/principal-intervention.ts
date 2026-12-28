@@ -297,7 +297,8 @@ export function replaceAgent(client: CertenClient, a: { principal: string; page:
   return asOneWrite((left) => replaceAgentSteps(client, a, left));
 }
 /**
- * Everything about a replacement that can be judged without a request or a key: the act, and all three documents by the core. Throws what
+ * Everything about a replacement that can be judged without a request or a key: the act, and all three documents by the core. NOT judged: whether `version` and
+ * `priorHash` follow what stands on Accumulate, and whether the new grantId is really another than the old agent's. Throws what
  * replaceAgent would throw; returns the three entries that will be written, for a person to read.
  */
 export function reviewReplacement(a: { principal: string; page: string; retiredRegistration: unknown; newRegistration: unknown; newGrant: unknown; seat: string; reason: string }): { retired: PrincipalEntry; registered: PrincipalEntry; grant: PrincipalEntry } {
@@ -315,9 +316,15 @@ function replacementParties(a: { retiredRegistration: unknown; newRegistration: 
   const replacedBy = agentAdi(nr.adi, 'the new registration\'s ADI');
   if (replacedBy === subject) refuse('the new agent must be another ADI than the retired one');
   if (!isObj(ng.subject) || ng.subject.adi !== nr.adi) refuse('the new Grant must name the new agent as its subject');
+  // Both would be written, and would leave the principal without a working agent. What they should be instead is not guessed.
+  if (nr.status === 'retired') refuse('the new registration is itself retired, so the new agent could do nothing');
+  const ends = isObj(ng.validity) ? ng.validity.notAfter : undefined;
+  if (typeof ends === 'number' && ends * 1000 <= Date.now()) refuse(`the new Grant has already ended (notAfter ${ends}), so the new agent could do nothing`);
   return { who, nr, ng, old, subject, replacedBy };
 }
 async function replaceAgentSteps(client: CertenClient, a: { principal: string; page: string; signer: PrincipalSigner; retiredRegistration: unknown; newRegistration: unknown; newGrant: unknown; seat: string; reason: string }, left: Left): Promise<ReplaceResult> {
+  // What is judged is what is written, also when the caller changes its documents during the first write.
+  a = { ...a, retiredRegistration: structuredClone(a.retiredRegistration), newRegistration: structuredClone(a.newRegistration), newGrant: structuredClone(a.newGrant) };
   const { who, nr, ng, old, subject, replacedBy } = replacementParties(a);
   // All of it before the first write: a Grant refused after the old agent is retired would leave the principal without one.
   reviewReplacement(a);

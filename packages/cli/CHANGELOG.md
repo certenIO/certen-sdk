@@ -1,5 +1,14 @@
 # Changelog — @certen.io/cli
 
+## Unreleased — `certen kernel fleet`
+
+### Added
+- **`certen kernel fleet`** says for a list of kernel accounts who still has to move to the next pair of adapters and since when, and writes the spec and context files for each change that can be made now. It signs nothing.
+  Exit 1 with `KERNEL_FLEET_UNREAD` as long as one account could not be read.
+
+### Changed
+- The card of `certen agent replace` says that it is three writes one after the other, and what is not compared with Accumulate.
+
 ## 0.21.2 — the `certen agent` commands that sign, and two of `certen webhooks`, work (unreleased; tag cli-v0.21.2 publishes it)
 
 Requires `@certen.io/sdk` `^0.20.1`.

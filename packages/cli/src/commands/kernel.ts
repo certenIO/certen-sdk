@@ -1,8 +1,9 @@
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Command } from 'commander';
 import {
-  CertenClient, CertenError, DEFAULT_ACCUMULATE_RPC, KERNEL_ERROR_CODES, chainInfo, describeKernelControl, readKernelAccountAuthorities, writeKernelIntent, openKernelAccounts, giveKernelOwnAuthority, separateKernelControl, buildKernelIntent, kernelEvmReaderFromRpc, kernelNext, readKernelChangeFacts, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
-  type BuildKernelIntentParams, type KernelReleaseList, type KernelReviewContext, type KernelReviewFinding,
+  CertenClient, CertenError, DEFAULT_ACCUMULATE_RPC, KERNEL_ERROR_CODES, chainInfo, describeKernelControl, readKernelAccountAuthorities, writeKernelIntent, openKernelAccounts, giveKernelOwnAuthority, separateKernelControl, buildKernelIntent, kernelEvmReaderFromRpc, kernelNext, kernelFleet, readKernelChangeFacts, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
+  type BuildKernelIntentParams, type KernelFleetAccount, type KernelFleetRow, type KernelReleaseList, type KernelReviewContext, type KernelReviewFinding,
 } from '@certen.io/sdk';
 import { printOutput, hint, human, isJsonMode } from '../output.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
@@ -11,6 +12,7 @@ import { assertChain } from '../chains.js';
 import { resolveSigner } from '../signer.js';
 import { commandPrompter } from '../prompt.js';
 import { parseRpc } from '../flag-parsers.js';
+import { printable } from '../gateway-text.js';
 import { signingDeclined } from '../card.js';
 import { ACCEPT_VOIDS_OPTION, askBeforeKernelSign, askBeforeVoids, confirmed } from '../kernel-plan.js';
 import { PARTITION_OPTION } from '../control-vote.js';
@@ -24,6 +26,7 @@ import { controlParams, withControlOptions, type ControlFlags } from '../control
  *
  *   kernel send <control.json> --release --key-page --sign-with    sign and send a change of who controls a kernel account, after showing it in words
  *
+ *   kernel fleet --kernels --release --rpc --dir           the same question for many accounts at once: who is left, since when, and a spec file for each change that can be made now
  *   kernel next <kernel> --control --chain-id --rpc --release
  *                                                          moving an account on to the next pair of adapters: which of the two changes comes now, and its spec file
  *
@@ -75,6 +78,44 @@ function isOwn(path: string, option: string): boolean {
 function dropOwn(path: string, option: string): void { if (isOwn(path, option)) rmSync(path); }
 /** A node that did not answer now, or changed while it was read. */
 const MAY_ANSWER_LATER = new Set(['KERNEL_ACCOUNT_UNREADABLE', 'EVM_RPC_UNREADABLE', 'EVM_RPC_ERROR', KERNEL_ERROR_CODES.epoch]);
+
+/** What comes now, by `NextAdapterStep.state`. */
+const CHANGE = { clear: 'First make room: remove', add: 'First change: add', remove: 'Second change: remove', done: 'Done' } as const;
+const FLEET_BY = 'certen kernel fleet';
+const identityOf = (url: string): string => url.replace(/^acc:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
+interface FleetFile { writtenBy: string; at: number; under: string[]; files: string[]; rows: KernelFleetRow[] }
+/** What the last look left in the folder; null for a new or empty one. A folder with anything else in it is not taken. */
+function lastFleet(dir: string, under: string[]): FleetFile | null {
+  if (!existsSync(dir)) return null;
+  const there = readdirSync(dir);
+  if (there.length === 0) return null;
+  const last = there.includes('fleet.json') ? readJson(join(dir, 'fleet.json'), 'fleet') as Partial<FleetFile> | null : null;
+  if (last?.writtenBy !== FLEET_BY || !Array.isArray(last.rows) || !Array.isArray(last.files)) {
+    throw new UsageError(`${JSON.stringify(dir)} holds something else, or a fleet.json that \`certen kernel fleet\` did not write, so it is left as it is. Name a new folder with --dir`, 'KERNEL_FLEET_FOLDER');
+  }
+  // A look at some would forget since when the others are due, and one at more would call them new.
+  if (String(last.under) !== String(under)) throw new UsageError(`the last look in ${JSON.stringify(dir)} was ${last.under?.length ? `at ${last.under.join(', ')} only` : 'at all accounts'} (--under). Look at the same ones, or name another folder with --dir`, 'KERNEL_FLEET_FOLDER');
+  return last as FleetFile;
+}
+/** The accounts of a list: the public list of discovery (`kernels`, of which only those with the verdict `kernel` count; those that CERTEN has given up are named with the reason), or an array of { chainId, kernel, control, account? }. */
+function fleetAccounts(path: string, under: string[]): { accounts: KernelFleetAccount[]; notKernels: number; givenUp: { chainId: string; kernel: string; reason: string }[] } {
+  const raw = readJson(path, 'list of accounts') as { kernels?: unknown } | unknown[] | null;
+  const list = Array.isArray(raw) ? raw : raw?.kernels;
+  if (!Array.isArray(list)) throw new UsageError(`${JSON.stringify(path)} is no list of kernel accounts`, 'KERNEL_FLEET_LIST');
+  const text = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
+  const kernels = (list as Record<string, unknown>[]).filter((k) => k?.verdict === undefined || k.verdict === 'kernel');
+  const all = kernels.map((k, i) => {
+    const kernel = text(k?.kernel), control = text(k?.control) ?? text(k?.controlURL), account = text(k?.account) ?? text(k?.principalURL), chainId = String(k?.chainId ?? '');
+    if (!/^\d+$/.test(chainId) || !kernel || !/^0x[0-9a-f]+$/i.test(kernel)) throw new UsageError(`${JSON.stringify(path)}: account ${i + 1} has no chainId or kernel`, 'KERNEL_FLEET_LIST');
+    // Without a control account it is a line of its own in the answer (KERNEL_FLEET_LIST), and ends no look at the others.
+    return { chainId, kernel, control: control ?? '', ...(account ? { account } : {}) };
+  });
+  const mine = under.length === 0 ? all : all.filter((a) => a.control === '' || under.includes(identityOf(a.control)));
+  if (mine.length === 0) throw new UsageError(`${JSON.stringify(path)} has no kernel account${under.length ? ` under ${under.join(' or ')}` : ''}`, 'KERNEL_FLEET_LIST');
+  const givenUp = (list as Record<string, unknown>[]).filter((k) => k?.verdict === 'given-up' && (under.length === 0 || under.includes(identityOf(text(k.controlURL) ?? text(k.principalURL) ?? ''))) && /^\d+:0x[0-9a-f]+$/i.test(`${k.chainId}:${k.kernel}`))
+    .map((k) => ({ chainId: String(k.chainId ?? ''), kernel: text(k.kernel) ?? '', reason: text(k.reason) ?? 'the list gives no reason' }));
+  return { accounts: mine, notKernels: (list as Record<string, unknown>[]).filter((k) => k?.verdict !== undefined && k.verdict !== 'kernel' && k.verdict !== 'given-up').length, givenUp };
+}
 
 function reviewContext(opts: { release?: string; context?: string; now?: string; partition?: string }): KernelReviewContext {
   const ctx = (opts.context ? readJson(opts.context, 'review context') : {}) as KernelReviewContext;
@@ -322,12 +363,65 @@ export function registerKernelCommands(program: Command): void {
       const current = Object.values(context.currentVerifiers)[0]!;
       // Not yet is a failure, so that a script does not build on: with a spec file of the change before, it would make that one a second time.
       if (step.waits.length || (state !== 'done' && !step.ready)) {
-        throw new CliError(`${state === 'done' ? 'it cannot be said yet that all is done' : `the ${state === 'add' ? 'first' : 'second'} change cannot be made yet`}. ${step.say.slice(0, step.waits.length).join(' ')} No spec was written.`, 'KERNEL_NEXT_NOT_YET', EXIT.FAILED, true, { state, waits: step.waits, notYours: step.notYours, differing: step.differing, updateLevel: step.updateLevel, current, partition });
+        throw new CliError(`${state === 'done' ? 'it cannot be said yet that all is done' : `the ${state === 'clear' ? 'change that makes room' : state === 'add' ? 'first change' : 'second change'} cannot be made yet`}. ${step.say.slice(0, step.waits.length).join(' ')} No spec was written.`, 'KERNEL_NEXT_NOT_YET', EXIT.FAILED, true, { state, waits: step.waits, notYours: step.notYours, differing: step.differing, updateLevel: step.updateLevel, current, partition });
       }
       if (spec && opts.specOut) writeOwn(opts.specOut, '--spec-out', spec);
       if (opts.contextOut) { dropOwn(opts.contextOut, '--context-out'); writeOwn(opts.contextOut, '--context-out', context); }
-      if (!isJsonMode()) { human(`  ${state === 'add' ? 'First change: add' : step.state === 'remove' ? 'Second change: remove' : 'Done'}`); step.say.forEach((l, i) => human(`  ${i + 1}. ${l}`)); human(''); }
+      if (!isJsonMode()) { human(`  ${CHANGE[state]}`); step.say.forEach((l, i) => human(`  ${i + 1}. ${l}`)); human(''); }
       printOutput({ ...step, current, partition } as unknown as Record<string, unknown>, { forceJson: true });
+    });
+
+  kernel
+    .command('fleet')
+    .description('Many kernel accounts on their way to the next pair of adapters: who is left and since when, and a spec file for each change that can be made now. Reads only, signs nothing')
+    .requiredOption('--kernels <file>', 'The accounts: the public list of kernel accounts as a file, or an array of { chainId, kernel, control, account? }')
+    .requiredOption('--release <file>', 'The release list you trust')
+    .requiredOption('--dir <folder>', 'Where the report (fleet.json) and the spec files go: a new folder, or the one of the last look, which then says since when each change is due')
+    .option('--rpc <chainId=url>', 'A node you trust for one chain; repeat per chain. An account on a chain without one is said as not read', collect, [])
+    .option('--under <identity>', 'Only accounts whose control account is under this identity; repeat', collect, [])
+    .option('--anchor <address>', 'The anchor of the pair to move to; needed when the list has more than one pair for a partition. Repeat it for accounts on several partitions or chains: each is used where it fits', collect, [])
+    .option('--gone <chainId:kernel>', 'An account of the last look that may be missing from the list: it is left out from now on; repeat', collect, [])
+    .option('--accumulate-rpc <url>', 'The Accumulate node that says which partition each account is on. Default: the public Kermit node')
+    .option('--second-accumulate-rpc <url>', 'An Accumulate node of somebody else: where each account is and which level of Accumulate runs then has to be the same at both')
+    .action(async (opts: { kernels: string; release: string; dir: string; rpc: string[]; under: string[]; anchor: string[]; gone: string[]; accumulateRpc?: string; secondAccumulateRpc?: string }) => {
+      const under = [...new Set(opts.under.map(identityOf))].sort();
+      const { accounts, notKernels, givenUp } = fleetAccounts(opts.kernels, under);
+      for (const g of opts.gone) if (!/^\d+:0x[0-9a-f]+$/i.test(g)) throw new UsageError('--gone takes <chainId>:<kernel>, e.g. 84532:0xabc...', 'INVALID_ARGUMENT');
+      const release = readJson(opts.release, 'release list') as KernelReleaseList;
+      const rpcs = urlsByChain(opts.rpc, '--rpc');
+      const second = parseRpc(opts.secondAccumulateRpc);
+      const last = lastFleet(opts.dir, under);
+      const f = await kernelFleet({
+        accounts, evm: kernelEvmReaderFromRpc(rpcs), hasNode: (id) => rpcs[id] !== undefined, release, ...(last ? { before: last.rows } : {}), accumulateRpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC,
+        ...(opts.anchor.length ? { anchors: opts.anchor } : {}), gone: [...opts.gone, ...givenUp.map((g) => `${g.chainId}:${g.kernel}`)], ...(second ? { secondAccumulateRpc: second } : {}),
+      });
+      mkdirSync(opts.dir, { recursive: true });
+      // A change of the last look may have run since: none of its files stays.
+      for (const name of last?.files ?? []) if (/^\d+-0x[0-9a-f]+\.(change|context)\.json$/.test(name)) rmSync(join(opts.dir, name), { force: true });
+      const files: string[] = [];
+      for (const r of f.rows) {
+        if (!r.spec) continue;
+        for (const [what, body] of [['change', r.spec], ['context', r.context]] as const) {
+          const name = `${r.chainId}-${r.kernel}.${what}.json`;
+          writeFileSync(join(opts.dir, name), JSON.stringify({ writtenBy: FLEET_BY, ...body }, null, 2) + '\n');
+          files.push(name);
+        }
+      }
+      writeFileSync(join(opts.dir, 'fleet.json'), JSON.stringify({ writtenBy: FLEET_BY, under, files, ...f }, null, 2) + '\n');
+      if (!isJsonMode()) {
+        for (const r of f.rows) {
+          human(`  ${r.state.padEnd(8)} ${r.chainId.padEnd(9)} ${r.kernel}  ${r.control}${r.change ? `  ${CHANGE[r.change].toLowerCase()}` : ''}${r.since === null ? '' : `, due since ${new Date(r.since * 1000).toISOString().slice(0, 10)}`}`);
+          if (r.state !== 'sign' && r.state !== 'done') human(`           ${r.say[0] ?? ''}`);
+          if (r.unknown?.length) human(`           It has ${r.unknown.join(' and ')} too, which the release list does not name: whoever stands behind it can move what the account holds.`);
+        }
+        for (const g of givenUp) human(`  given up ${g.chainId.padEnd(9)} ${g.kernel}: ${printable(g.reason, 400)}. CERTEN serves it no more. Send no money to it.`);
+        human(`  ${f.count.done} of ${f.rows.length} done, ${f.left} left, ${f.changesLeft} changes to go${f.changesUnknown ? `, and ${f.changesUnknown} accounts whose next change is not known` : ''}. The files are in ${opts.dir}.${notKernels ? ` ${notKernels} entries of the list are no kernel account by its own verdict and were not looked at.` : ''}`);
+      }
+      if (f.count.unread > 0) {
+        throw new CliError(`${f.count.unread} of ${f.rows.length} accounts could not be read, so nobody can say yet who is left. Everything else is in ${JSON.stringify(join(opts.dir, 'fleet.json'))}.`, 'KERNEL_FLEET_UNREAD', EXIT.FAILED, false,
+          { count: f.count, unread: f.rows.filter((r) => r.state === 'unread').map((r) => ({ chainId: r.chainId, kernel: r.kernel, code: r.code, why: r.say[0] })) });
+      }
+      printOutput({ ...f, notKernels, givenUp, dir: opts.dir, files } as unknown as Record<string, unknown>, { machineOnly: true });
     });
 
   signs(kernel
