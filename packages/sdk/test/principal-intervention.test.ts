@@ -4,13 +4,14 @@
  * before final approval a reject vote or key removal stops the action; after certification exposure is limited to the exact approved
  * action inside its window; there is no on-chain cancel. FICTIONAL parties and throwaway keys.
  */
-import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, it, expect, vi } from 'vitest';
 import http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { readFileSync } from 'node:fs';
-import { CertenClient, ed25519Signer, coreVerdict, agentKeyRemoval, cancelByRejectVote, replaceAgent, reviewReplacement, reviewRevocation, revocationOf, revokeAgentKey, revokeGrant, revokeSeatRecord, EXPOSURE_WINDOW_STATEMENT, SEAT_RECORD_ROUTE, SEAT_RECORD_STATEMENT } from '../src/index.js';
+import { CertenClient, ed25519Signer, coreVerdict, agentKeyRemoval, cancelByRejectVote, entryHash, planReplacement, replaceAgent, reviewReplacement, reviewRevocation, revocationOf, revokeAgentKey, revokeGrant, revokeSeatRecord, EXPOSURE_WINDOW_STATEMENT, SEAT_RECORD_ROUTE, SEAT_RECORD_STATEMENT } from '../src/index.js';
 import { hashGrant } from '../src/core/hashes.js';
 import { honestCosign, honestGovernance } from './helpers/honest-gateway.js';
+import { PrincipalLedger } from './helpers/principal-ledger.js';
 import { reconstructSigning } from '@certen.io/proof-verify';
 
 // The fixture's Grant ran from one fixed day to another: the tests live inside it.
@@ -58,6 +59,12 @@ const AGENT_PAGE = `${AGENT}/book/1`;
 const WHO = { seat: 'seat:harbor-supervisor', reason: 'Agent compromised in the lab drill; revoking it.' };
 const grant = golden.cases.find((c: any) => c.kind === 'grant')!.document as Record<string, any>;
 const registration = golden.cases.find((c: any) => c.kind === 'registration')!.document as Record<string, any>;
+/** The next version of the old agent's registration, which retires it. */
+const RETIRED = { ...registration, version: 2, priorHash: entryHash('registration', registration), status: 'retired' };
+/** Accumulate, where the old agent is registered. */
+let ledger: PrincipalLedger;
+beforeEach(async () => { ledger = await new PrincipalLedger().start(); ledger.write(`${PRINCIPAL}/certen-subjects`, registration); });
+afterEach(() => { ledger.stop(); });
 const signatures = (seen: Req[]) => seen.filter((e) => e.path.endsWith('/signature'));
 
 describe('revoke: the Grant superseded with an empty validity', () => {
@@ -154,9 +161,9 @@ describe('replace, and the person-held act', () => {
       : { body: { status: 'completed' } });
     const NEW = 'acc://agent-8.harbor-mfg.acme';
     try {
-      const r = await replaceAgent(clientFor(gw.url), {
+      const r = await replaceAgent(clientFor(gw.url), { accumulateRpc: ledger.url,
         principal: PRINCIPAL, page: PAGE, signer: ed25519Signer(), ...WHO,
-        retiredRegistration: { ...registration, status: 'retired' },
+        retiredRegistration: RETIRED,
         newRegistration: { ...registration, adi: NEW },
         newGrant: { ...grant, grantId: 'agent8-vendor-pay', subject: { type: 'agent', adi: NEW } },
       });
@@ -173,9 +180,9 @@ describe('replace, and the person-held act', () => {
     const noKey = { publicKey: '1f'.repeat(32), sign: () => { throw new Error('a key was used'); } };
     const NEW = 'acc://agent-8.harbor-mfg.acme';
     try {
-      await expect(replaceAgent(clientFor(gw.url), {
+      await expect(replaceAgent(clientFor(gw.url), { accumulateRpc: ledger.url,
         principal: PRINCIPAL, page: PAGE, signer: noKey, ...WHO,
-        retiredRegistration: { ...registration, status: 'retired', ...change.retiredRegistration },
+        retiredRegistration: { ...RETIRED, ...change.retiredRegistration },
         newRegistration: { ...registration, adi: NEW, ...change.newRegistration },
         newGrant: { ...grant, grantId: 'agent8-vendor-pay', subject: { type: 'agent', adi: NEW }, ...change.newGrant },
       })).rejects.toMatchObject({ code: 'PRINCIPAL_ENTRY_REFUSED_BY_CORE' });
@@ -188,13 +195,13 @@ describe('replace, and the person-held act', () => {
     const NEW = 'acc://agent-8.harbor-mfg.acme';
     const now = Math.floor(Date.now() / 1000);
     const docs = (registrationPart: object, notAfter: number) => ({
-      principal: PRINCIPAL, page: PAGE, ...WHO, retiredRegistration: { ...registration, status: 'retired' }, newRegistration: { ...registration, adi: NEW, ...registrationPart },
+      principal: PRINCIPAL, page: PAGE, ...WHO, retiredRegistration: RETIRED, newRegistration: { ...registration, adi: NEW, ...registrationPart },
       newGrant: { ...grant, grantId: 'agent8-vendor-pay', subject: { type: 'agent', adi: NEW }, validity: { notBefore: now - 1000, notAfter } },
     });
     try {
       for (const [bad, why] of [[docs({ status: 'retired' }, now + 1000), /itself retired/], [docs({}, now - 1), /already ended/]] as const) {
         expect(() => reviewReplacement(bad)).toThrow(why);
-        await expect(replaceAgent(clientFor(gw.url), { ...bad, signer: noKey })).rejects.toMatchObject({ code: 'INTERVENTION_MALFORMED' });
+        await expect(replaceAgent(clientFor(gw.url), { accumulateRpc: ledger.url, ...bad, signer: noKey })).rejects.toMatchObject({ code: 'INTERVENTION_MALFORMED' });
       }
       expect(reviewReplacement(docs({}, now + 1000)).grant.account).toBe(`${PRINCIPAL}/certen-grants`);
       expect(gw.seen).toEqual([]);
@@ -211,7 +218,7 @@ describe('replace, and the person-held act', () => {
         : { body: { status: 'completed' } };
     });
     try {
-      const r = await replaceAgent(clientFor(gw.url), { principal: PRINCIPAL, page: PAGE, signer: ed25519Signer(), ...WHO, retiredRegistration: { ...registration, status: 'retired' }, newRegistration: { ...registration, adi: NEW }, newGrant });
+      const r = await replaceAgent(clientFor(gw.url), { accumulateRpc: ledger.url, principal: PRINCIPAL, page: PAGE, signer: ed25519Signer(), ...WHO, retiredRegistration: RETIRED, newRegistration: { ...registration, adi: NEW }, newGrant });
       expect(newGrant.validity.notAfter).toBe(1);
       expect(JSON.parse(r.grant.entry.texts[0]!)).toEqual(before);
     } finally { gw.close(); }
@@ -361,9 +368,9 @@ describe('AGT-F135: the seat record each intervention hands to the named person'
       ? (e.body.operations[0].type === 'create_data_account' ? { status: 409, body: { error: 'exists', code: 'DATA_ACCOUNT_EXISTS' } } : honestGovernance(e.body.operations[0], PRINCIPAL, { publicKey: e.body.signer_public_key, keyPage: e.body.signer_key_page }))
       : { body: { status: 'completed', tx_hash: H(['d', 'e', 'f'][n++]!) } });
     try {
-      const r = await replaceAgent(clientFor(gw.url), {
+      const r = await replaceAgent(clientFor(gw.url), { accumulateRpc: ledger.url,
         principal: PRINCIPAL, page: PAGE, signer: ed25519Signer(), ...WHO,
-        retiredRegistration: { ...registration, status: 'retired' },
+        retiredRegistration: RETIRED,
         newRegistration: { ...registration, adi: NEW },
         newGrant: { ...grant, grantId: 'agent8-vendor-pay', subject: { type: 'agent', adi: NEW } },
       });
@@ -379,9 +386,9 @@ describe('AGT-F135: the seat record each intervention hands to the named person'
       ? (e.body.operations[0].type === 'create_data_account' ? { status: 409, body: { error: 'exists', code: 'DATA_ACCOUNT_EXISTS' } } : honestGovernance(e.body.operations[0], PRINCIPAL, { publicKey: e.body.signer_public_key, keyPage: e.body.signer_key_page }))
       : { body: { status: 'completed', tx_hash: H(['d', 'e', 'f'][n++]!) } });
     try {
-      const e = await replaceAgent(clientFor(gw.url), {
+      const e = await replaceAgent(clientFor(gw.url), { accumulateRpc: ledger.url,
         principal: PRINCIPAL, page: PAGE, signer: ed25519Signer(), ...WHO,
-        retiredRegistration: { ...registration, status: 'retired' },
+        retiredRegistration: RETIRED,
         newRegistration: { ...registration, adi: NEW },
         newGrant: { ...grant, grantId: 'agent8-vendor-pay', subject: { type: 'agent', adi: NEW } },
       }).then(() => null, (x: any) => x);
@@ -389,5 +396,209 @@ describe('AGT-F135: the seat record each intervention hands to the named person'
       expect(e.guidance).toContain(`transaction ${H('d')}`);
       expect(signatures(gw.seen)).toHaveLength(1);
     } finally { gw.close(); }
+  });
+});
+
+/** T-348: three writes that depend on each other. None may be made twice, none may be called done before it has run, and the error after a stop has to be enough to go on by. */
+describe('replace: what stands on Accumulate, a stop in the middle, and what is said', () => {
+  const NEW = 'acc://agent-8.harbor-mfg.acme';
+  const [SUBJECTS, GRANTS] = [`${PRINCIPAL}/certen-subjects`, `${PRINCIPAL}/certen-grants`];
+  const docs = (r: object = {}, n: object = {}, g: object = {}) => ({
+    principal: PRINCIPAL, page: PAGE, ...WHO, retiredRegistration: { ...RETIRED, ...r }, newRegistration: { ...registration, adi: NEW, ...n },
+    newGrant: { ...structuredClone(grant), grantId: 'agent8-vendor-pay', subject: { type: 'agent', adi: NEW }, ...g } as Record<string, any>,
+  });
+  const noKey = { publicKey: '1f'.repeat(32), sign: () => { throw new Error('a key was used'); } };
+  type Op = { id: string; op: any; body: any; answer: any; status: string; tx?: string };
+  /**
+   * A gateway that keeps its operations, and answers a repeated Idempotency-Key with the first one (api-gateway utils/idempotency.ts). `submit`: what becomes of the n-th signature. A write that
+   * runs stands on Accumulate then.
+   */
+  async function world(submit: (n: number, op: Op) => { status?: number; body: any; runs?: boolean } = () => ({ body: { status: 'completed' }, runs: true })) {
+    const ops: Op[] = [], keys = new Map<string, Op>();
+    let signed = 0;
+    const server = http.createServer(async (req, res) => {
+      let raw = '';
+      for await (const c of req) raw += c;
+      const body = raw ? JSON.parse(raw) : undefined, path = req.url!.split('?')[0]!;
+      const send = (status: number, said: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(said));
+      if (path === '/v1/governance') {
+        const op = body.operations[0], key = String(req.headers['idempotency-key']);
+        if (op.type === 'create_data_account') return send(409, { error: 'exists', code: 'DATA_ACCOUNT_EXISTS' });
+        const was = keys.get(key);
+        if (was) return JSON.stringify(was.body) === JSON.stringify(body) ? send(201, was.answer) : send(409, { error: 'x', code: 'IDEMPOTENCY_KEY_MISMATCH' });
+        const id = `gov-${ops.length + 1}`, made: Op = { id, op, body, answer: honestGovernance(op, PRINCIPAL, { id, publicKey: body.signer_public_key, keyPage: body.signer_key_page }).body, status: 'signing_required' };
+        ops.push(made); keys.set(key, made);
+        return send(201, made.answer);
+      }
+      const made = ops.find((o) => path.startsWith(`/v1/governance/${o.id}`))!;
+      if (req.method === 'GET') return send(200, { governance_op_id: made.id, status: made.status, accum_tx_hash: made.tx });
+      if (made.status !== 'signing_required') return send(400, { error: `Governance operation status is '${made.status}', expected 'signing_required'`, code: 'BAD_REQUEST' });
+      const out = submit(++signed, made);
+      if (out.runs) made.tx = ledger.writeElements(made.op.account_url, made.op.entries);
+      if ((out.status ?? 200) < 300) made.status = out.body.status;
+      return send(out.status ?? 200, { ...(made.tx ? { tx_hash: made.tx } : {}), ...out.body });
+    });
+    await new Promise<void>((r) => { server.listen(0, '127.0.0.1', r); });
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`, signer = ed25519Signer();
+    return { ops, signer, close: () => server.close(), replace: (d: ReturnType<typeof docs> = docs(), more: object = {}) => replaceAgent(clientFor(url), { ...d, signer, accumulateRpc: ledger.url, ...more }) };
+  }
+  const caught = (p: Promise<unknown>): Promise<any> => p.then(() => { throw new Error('it did not fail'); }, (e) => e);
+  const bothAccounts = () => [ledger.written[SUBJECTS]?.length ?? 0, ledger.written[GRANTS]?.length ?? 0];
+
+  it('refuses, before anything is asked, a new agent that is not active, one that the old one could act for, and a retirement that follows nothing', async () => {
+    for (const [bad, why] of [
+      [docs({}, { status: 'suspended' }), /only an active agent can do anything/], [docs({}, { submitters: [AGENT] }), /among its submitters/], [docs({}, { submitters: ['acc://x.acme', `${AGENT}/`] }), /among its submitters/],
+      [docs({ version: 1, priorHash: null }), /has to be the next version/], [docs({}, { version: 2, priorHash: RETIRED.priorHash }), /its first, version 1/], [docs({}, {}, { version: 2, priorHash: RETIRED.priorHash }), /its first, version 1/],
+    ] as const) {
+      expect(() => reviewReplacement(bad)).toThrow(why);
+      await expect(replaceAgent(clientFor('http://127.0.0.1:1'), { ...bad, signer: noKey, accumulateRpc: ledger.url })).rejects.toMatchObject({ code: 'INTERVENTION_MALFORMED' });
+    }
+    expect(ledger.asked).toBe(0);
+  });
+  it('refuses a Grant for a third party, and an agent that is replaced by itself', () => {
+    expect(() => reviewReplacement(docs({}, {}, { subject: { type: 'agent', adi: 'acc://thief.acme' } }))).toThrow(/must name the new agent as its subject/);
+    expect(() => reviewReplacement(docs({}, { adi: AGENT }, { subject: { type: 'agent', adi: AGENT } }))).toThrow(/another ADI than the retired one/);
+  });
+  it('a Grant that ends this very second has ended', () => {
+    const now = Math.floor(Date.now() / 1000);
+    vi.setSystemTime(now * 1000);
+    try {
+      expect(() => reviewReplacement(docs({}, {}, { validity: { notBefore: now - 10, notAfter: now } }))).toThrow(/already ended/);
+    } finally { vi.setSystemTime((grant.validity.notBefore + 60) * 1000); }
+  });
+  it('a Grant that begins later is said in a line of its own', () => {
+    const now = Math.floor(Date.now() / 1000);
+    expect(reviewReplacement(docs()).notes).toEqual([]);
+    expect(reviewReplacement(docs({}, {}, { validity: { notBefore: now + 31_000_000, notAfter: now + 32_000_000 } })).notes).toEqual([expect.stringMatching(/begins only at \d{4}-.*until then the new agent can do nothing/)]);
+  });
+  it('a document that cannot be copied is refused by name', async () => {
+    await expect(replaceAgent(clientFor('http://127.0.0.1:1'), { ...docs({}, {}, { x: () => 1 }), signer: noKey, accumulateRpc: ledger.url })).rejects.toMatchObject({ name: 'CertenError', code: 'INTERVENTION_MALFORMED', message: expect.stringMatching(/the new Grant is not JSON/) });
+  });
+  it('writes all three documents as they were when it was called', async () => {
+    const d = docs(), before = structuredClone(d);
+    // While Accumulate is read, which is before the first write.
+    ledger.onAsk = () => { d.newRegistration.responsibleSeat = 'seat:thief'; d.newRegistration.submitters = ['acc://thief.acme']; d.retiredRegistration.responsibleSeat = 'seat:thief'; d.newGrant.validity.notAfter = 1; };
+    const w = await world();
+    try {
+      const r = await w.replace(d);
+      expect([r.retired, r.registered, r.grant].map((x) => JSON.parse(x.entry.texts[0]))).toEqual([before.retiredRegistration, before.newRegistration, before.newGrant]);
+      expect(w.ops.map((o) => JSON.parse(Buffer.from(o.op.entries[0], 'hex').toString()))).toEqual([before.retiredRegistration, before.newRegistration, before.newGrant]);
+    } finally { w.close(); }
+  });
+  it('with the hashes that were reviewed, a document that was changed since is refused; what planReplacement gave is taken too', async () => {
+    const w = await world();
+    try {
+      const d = docs(), reviewed = reviewReplacement(d), planned = await planReplacement(d, { accumulateRpc: ledger.url });
+      d.newGrant.validity.notAfter += 99_999;
+      for (const r of [reviewed, planned]) await expect(w.replace(d, { reviewed: r })).rejects.toMatchObject({ code: 'INTERVENTION_MALFORMED', message: expect.stringMatching(/the Grant of the new agent is another document than the one that was reviewed/) });
+      expect(w.ops).toEqual([]);
+      expect((await w.replace(docs(), { reviewed: planned })).oldAgentRetired).toBe(true);
+    } finally { w.close(); }
+  });
+
+  it('says that the old agent keeps its Grant and key, and what ends both', async () => {
+    const w = await world();
+    try {
+      const r = await w.replace();
+      expect(r).toMatchObject({ oldAgentRetired: true, retired: { status: 'completed', alreadyThere: false }, registered: { status: 'completed' }, grant: { status: 'completed' } });
+      expect(r.say[0]).toBe(`${AGENT} is retired: its registration says so on Accumulate.`);
+      expect(r.say.join('\n')).toMatch(new RegExp(`Grant and the key of ${AGENT} are not ended by this and stay valid.*certen agent revoke --identity ${PRINCIPAL} --grant .*--agent-page .*--revocation-key-hash`));
+    } finally { w.close(); }
+  });
+  it.each(['pending_signatures', 'submitted', 'queued'])('a retirement that is only %s is never called done', async (status) => {
+    const w = await world(() => ({ body: { status } }));
+    try {
+      const r = await w.replace();
+      expect([r.oldAgentRetired, r.retired.status, r.registered.status, r.grant.status]).toEqual([false, status, status, status]);
+      const said = r.say.join('\n');
+      expect(said).toMatch(new RegExp(`${AGENT} is NOT retired yet[^\n]*governance operation gov-1[^\n]*the old agent is active`));
+      expect(said).not.toMatch(/is retired|stands on Accumulate/);
+      expect(said).toMatch(/governance operation gov-2[^]*governance operation gov-3/);
+    } finally { w.close(); }
+  });
+
+  const names = ['the retirement of the old agent', 'the registration of the new agent', 'the Grant of the new agent'];
+  it.each([1, 2, 3])('a stop at write %i: the error says what is out and what is left, and the same call goes on without a second entry', async (at) => {
+    for (const arrived of [true, false]) {
+      ledger.stop(); ledger = await new PrincipalLedger().start(); ledger.write(SUBJECTS, registration);
+      let dead = true;
+      const w = await world((n) => (dead && n === at ? { status: 503, body: { error: 'down', code: 'UPSTREAM_UNAVAILABLE' }, runs: arrived } : { body: { status: 'completed' }, runs: true }));
+      try {
+        const e = await caught(w.replace(docs(), { command: 'certen agent replace --again' }));
+        expect(e).toMatchObject({ outcomeUnknown: true, isRetryable: false });
+        names.forEach((name, i) => expect(e.guidance).toMatch(new RegExp(i + 1 < at ? `Out: ${name}, which stands on Accumulate \\(governance operation gov-${i + 1}, transaction` : i + 1 === at ? `Not known: ${name}` : `Not made: [^.]*${name}`)));
+        expect(e.sent.map((s: any) => s.id)).toEqual(Array.from({ length: at }, (_, i) => `gov-${i + 1}`));
+        expect(e.guidance).toMatch(/run the same command again, with the same files\..*The command that goes on: certen agent replace --again$/);
+        dead = false;
+        const r = await w.replace();
+        expect(r.oldAgentRetired).toBe(true);
+        expect([r.retired, r.registered, r.grant].map((x) => x.alreadyThere)).toEqual([0, 1, 2].map((i) => i + 1 < at || (i + 1 === at && arrived)));
+        expect(r.seatRecord.txHash).toBe(ledger.written[SUBJECTS]![1]!.hash);
+        expect([w.ops.length, ...bothAccounts()]).toEqual([3, 3, 1]);
+        // And once more, when all is done: nothing is asked for and no key is used.
+        const again = await w.replace(docs(), { signer: noKey });
+        expect([again.oldAgentRetired, again.grant.alreadyThere, w.ops.length, ...bothAccounts()]).toEqual([true, true, 3, 3, 1]);
+      } finally { w.close(); }
+    }
+  });
+  it('a write that is still in line at the gateway, which Accumulate cannot show yet, is met again and not made twice', async () => {
+    const w = await world((n, op) => { if (n === 1) { op.status = 'queued'; return { status: 503, body: { error: 'down', code: 'UPSTREAM_UNAVAILABLE' } }; } return { body: { status: 'queued' } }; });
+    try {
+      await caught(w.replace());
+      const r = await w.replace();
+      expect([r.retired.writeOperationId, r.retired.status, r.oldAgentRetired, w.ops.length]).toEqual(['gov-1', 'queued', false, 3]);
+    } finally { w.close(); }
+  });
+  it('an operation that failed for good is not taken for one that is on its way', async () => {
+    const w = await world((n, op) => { if (n === 1) { op.status = 'failed'; return { status: 503, body: { error: 'down', code: 'UPSTREAM_UNAVAILABLE' } }; } return { body: { status: 'completed' } }; });
+    try {
+      await caught(w.replace());
+      expect(await caught(w.replace())).toMatchObject({ code: 'BAD_REQUEST', message: expect.stringContaining('failed') });
+      expect(w.ops).toHaveLength(1);
+    } finally { w.close(); }
+  });
+  it('what waits for the signatures of the principal is not written again; what a stranger put there counts for nothing', async () => {
+    ledger.wait(SUBJECTS, RETIRED, 'acc://stranger.acme/book/1');
+    expect((await planReplacement(docs(), { accumulateRpc: ledger.url })).retired.state).toBe('to write');
+    const tx = ledger.wait(SUBJECTS, RETIRED, PAGE);
+    const w = await world();
+    try {
+      const r = await w.replace();
+      expect(r).toMatchObject({ oldAgentRetired: false, retired: { status: 'pending_signatures', alreadyThere: true, writeTx: tx }, registered: { alreadyThere: false } });
+      expect(r.say[0]).toMatch(/is NOT retired yet.*waits for more signatures/);
+      expect(w.ops.map((o) => o.op.account_url)).toEqual([SUBJECTS, GRANTS]);
+    } finally { w.close(); }
+  });
+  it('refuses to write beside what stands, before any key is used', async () => {
+    const next = (d: Record<string, any>, more: object) => ({ ...d, version: d.version + 1, priorHash: entryHash('registration', d), ...more });
+    const w = await world();
+    const refused = async (d: ReturnType<typeof docs>, why: RegExp) => { await expect(w.replace(d, { signer: noKey })).rejects.toMatchObject({ code: 'INTERVENTION_STANDS', message: expect.stringMatching(why) }); };
+    try {
+      await refused(docs({ priorHash: `0x${'aa'.repeat(32)}` }), /does not follow what stands.*has to be version 2.*Nothing was signed or sent/);
+      await refused(docs({ version: 3 }), /does not follow what stands/);
+      await refused(docs({ adi: 'acc://agent-9.harbor-mfg.acme' }), /shows no registration of acc:\/\/agent-9/);
+      ledger.wait(SUBJECTS, next(registration, { responsibleSeat: 'seat:other' }), PAGE);
+      await refused(docs(), /Another change of the registration.*waits for signatures/);
+      ledger.waiting = {};
+      ledger.write(GRANTS, { ...docs().newGrant, issuedAt: grant.issuedAt + 1 });
+      await refused(docs(), /another Grant "agent8-vendor-pay" already/);
+      ledger.written[GRANTS] = [];
+      ledger.write(SUBJECTS, { ...registration, adi: NEW, responsibleSeat: 'seat:other' });
+      await refused(docs(), /agent-8\.harbor-mfg\.acme has another registration already/);
+      // The same replacement made anew, with a further version of the retirement.
+      ledger.write(SUBJECTS, RETIRED);
+      await refused(docs(next(RETIRED, {})), /is retired already.*nothing can follow a retirement/);
+      expect(w.ops).toEqual([]);
+    } finally { w.close(); }
+  });
+  it('a node that does not say, or is behind, ends it before any key is used', async () => {
+    const w = await world();
+    try {
+      ledger.age = 3600;
+      await expect(w.replace(docs(), { signer: noKey })).rejects.toMatchObject({ code: 'KERNEL_ACCOUNT_UNREADABLE', message: expect.stringMatching(/is behind.*Nothing was signed or sent/) });
+      ledger.silent = true;
+      await expect(w.replace(docs(), { signer: noKey })).rejects.toMatchObject({ code: 'KERNEL_ACCOUNT_UNREADABLE' });
+      expect(w.ops).toEqual([]);
+    } finally { w.close(); }
   });
 });

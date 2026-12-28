@@ -143,8 +143,8 @@ const USAGE_CODES = [
   'KERNEL_VOIDS_UNKNOWN',
   // `kernel next`: it is not time yet (the message says what for, the help has --wait), the pair is not clear, or the two data accounts do not fit.
   'KERNEL_NEXT_NOT_YET', 'KERNEL_NEXT_PAIR', 'KERNEL_TWO_PARTITIONS', 'KERNEL_ACCOUNT_DIFFERS', 'KERNEL_SPEC_FILE_TAKEN',
-  // `kernel fleet`: the list, the folder, or accounts that could not be read (each is named with its reason; the help has --rpc).
-  'KERNEL_FLEET_LIST', 'KERNEL_FLEET_FOLDER', 'KERNEL_FLEET_UNREAD',
+  // `kernel fleet`: the list, the folder, or accounts that could not be read or cannot be moved (each is named with its reason; the help has --rpc).
+  'KERNEL_FLEET_LIST', 'KERNEL_FLEET_FOLDER', 'KERNEL_FLEET_UNREAD', 'KERNEL_FLEET_REFUSED',
   // An Accumulate node that did not say what was asked, or is not the one: the help of the command has --accumulate-rpc.
   'KERNEL_ACCOUNT_UNREADABLE', 'KERNEL_PARTITION_UNKNOWN',
   // The gateway's list of evidence files is not one, or a file is larger than any evidence file.
@@ -316,6 +316,8 @@ const STEPS: Record<string, Step> = {
   PRINCIPAL_ENTRY_REFUSED_BY_CORE: help,
   // AGT-3: a revoke, cancel or replace without a named seat or a reason of at least 10 characters, or with a malformed page or key hash
   INTERVENTION_MALFORMED: help,
+  // What stands on Accumulate does not fit the replacement: the message says what stands, and the documents have to be made to follow it.
+  INTERVENTION_STANDS: help,
   // ── webhooks ──
   WEBHOOK_NOT_VERIFIED: 'certen webhooks list',
   // A signature that does not hold is a finding, not a mistake in how the command was typed. For a captured delivery the next question is whether

@@ -4,10 +4,14 @@
 
 ### Added
 - **`certen kernel fleet`** says for a list of kernel accounts who still has to move to the next pair of adapters and since when, and writes the spec and context files for each change that can be made now. It signs nothing.
-  Exit 1 with `KERNEL_FLEET_UNREAD` as long as one account could not be read.
+  Exit 1 with `KERNEL_FLEET_UNREAD` as long as one account could not be read, and with `KERNEL_FLEET_REFUSED` when one cannot be moved as it is. Accounts that CERTEN has given up are named with the reason, also when no other is
+  left. It says when the second Accumulate node was silent, and who else can move an account, also for one that is done.
 
 ### Changed
-- The card of `certen agent replace` says that it is three writes one after the other, and what is not compared with Accumulate.
+- **`certen agent replace` can be run again after it stopped in the middle.** It reads Accumulate first (`--accumulate-rpc`), writes nothing twice, and refuses what would stand beside another entry (`INTERVENTION_STANDS`). The error
+  names the writes that are out and those that are left, and gives the command that goes on.
+- `certen agent replace` says how far each write is, and calls the old agent retired only when that stands on Accumulate (`oldAgentRetired`, `writes`, `say`; the fields `retired`, `registered` and `grant` are now in `writes`).
+- The card before and the result after say that the old agent's Grant and key stay valid until `certen agent revoke`, with that command.
 
 ## 0.21.2 — the `certen agent` commands that sign, and two of `certen webhooks`, work (unreleased; tag cli-v0.21.2 publishes it)
 

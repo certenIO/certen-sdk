@@ -83,8 +83,10 @@ const MAY_ANSWER_LATER = new Set(['KERNEL_ACCOUNT_UNREADABLE', 'EVM_RPC_UNREADAB
 const CHANGE = { clear: 'First make room: remove', add: 'First change: add', remove: 'Second change: remove', done: 'Done' } as const;
 const FLEET_BY = 'certen kernel fleet';
 const identityOf = (url: string): string => url.replace(/^acc:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
-interface FleetFile { writtenBy: string; at: number; under: string[]; files: string[]; rows: KernelFleetRow[] }
-/** What the last look left in the folder; null for a new or empty one. A folder with anything else in it is not taken. */
+/** An account that CERTEN has given up; `was`: how it stood at the last look that saw it. */
+interface GivenUp { chainId: string; kernel: string; reason: string; was?: Pick<KernelFleetRow, 'state' | 'change' | 'since'> }
+interface FleetFile { writtenBy: string; at: number; under: string[]; files: string[]; rows: KernelFleetRow[]; givenUp?: GivenUp[] }
+/** What the last look left in the folder; null for a new or empty one. A folder that holds something and no fleet.json of ours is not taken; beside ours, a foreign file is left alone. */
 function lastFleet(dir: string, under: string[]): FleetFile | null {
   if (!existsSync(dir)) return null;
   const there = readdirSync(dir);
@@ -98,23 +100,36 @@ function lastFleet(dir: string, under: string[]): FleetFile | null {
   return last as FleetFile;
 }
 /** The accounts of a list: the public list of discovery (`kernels`, of which only those with the verdict `kernel` count; those that CERTEN has given up are named with the reason), or an array of { chainId, kernel, control, account? }. */
-function fleetAccounts(path: string, under: string[]): { accounts: KernelFleetAccount[]; notKernels: number; givenUp: { chainId: string; kernel: string; reason: string }[] } {
+function fleetAccounts(path: string, under: string[]): { accounts: KernelFleetAccount[]; notLookedAt: { chainId: string; kernel: string; verdict: string }[]; givenUp: GivenUp[] } {
   const raw = readJson(path, 'list of accounts') as { kernels?: unknown } | unknown[] | null;
   const list = Array.isArray(raw) ? raw : raw?.kernels;
   if (!Array.isArray(list)) throw new UsageError(`${JSON.stringify(path)} is no list of kernel accounts`, 'KERNEL_FLEET_LIST');
+  const entries = list as Record<string, unknown>[];
   const text = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
-  const kernels = (list as Record<string, unknown>[]).filter((k) => k?.verdict === undefined || k.verdict === 'kernel');
-  const all = kernels.map((k, i) => {
+  /** An entry that says nothing about its owner may be anybody's. */
+  const ours = (control: string): boolean => under.length === 0 || control === '' || under.includes(identityOf(control));
+  const kernels = entries.filter((k) => k?.verdict === undefined || k.verdict === 'kernel');
+  const all: KernelFleetAccount[] = kernels.map((k, i) => {
     const kernel = text(k?.kernel), control = text(k?.control) ?? text(k?.controlURL), account = text(k?.account) ?? text(k?.principalURL), chainId = String(k?.chainId ?? '');
     if (!/^\d+$/.test(chainId) || !kernel || !/^0x[0-9a-f]+$/i.test(kernel)) throw new UsageError(`${JSON.stringify(path)}: account ${i + 1} has no chainId or kernel`, 'KERNEL_FLEET_LIST');
     // Without a control account it is a line of its own in the answer (KERNEL_FLEET_LIST), and ends no look at the others.
     return { chainId, kernel, control: control ?? '', ...(account ? { account } : {}) };
   });
-  const mine = under.length === 0 ? all : all.filter((a) => a.control === '' || under.includes(identityOf(a.control)));
-  if (mine.length === 0) throw new UsageError(`${JSON.stringify(path)} has no kernel account${under.length ? ` under ${under.join(' or ')}` : ''}`, 'KERNEL_FLEET_LIST');
-  const givenUp = (list as Record<string, unknown>[]).filter((k) => k?.verdict === 'given-up' && (under.length === 0 || under.includes(identityOf(text(k.controlURL) ?? text(k.principalURL) ?? ''))) && /^\d+:0x[0-9a-f]+$/i.test(`${k.chainId}:${k.kernel}`))
-    .map((k) => ({ chainId: String(k.chainId ?? ''), kernel: text(k.kernel) ?? '', reason: text(k.reason) ?? 'the list gives no reason' }));
-  return { accounts: mine, notKernels: (list as Record<string, unknown>[]).filter((k) => k?.verdict !== undefined && k.verdict !== 'kernel' && k.verdict !== 'given-up').length, givenUp };
+  const accounts = all.filter((a) => ours(a.control));
+  const keyOf = (a: { chainId: unknown; kernel: string }): string => `${a.chainId}:${a.kernel.toLowerCase()}`;
+  const givenUp: GivenUp[] = [];
+  for (const k of entries.filter((x) => x?.verdict === 'given-up' && ours(text(x.controlURL) ?? text(x.control) ?? text(x.principalURL) ?? ''))) {
+    const chainId = String(k.chainId ?? ''), kernel = text(k.kernel) ?? '', reason = text(k.reason) ?? 'the list gives no reason';
+    const both = accounts.filter((a) => keyOf(a) === keyOf({ chainId, kernel }));
+    if (both.length) {
+      for (const a of both) a.problem = `The list names this kernel twice: as an account, and as one that is given up (${reason}). Find out which is right; until then nothing is to be signed for it, and no money sent to it.`;
+    } else if (!/^\d+$/.test(chainId) || !/^0x[0-9a-f]+$/i.test(kernel)) {
+      accounts.push({ chainId, kernel, control: text(k.controlURL) ?? text(k.control) ?? '', problem: `The list says that this account is given up (${reason}), and its chain ${JSON.stringify(chainId)} or its kernel ${JSON.stringify(kernel)} is none. Find out which account is meant.` });
+    } else if (!givenUp.some((g) => keyOf(g) === keyOf({ chainId, kernel }))) givenUp.push({ chainId, kernel, reason });
+  }
+  if (accounts.length === 0 && givenUp.length === 0) throw new UsageError(`${JSON.stringify(path)} has no kernel account${under.length ? ` under ${under.join(' or ')}` : ''}`, 'KERNEL_FLEET_LIST');
+  const notLookedAt = entries.filter((k) => k?.verdict !== undefined && k.verdict !== 'kernel' && k.verdict !== 'given-up').map((k) => ({ chainId: String(k.chainId ?? ''), kernel: String(k.kernel ?? ''), verdict: String(k.verdict) }));
+  return { accounts, notLookedAt, givenUp };
 }
 
 function reviewContext(opts: { release?: string; context?: string; now?: string; partition?: string }): KernelReviewContext {
@@ -385,19 +400,28 @@ export function registerKernelCommands(program: Command): void {
     .option('--second-accumulate-rpc <url>', 'An Accumulate node of somebody else: where each account is and which level of Accumulate runs then has to be the same at both')
     .action(async (opts: { kernels: string; release: string; dir: string; rpc: string[]; under: string[]; anchor: string[]; gone: string[]; accumulateRpc?: string; secondAccumulateRpc?: string }) => {
       const under = [...new Set(opts.under.map(identityOf))].sort();
-      const { accounts, notKernels, givenUp } = fleetAccounts(opts.kernels, under);
+      const { accounts, notLookedAt, givenUp } = fleetAccounts(opts.kernels, under);
+      const notKernels = notLookedAt.length;
       for (const g of opts.gone) if (!/^\d+:0x[0-9a-f]+$/i.test(g)) throw new UsageError('--gone takes <chainId>:<kernel>, e.g. 84532:0xabc...', 'INVALID_ARGUMENT');
       const release = readJson(opts.release, 'release list') as KernelReleaseList;
       const rpcs = urlsByChain(opts.rpc, '--rpc');
-      const second = parseRpc(opts.secondAccumulateRpc);
+      const first = parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC, second = parseRpc(opts.secondAccumulateRpc);
       const last = lastFleet(opts.dir, under);
+      // A change of the last look may have run since, so none of its files stays, also when this look ends in an error. Since when each change is due stays.
+      if (last) {
+        for (const name of last.files) if (/^\d+-0x[0-9a-f]+\.(change|context)\.json$/.test(name)) rmSync(join(opts.dir, name), { force: true });
+        writeFileSync(join(opts.dir, 'fleet.json'), JSON.stringify({ ...last, files: [] }, null, 2) + '\n');
+      }
+      for (const g of givenUp) {
+        const same = (x: { chainId: string; kernel: string }): boolean => x.chainId === g.chainId && x.kernel.toLowerCase() === g.kernel.toLowerCase();
+        const row = last?.rows.find(same), was = row ? { state: row.state, change: row.change, since: row.since } : last?.givenUp?.find(same)?.was;
+        if (was) g.was = was;
+      }
       const f = await kernelFleet({
-        accounts, evm: kernelEvmReaderFromRpc(rpcs), hasNode: (id) => rpcs[id] !== undefined, release, ...(last ? { before: last.rows } : {}), accumulateRpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC,
+        accounts, evm: kernelEvmReaderFromRpc(rpcs), hasNode: (id) => rpcs[id] !== undefined, release, ...(last ? { before: last.rows } : {}), accumulateRpc: first,
         ...(opts.anchor.length ? { anchors: opts.anchor } : {}), gone: [...opts.gone, ...givenUp.map((g) => `${g.chainId}:${g.kernel}`)], ...(second ? { secondAccumulateRpc: second } : {}),
       });
       mkdirSync(opts.dir, { recursive: true });
-      // A change of the last look may have run since: none of its files stays.
-      for (const name of last?.files ?? []) if (/^\d+-0x[0-9a-f]+\.(change|context)\.json$/.test(name)) rmSync(join(opts.dir, name), { force: true });
       const files: string[] = [];
       for (const r of f.rows) {
         if (!r.spec) continue;
@@ -407,21 +431,31 @@ export function registerKernelCommands(program: Command): void {
           files.push(name);
         }
       }
-      writeFileSync(join(opts.dir, 'fleet.json'), JSON.stringify({ writtenBy: FLEET_BY, under, files, ...f }, null, 2) + '\n');
+      writeFileSync(join(opts.dir, 'fleet.json'), JSON.stringify({ writtenBy: FLEET_BY, under, files, ...f, givenUp, notLookedAt }, null, 2) + '\n');
       if (!isJsonMode()) {
         for (const r of f.rows) {
-          human(`  ${r.state.padEnd(8)} ${r.chainId.padEnd(9)} ${r.kernel}  ${r.control}${r.change ? `  ${CHANGE[r.change].toLowerCase()}` : ''}${r.since === null ? '' : `, due since ${new Date(r.since * 1000).toISOString().slice(0, 10)}`}`);
-          if (r.state !== 'sign' && r.state !== 'done') human(`           ${r.say[0] ?? ''}`);
+          human(`  ${r.state.padEnd(8)} ${printable(r.chainId, 40).padEnd(9)} ${printable(r.kernel, 80)}  ${printable(r.control, 200)}${r.change ? `  ${CHANGE[r.change].toLowerCase()}` : ''}${r.since === null ? '' : `, due since ${new Date(r.since * 1000).toISOString().slice(0, 10)}`}`);
+          if (r.state !== 'sign' && r.state !== 'done') human(`           ${printable(r.say[0] ?? '', 1200)}`);
           if (r.unknown?.length) human(`           It has ${r.unknown.join(' and ')} too, which the release list does not name: whoever stands behind it can move what the account holds.`);
+          if (r.others?.length) human(`           It trusts ${r.others.join(' and ')} too, for which the validators sign: whoever has their keys can move what the account holds.`);
+          for (const n of r.notes ?? []) human(`           ${printable(n, 600)}`);
         }
-        for (const g of givenUp) human(`  given up ${g.chainId.padEnd(9)} ${g.kernel}: ${printable(g.reason, 400)}. CERTEN serves it no more. Send no money to it.`);
-        human(`  ${f.count.done} of ${f.rows.length} done, ${f.left} left, ${f.changesLeft} changes to go${f.changesUnknown ? `, and ${f.changesUnknown} accounts whose next change is not known` : ''}. The files are in ${opts.dir}.${notKernels ? ` ${notKernels} entries of the list are no kernel account by its own verdict and were not looked at.` : ''}`);
+        for (const g of givenUp) human(`  given up ${g.chainId.padEnd(9)} ${g.kernel}: ${printable(g.reason, 400)}. CERTEN serves it no more. Send no money to it.${g.was?.change ? ` At the last look that saw it, it was in the middle: ${CHANGE[g.was.change].toLowerCase()} (${g.was.state}).` : ''}`);
+        if (f.rows.length === 0) human(`  There is nothing to move: ${givenUp.length > 1 ? `all ${givenUp.length} accounts` : 'the one account'}${under.length ? ` under ${under.join(' or ')}` : ' of the list'} ${givenUp.length > 1 ? 'are' : 'is'} given up.`);
+        const alone = second ? f.rows.filter((r) => r.nodes && r.nodes.length < 2).length : 0;
+        human(`  ${f.count.done} of ${f.rows.length} done, ${f.left} left, ${f.changesLeft} changes to go${f.changesUnknown ? `, and ${f.changesUnknown} accounts whose next change is not known` : ''}${givenUp.length ? `, ${givenUp.length} given up and not counted` : ''}${alone ? `; ${alone} ${alone > 1 ? 'rest' : 'rests'} on the word of one Accumulate node alone` : ''}. The files are in ${opts.dir}.${notKernels ? ` ${notKernels} entries of the list are no kernel account by its own verdict and were not looked at; fleet.json names them (notLookedAt).` : ''}`);
       }
       if (f.count.unread > 0) {
         throw new CliError(`${f.count.unread} of ${f.rows.length} accounts could not be read, so nobody can say yet who is left. Everything else is in ${JSON.stringify(join(opts.dir, 'fleet.json'))}.`, 'KERNEL_FLEET_UNREAD', EXIT.FAILED, false,
           { count: f.count, unread: f.rows.filter((r) => r.state === 'unread').map((r) => ({ chainId: r.chainId, kernel: r.kernel, code: r.code, why: r.say[0] })) });
       }
-      printOutput({ ...f, notKernels, givenUp, dir: opts.dir, files } as unknown as Record<string, unknown>, { machineOnly: true });
+      // An account on Midnight is moved in another way, and says nothing against this list.
+      const refused = f.rows.filter((r) => r.state === 'refused' && r.code !== 'KERNEL_FLEET_MIDNIGHT');
+      if (refused.length > 0) {
+        throw new CliError(`${refused.length} of ${f.rows.length} accounts cannot be moved as they are; asking again changes nothing. Everything is in ${JSON.stringify(join(opts.dir, 'fleet.json'))}.`, 'KERNEL_FLEET_REFUSED', EXIT.FAILED, false,
+          { count: f.count, refused: refused.map((r) => ({ chainId: r.chainId, kernel: r.kernel, code: r.code, why: r.say[0] })) });
+      }
+      printOutput({ ...f, notKernels, notLookedAt, givenUp, dir: opts.dir, files } as unknown as Record<string, unknown>, { machineOnly: true });
     });
 
   signs(kernel

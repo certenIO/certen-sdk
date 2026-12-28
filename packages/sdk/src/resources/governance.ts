@@ -25,7 +25,7 @@ export class GovernanceResource {
       signer_key_page: params.signerKeyPage,
       signer_public_key: params.signerPublicKey,
       control_voids_seen: params.controlVoidsSeen,
-    }));
+    }), ...(params.idempotencyKey ? [{ headers: { 'Idempotency-Key': params.idempotencyKey } }] : []));
     return data;
   }
 

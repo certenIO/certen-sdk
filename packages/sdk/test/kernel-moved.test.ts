@@ -97,4 +97,45 @@ describe('from start to end', () => {
     expect(refused('BVN2', [A, C])).toEqual([expect.stringMatching(/on partition BVN2, and A reads BVN1, C reads BVN1: nothing that kernel 0x(ab)+ has can prove this change/)]);
     expect(refused('BVN2', [V1])).toEqual([]);
   });
+  const lost = (more: object) => kernelNext({ chainId: MOVING.chainId, kernel: MOVING.kernel, control: MOVING.control, evm: evm(), accumulateRpc: w.url, release: RELEASE, ...more }).then(() => { throw new Error('not refused'); }, (e) => e as { code: string; message: string });
+  it('that only Accumulate can help is said on the word of two nodes, and one node named twice is one', async () => {
+    const other = await new Moving().start(); other.partitions['acc://harbor.acme'] = 'BVN2';
+    try {
+      for (const more of [{}, { secondAccumulateRpc: w.url }, { secondAccumulateRpc: `${w.url}/v3` }]) {
+        const e = await lost(more);
+        expect(e.code).toBe(KERNEL_PARTITION_MOVED);
+        expect(e.message).toMatch(/Do not give it up on the answer of one/);
+        expect(e.message).not.toMatch(/both say so/);
+      }
+      const two = await lost({ secondAccumulateRpc: 'https://second.example', fetch: ((u: any, i: any) => fetch(String(u).includes('second.example') ? other.url : u, i)) as typeof fetch });
+      expect(two.message).toMatch(/127\.0\.0\.1:\d+ and second\.example both say so: only Accumulate can help/);
+      // Where nothing is refused, the answer names the nodes that it rests on: the same one twice is one.
+      w.partitions = {}; ran(w, [A2, C2]);
+      for (const more of [{}, { secondAccumulateRpc: w.url }, { secondAccumulateRpc: `${w.url}/v3` }]) {
+        expect((await kernelNext({ chainId: MOVING.chainId, kernel: MOVING.kernel, control: MOVING.control, evm: evm(), accumulateRpc: w.url, release: RELEASE, anchors: [A2.anchor], ...more })).nodes).toEqual([new URL(w.url).host]);
+      }
+    } finally { other.stop(); }
+  });
+  it('the review does not count a verifier that the change itself removes', async () => {
+    const k = await buildKernelIntent({ principalOrControlUrl: MOVING.control, evm: evm(), legs: [{ chainId: MOVING.chainId, kernel: MOVING.kernel, ops: [{ kind: 'remove', addr: V1.address }] }] } as never);
+    const said = (has: { address: string }[]) => reviewKernelIntent(k, { release: RELEASE, partition: 'BVN2', paymentPartition: 'BVN2', updateLevel: 2, currentVerifiers: { [`${MOVING.chainId}:${MOVING.kernel}`]: has.map((v) => v.address) } }).filter((f) => f.rule === 'verifier_partition');
+    expect(said([A, C, V1])).toMatchObject([{ level: 'refuse', message: expect.stringMatching(/A reads BVN1, C reads BVN1: nothing that kernel 0x(ab)+ has after this change can prove this change/) }]);
+    expect(said([A9, C9, V1])).toEqual([]);
+  });
+  it('the second node is asked where the payment account is too, whichever of the two is wrong', async () => {
+    const other = await new Moving().start(), PAY = 'acc://pay.acme/kernel';
+    try {
+      for (const x of [w, other]) { x.partitions = {}; x.account = PAY; ran(x, [A2, C2]); }
+      const ask = (first: Moving, second: string) => kernelNext({ chainId: MOVING.chainId, kernel: MOVING.kernel, control: MOVING.control, account: PAY, evm: evm(), accumulateRpc: first.url, secondAccumulateRpc: 'https://second.example', release: RELEASE, anchors: [A2.anchor],
+        fetch: ((u: any, i: any) => fetch(String(u).includes('second.example') ? second : u, i)) as typeof fetch });
+      expect((await ask(w, other.url)).state).toBe('done');
+      other.partitions['acc://pay.acme'] = 'BVN2';
+      await expect(ask(w, other.url)).rejects.toMatchObject({ code: 'KERNEL_PARTITION_UNKNOWN', message: expect.stringMatching(/pay\.acme\/kernel is on partition BVN1.*says BVN2/) });
+      await expect(ask(other, w.url)).rejects.toMatchObject({ code: 'KERNEL_PARTITION_UNKNOWN', message: expect.stringMatching(/pay\.acme\/kernel is on partition BVN2.*says BVN1/) });
+      // Nobody else to ask: it is refused, and said to be the word of one.
+      await expect(ask(other, 'http://127.0.0.1:1')).rejects.toMatchObject({ code: 'KERNEL_TWO_PARTITIONS', message: expect.stringMatching(/second Accumulate node did not say which partition/) });
+      w.partitions['acc://pay.acme'] = 'BVN2';
+      await expect(ask(other, w.url)).rejects.toMatchObject({ code: 'KERNEL_TWO_PARTITIONS' });
+    } finally { other.stop(); }
+  });
 });

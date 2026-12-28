@@ -215,28 +215,40 @@ export interface PrincipalWriteResult {
   /** who signed the entry's write: `principal` (this call signed and submitted it with the principal's key) or `provider` (the identity is
    *  provider-signed: the gateway signs and submits it, and `writeTx` is absent until the gateway returns one) */
   writeSignedBy: 'principal' | 'provider';
+  /** How far the entry's write is, in the gateway's word. Only `completed` says that it has run: `pending_signatures` waits for more signatures, `queued` for the write before it, `submitted` is out and not yet seen to have run. */
+  writeStatus: string;
 }
 
+const SIGNED_ALREADY = ['queued', 'submitted', 'pending_signatures', 'completed'];
+
 /** One governance operation, checked and signed by the principal's own key, or by the provider when the identity is provider-signed. */
-async function signedOperation(client: CertenClient, a: { principal: string; page: string; signer: PrincipalSigner; operation: Record<string, unknown>; expected: Record<string, unknown> }): Promise<{ id: string; tx?: string; signedBy: 'principal' | 'provider' }> {
-  const created = await client.governance.create({ identity: a.principal, operations: [a.operation], signerKeyPage: a.page, signerPublicKey: a.signer.publicKey });
-  if (created.signing_mode === 'provider' || !created.signing_data) return { id: created.governance_op_id, ...(created.tx_hash ? { tx: created.tx_hash } : {}), signedBy: 'provider' };
+async function signedOperation(client: CertenClient, a: { principal: string; page: string; signer: PrincipalSigner; operation: Record<string, unknown>; expected: Record<string, unknown>; idempotencyKey?: string }): Promise<{ id: string; tx?: string; status: string; signedBy: 'principal' | 'provider' }> {
+  const created = await client.governance.create({ identity: a.principal, operations: [a.operation], signerKeyPage: a.page, signerPublicKey: a.signer.publicKey, ...(a.idempotencyKey ? { idempotencyKey: a.idempotencyKey } : {}) });
+  if (created.signing_mode === 'provider' || !created.signing_data) return { id: created.governance_op_id, ...(created.tx_hash ? { tx: created.tx_hash } : {}), status: created.status ?? 'submitted', signedBy: 'provider' };
   // Rebuild the transaction the gateway returned and match it to exactly what was asked: nothing is signed on a mismatch.
   await checkGovernanceSigning(created.signing_data, { adiUrl: a.principal, operations: [a.expected as never], signerPublicKey: a.signer.publicKey, signerKeyPage: a.page });
   const hash = String((created.signing_data as { hash_to_sign?: unknown }).hash_to_sign ?? '');
-  const submitted = await client.governance.submitSignature(created.governance_op_id, { signature: a.signer.sign(hash), publicKey: a.signer.publicKey });
-  return { id: created.governance_op_id, ...((submitted as { tx_hash?: string }).tx_hash ? { tx: (submitted as { tx_hash?: string }).tx_hash } : {}), signedBy: 'principal' };
+  const submitted: { status?: string; tx_hash?: string } = await client.governance.submitSignature(created.governance_op_id, { signature: a.signer.sign(hash), publicKey: a.signer.publicKey })
+    .catch(async (e: unknown) => {
+      // Asked for with the key of an earlier call, the gateway gives the operation of then. If that one was signed already it takes no second signature, and says how far it is.
+      if (!a.idempotencyKey || !(e instanceof CertenError) || (e.status !== 400 && e.status !== 409)) throw e;
+      const was = await client.governance.get(created.governance_op_id).catch(() => null);
+      if (was === null || !SIGNED_ALREADY.includes(was.status)) throw e;
+      return { status: was.status, ...(was.accum_tx_hash ? { tx_hash: was.accum_tx_hash } : {}) };
+    });
+  return { id: created.governance_op_id, ...(submitted.tx_hash ? { tx: submitted.tx_hash } : {}), status: submitted.status ?? 'submitted', signedBy: 'principal' };
 }
 
 /**
  * Write one of the principal's entries: create its account when absent (authority set: the principal's own book alone), then write the
  * entry. Every signature is the principal's key on the principal's page. A gateway answer of DATA_ACCOUNT_EXISTS means the account is
  * there and is written to as it is (its authority set is judged by the readers of the entry, GRANT.md section 4a).
+ * `idempotencyKey`: the entry's write is asked for under this key, so that the same call made again meets the operation of the first one and not a second one.
  */
-export function writePrincipalEntry(client: CertenClient, a: { kind: PrincipalEntryKind; principal: string; page: string; document: unknown; signer: PrincipalSigner }): Promise<PrincipalWriteResult> {
+export function writePrincipalEntry(client: CertenClient, a: { kind: PrincipalEntryKind; principal: string; page: string; document: unknown; signer: PrincipalSigner; idempotencyKey?: string }): Promise<PrincipalWriteResult> {
   return asOneWrite((left) => writePrincipalEntrySteps(client, a, left));
 }
-async function writePrincipalEntrySteps(client: CertenClient, a: { kind: PrincipalEntryKind; principal: string; page: string; document: unknown; signer: PrincipalSigner }, left: Left): Promise<PrincipalWriteResult> {
+async function writePrincipalEntrySteps(client: CertenClient, a: { kind: PrincipalEntryKind; principal: string; page: string; document: unknown; signer: PrincipalSigner; idempotencyKey?: string }, left: Left): Promise<PrincipalWriteResult> {
   const entry = buildPrincipalEntry(a);
   const principal = a.principal.toLowerCase().replace(/\/+$/, '');
   const page = a.page.toLowerCase();
@@ -259,8 +271,9 @@ async function writePrincipalEntrySteps(client: CertenClient, a: { kind: Princip
     principal, page, signer: a.signer,
     operation: { type: 'write_data', account_url: entry.account, entries: entry.elements },
     expected: { type: 'write_data', account_url: entry.account, entries: entry.elements },
+    ...(a.idempotencyKey ? { idempotencyKey: a.idempotencyKey } : {}),
   });
-  return { entry, accountCreated, ...(createTx ? { createTx } : {}), ...(w.tx ? { writeTx: w.tx } : {}), writeOperationId: w.id, writeSignedBy: w.signedBy };
+  return { entry, accountCreated, ...(createTx ? { createTx } : {}), ...(w.tx ? { writeTx: w.tx } : {}), writeOperationId: w.id, writeSignedBy: w.signedBy, writeStatus: w.status };
 }
 
 /** The agent's GR-62 registration in the principal's registry (subject type agent). */
