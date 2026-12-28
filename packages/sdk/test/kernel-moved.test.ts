@@ -208,6 +208,10 @@ describe('before Accumulate moves an account (movingTo)', () => {
     expect(no([OLD, A, C], { updateLevel: null }).message).toMatch(/Which can go hangs on the level[^]*could not be read/);
     // The validators' verifier alone pays here: what can go is what neither pays nor proves in its place.
     expect(no([OLD, V1, C]).message).toMatch(new RegExp(`nothing else: A4 \\(${OLD.address}\\) and C \\(${C.address}\\)\\.`));
+    // A stranger may prove a change, and is not known to pay; without him nobody proves one.
+    const X = { address: `0x${'5e'.repeat(20)}` };
+    expect(no([V1, C, X]).message).toMatch(new RegExp(`nothing else: C \\(${C.address}\\) and ${X.address}\\.`));
+    expect(no([OLD, C, X]).message).toMatch(new RegExp(`nothing else: A4 \\(${OLD.address}\\) and C \\(${C.address}\\)\\.`));
   });
   it('is refused for an account that has moved already, and for a partition that the list has no pair for', () => {
     expect(why([A, C], { partition: 'BVN2', movingTo: 'BVN2' })!.code).toBe(KERNEL_PARTITION_MOVED);
@@ -255,7 +259,8 @@ describe('before Accumulate moves an account (movingTo)', () => {
     expect(s.say).toContain(s.deadline);
     expect(said([OLD, A9, C9], { updateLevel: 0 })).toMatch(/pays as before[^]*ends with KourouPatch1 on partition BVN1[^]*neither pay nor be changed/);
     expect(at1([OLD, C], { updateLevel: 0 }).deadline).toMatch(/cannot pay; it can still be changed, by C /);
-    for (const has of [[OLD, V1], [A, C]]) expect(at1(has, { updateLevel: has[0] === A ? 2 : 0 }).deadline).not.toMatch(/KourouPatch1/);
+    // One that has the adapter for payments too stands still only between the two updates.
+    for (const has of [[OLD, V1], [OLD, A], [A, C]]) expect(at1(has, { updateLevel: has[0] === A ? 2 : 0 }).deadline).not.toMatch(/KourouPatch1/);
     expect(no([OLD], { updateLevel: 1 }).code).toBe('KERNEL_UPDATE_PASSED');
   });
   it('looks at the level of the partition that it moves to', () => {

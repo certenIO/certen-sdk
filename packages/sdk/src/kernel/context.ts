@@ -206,7 +206,7 @@ export async function kernelNext(p: KernelNextParams): Promise<KernelNext> {
 async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext> {
   const read = await kernelContext(p);
   const movingTo = p.movingTo === undefined ? undefined : partitionToMoveTo(p.movingTo), away = movingTo !== undefined && !samePartition(movingTo, read.partition);
-  const context: KernelContext = away ? { ...read, movingTo } : read;
+  const context: KernelContext = movingTo === undefined ? read : { ...read, movingTo };
   const chainId = BigInt(p.chainId), kernel = p.kernel.toLowerCase(), now = p.now ?? clock();
   const node = accumulateNode(p.accumulateRpc, p.fetch ? { fetch: p.fetch } : {});
   const where = await alsoThere(p, node, context);
