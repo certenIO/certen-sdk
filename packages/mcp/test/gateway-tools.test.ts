@@ -98,9 +98,9 @@ describe('who pays for a kernel account (T-422)', () => {
   it('lists them in the read tier, and stops one only as a write that was confirmed', async () => {
     const h = await harness((q: any) => (q.method === 'GET' ? { status: 200, body: { data: [row] } } : { status: 200, body: { ...row, stopped_at: 'y' } }));
     expect((await h.call('certen_kernel_accounts', {}, {})).structured).toEqual({ data: [row] });
-    expect((await h.call('certen_kernel_account_stop', { id: ID, kernel: row.kernel, confirm: true }, {})).rpcError?.message).toMatch(/write tool/);
-    expect((await h.call('certen_kernel_account_stop', { id: row.kernel, kernel: row.kernel, confirm: true }, WRITES)).isError).toBe(true);
-    expect((await h.call('certen_kernel_account_stop', { id: ID, kernel: `0x${'AB'.repeat(20)}`, confirm: true }, WRITES)).structured).toEqual({ ...row, stopped_at: 'y' });
+    expect((await h.call('certen_kernel_account_stop', { id: ID, kernel: row.kernel, chain_id: 84532, confirm: true }, {})).rpcError?.message).toMatch(/write tool/);
+    expect((await h.call('certen_kernel_account_stop', { id: row.kernel, kernel: row.kernel, chain_id: 84532, confirm: true }, WRITES)).isError).toBe(true);
+    expect((await h.call('certen_kernel_account_stop', { id: ID, kernel: `0x${'AB'.repeat(20)}`, chain_id: 84532, confirm: true }, WRITES)).structured).toEqual({ ...row, stopped_at: 'y' });
   });
 
   it('shows the account before it is stopped, and stops none whose address is not the one that was named', async () => {
@@ -108,21 +108,24 @@ describe('who pays for a kernel account (T-422)', () => {
     let data: unknown[] = [row, other];
     const h = await harness((q: any) => (q.method === 'GET' ? { status: 200, body: { data } } : { status: 200, body: { ...row, stopped_at: 'y' } }));
     const stop = (args: Record<string, unknown>) => h.call('certen_kernel_account_stop', args, WRITES);
-    const asked = await stop({ id: ID, kernel: row.kernel });
+    const asked = await stop({ id: ID, kernel: row.kernel, chain_id: 84532 });
     expect([asked.isError, asked.body.status]).toEqual([true, 'confirmation_required']);
     expect(asked.body.account).toEqual({ id: ID, chain_id: 84532, address: row.kernel, data_account: row.principal, control_account: row.control, created_at: 'x' });
-    expect((await stop({ id: other.id, kernel: other.address })).body.account).toMatchObject({ chain_id: 6436001, address: other.address });
+    expect((await stop({ id: other.id, kernel: other.address, chain_id: 6436001 })).body.account).toMatchObject({ chain_id: 6436001, address: other.address });
     for (const confirm of [undefined, true]) {
       const more = confirm ? { confirm } : {};
-      const wrong = await stop({ id: other.id, kernel: row.kernel, ...more });
+      const wrong = await stop({ id: other.id, kernel: row.kernel, chain_id: 6436001, ...more });
       expect(wrong.body.error).toMatchObject({ code: 'KERNEL_REGISTRATION_DIFFERS', message: expect.stringContaining(other.address) });
       data = [other];
-      const gone = (await stop({ id: ID, kernel: row.kernel, ...more })).body.error;
+      const gone = (await stop({ id: ID, kernel: row.kernel, chain_id: 84532, ...more })).body.error;
       expect(gone).toMatchObject({ code: 'KERNEL_REGISTRATION_NOT_LISTED', message: expect.stringMatching(/not among .*Nothing was stopped/s) });
       expect(gone.message).not.toMatch(/500|not yours/);
       data = Array.from({ length: 500 }, () => other);
-      expect((await stop({ id: ID, kernel: row.kernel, ...more })).body.error.message).toMatch(/500 newest.*older/s);
+      expect((await stop({ id: ID, kernel: row.kernel, chain_id: 84532, ...more })).body.error.message).toMatch(/500 newest.*older/s);
       data = [row, other];
+      // the same address on another chain is another account
+      const elsewhere = await stop({ id: ID, kernel: row.kernel, chain_id: 421614, ...more });
+      expect(elsewhere.body.error).toMatchObject({ code: 'KERNEL_REGISTRATION_DIFFERS', message: expect.stringContaining('on chain 421614 was named') });
       expect((await stop({ id: ID, ...more })).isError).toBe(true);
     }
     expect(h.seen.filter((q) => q.method !== 'GET')).toEqual([]);
@@ -130,7 +133,7 @@ describe('who pays for a kernel account (T-422)', () => {
 
   it('stops nothing when the key may not read the list', async () => {
     const h = await harness((q: any) => (q.method === 'GET' ? { status: 403, body: { code: 'FORBIDDEN', error: 'Insufficient scope. Required: billing:read.' } } : { status: 200, body: { ...row, stopped_at: 'y' } }));
-    expect((await h.call('certen_kernel_account_stop', { id: ID, kernel: row.kernel, confirm: true }, WRITES)).body.error).toMatchObject({ code: 'KERNEL_PAYER_SCOPE_MISSING', message: expect.stringMatching(/billing:read.*Nothing was stopped/s) });
+    expect((await h.call('certen_kernel_account_stop', { id: ID, kernel: row.kernel, chain_id: 84532, confirm: true }, WRITES)).body.error).toMatchObject({ code: 'KERNEL_PAYER_SCOPE_MISSING', message: expect.stringMatching(/billing:read.*Nothing was stopped/s) });
     expect(h.seen.map((q) => q.method)).toEqual(['GET']);
   });
 });

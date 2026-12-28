@@ -55,7 +55,7 @@ import {
 
 export type Tier = 'read' | 'write';
 
-/** The registration that the id names, when its account is the one that was named too. An id alone would stop the wrong payer without anybody seeing it. */
+/** The registration that the id names, when its account is the one that was named too, on the chain that was named: one address stands on several chains. An id alone would stop the wrong payer without anybody seeing it. */
 async function payerToStop(c: CertenClient, a: Record<string, unknown>): Promise<KernelAccount> {
   const id = s(a, 'id').toLowerCase(), named = s(a, 'kernel').toLowerCase();
   const { data } = await c.kernelAccounts.list().catch((e: unknown) => {
@@ -68,8 +68,9 @@ async function payerToStop(c: CertenClient, a: Record<string, unknown>): Promise
       ? 'The list holds only the 500 newest: it can be an older one, or its paying is over already. The person can stop an older one with `certen kernel stop <id>`.'
       : 'Its paying can be over already: read certen_kernel_accounts again.'} Nothing was stopped.`, 0, 'KERNEL_REGISTRATION_NOT_LISTED');
   }
-  if (![k.address, k.kernel].some((x) => x?.toLowerCase() === named)) {
-    throw new CertenError(`${id} is the registration of ${k.address ?? k.kernel} on chain ${k.chain_id}, and ${named} was named. Nothing was stopped. Ask the person which of the two they mean.`, 0, 'KERNEL_REGISTRATION_DIFFERS');
+  const chain = Number(a.chain_id);
+  if (chain !== k.chain_id || ![k.address, k.kernel].some((x) => x?.toLowerCase() === named)) {
+    throw new CertenError(`${id} is the registration of ${k.address ?? k.kernel} on chain ${k.chain_id}, and ${named} on chain ${String(a.chain_id)} was named. Nothing was stopped. Ask the person which of the two they mean.`, 0, 'KERNEL_REGISTRATION_DIFFERS');
   }
   return k;
 }
@@ -1319,13 +1320,13 @@ const WRITE_TOOLS: ToolDef[] = [
     endpoint: 'DELETE /v1/kernel-accounts/{id}',
     alsoReaches: ['GET /v1/kernel-accounts'],
     description:
-      'Stop paying for a kernel account, by the `id` and the address that certen_kernel_accounts names; it is refused when the two do not belong together. Without `confirm` the answer shows the account. New payments of it then wait until somebody registers it again, which takes a signature by a key of the account; what was admitted '
+      'Stop paying for a kernel account, by the `id`, the address and the chain that certen_kernel_accounts names; it is refused when they do not belong together. Without `confirm` the answer shows the account. New payments of it then wait until somebody registers it again, which takes a signature by a key of the account; what was admitted '
       + 'before is still sent and charged. Show the person the account and its address first, and stop only one that they named. KERNEL_REGISTERED_AGAIN means that the organization pays for the account under a newer id, '
       + 'which the message names: ask again before you stop that one.',
     inputSchema: {
       type: 'object',
-      properties: { id: str('The id of the registration (UUID), not the address of the account'), kernel: str('The address of the account, as the person named it: `address` of the list where there is one, else `kernel`'), confirm: CONFIRM },
-      required: ['id', 'kernel', 'confirm'],
+      properties: { id: str('The id of the registration (UUID), not the address of the account'), kernel: str('The address of the account, as the person named it: `address` of the list where there is one, else `kernel`'), chain_id: num('The `chain_id` of the account that the person means: the same address stands on several chains'), confirm: CONFIRM },
+      required: ['id', 'kernel', 'chain_id', 'confirm'],
       additionalProperties: false,
     },
     preview: async (c, a) => {

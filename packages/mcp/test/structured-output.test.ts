@@ -58,7 +58,7 @@ function argsFor(tool: ToolDef): Record<string, unknown> {
   if (tool.name === 'certen_kernel_setup_plan') return { identity: 'acc://harbor.acme', keyPage: 'acc://harbor.acme/book/1', controlKeys: ['21'.repeat(32), '22'.repeat(32)] };
   if (tool.name === 'certen_kernel_next') return { chain: 'base-sepolia', kernel: MOVING.kernel, control: MOVING.control, release: RELEASE, anchor: PAIRS.A2.anchor };
   if (tool.name === 'certen_kernel_control_open') return { ...control, keyPage: 'acc://harbor.acme/book/1', signerPublicKey: HEX64, confirm: true };
-  if (tool.name === 'certen_kernel_account_stop') return { id: PAID_KERNEL_ACCOUNT.id, kernel: PAID_KERNEL_ACCOUNT.kernel, confirm: true };
+  if (tool.name === 'certen_kernel_account_stop') return { id: PAID_KERNEL_ACCOUNT.id, kernel: PAID_KERNEL_ACCOUNT.kernel, chain_id: PAID_KERNEL_ACCOUNT.chain_id, confirm: true };
   if (tool.name === 'certen_payment_evidence_verify') return { target: HEX64 };
   for (const name of (tool.inputSchema.required ?? []) as string[]) {
     const p = props[name] ?? {};
