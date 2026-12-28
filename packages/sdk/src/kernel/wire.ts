@@ -449,8 +449,21 @@ function uvarint(n: number): Uint8Array {
 }
 
 /**
- * The header fields a kernel intent may carry. Nothing else can be expressed: Expire, HoldUntil, Authorities and the hash lock (fields
- * 5 to 8) and every field above 8 are forbidden by D-2, and this type has no place for them.
+ * What keeps a payment with these further approvers in its header (field 7) from being proven (ZK light client STATEMENTS 20.4), or null. They are key books
+ * that must sign this one transaction besides the authorities of the account; Accumulate holds it until they have.
+ */
+export function kernelHeaderAuthoritiesProblem(books: unknown): string | null {
+  if (!Array.isArray(books) || books.length < 1 || books.length > 16) return 'the header may name 1 to 16 further authorities';
+  for (const b of books) {
+    const n = typeof b === 'string' ? utf8(b).length : 0;
+    if (n < 7 || n > 1024 || !/^acc:\/\//i.test(b as string)) return `the header names ${JSON.stringify(b)} as a further authority, and that is no acc:// URL of at most 1,024 bytes`;
+  }
+  return null;
+}
+
+/**
+ * The header fields a kernel intent may carry. Nothing else can be expressed: Expire, HoldUntil and the hash lock (fields 5, 6 and 8) and
+ * every field above 8 are forbidden by D-2, and this type has no place for them.
  */
 export interface KernelHeaderFields {
   principal: string;
@@ -458,9 +471,11 @@ export interface KernelHeaderFields {
   initiator?: Hex;
   memo?: string;
   metadata?: Hex | Uint8Array;
+  /** Key books that must approve this one transaction besides the account's authorities (field 7), byte for byte as the transaction has them. */
+  authorities?: readonly string[];
 }
 
-/** The transaction header as Accumulate encodes it (the bytes hashed into the transaction hash): fields 1 to 4, zero values omitted. */
+/** The transaction header as Accumulate encodes it (the bytes hashed into the transaction hash): fields 1 to 4 and 7, zero values omitted. */
 export function encodeKernelHeader(h: KernelHeaderFields): Uint8Array {
   const parts: Uint8Array[] = [];
   const principal = utf8(h.principal);
@@ -471,6 +486,7 @@ export function encodeKernelHeader(h: KernelHeaderFields): Uint8Array {
     const m = toBytes(h.metadata, 'metadata');
     if (m.length > 0) parts.push(Uint8Array.of(4), uvarint(m.length), m);
   }
+  for (const a of h.authorities ?? []) { const m = utf8(a); parts.push(Uint8Array.of(7), uvarint(m.length), m); }
   return concatBytes(...parts);
 }
 

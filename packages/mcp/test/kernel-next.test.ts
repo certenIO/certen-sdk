@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Ajv2020 from 'ajv/dist/2020.js';
-import { CertenClient, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL } from '@certen.io/sdk';
+import { CertenClient, buildKernelIntent, kernelIntentToJson, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL } from '@certen.io/sdk';
 import { ALL_TOOLS } from '../src/tools.js';
 import { outputSchemaFor } from '../src/output-schemas.js';
 import { MOVING, Moving, PAIRS, RELEASE, ran } from '../../sdk/test/helpers/kernel-moving.js';
@@ -43,6 +43,14 @@ describe('certen_kernel_next', () => {
     expect((await open(second)).state).toBe('to_confirm');
     ran(w, [A2, C2]);
     expect(await next()).toMatchObject({ state: 'done', intent: null, how: expect.stringMatching(/old pair is gone/) });
+  });
+  it('an agent cannot say that a move to another partition is coming: that word is dropped, and the pair for it is refused', async () => {
+    const first = await next(), pair = [PAIRS.A9, PAIRS.C9].map((v) => ({ kind: 'add', addr: v.address, codeHash: v.codeHash }));
+    const k = await buildKernelIntent({ principalOrControlUrl: MOVING.control, evm: { getCode: async () => '0x6080', call: async () => `0x${'1'.padStart(64, '0')}` }, legs: [{ chainId: MOVING.chainId, kernel: MOVING.kernel, ops: pair }] } as never);
+    for (const context of [first.context, { ...first.context, movingTo: 'BVN2' }]) {
+      await expect(open({ intent: kernelIntentToJson(k), context })).rejects.toMatchObject({ code: 'KERNEL_REVIEW_REFUSED', message: expect.stringMatching(/verifier_partition: A9 .*reads partition BVN2, but/) });
+    }
+    await expect(next({ movingTo: 'BVN2' })).rejects.toThrow(/movingTo/);
   });
   it('names entries of strangers apart, what else the account trusts, and the update', async () => {
     const evil = await w.suggested([{ kind: 'add', addr: `0x${'66'.repeat(20)}`, codeHash: `0x${'66'.repeat(32)}` }], 3650 * 86_400);

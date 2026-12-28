@@ -8,9 +8,9 @@ import { CertenError } from './errors.js';
  * before anything is signed — not after a round trip that names a snake_case field the caller never
  * typed.
  *
- * Header authorities: not for a payment from a kernel account, which refuses them (422
- * `KERNEL_AUTHORITIES_ON_ACCOUNT`): there, add the key book to the payment account (`<adi>/kernel`), and
- * every payment waits for it. A gateway whose operator has opted out (`INTENT_HEADER_AUTHORITIES=reject`)
+ * Header authorities must approve this one payment too. For a payment from a kernel account a gateway whose proofs
+ * cannot carry them yet refuses them (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`). To make every payment wait for a key book,
+ * add it to the payment account (`<adi>/kernel`). A gateway whose operator has opted out (`INTENT_HEADER_AUTHORITIES=reject`)
  * refuses them for every payment (422 `HEADER_AUTHORITY_NOT_EXECUTABLE`).
  */
 

@@ -273,7 +273,7 @@ describe('next-step: the drift gate', () => {
       // The SDK's refusal of `kernel own-authority` (kernel/own-authority.ts).
       'KERNEL_AUTHORITY_SIGNERS_MISSING',
       // The SDK's refusals of `kernel next` (kernel/partition.ts, kernel/context.ts).
-      'KERNEL_NEXT_PAIR', 'KERNEL_TWO_PARTITIONS', 'KERNEL_ACCOUNT_DIFFERS', 'KERNEL_UPDATE_PASSED', 'KERNEL_PARTITION_DIFFERS', 'KERNEL_PARTITION_MOVED', 'KERNEL_NOBODY_SIGNS', 'KERNEL_RELEASE_MALFORMED', 'KERNEL_PARTITION_UNKNOWN', 'KERNEL_ACCOUNT_UNREADABLE',
+      'KERNEL_NEXT_PAIR', 'KERNEL_MOVING_TO', 'KERNEL_TWO_PARTITIONS', 'KERNEL_ACCOUNT_DIFFERS', 'KERNEL_UPDATE_PASSED', 'KERNEL_PARTITION_DIFFERS', 'KERNEL_PARTITION_MOVED', 'KERNEL_NOBODY_SIGNS', 'KERNEL_RELEASE_MALFORMED', 'KERNEL_PARTITION_UNKNOWN', 'KERNEL_ACCOUNT_UNREADABLE',
       // The SDK's refusal to replace an agent beside what stands on Accumulate (principal-intervention.ts).
       'INTERVENTION_STANDS', 'INTERVENTION_STOPPED',
       // The SDK's refusal to sign what differs from what was shown (kernel/signing-plan.ts), and its refusals about evidence files (payment-evidence.ts).

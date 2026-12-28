@@ -178,7 +178,7 @@ export function historyCases(load: (path: string) => any, prove: Prove, kept: Ma
     let n = 0;
     const v = viewOf({}, () => { const i = n++; return (o.slot ?? (() => null))(i) ?? slots[i]!; }, o.account ?? ((a) => ({ code: word(a === who(5) ? 5 : 6) })));
     const S = new Session();
-    checkAnchored(v, { pv, heights: [[height, null]], heads: o.heads === null ? null : new Map([[height, { hash: word(1), next: word(2), seconds: 0xd1d2d3d4d5d6d7d8n, nanos: 0xc1c2c3c4n }]]) } as any, row, facts, S);
+    checkAnchored(v, { pv, heights: [[height, null]], heads: o.heads === null ? null : new Map([[height, { hash: word(1), next: word(2), seconds: 0xd1d2d3d4d5d6d7d8n, nanos: 0xc1c2c3c4n }]]) } as any, '0', row, facts, S);
     return S.checks.map((c) => `${c.id} ${c.reason}`);
   };
   add('a record with every byte in use', ['anchored null'], anchored());

@@ -224,6 +224,8 @@
           "aggProgramB",
           "anchor",
           "anchorCodeHash",
+          "batchProgramA",
+          "batchProgramB",
           "chainId",
           "chainIdHash",
           "checkpoint",
@@ -373,6 +375,14 @@
           },
           "statementVersion": {
            "const": 5
+          },
+          "batchProgramA": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
+          },
+          "batchProgramB": {
+           "type": "string",
+           "pattern": "^0x[0-9a-f]{64}$"
           },
           "role": {
            "enum": [

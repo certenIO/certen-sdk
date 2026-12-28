@@ -68,6 +68,8 @@ executor_version|6.1, 6.1a, 6.5a|an Accumulate executor version that is not allo
 flags_unknown|6.1|an undefined flag bit
 flags_required|6.1, 6.1a, 6.5a|a required flag is missing
 unknown_fields|6.5a|a leg ran through adapter A, and the anchor's record says that the ledger held fields that no proof read
+batch_section|6.1b|the section of the batch is not that of the payment, comes after it, was not taken by this anchor, or has a number out of its range, or its proof is for others
+batch_leaf|6.1b|the payment in the call does not lead to the root of its section, or the events say something else than it
 adapter_role|6.5a|a leg ran through adapter C, and it is a payment, or the anchor's record is one that adapter A takes
 public_values_mismatch_between_stacks|12|a pair of proof files with different public values
 stack_missing|6.3|a proof of one stack is missing
@@ -158,6 +160,7 @@ ar=lambda s,**k:dict({"type":"array","items":s},**k)
 it=lambda a,b:{"type":"integer","minimum":a,"maximum":b}
 c=lambda v:{"const":v}
 ref=lambda n:{"$ref":"#/$defs/"+n}
+auth=lambda **more:o(status={"enum":["proven_on_chain","not_proven_on_chain","verifier_not_in_release"]},adapter=nul(AD),anchor=nul(AD),lightClient=nul(AD),event=nul(ref("inclusion")),steps=nul(o(backfills=ar(ref("path")),updates=ref("path"))),accumulateReceipt=nul(ref("receipt")),**more)
 sch={"$schema":"https://json-schema.org/draft/2020-12/schema","title":"zkev/1 core, container and additions",
 "description":"Shape only: a file that does not fit is refused{format} and nothing else. ZKEV1.md section 4 says how each field is checked. JSON Schema cannot express the canonical encoding (2.1), that a number fits 64 or 256 bits, or the node order (2.2). Counts that have a rule of their own, with a name of its own, are not limited here: nodes in a set, steps in a segment or outside, blocks in epochEnds, the level of a finality proof, the kind of a step in a hop.",
 "oneOf":[ref("core"),ref("file")],
@@ -172,7 +175,7 @@ sch={"$schema":"https://json-schema.org/draft/2020-12/schema","title":"zkev/1 co
  "epochs":ar(o(blockHash=H32,blockNumber=W,changes=ar(ref("change")),salt=H32,txHash=H32)),
  "core":o(format=c("zkev/1"),release=o(id=T,sha256=H32),leg=o(chainId=N,kernel=AD,kind=it(1,2),legIndex=it(0,15),time=W,txHash=H32),intent=o(transaction=HX),
   kernel=o(creationHash=H32,salt=H32,principalUrl=T,controlUrl=T,launchVerifiers=ar(AD),launchCodeHashes=ar(H32)),
-  authorization=o(status={"enum":["proven_on_chain","not_proven_on_chain","verifier_not_in_release"]},adapter=nul(AD),anchor=nul(AD),lightClient=nul(AD),event=nul(ref("inclusion")),steps=nul(o(backfills=ar(ref("path")),updates=ref("path"))),accumulateReceipt=nul(ref("receipt"))),
+  authorization={"oneOf":[auth(),auth(batch=ref("inclusion"))]},
   outcome=o(status={"enum":["executed","not_executed"]},reason={"enum":[None,"epoch_moved","after_tx_unused","window_passed"]},block=HX,parent=nul(HX),event=nul(ref("inclusion")),created=nul(ref("inclusion")),epochs=ref("epochs"),afterRun=nul(ref("inclusion")))),
  "finality":o(block=H32,core=H32,evidence=HX,format=c("zkev-add/1"),kind=c("finality"),level=it(0,9)),
  "state":o(block=HX,core=H32,epochEnds=nul(o(after=ar(HX),before=ar(HX))),format=c("zkev-add/1"),kind=c("state"),nodes=ar(HX),
@@ -190,7 +193,7 @@ row=lambda **more:o(**{**{k:AD for k in("adapter","anchor","lightClient","verifi
  "aggProgramA":nul(H32),"aggProgramB":nul(H32),"chainId":N,"partition":T,"minHeaderHeight":W,
  "checkpoint":o(height=W,headerHash=H32,nextValsHash=H32,timeSeconds=W,timeNanos=W),**more})
 rows={"oneOf":[row(requiredFlags=it(0,29),allowedExecutorVersions=ar(it(1,255),minItems=1)),
- row(statementVersion=c(5),role={"enum":["payments","control"]},rules=ar(o(version=it(9,65534),level=it(0,65534)),minItems=1,maxItems=4))]}
+ row(statementVersion=c(5),batchProgramA=H32,batchProgramB=H32,role={"enum":["payments","control"]},rules=ar(o(version=it(9,65534),level=it(0,65534)),minItems=1,maxItems=4))]}
 off=ar(it(0,24576),minItems=1)
 rs={"$schema":"https://json-schema.org/draft/2020-12/schema","title":"certen-release-list/1","description":"ZKEV1.md section 5. Written by tools/zkev/gen_release.py from records.",
  **o(format=c("certen-release-list/1"),readAt=W,releases=ar(o(id=T,validFrom=W,deployments=ar(rows,minItems=1),effectAsserter={"type":"null"},

@@ -372,6 +372,18 @@
   "verdict": "refused"
  },
  {
+  "name": "batch_section",
+  "section": "6.1b",
+  "rule": "the section of the batch is not that of the payment, comes after it, was not taken by this anchor, or has a number out of its range, or its proof is for others",
+  "verdict": "refused"
+ },
+ {
+  "name": "batch_leaf",
+  "section": "6.1b",
+  "rule": "the payment in the call does not lead to the root of its section, or the events say something else than it",
+  "verdict": "refused"
+ },
+ {
   "name": "adapter_role",
   "section": "6.5a",
   "rule": "a leg ran through adapter C, and it is a payment, or the anchor's record is one that adapter A takes",

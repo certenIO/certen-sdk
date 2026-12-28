@@ -80,6 +80,7 @@ function dropOwn(path: string, option: string): void { if (isOwn(path, option)) 
 const MAY_ANSWER_LATER = new Set(['KERNEL_ACCOUNT_UNREADABLE', 'EVM_RPC_UNREADABLE', 'EVM_RPC_ERROR', KERNEL_ERROR_CODES.epoch]);
 
 /** What comes now, by `NextAdapterStep.state`. */
+const BEFORE_MOVE = { clear: 'make room: remove', add: 'add', remove: 'remove', done: 'ready' } as const;
 const CHANGE = { clear: 'First make room: remove', add: 'First change: add', remove: 'Second change: remove', done: 'Done' } as const;
 const FLEET_BY = 'certen kernel fleet';
 const identityOf = (url: string): string => url.replace(/^acc:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
@@ -130,6 +131,19 @@ function fleetAccounts(path: string, under: string[]): { accounts: KernelFleetAc
   if (accounts.length === 0 && givenUp.length === 0) throw new UsageError(`${JSON.stringify(path)} has no kernel account${under.length ? ` under ${under.join(' or ')}` : ''}`, 'KERNEL_FLEET_LIST');
   const notLookedAt = entries.filter((k) => k?.verdict !== undefined && k.verdict !== 'kernel' && k.verdict !== 'given-up').map((k) => ({ chainId: String(k.chainId ?? ''), kernel: String(k.kernel ?? ''), verdict: String(k.verdict) }));
   return { accounts, notLookedAt, givenUp };
+}
+
+/** `--moving-to` of the fleet: which identities a person says that Accumulate will move, and where to. Never read from the list of accounts, which anybody can get an entry on. */
+function movingIdentities(given: string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const g of given) {
+    const m = /^(?:acc:\/\/)?([^/=\s]+)=(\S+)$/i.exec(g.trim());
+    if (!m) throw new UsageError(`--moving-to takes <identity>=<partition>, e.g. harbor.acme=BVN2, and not ${JSON.stringify(g)}`, 'INVALID_ARGUMENT');
+    const id = m[1]!.toLowerCase(), before = out.get(id);
+    if (before !== undefined && before.toLowerCase() !== m[2]!.toLowerCase()) throw new UsageError(`--moving-to names two partitions for ${id}: ${before} and ${m[2]}`, 'INVALID_ARGUMENT');
+    out.set(id, m[2]!);
+  }
+  return out;
 }
 
 function reviewContext(opts: { release?: string; context?: string; now?: string; partition?: string }): KernelReviewContext {
@@ -340,14 +354,17 @@ export function registerKernelCommands(program: Command): void {
     .option('--control-adapter <address>', 'Its adapter for changes of control; needed when the anchor has more than one')
     .option('--accumulate-rpc <url>', 'The Accumulate node that says which partition the account is on. Default: the public Kermit node')
     .option('--second-accumulate-rpc <url>', 'An Accumulate node of somebody else: which level of Accumulate runs then has to be the same at both. Without it no answer tells you to give an account up')
+    .option('--moving-to <partition>', 'The partition that Accumulate will move the account to, when the people who run it have said so, e.g. BVN2: adds the pair for it beside the one that works now, while that one can still prove it. Refused when it is empty, or where the account is already')
     .option('--void-payments', 'Go on although payments that have not run are lost by the change')
     .option('--wait <minutes>', 'When it is not yet time for the next change, ask again until it is, at most this long')
     .option('--every <seconds>', 'How often to ask while waiting', '30')
     .option('--spec-out <file>', 'Write the change for `kernel build --spec`: a new file, or the one this command wrote the last time')
     .option('--context-out <file>', 'Write what was read for `--context` of `kernel build`, `kernel send`, `pending sign` and `keys sign`: a new file, or the one this command wrote the last time')
-    .action(async (address: string, opts: { control: string; account?: string; chainId: string; rpc: string; release: string; voidPayments?: boolean; wait?: string; every: string; anchor?: string; paymentsAdapter?: string; controlAdapter?: string; accumulateRpc?: string; secondAccumulateRpc?: string; specOut?: string; contextOut?: string }) => {
+    .action(async (address: string, opts: { control: string; account?: string; chainId: string; rpc: string; release: string; voidPayments?: boolean; wait?: string; every: string; anchor?: string; paymentsAdapter?: string; controlAdapter?: string; accumulateRpc?: string; secondAccumulateRpc?: string; movingTo?: string; specOut?: string; contextOut?: string }) => {
       if (!/^\d+$/.test(opts.chainId)) throw new UsageError('--chain-id takes a number, e.g. 84532', 'INVALID_ARGUMENT');
       const chainId = String(BigInt(opts.chainId));
+      // Before a file is touched: an unset variable would else ask the ordinary question, whose answer takes away what was got ready.
+      if (opts.movingTo !== undefined && opts.movingTo.trim() === '') throw new UsageError('--moving-to names no partition. Name the one that the people who run Accumulate have told you, e.g. BVN2, or leave it out when no move is coming.', 'KERNEL_MOVING_TO');
       const release = readJson(opts.release, 'release list') as KernelReleaseList;
       const second = parseRpc(opts.secondAccumulateRpc);
       const until = opts.wait === undefined ? 0 : Date.now() + minutesOf(opts.wait, '--wait') * 60_000;
@@ -355,7 +372,7 @@ export function registerKernelCommands(program: Command): void {
       if (!(every > 0 && every <= 3600)) throw new UsageError('--every takes seconds, at most 3600', 'INVALID_ARGUMENT');
       const ask = () => kernelNext({
         chainId, kernel: address, control: opts.control, ...(opts.account ? { account: opts.account } : {}), evm: kernelEvmReaderFromRpc({ [chainId]: opts.rpc }), release,
-        accumulateRpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC, ...(opts.anchor ? { anchor: opts.anchor } : {}), voidPayments: opts.voidPayments === true, ...(second ? { secondAccumulateRpc: second } : {}),
+        accumulateRpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC, ...(opts.anchor ? { anchor: opts.anchor } : {}), voidPayments: opts.voidPayments === true, ...(second ? { secondAccumulateRpc: second } : {}), ...(opts.movingTo !== undefined ? { movingTo: opts.movingTo } : {}),
         ...(opts.paymentsAdapter ? { paymentsAdapter: opts.paymentsAdapter } : {}), ...(opts.controlAdapter ? { controlAdapter: opts.controlAdapter } : {}),
       });
       // A spec of the change before must not be built once more, so it goes before anything is asked. The context stays until there is a new one: while a change waits, its other signers check it with this file.
@@ -382,7 +399,7 @@ export function registerKernelCommands(program: Command): void {
       }
       if (spec && opts.specOut) writeOwn(opts.specOut, '--spec-out', spec);
       if (opts.contextOut) { dropOwn(opts.contextOut, '--context-out'); writeOwn(opts.contextOut, '--context-out', context); }
-      if (!isJsonMode()) { human(`  ${CHANGE[state]}`); step.say.forEach((l, i) => human(`  ${i + 1}. ${l}`)); human(''); }
+      if (!isJsonMode()) { human(`  ${step.move === undefined ? CHANGE[state] : state === 'done' && !step.move.ready ? `Before the move to ${step.move.to}: nothing to sign, and not ready yet` : `Before the move to ${step.move.to}: ${BEFORE_MOVE[state]}`}`); step.say.forEach((l, i) => human(`  ${i + 1}. ${l}`)); human(''); }
       printOutput({ ...step, current, partition } as unknown as Record<string, unknown>, { forceJson: true });
     });
 
@@ -395,13 +412,17 @@ export function registerKernelCommands(program: Command): void {
     .option('--rpc <chainId=url>', 'A node you trust for one chain; repeat per chain. An account on a chain without one is said as not read', collect, [])
     .option('--under <identity>', 'Only accounts whose control account is under this identity; repeat', collect, [])
     .option('--anchor <address>', 'The anchor of the pair to move to; needed when the list has more than one pair for a partition. Repeat it for accounts on several partitions or chains: each is used where it fits', collect, [])
+    .option('--moving-to <identity=partition>', 'An identity that Accumulate will move to another partition, when the people who run it have said so, e.g. harbor.acme=BVN2; repeat. Its accounts are got ready for it, and not asked to undo that', collect, [])
     .option('--gone <chainId:kernel>', 'An account of the last look that may be missing from the list: it is left out from now on; repeat', collect, [])
     .option('--accumulate-rpc <url>', 'The Accumulate node that says which partition each account is on. Default: the public Kermit node')
     .option('--second-accumulate-rpc <url>', 'An Accumulate node of somebody else: where each account is and which level of Accumulate runs then has to be the same at both')
-    .action(async (opts: { kernels: string; release: string; dir: string; rpc: string[]; under: string[]; anchor: string[]; gone: string[]; accumulateRpc?: string; secondAccumulateRpc?: string }) => {
+    .action(async (opts: { kernels: string; release: string; dir: string; rpc: string[]; under: string[]; anchor: string[]; gone: string[]; movingTo: string[]; accumulateRpc?: string; secondAccumulateRpc?: string }) => {
       const under = [...new Set(opts.under.map(identityOf))].sort();
-      const { accounts, notLookedAt, givenUp } = fleetAccounts(opts.kernels, under);
+      const { accounts: listed, notLookedAt, givenUp } = fleetAccounts(opts.kernels, under);
       const notKernels = notLookedAt.length;
+      const moving = movingIdentities(opts.movingTo);
+      for (const id of moving.keys()) if (!listed.some((a) => identityOf(a.control) === id)) throw new UsageError(`--moving-to names ${id}, and no account of the list is under it`, 'INVALID_ARGUMENT');
+      const accounts = listed.map((a) => { const to = moving.get(identityOf(a.control)); return to === undefined ? a : { ...a, movingTo: to }; });
       for (const g of opts.gone) if (!/^\d+:0x[0-9a-f]+$/i.test(g)) throw new UsageError('--gone takes <chainId>:<kernel>, e.g. 84532:0xabc...', 'INVALID_ARGUMENT');
       const release = readJson(opts.release, 'release list') as KernelReleaseList;
       const rpcs = urlsByChain(opts.rpc, '--rpc');
@@ -434,8 +455,9 @@ export function registerKernelCommands(program: Command): void {
       writeFileSync(join(opts.dir, 'fleet.json'), JSON.stringify({ writtenBy: FLEET_BY, under, files, ...f, givenUp, notLookedAt }, null, 2) + '\n');
       if (!isJsonMode()) {
         for (const r of f.rows) {
-          human(`  ${r.state.padEnd(8)} ${printable(r.chainId, 40).padEnd(9)} ${printable(r.kernel, 80)}  ${printable(r.control, 200)}${r.change ? `  ${CHANGE[r.change].toLowerCase()}` : ''}${r.since === null ? '' : `, due since ${new Date(r.since * 1000).toISOString().slice(0, 10)}`}`);
+          human(`  ${r.state.padEnd(8)} ${printable(r.chainId, 40).padEnd(9)} ${printable(r.kernel, 80)}  ${printable(r.control, 200)}${r.change ? `  ${r.movingTo === undefined ? CHANGE[r.change].toLowerCase() : `${r.change === 'remove' ? 'after' : 'before'} the move to ${printable(r.movingTo, 40)}: ${BEFORE_MOVE[r.change]}`}` : ''}${r.since === null ? '' : `, due since ${new Date(r.since * 1000).toISOString().slice(0, 10)}`}`);
           if (r.state !== 'sign' && r.state !== 'done') human(`           ${printable(r.say[0] ?? '', 1200)}`);
+          if (r.state === 'sign' && r.elsewhere) human(`           ${printable(r.elsewhere.say, 1200)}`);
           if (r.unknown?.length) human(`           It has ${r.unknown.join(' and ')} too, which the release list does not name: whoever stands behind it can move what the account holds.`);
           if (r.others?.length) human(`           It trusts ${r.others.join(' and ')} too, for which the validators sign: whoever has their keys can move what the account holds.`);
           if (r.unsigned?.length) human(`           It has ${r.unsigned.join(' and ')} too, for which nobody signs any more: it proves nothing, and whoever still has its keys can move what the account holds.`);

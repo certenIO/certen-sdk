@@ -30,6 +30,10 @@ type Entry = { hash: string; transaction: any; signatures?: any };
 export class Moving {
   /** The KourouPatch level in the ledger of the partition; null: no answer that says it. */
   level: number | null = 2;
+  /** The level of one partition, where it is another one. */
+  levels: Record<string, number | null> = {};
+  /** The partitions that the node lists beside the directory; null: it gives no list. */
+  all: string[] | null = ['BVN1', 'BVN2', 'BVN3'];
   /** That list as it is, in the place of `level`. */
   activations?: unknown;
   has: { address: string }[] = [PAIRS.A, PAIRS.C];
@@ -112,7 +116,7 @@ export class Moving {
       }
     }
     if (method === 'network-status') {
-      return { routing: { routes: [{ length: 1, partition: 'BVN1' }, { length: 1, value: 1, partition: 'BVN1' }], overrides: Object.entries(this.partitions).map(([account, partition]) => ({ account, partition })) } };
+      return { ...(this.all ? { network: { networkName: 'Test', partitions: [...this.all.map((id) => ({ id, type: 'blockValidator' })), { id: 'Directory', type: 'directory' }] } } : {}), routing: { routes: [{ length: 1, partition: 'BVN1' }, { length: 1, value: 1, partition: 'BVN1' }], overrides: Object.entries(this.partitions).map(([account, partition]) => ({ account, partition })) } };
     }
     if (this.empty && params.query && (params.query.queryType === 'pending') === (this.empty === 'pending')) return {};
     const at = (list: Entry[]) => list.filter((t) => t.transaction.header.principal === params.scope)
@@ -129,7 +133,8 @@ export class Moving {
     }
     const url = String(params.scope);
     if (/^acc:\/\/[0-9a-f]{64}@/.test(url)) return this.there[url];
-    if (url.endsWith('/ledger')) return { account: this.level === null ? { type: 'unknown', url } : { type: 'systemLedger', url, activations: this.activations ?? [{ block: 3, version: 'v2-jiuquan' }, ...Array.from({ length: this.level }, (_, i) => ({ block: 5 + i, version: 'v2-kourou', kourouPatch: i + 1 }))] } };
+    const at_ = /^acc:\/\/bvn-(.+)\.acme\/ledger$/i.exec(url)?.[1], level = at_ !== undefined && at_ in this.levels ? this.levels[at_]! : this.level;
+    if (url.endsWith('/ledger')) return { account: level === null ? { type: 'unknown', url } : { type: 'systemLedger', url, activations: this.activations ?? [{ block: 3, version: 'v2-jiuquan' }, ...Array.from({ length: level }, (_, i) => ({ block: 5 + i, version: 'v2-kourou', kourouPatch: i + 1 }))] } };
     if (url.endsWith('-book')) return { account: { type: 'keyBook', url, pageCount: 1, authorities: [{ url }, ...(url.endsWith('/control-book') ? this.governs.map((x) => ({ url: x })) : [])] } };
     if (url.endsWith('-book/1')) return { account: { type: 'keyPage', url, version: 3, acceptThreshold: 2, creditBalance: 1000, keys: [{ publicKeyHash: createHash('sha256').update(Buffer.from(OURS.publicKey, 'hex')).digest('hex') }, ...this.delegates.map((delegate) => ({ delegate }))] } };
     return { account: { type: 'dataAccount', url, authorities: this.noBooks ? [] : this.books.map((x) => ({ url: x })) } };

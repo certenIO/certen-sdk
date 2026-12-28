@@ -11,10 +11,21 @@ export function abiTuple(parts: readonly Uint8Array[]): Uint8Array {
   const head = parts.map((p) => w32((at += p.length) - p.length));
   return concat(...head, ...parts);
 }
+/** The same with one number among the arguments, at this place of the head. */
+export function abiMixed(parts: readonly Uint8Array[], place: number, value: bigint): Uint8Array {
+  const all = abiTuple([new Uint8Array(), ...parts]); // the empty part takes the room of the number, and has no tail
+  const offsets = all.subarray(32, 32 * (parts.length + 1));
+  return concat(offsets.subarray(0, 32 * place), w32(value), offsets.subarray(32 * place), all.subarray(32 * (parts.length + 1)));
+}
 const selector = (signature: string): Hex => keccak(ascii(signature)).slice(0, 10);
 export const PROVE = selector('proveIntent(bytes,bytes,bytes)');
 /** P_intent version 5: the chains that the proof was made for come with it. */
 const PROVE_FOR = selector('proveIntent(bytes,uint256[],bytes,bytes)');
+const PROVE_BATCH = selector('proveBatch(bytes,uint256[],bytes,uint256,bytes,bytes)');
+const RECORD_LEAF = selector('recordLeaf(bytes,bytes,bytes32[],uint256)');
+/** 13 words of a section of a batch, and 10 of the payment in it. */
+export const SECTION_BYTES = 416;
+export const LEAF_BYTES = 320;
 const EXECUTE = selector('execute((uint32,bytes32,bytes32,uint64,uint64,bytes32),(address,uint256,bytes,uint256,bool)[],address,bytes)');
 const CONTROL = selector('control((uint32,bytes32,bytes32,uint64,uint64,bytes32),(uint8,address,bytes32)[],bytes32,address,bytes)');
 
@@ -50,6 +61,40 @@ export function directProofFor(tx: Call, to: Hex, length: number): (ProofCall & 
   const chains = words(take(32 * Number(n))).map(BigInt);
   const [proofA, proofB] = [take(356), take(260)];
   return equal(b, abiTuple([abiBytes(publicValues), listOf(chains), abiBytes(proofA), abiBytes(proofB)])) ? { publicValues, chains, proofA, proofB } : null;
+}
+
+/** 6.1b: the arguments of a direct call that brings a section of a batch, or null. */
+export interface BatchCall extends ProofCall { chains: bigint[]; sections: Uint8Array; index: number }
+export function directBatch(tx: Call, to: Hex): BatchCall | null {
+  if (!calls(tx, to, [PROVE_BATCH])) return null;
+  const b = tx.input.subarray(4);
+  let at = 192;
+  const next = (size: number): Uint8Array => b.subarray(at + 32, (at += 32 + roomy(size)) - roomy(size) + size);
+  const count = (most: number): number => { // of the part that comes next
+    const n = big(b.subarray(at, at + 32));
+    return n > BigInt(most) ? 0 : Number(n);
+  };
+  const publicValues = next(96);
+  const chains = words(next(32 * count(b.length >> 5))).map(BigInt);
+  const sections = next(count(8 * SECTION_BYTES));
+  const [proofA, proofB] = [next(356), next(260)];
+  const index = big(b.subarray(96, 128));
+  if (sections.length === 0 || sections.length % SECTION_BYTES !== 0 || index >= BigInt(sections.length / SECTION_BYTES)) return null;
+  const head = [abiBytes(publicValues), listOf(chains), abiBytes(sections), abiBytes(proofA), abiBytes(proofB)];
+  return equal(b, abiMixed(head, 3, index)) ? { publicValues, chains, sections, index: Number(index), proofA, proofB } : null;
+}
+
+/** 6.1b: the arguments of a direct call that records one payment of a section, or null. right: bit i says that path[i] stands on the right. */
+export interface LeafCall { section: Uint8Array; leaf: Uint8Array; path: Hex[]; right: number }
+export function directLeaf(tx: Call, to: Hex): LeafCall | null {
+  if (!calls(tx, to, [RECORD_LEAF])) return null;
+  const b = tx.input.subarray(4);
+  const section = b.subarray(160, 160 + SECTION_BYTES);
+  const leaf = b.subarray(608, 608 + LEAF_BYTES);
+  const [steps, right] = [big(b.subarray(928, 960)), big(b.subarray(96, 128))];
+  if (steps > 6n || right >> steps !== 0n) return null;
+  const path = b.subarray(960, 960 + 32 * Number(steps));
+  return equal(b, abiMixed([abiBytes(section), abiBytes(leaf), concat(w32(steps), path)], 3, right)) ? { section, leaf, path: words(path), right: Number(right) } : null;
 }
 
 /**

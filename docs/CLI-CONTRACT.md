@@ -114,8 +114,8 @@ that evidence. `certen watch` ends in the same states, with the exit code of its
 #### Refused header authorities carry guidance
 
 `HEADER_AUTHORITY_NOT_EXECUTABLE` (HTTP 422, from `--authority`) adds an additive `guidance` string saying
-what to do instead: put the co-signer on the authorities of the account that pays (`<adi>/kernel`). Not retryable. A payment
-from a kernel account refuses `--authority` on every gateway (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`).
+what to do instead: put the co-signer on the authorities of the account that pays (`<adi>/kernel`). Not retryable. For a payment
+from a kernel account a gateway whose proofs cannot carry the field yet refuses `--authority` with 422 `KERNEL_AUTHORITIES_ON_ACCOUNT`.
 
 #### Payment failures carry the fix
 
@@ -939,6 +939,7 @@ temporary directory.
 | `KERNEL_PARTITION_MOVED` | 1 | `kernel next`: the account is on another partition of Accumulate than every verifier of the kernel reads, so none can prove a change or a payment. `details` has `partition` (where it is) and `reads`. Ask a second node (`--accumulate-rpc`) before you give the account up |
 | `KERNEL_NOBODY_SIGNS` | 1 | `kernel next`: the kernel has only verifiers for which nobody signs any more (`nobodySigns` in the release list, such as `V1` since 2026-12-26). Nobody can move or change that account, and no payment from it can run, for good. The way on is a new kernel account |
 | `KERNEL_RELEASE_MALFORMED` | 1 | `kernel next`, `kernel fleet`: `nobodySigns` in the release list is not a list of addresses |
+| `KERNEL_MOVING_TO` | 1, 2 | `kernel next --moving-to`: the partition is empty (2), the one that the account is on already, or none that Accumulate has (`details.partitions`); no spec is written |
 | `KERNEL_SPEC_FILE_TAKEN` | 2 | `kernel next --spec-out` or `--context-out`: a file is there that this command did not write, or that came while it waited; it is left as it is |
 | `KERNEL_FLEET_UNREAD` | 1 | `kernel fleet`: some accounts could not be read, or an earlier look had them and the list no longer names them (`--gone` says that this is right). `details.unread` has each with its reason. The report and the spec files of all the others are written |
 | `KERNEL_FLEET_REFUSED` | 1 | `kernel fleet`: every account was read, and some cannot be moved as they are, or the list is wrong about them; `details.refused` has each with its reason. An account on Midnight (`KERNEL_FLEET_MIDNIGHT`) is shown as `refused` and does not count here. The report and the spec files of all the others are written |

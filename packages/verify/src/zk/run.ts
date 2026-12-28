@@ -257,7 +257,7 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
       const records = files.records.map((x) => new RecordsFile(x, S));
       const given = { segments: new Map([...(o.segments ?? []), ...segments]), given: new Set(segments.keys()), records, hops: files.hop };
       proof = checkProof(core, f, row, D, out.event, given, S, prove);
-      for (const v of views) checkAnchored(v, proof, row, f, S);
+      for (const v of views) checkAnchored(v, proof, ref.time, row, f, S);
     } else {
       const unknown = auth.status === 'verifier_not_in_release';
       need(run !== null || unknown !== allOurs(chosen, ours), 'authorization_status', 'the verifier set says otherwise');

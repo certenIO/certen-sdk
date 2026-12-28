@@ -10,6 +10,8 @@ Requires `@certen.io/sdk` `^0.21.0` and `@certen.io/proof-verify` `^0.8.2`.
 - **`certen kernel fleet`** says for a list of kernel accounts who still has to move to the next pair of adapters and since when, and writes the spec and context files for each change that can be made now. It signs nothing.
   Exit 1 with `KERNEL_FLEET_UNREAD` as long as one account could not be read, and with `KERNEL_FLEET_REFUSED` when one cannot be moved as it is. Accounts that CERTEN has given up are named with the reason, also when no other is
   left. It says when the second Accumulate node was silent, and who else can move an account, also for one that is done.
+- **`certen kernel next --moving-to <partition>`** gets an account ready before Accumulate moves it to another partition: the pair for that one is added beside the one that works. `kernel send`, `pending sign` and `keys sign` take the
+  word from `--context` and say it to whoever signs. A partition that is empty, the present one, or none of Accumulate's is refused (`KERNEL_MOVING_TO`). `kernel fleet --moving-to <identity=partition>` does the same for many accounts.
 
 ### Changed
 - **`certen agent replace` can be run again after it stopped in the middle.** It reads Accumulate first (`--accumulate-rpc`), writes nothing twice, and refuses what would stand beside another entry (`INTERVENTION_STANDS`). The error

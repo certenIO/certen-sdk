@@ -15,16 +15,18 @@ const PATH = obj({ rest: list(STEP), segments: list(H32), to: num(64) });
 export const STEPS = obj({ backfills: list(PATH), updates: PATH });
 export const HOP_STEPS = list(STEP);
 export const SEGMENT = obj({ chainId: num(256), format: oneOf('zkev-seg/1'), lightClient: ADDRESS, steps: list(STEP) });
+const AUTHORIZATION = {
+  status: oneOf('proven_on_chain', 'not_proven_on_chain', 'verifier_not_in_release'),
+  adapter: orNull(ADDRESS), anchor: orNull(ADDRESS), lightClient: orNull(ADDRESS), event: orNull(INCLUSION), steps: orNull(STEPS), accumulateReceipt: orNull(RECEIPT),
+};
 export const CORE = obj({
   format: oneOf('zkev/1'),
   release: obj({ id: plain, sha256: H32 }),
   leg: obj({ chainId: num(256), kernel: ADDRESS, kind: small(1, 2), legIndex: small(0, 15), time: num(64), txHash: H32 }),
   intent: obj({ transaction: HEX }),
   kernel: obj({ creationHash: H32, salt: H32, principalUrl: plain, controlUrl: plain, launchVerifiers: list(ADDRESS), launchCodeHashes: list(H32) }),
-  authorization: obj({
-    status: oneOf('proven_on_chain', 'not_proven_on_chain', 'verifier_not_in_release'),
-    adapter: orNull(ADDRESS), anchor: orNull(ADDRESS), lightClient: orNull(ADDRESS), event: orNull(INCLUSION), steps: orNull(STEPS), accumulateReceipt: orNull(RECEIPT),
-  }),
+  /** `batch` only for a payment that was proven together with others (6.1b) */
+  authorization: either(AUTHORIZATION, { ...AUTHORIZATION, batch: INCLUSION }),
   outcome: obj({
     status: oneOf('executed', 'not_executed'), reason: orNull(oneOf('epoch_moved', 'after_tx_unused', 'window_passed')),
     block: HEX, parent: orNull(HEX), event: orNull(INCLUSION), created: orNull(INCLUSION), epochs: EPOCHS, afterRun: orNull(INCLUSION),

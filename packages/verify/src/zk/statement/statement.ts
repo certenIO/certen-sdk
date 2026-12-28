@@ -10,6 +10,8 @@ export const INTENT_BYTES_V5 = 544;
 const ID = [1, 2, 3, 4, 5].map((v) => sha256(ascii(`ZKLC/P_intent/v${v}`))) as [Hex, Hex, Hex, Hex, Hex];
 /** The adapter takes no leg without these: the account has authorities of its own, and its URL is one that a kernel can have. */
 const KERNEL_FLAGS = 12n;
+/** Only a batch has it: the transaction names more authorities than the account has, and all of them accepted. */
+const EXTRA_AUTHORITIES = 64n;
 const RESULTS = 1n;
 /** Version 5: the ledger of Accumulate held something that the program did not read. */
 const UNKNOWN_FIELDS = 32n;
@@ -23,7 +25,7 @@ export const versionOf = (row: Row): string => `P_intent version ${formOf(row).v
 
 /** Null: a wrapped call does not show this word. */
 export type Statement = readonly (Hex | null)[];
-export interface Expected { row: Row; principal: string; accountId: Hex; txHash: Hex; entryHash: Hex; /** the rules that only the adapter has bind only a leg that ran */ ran: boolean; /** version 5: the list that came with a direct call */ chains: readonly bigint[] | null }
+export interface Expected { row: Row; principal: string; accountId: Hex; txHash: Hex; entryHash: Hex; /** the rules that only the adapter has bind only a leg that ran */ ran: boolean; /** version 5: the list that came with a direct call */ chains: readonly bigint[] | null; /** 6.1b */ batch?: boolean }
 
 /** The words of a wrapped call, from the two events of the anchor and what the anchor's code fixes. Words 4 and 14 are in no event, and in version 5 word 5 neither. */
 export const statementOfEvents = (row: Row, txHash: Hex, account: Hex, proven: readonly Hex[], ledger: readonly Hex[]): Statement => {
@@ -98,7 +100,7 @@ export function checkStatement(pv: Statement, x: Expected): void {
   need(n(10) <= MAX64, 'statement_range', 'word 10');
   if (isV5(row)) need(n(11) < 1n << 32n && (n(11) === 0n || place(n(11)) >= place(pair(row.rules[0]!))), 'executor_version', saidRules(n(11)));
   else need(row.allowedExecutorVersions.some((v) => BigInt(v) === n(11)), 'executor_version', String(n(11)));
-  need((n(12) & ~known) === 0n, 'flags_unknown', String(n(12)));
+  need((n(12) & ~(x.batch === true ? known | EXTRA_AUTHORITIES : known)) === 0n, 'flags_unknown', String(n(12)));
   const must = (isV5(row) ? 0n : BigInt(row.requiredFlags)) | (x.ran ? KERNEL_FLAGS : 0n);
   need((n(12) & must) === must, 'flags_required', String(n(12)));
   need(n(13) === 0n, 'statement_range', 'word 13');
@@ -107,9 +109,9 @@ export function checkStatement(pv: Statement, x: Expected): void {
 }
 
 /** 6.1a, word 5: 1 to 32 chains, strictly rising, this one among them, and the statement names exactly this list. */
-function checkChains(chains: readonly bigint[], named: Hex, chain: bigint): void {
+export function checkChains(chains: readonly bigint[], named: Hex, chain: bigint): void {
   need(chains.length >= 1 && chains.length <= 32, 'statement_chain', `${chains.length} chains`);
   need(chains.every((x, i) => i === 0 || x > chains[i - 1]!), 'statement_chain', 'the chains do not rise');
-  need(sha256(abiChains(chains)) === named, 'statement_chain', 'word 5 is not the hash of the chains in the call');
+  need(sha256(abiChains(chains)) === named, 'statement_chain', 'the statement names another list than the call');
   need(chains.includes(chain), 'statement_chain', `the proof is not for chain ${chain}`);
 }

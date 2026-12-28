@@ -59,7 +59,7 @@ describe('version 4 and version 5 stay apart', () => {
   });
   it('a proof of version 4 counts for nothing at a deployment for version 5, and the other way round', () => {
     expect(said(m.judge(m.old(WAS_V4, v5Row)))).toEqual(['refused', 'intent_proven_log']);
-    const { statementVersion: _s, role: _r, rules: _l, ...rest } = v5Row(load('spec/release-list.json').releases[0].deployments[0]);
+    const { statementVersion: _s, role: _r, rules: _l, batchProgramA: _a, batchProgramB: _b, ...rest } = v5Row(load('spec/release-list.json').releases[0].deployments[0]);
     const back = m.make(WAS_V4, { row: (r) => ({ ...rest, ...Object.fromEntries(Object.entries(r).filter(([k]) => k in rest)), allowedExecutorVersions: [9], requiredFlags: 17 }) });
     expect(said(m.judge(back))).toEqual(['refused', 'intent_proven_log']);
   });
@@ -88,7 +88,7 @@ describe('the release list with a deployment for version 5 (5.1)', () => {
     ['the same with another floor and other code', 'ok', (r) => [r, { ...c(r), minHeaderHeight: '7', adapterCodeHash: word(7) }]],
     ['another statement version', no, (r) => [{ ...r, statementVersion: 6 }]], ['version 4 by its number', no, (r) => [{ ...r, statementVersion: 4 }]],
     ['another role', no, (r) => [{ ...r, role: 'both' }]],
-    ...['statementVersion', 'role', 'rules', 'intentProgramA'].map((k): [string, string, (r: any) => any[]] => [`without ${k}`, no, without(k)]),
+    ...['statementVersion', 'role', 'rules', 'intentProgramA', 'batchProgramA', 'batchProgramB'].map((k): [string, string, (r: any) => any[]] => [`without ${k}`, no, without(k)]),
     ['with a key of version 4', no, (r) => [{ ...r, requiredFlags: 17 }]], ['with a key that nobody knows', no, (r) => [{ ...r, more: 1 }]],
     ['no pair', no, (r) => [{ ...r, rules: [] }]], ['four pairs', 'ok', (r) => [{ ...r, rules: [pair(9, 2), pair(9, 3), pair(10, 0), pair(10, 1)] }]],
     ['five pairs', no, (r) => [{ ...r, rules: [pair(9, 2), pair(9, 3), pair(10, 0), pair(10, 1), pair(11, 0)] }]],
@@ -98,9 +98,11 @@ describe('the release list with a deployment for version 5 (5.1)', () => {
     ['version 65535', no, (r) => [{ ...r, rules: [pair(65535, 0)] }]], ['level 65535', no, (r) => [{ ...r, rules: [pair(9, 65535)] }]], ['the highest of both', 'ok', (r) => [{ ...r, rules: [pair(65534, 65534)] }]],
     ['one adapter twice', no, (r) => [r, { ...r, role: 'control' }]],
     ['one anchor with two lists of rules', no, (r) => [r, { ...c(r), rules: [pair(9, 2), pair(10, 0)] }]], ['one anchor with two programs', no, (r) => [r, { ...c(r), intentProgramB: word(1) }]],
-    ['one anchor with two light clients', no, (r) => [r, { ...c(r), lightClient: OTHER }]], ['one anchor for both versions', no, (r) => { const { statementVersion: _s, role: _r, rules: _l, ...v4 } = r; return [r, { ...v4, adapter: OTHER, allowedExecutorVersions: [9], requiredFlags: 17 }]; }],
+    ['one anchor with two light clients', no, (r) => [r, { ...c(r), lightClient: OTHER }]], ['one anchor for both versions', no, (r) => { const { statementVersion: _s, role: _r, rules: _l, batchProgramA: _a, batchProgramB: _b, ...v4 } = r; return [r, { ...v4, adapter: OTHER, allowedExecutorVersions: [9], requiredFlags: 17 }]; }],
     ['one program for both proof systems', no, (r) => [{ ...r, intentProgramB: r.intentProgramA }]],
     ...(['A', 'B'] as const).flatMap((five) => (['A', 'B'] as const).map((four): [string, string, (r: any) => any[]] => [`program ${five} is program ${four} of version 4, on another chain`, no, (r) => [{ ...r, [`intentProgram${five}`]: OLD[four] }]])),
+    ...['intentProgramA', 'intentProgramB', 'batchProgramA'].map((k): [string, string, (r: any) => any[]] => [`${k} also as batchProgramB`, no, (r) => [{ ...r, batchProgramB: r[k] }]]),
+    ...(['A', 'B'] as const).map((k): [string, string, (r: any) => any[]] => [`batch program ${k} is a program of version 4`, no, (r) => [{ ...r, [`batchProgram${k}`]: OLD[k] }]]),
     ['no lowest height', no, (r) => [{ ...r, minHeaderHeight: '0' }]], ['the lowest height 1', 'ok', (r) => [{ ...r, minHeaderHeight: '1' }]],
     ['an anchor that is its own light client', no, (r) => [{ ...r, lightClient: r.anchor }]],
     ['the same anchor on another chain, with other rules', 'ok', (r) => [r, { ...r, chainId: '1', rules: [pair(10, 0)] }]],

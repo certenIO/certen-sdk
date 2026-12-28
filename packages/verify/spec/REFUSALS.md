@@ -68,6 +68,8 @@ Generated from `refusals.json`. The section is that of `ZKEV1.md`. `block_authen
 | `flags_unknown` | 6.1 | an undefined flag bit |
 | `flags_required` | 6.1, 6.1a, 6.5a | a required flag is missing |
 | `unknown_fields` | 6.5a | a leg ran through adapter A, and the anchor's record says that the ledger held fields that no proof read |
+| `batch_section` | 6.1b | the section of the batch is not that of the payment, comes after it, was not taken by this anchor, or has a number out of its range, or its proof is for others |
+| `batch_leaf` | 6.1b | the payment in the call does not lead to the root of its section, or the events say something else than it |
 | `adapter_role` | 6.5a | a leg ran through adapter C, and it is a payment, or the anchor's record is one that adapter A takes |
 | `public_values_mismatch_between_stacks` | 12 | a pair of proof files with different public values |
 | `stack_missing` | 6.3 | a proof of one stack is missing |

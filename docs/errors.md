@@ -125,7 +125,7 @@ backoff — a second retry loop wrapped around it is wrong.
 | `KERNEL_ACCOUNT_UNSAFE` | 409 | no | The kernel account could be lost or taken over as it is set up, and nobody can rescue it later. `rules` names every rule it breaks. Do what the text says for each rule, then send the request again. |
 | `KERNEL_ACCOUNTS_INVALID` | 400 | no | The two data accounts named for the kernel cannot be used: they are one account, or no direct accounts of the identity. Name two different data accounts of the identity. |
 | `KERNEL_ACCOUNTS_NOT_READY` | 409 | no | A data account that the kernel would obey is of another type, or its authorities are not its own. The text names it. Set the account up as the text says, then send the request again. |
-| `KERNEL_AUTHORITIES_ON_ACCOUNT` | 422 | no | A kernel payment carries no additional authorities of its own. Add the key book to the data account of the kernel. |
+| `KERNEL_AUTHORITIES_ON_ACCOUNT` | 422 | no | This gateway's proofs cannot carry additional authorities of a single kernel payment yet. To have a further key book approve every payment, add it to the data account of the kernel. |
 | `KERNEL_CHAIN_UNSUPPORTED` | 422 | no | There are no kernel accounts on this chain. Choose a chain on which `chains.list()` shows kernel accounts. |
 | `KERNEL_CLAIMS_UNSUPPORTED` | 422 | no | intent.subject: the subject of a kernel payment is named beside intent, not in it. |
 | `KERNEL_DEPLOY_LIMIT` | 429 | yes | An organisation that has not been approved yet has ordered its kernel accounts for today. Try again tomorrow, or ask CERTEN to approve the organisation. |
@@ -244,9 +244,9 @@ HTTP 422
 ```
 
 The request named `additional_authorities` (SDK `additionalAuthorities`, CLI `--authority`) on a
-gateway whose operator has opted out of them (`INTENT_HEADER_AUTHORITIES=reject`). The field is not
-for a payment from a kernel account, which refuses it on every gateway (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`):
-there, add the key book to the payment account (`<adi>/kernel`), and every payment waits for it. The SDK raises
+gateway whose operator has opted out of them (`INTENT_HEADER_AUTHORITIES=reject`). For a payment from a kernel
+account a gateway whose proofs cannot carry the field yet refuses it with 422 `KERNEL_AUTHORITIES_ON_ACCOUNT`.
+A key book that must approve every payment belongs on the payment account (`<adi>/kernel`). The SDK raises
 `CertenHeaderAuthorityNotExecutableError`, whose `guidance` says what to do instead: make the party
 that must co-sign an authority on the account that pays. Retrying the same request is refused again.
 

@@ -5,6 +5,10 @@
 Requires `@certen.io/proof-verify` `^0.8.2` for `@certen.io/sdk/verify`. Made for the gateway whose description is in `spec/openapi.json`.
 
 ### Added
+- **An account can be got ready before Accumulate moves it to another partition** (`movingTo` of `kernelNext`, `nextAdapterStep`, `reviewKernelIntent` and the options for a yes to a change of control; `certen kernel next
+  --moving-to`). The pair of adapters for the new partition is added beside the one that works. Without that word such a pair is refused as before (`verifier_partition`); with it, whoever signs is told what it rests on. The step that
+  removes a pair for another partition says to keep it when a move is coming (`elsewhere`), and so does the notice of `kernelFleet`, which takes `movingTo` for each account. An account with two whole pairs is told to remove the older one
+  first. The level of the other partition is looked at (`move.ready`), and an account that cannot pay until the move is told so. An empty partition, the present one, or one that Accumulate does not have is `KERNEL_MOVING_TO`.
 - **A kernel payment can say under which Grant, for whom, by which mandate and after which policy it was made**: `subject`, `grantRef`, `mandateRef`, `policyHash` and `exceptionRequested` in `execute.send`,
   `transaction.create` and `CertenAgent`. They are signed in the header of the payment. The SDK signs only exactly the claims that were asked for and says them in words, also to a further signer, who gives
   no approval to claims that cannot be read. The gateway checks them on Accumulate (`GRANT_REFUSED`, `MANDATE_REFUSED`, `CLAIMS_UNREADABLE`); a kernel account does not.
@@ -16,6 +20,8 @@ Requires `@certen.io/proof-verify` `^0.8.2` for `@certen.io/sdk/verify`. Made fo
 - **A verifier for which nobody signs any more.** The validators were stopped on 2026-12-26, so `V1` proves nothing. The release list can say so for a chain (`nobodySigns`, addresses beside the rows; readers before this one pass over it).
   `kernelNext`, `kernelFleet` and `reviewKernelIntent` count such a verifier as held and never as one that can prove. An account that has nothing else is refused with `KERNEL_NOBODY_SIGNS`: nobody can move it, and a new account is the
   way. Review rule `nobody_signs`; `unsigned` in the answers names them. A mark that cannot be read is `KERNEL_RELEASE_MALFORMED`. A list without the mark is read as before.
+- **Further approvers of one kernel payment** (`additionalAuthorities`). `encodeKernelHeader` writes them, `checkKernelSigningData` takes the ones that were asked for and refuses a transaction that names others, fewer or none, and
+  the text before signing lists them ("also requires"). It needs a gateway whose proofs carry them; until then the answer is `KERNEL_AUTHORITIES_ON_ACCOUNT`, as before.
 - **`kernelFleet`**: `kernelNext` for a list of kernel accounts. Each account comes out in one state (`sign`, `signing`, `running`, `waiting`, `refused`, `unread`, `done`), also one that cannot be read, cannot be moved or is
   gone from the list since the last look; with since when its change is due, the change for `buildKernelIntent`, and the words for its owner. Reads only. Each row says which verifiers the validators sign for (`others`),
   what was not confirmed (`notes`), and which Accumulate nodes said the same (`nodes`).

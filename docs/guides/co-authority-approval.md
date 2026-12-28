@@ -4,7 +4,8 @@ One organisation (call it **A**) makes payments. A second (**B**: an auditor, a 
 ([multisig-panel.md](multisig-panel.md)): B has its own identity, its own key book and its own keys, and the rule lives on A's payment account, so it holds for every payment that A makes from it.
 
 The mechanism is Accumulate's own: an account's **authorities** are the key books that must sign for it. Make B's book an authority of A's payment account (`<adi>/kernel`), and every
-payment waits for B's vote. The header field `additional_authorities` (`--authority`) does not do this: a payment from a kernel account refuses it (`422 KERNEL_AUTHORITIES_ON_ACCOUNT`).
+payment waits for B's vote. The header field `additional_authorities` (`--authority`) asks for a further approval of one payment only, and A decides each time whether to ask: it is no rule that binds A.
+For a payment from a kernel account it needs a gateway whose proofs carry it; one that cannot yet answers `422 KERNEL_AUTHORITIES_ON_ACCOUNT`.
 
 These steps were run end to end on Kermit and Base Sepolia in the format of before 2026-12-26, with two identities in one organisation. With a kernel account Accumulate keeps the same rule;
 that way has not been run end to end yet.

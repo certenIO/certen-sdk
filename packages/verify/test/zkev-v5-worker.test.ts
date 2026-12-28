@@ -1,7 +1,7 @@
 /**
- * Evidence files of version 5 as the outcome worker writes them (proofs, branch vr/t255-worker-v5), from a simulated chain with the real code of the anchor
- * (light client 9f4425fc). Headers and light-client steps are recorded ones. Simulated are the chain's finality (its blocks are given as known), the proofs of the
- * intent (made-up program ids and bytes) and the code of the adapters. The files are as they were written; so the maker of evidence and this verifier are held together here.
+ * Evidence files of version 5 as the outcome worker writes them (proofs, branch vr/r5-batch), from a simulated chain with the real code of the anchor
+ * (light client, branch vr/c05-batch-anchor). Headers and light-client steps are recorded ones. Simulated are the chain's finality (its blocks are given as known), the proofs of the
+ * intent and of the batches (made-up program ids and bytes) and the code of the adapters. The files are as they were written; so the maker of evidence and this verifier are held together here.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -42,7 +42,7 @@ if (folder !== undefined && existsSync(folder)) {
     const list = JSON.stringify({ readAt: '0', ...JSON.parse(readFileSync(`${folder}/${n.replace(/json$/, 'list')}`, 'utf8')) });
     if (!lists.includes(list)) lists.push(list);
     const state = file.additions.filter((a: any) => a.kind === 'state');
-    const events = [file.core.authorization.event, file.core.outcome.created, ...file.additions.map((a: any) => a.event), ...state.flatMap((a: any) => a.later.proofs.map((p: any) => p.event))];
+    const events = [file.core.authorization.event, file.core.authorization.batch, file.core.outcome.created, ...file.additions.map((a: any) => a.event), ...state.flatMap((a: any) => a.later.proofs.map((p: any) => p.event))];
     const headers = [file.core.outcome.block, ...state.map((a: any) => a.block), ...events.filter(Boolean).map((e: any) => e.header)];
     const trusted = [...new Set(headers.map((h: Hex) => readHeader(h, 'x').hash))].sort();
     const zeroSlot = said(judge(file, JSON.parse(list), trusted)) === 'refused state_form';
@@ -61,6 +61,14 @@ const full = (v: any): any => (typeof v === 'string' ? (v[0] === '@' ? DATA.text
 
 describe('evidence that the outcome worker wrote of version 5', () => {
   it('has each kind of leg', () => expect(DATA.files.map((x) => `${x.name}${x.zeroSlot ? ' (zero slot)' : ''}: ${x.want}`)).toEqual([
+    'TestBatchControl: verified',
+    'TestBatchNotRun-proven_in_time (zero slot): verified',
+    'TestBatchNotRun-proven_too_late (zero slot): verified',
+    'TestBatchPayment-in_one_block: verified',
+    'TestBatchPayment-in_two_batches,_the_first_without_the_rules: verified',
+    'TestBatchPayment-one_after_the_other: verified',
+    'TestBatchPayment-sent_twice: verified',
+    'TestBatchPayment-with_another_section_behind_it: verified',
     'TestFiveControl: verified',
     'TestFiveNotRun-proved_in_time (zero slot): verified',
     'TestFiveNotRun-proved_too_late (zero slot): verified',
@@ -82,7 +90,7 @@ describe('evidence that the outcome worker wrote of version 5', () => {
       expect([said(v), v.trust, v.evidenceHash], v.detail ?? '').toEqual([x.want, x.trust, x.evidenceHash]);
       // the calls carry the public words, the chains and both proofs, so the proof of a leg that has one is judged here
       if (file.core.authorization.event !== null) {
-        expect(v.checks.find((c) => c.id === 'authorization')?.detail).toBe('direct');
+        expect(v.checks.find((c) => c.id === 'authorization')?.detail).toBe(x.name.startsWith('TestBatch') ? 'direct, in a batch' : 'direct');
         expect(said(judge(file, list, x.trusted, false))).toBe('refused proof_invalid');
       }
     }, 120_000);

@@ -130,6 +130,26 @@ describe('a kernel payment', () => {
     await expect(checkIntentSigning(sd, context)).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH' });
   });
 
+  it('is signed with the further approvers that were asked for, and with no others (T-332)', async () => {
+    const intent = { adiUrl: ADI, account: ACCOUNT, legs: [{ chain: 'base-sepolia', toAddress: TO, amount: '0.001' }] };
+    const sd = (await answer({ intent })).body.signing_data;
+    const books = ['acc://bank.acme/book', 'acc://auditor.acme/book'];
+    const named = (authorities: unknown) => {
+      const header = { ...sd.transaction.header, authorities };
+      const r = reconstructSigning({ ...sd.transaction, header }, sd.signature_metadata);
+      return { ...sd, transaction: { ...sd.transaction, header }, transaction_hash: r.transactionHash, hash_to_sign: r.hashToSign };
+    };
+    const check = (data: unknown, additionalAuthorities?: string[]) => checkIntentSigning(data, { adiUrl: ADI, intent, execution: 'kernel', signerPublicKey: PUBKEY, signerKeyPage: KEY_PAGE, ...(additionalAuthorities ? { additionalAuthorities } : {}) });
+    const s = await check(named(books), [...books].reverse());
+    expect([s.additionalAuthorities, s.text.filter((l) => /also requires/.test(l))]).toEqual([books, ['  also requires     acc://bank.acme/book, acc://auditor.acme/book']]);
+    for (const [data, asked] of [
+      [named(books), undefined], [named(books), [books[0]!]], [named([books[0]]), books], [sd, books], [named([...books, 'acc://evil.acme/book']), books],
+      [{ ...named(books), transaction_hash: sd.transaction_hash, hash_to_sign: sd.hash_to_sign }, books],
+    ] as const) {
+      await expect(check(data, asked as string[] | undefined)).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH' });
+    }
+  });
+
   it('is not signed twice: the same key again finds it submitted, and it is still checked', async () => {
     const g = await gateway(undefined, { status: 'submitted', idempotent: true });
     try {
@@ -161,7 +181,7 @@ describe('a kernel payment', () => {
     expect(await check({})).toBe('signed');
     expect(await check({ signerPublicKey: '12'.repeat(32) })).toBe('SIGNING_DATA_MISMATCH');
     expect(await check({ signerKeyPage: 'acc://seller-bot.acme/book/2' })).toBe('SIGNING_DATA_MISMATCH');
-    expect(await check({ additionalAuthorities: ['acc://x.acme/book'] })).toBe('SIGNING_EXPECTATION_UNAVAILABLE');
+    expect(await check({ additionalAuthorities: ['acc://x.acme/book'] })).toBe('SIGNING_DATA_MISMATCH');
     expect(await check({}, { ...intent, account: `${ADI}/other` })).toBe('SIGNING_DATA_MISMATCH');
     expect(await check({}, { ...intent, legs: [...intent.legs].reverse() })).toBe('SIGNING_DATA_MISMATCH');
   });

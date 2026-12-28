@@ -1498,8 +1498,8 @@ const WRITE_TOOLS: ToolDef[] = [
           maxItems: 8,
           items: { type: 'string', pattern: '^acc://' },
           description:
-            'OMIT. Extra acc:// key books (at most 8) for the transaction header. Not for a payment from a kernel account, which refuses it '
-            + '(422 KERNEL_AUTHORITIES_ON_ACCOUNT): there, add the key book to the payment account (<adi>/kernel), and every payment waits for it. '
+            'OMIT unless the user names a further key book that must approve this one payment (acc:// URLs, at most 8). For a payment from a kernel account a gateway '
+            + 'whose proofs cannot carry it yet refuses it (422 KERNEL_AUTHORITIES_ON_ACCOUNT). To make every payment wait for a key book, add it to the payment account (<adi>/kernel). '
             + 'A gateway whose operator has opted out refuses it for every payment (HEADER_AUTHORITY_NOT_EXECUTABLE).',
         },
         subject: {

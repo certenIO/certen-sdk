@@ -91,12 +91,25 @@ describe('a second signature on a kernel payment', () => {
   });
 
   it('with anything in the header that a kernel intent does not have it gets no yes, and can still be turned down', async () => {
-    const tx = withHeader(await payment(), { authorities: ['acc://evil.acme/book'] });
-    expect(await refusal(vote(tx, 'approve'))).toMatch(/^SIGNING_DATA_MISMATCH .*carries authorities/);
-    expect((await vote(tx, 'reject')).text.join('\n')).toMatch(/  note .*carries authorities/);
+    for (const [authorities, why] of [[Array.from({ length: 17 }, (_, i) => `acc://b${i}.acme/book`), '1 to 16 further authorities'], [[`acc://evil.acme/${'b'.repeat(1010)}`], 'no acc:// URL']] as const) {
+      const tx = withHeader(await payment(), { authorities });
+      expect(await refusal(vote(tx, 'approve'))).toMatch(new RegExp(`^SIGNING_DATA_MISMATCH .*${why}`));
+      expect((await vote(tx, 'reject')).text.join('\n')).toMatch(new RegExp(`  note .*${why}`));
+    }
     const order = withHeader(await payment(), { metadata: Buffer.from('certen-order: sideways').toString('hex') });
     expect(await refusal(vote(order, 'approve'))).toMatch(/^SIGNING_DATA_MISMATCH .*no relayer runs it/);
     expect((await vote(order, 'abstain')).text.join('\n')).toMatch(/  note .*no relayer runs it/);
+  });
+  it('further approvers of this one payment are said by name, and a yes passes (T-332)', async () => {
+    const books = ['acc://bank.acme/book', 'acc://auditor.acme/book'];
+    const plain = await payment();
+    const tx = withHeader(plain, { authorities: books });
+    expect(tx.txid).not.toBe(plain.txid);
+    for (const v of ['approve', 'reject'] as const) {
+      const s = await vote(tx, v);
+      expect([s.additionalAuthorities, s.text.filter((l) => /also requires/.test(l))]).toEqual([books, ['  also requires     acc://bank.acme/book, acc://auditor.acme/book']]);
+      expect(s.text.join('\n')).not.toMatch(/  note /);
+    }
   });
   it('an end that is no date keeps nobody from voting, and a window that has not begun is said', async () => {
     const at = now();

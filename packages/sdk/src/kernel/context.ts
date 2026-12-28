@@ -5,7 +5,7 @@
 import type { KernelEvmReader, KernelIntent, KernelIntentLeg } from './build.js';
 import { accumulateNode, extraOf, type AccumulateNode } from './node.js';
 import { WRITTEN, known, readEntries, readLevel, type AccountEntries, type Entry, type KernelEntry } from './reading.js';
-import { KERNEL_PARTITION_UNKNOWN, KERNEL_TWO_PARTITIONS, nextAdapterStep, refuseTwoPartitions, samePartition, type NextAdapterParams, type NextAdapterStep } from './partition.js';
+import { KERNEL_MOVING_TO, KERNEL_PARTITION_UNKNOWN, KERNEL_TWO_PARTITIONS, nextAdapterStep, partitionToMoveTo, refuseTwoPartitions, samePartition, type NextAdapterParams, type NextAdapterStep } from './partition.js';
 import type { KernelReleaseList } from './review.js';
 import { readKernelVerifiers } from './rpc.js';
 import { KERNEL_ERROR_CODES, KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_MEMO, KERNEL_OP_ADD, KERNEL_OP_REMOVE, address20, checkKernelUrl, encodeKernelControl, encodeKernelIndex, isZero32, kernelAccountId, kernelFail, kernelKeccak, type Hex } from './wire.js';
@@ -36,6 +36,8 @@ export interface KernelContext {
   /** The partition of the control account, and that of the payment account: the same one, or `kernelContext` refuses. */
   partition: string;
   paymentPartition: string;
+  /** The partition that Accumulate will move the account to, as whoever asked has said (`kernelNext`). Whoever signs with this context is told. */
+  movingTo?: string;
   controlAccount: string;
   paymentAccount: string;
 }
@@ -165,6 +167,9 @@ export interface KernelNextParams extends KernelContextParams, Pick<NextAdapterP
   voidPayments?: boolean;
   /** A second Accumulate node, of somebody else. Which partition the account is on, and what level Accumulate runs at, has to be the same at both; without it, that rests on one node, and no answer tells anybody to give an account up. */
   secondAccumulateRpc?: string;
+  /** The partition that Accumulate will move the account to, when its operators have said so (`NextAdapterParams.movingTo`). Refused (`KERNEL_MOVING_TO`) when the node lists the partitions of
+   * Accumulate and this is none of them; when it does not list them, `say` says that nobody checked. */
+  movingTo?: string;
   /** Unix seconds; default the local clock. */
   now?: number;
 }
@@ -206,21 +211,25 @@ export async function kernelNext(p: KernelNextParams): Promise<KernelNext> {
 async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext> {
   const chainId = BigInt(p.chainId), kernel = p.kernel.toLowerCase(), now = p.now ?? clock();
   const node = accumulateNode(p.accumulateRpc, p.fetch ? { fetch: p.fetch } : {});
-  const context = await kernelContext(p).catch(async (e: unknown) => {
+  const read = await kernelContext(p).catch(async (e: unknown) => {
     // That the two accounts are apart ends the account for good, so the second node is asked before the first is believed.
     if (!(e instanceof CertenError) || e.code !== KERNEL_TWO_PARTITIONS) throw e;
     const at = e.details as { partition: string; paymentPartition: string }, control = checkKernelUrl(p.control);
     const { notes } = await alsoThere(p, node, { ...at, controlAccount: control, paymentAccount: checkKernelUrl(p.account ?? usualAccount(control)) });
     return notes.length ? kernelFail(KERNEL_TWO_PARTITIONS, [e.message, ...notes].join(' '), { ...at }) : Promise.reject(e);
   });
+  const movingTo = p.movingTo === undefined ? undefined : partitionToMoveTo(p.movingTo), away = movingTo !== undefined && !samePartition(movingTo, read.partition);
+  const context: KernelContext = movingTo === undefined ? read : { ...read, movingTo };
   const where = await alsoThere(p, node, context);
   const reading = await levelOf(p, node, context.partition, now);
+  const to = away ? await placeToMoveTo(p, node, movingTo, now) : undefined;
   const step = nextAdapterStep({
     chainId, kernel, current: Object.values(context.currentVerifiers)[0]!, release: p.release, partition: context.partition, updateLevel: reading.level, levelFrom: reading.from, partitionFrom: where.from,
+    ...(movingTo !== undefined ? { movingTo } : {}), ...(to ? { movingToLevel: to.level } : {}),
     ...(p.anchor ? { anchor: p.anchor } : {}), ...(p.anchors ? { anchors: p.anchors } : {}), ...(p.paymentsAdapter ? { paymentsAdapter: p.paymentsAdapter } : {}), ...(p.controlAdapter ? { controlAdapter: p.controlAdapter } : {}),
   });
 
-  const notes: string[] = [...where.notes, ...reading.notes];
+  const notes: string[] = [...where.notes, ...reading.notes, ...(to?.notes ?? [])];
   const notYours: KernelNext['notYours'] = [];
   const differing: KernelDifferingChange[] = [];
   const at = (s: number): string => new Date(s * 1000).toISOString().replace(/\.000Z$/, 'Z');
@@ -330,6 +339,14 @@ async function alsoThere(p: KernelNextParams, node: AccumulateNode, context: Omi
     }
   }
   return { from: [node.host, second.host], notes: [] };
+}
+
+/** The partition of a move that is to come: whether Accumulate has it, and which level runs there. */
+async function placeToMoveTo(p: KernelNextParams, node: AccumulateNode, target: string, now: number): Promise<{ level: number | null; notes: string[] }> {
+  const { names, whole } = await node.partitions(), has = names.some((n) => samePartition(n, target));
+  if (!has && whole) kernelFail(KERNEL_MOVING_TO, `Accumulate has no partition ${target}, says ${node.host}: it has ${names.join(', ')}. Name the one that the people who run Accumulate have told you.`, { movingTo: target, partitions: names });
+  const { level, why } = await levelOf(p, node, target, now);
+  return { level, notes: [...(has ? [] : [`${node.host} does not list the partitions of Accumulate, and its routing table names no ${target}: whether there is such a partition was not checked.`]), ...(why ? [`About the level on partition ${target}: ${why}.`] : [])] };
 }
 
 /** The level of Accumulate on the partition, by one node, or by two that say the same. */

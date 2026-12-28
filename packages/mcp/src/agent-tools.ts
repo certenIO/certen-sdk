@@ -200,7 +200,8 @@ export async function runKernelControlOpen(client: CertenClient, args: Record<st
   // Read here, whatever the context says: an added verifier must read the partition that the account is on, and so must what stays after a removal.
   const changesVerifiers = intent.legs.some((l) => l.ops?.some((o) => o.kind === 1 || o.kind === 2));
   // The clock is this server's: a window that is over stays over, whatever the context says.
-  const { now: _now, ...context } = (plain(args.context) ?? {}) as KernelReviewContext;
+  // And that Accumulate is about to move the account is a person's word. It would let the pair of another partition pass, and the text that the person says yes to does not have it.
+  const { now: _now, movingTo: _word, ...context } = (plain(args.context) ?? {}) as KernelReviewContext;
   // Where the operator has a node of the chain, the kernel itself says which accounts it obeys, which verifiers it has and whether the change can still run.
   const nodes = Object.fromEntries(intent.legs.flatMap((l) => { const url = receiptNodeFor(chainInfo(Number(l.chainId))?.slug, env); return url ? [[l.chainId.toString(), url]] : []; }));
   if (changesVerifiers) {
