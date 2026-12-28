@@ -6,6 +6,7 @@
 import { CertenError } from '../errors.js';
 import { kernelNext, type KernelNext, type KernelNextParams } from './context.js';
 import { isKernelMidnightChain } from './midnight.js';
+import { KERNEL_MOVING_TO, samePartition } from './partition.js';
 import { usualAccount } from './context.js';
 import { checkKernelUrl, kernelFail } from './wire.js';
 import type { KernelEvmReader } from './build.js';
@@ -19,8 +20,9 @@ export interface KernelFleetAccount {
   account?: string | undefined;
   /** What is wrong with the entry itself, for example that the list says two things about it: it is then `refused` with these words and not looked at. */
   problem?: string | undefined;
-  /** The partition that Accumulate will move it to, when its operators have said so (`KernelNextParams.movingTo`). Never take it from a public list: it is a person's word. */
-  movingTo?: string | undefined;
+  /** The partition that Accumulate will move it to, when its operators have said so (`KernelNextParams.movingTo`). Never take it from a public list: it is a person's word. Null: no
+   * move is coming, also when an earlier look was told of one. Left out after such a look, nobody is asked for anything (`moveUnsaid`). */
+  movingTo?: string | null | undefined;
 }
 
 /**
@@ -35,8 +37,10 @@ export interface KernelFleetRow {
   kernel: string;
   control: string;
   account?: string;
-  /** As it was given. */
+  /** As it was given. Not there any more when the account is on that partition already. */
   movingTo?: string;
+  /** The partition that an earlier look was told the account will be moved to, when this one was not told: the account is then `waiting` until somebody says it again, or that no move is coming. */
+  moveUnsaid?: string;
   /** What the change that is due would take away of adapters for another partition, and why that may be wrong (`NextAdapterStep.elsewhere`). */
   elsewhere?: KernelNext['elsewhere'];
   state: KernelFleetState;
@@ -82,7 +86,7 @@ export interface KernelFleet {
   notices: { control: string; text: string }[];
 }
 
-export interface KernelFleetParams extends Omit<KernelNextParams, 'chainId' | 'kernel' | 'control' | 'account' | 'evm' | 'anchor' | 'movingTo'> {
+export interface KernelFleetParams extends Omit<KernelNextParams, 'chainId' | 'kernel' | 'control' | 'account' | 'evm' | 'anchor' | 'keepAnchor' | 'movingTo'> {
   accounts: readonly KernelFleetAccount[];
   evm: KernelEvmReader;
   /** For which chains there is a node; default all. An account on another chain is `unread`, not left out. */
@@ -90,7 +94,7 @@ export interface KernelFleetParams extends Omit<KernelNextParams, 'chainId' | 'k
   /** Accounts of the look before this one that may be missing from the list, as `<chain id>:<kernel>`: they are left out from now on. */
   gone?: readonly string[];
   /** The rows of the look before this one. */
-  before?: readonly Pick<KernelFleetRow, 'chainId' | 'kernel' | 'control' | 'account' | 'state' | 'change' | 'since' | 'movingTo'>[];
+  before?: readonly Pick<KernelFleetRow, 'chainId' | 'kernel' | 'control' | 'account' | 'state' | 'change' | 'since' | 'movingTo' | 'moveUnsaid'>[];
   /** How many accounts are read at a time; default 3. */
   atOnce?: number;
 }
@@ -105,13 +109,15 @@ const day = (s: number): string => new Date(s * 1000).toISOString().slice(0, 10)
 export async function kernelFleet(p: KernelFleetParams): Promise<KernelFleet> {
   const { accounts, before = [], gone = [], atOnce = 3, hasNode, ...rest } = p;
   const now = p.now ?? Math.floor(Date.now() / 1000);
+  // One word for all would be said of accounts that nobody moves, and no row would show it.
+  if ((p as { movingTo?: unknown }).movingTo !== undefined) kernelFail(KERNEL_MOVING_TO, 'kernelFleet takes the partition to move to for each account, and not for all: accounts: [{ ..., movingTo }]');
   const earlier = new Map(before.map((r) => [keyOf(r), r]));
   // An anchor that no pair has is a slip, and would else be passed over in silence for every account.
   const known = new Set(Object.values(p.release?.chains ?? {}).flatMap((c) => (c?.verifiers ?? []).flatMap((v) => (v.anchor ? [v.anchor.toLowerCase()] : []))));
   for (const a of p.anchors ?? []) if (!known.has(a.toLowerCase())) kernelFail('KERNEL_NEXT_PAIR', `the release list has no pair of adapters with the anchor ${a}`);
   const wanted = new Map<string, KernelFleetAccount>(), twice = new Map<string, string>();
   const named = (a: KernelFleetAccount): string => {
-    const to = a.movingTo === undefined ? '' : `, to be moved to ${a.movingTo}`;
+    const to = a.movingTo === undefined || a.movingTo === null ? '' : `, to be moved to ${a.movingTo}`;
     try { return `${a.control.toLowerCase()} and ${(a.account ?? usualAccount(a.control)).toLowerCase()}${to}`; } catch { return `${a.control} and ${a.account ?? '(no payment account)'}${to}`; }
   };
   for (const a of accounts) {
@@ -124,10 +130,12 @@ export async function kernelFleet(p: KernelFleetParams): Promise<KernelFleet> {
   const list = [...wanted.values()];
 
   const look = async (a: KernelFleetAccount): Promise<KernelFleetRow> => {
-    const was = earlier.get(keyOf(a));
-    const base = { chainId: String(a.chainId), kernel: a.kernel.toLowerCase(), control: a.control, ...(a.account ? { account: a.account } : {}), ...(a.movingTo !== undefined ? { movingTo: a.movingTo } : {}), waits: [], spec: null };
+    const was = earlier.get(keyOf(a)), word = a.movingTo ?? undefined;
+    // What an earlier look was told stays, until it is said again or taken back.
+    const unsaid = a.movingTo === undefined ? was?.movingTo ?? was?.moveUnsaid : undefined;
+    const base = { chainId: String(a.chainId), kernel: a.kernel.toLowerCase(), control: a.control, ...(a.account ? { account: a.account } : {}), ...(word !== undefined ? { movingTo: word } : {}), waits: [], spec: null };
     // What was due stays due, and since when, although it cannot be seen today.
-    const blind = (state: 'refused' | 'unread', code: string, why: string): KernelFleetRow => ({ ...base, state, code, say: [why], change: was?.change ?? null, since: was?.since ?? null });
+    const blind = (state: 'refused' | 'unread', code: string, why: string): KernelFleetRow => ({ ...base, ...(unsaid === undefined ? {} : { moveUnsaid: unsaid }), state, code, say: [why], change: was?.change ?? null, since: was?.since ?? null });
     if (a.problem) return blind('refused', 'KERNEL_FLEET_LIST', a.problem);
     if (twice.has(keyOf(a))) return blind('refused', 'KERNEL_FLEET_LIST', twice.get(keyOf(a))!);
     if (!a.control) return blind('refused', 'KERNEL_FLEET_LIST', 'The list names no control account for this kernel, so nobody can be asked. Find out which data account it obeys.');
@@ -135,13 +143,24 @@ export async function kernelFleet(p: KernelFleetParams): Promise<KernelFleet> {
     if (isKernelMidnightChain(BigInt(a.chainId))) return blind('refused', 'KERNEL_FLEET_MIDNIGHT', 'An account on Midnight has attestors and no adapters: its change is made with `change`, not with this.');
     if (hasNode && !hasNode(base.chainId)) return blind('unread', 'KERNEL_NODE_MISSING', `No node was named for chain ${base.chainId}, so this account was not looked at.`);
     try {
-      const n = await kernelNext({ ...rest, chainId: a.chainId, kernel: a.kernel, control: a.control, ...(a.account ? { account: a.account } : {}), ...(a.movingTo !== undefined ? { movingTo: a.movingTo } : {}), now });
+      const next = (to: string | undefined): Promise<KernelNext> => kernelNext({ ...rest, chainId: a.chainId, kernel: a.kernel, control: a.control, ...(a.account ? { account: a.account } : {}), ...(to !== undefined ? { movingTo: to } : {}), now });
+      let there = false;
+      const n = await next(word).catch((e: unknown) => {
+        const at = e instanceof CertenError && e.code === KERNEL_MOVING_TO ? (e.details as { partition?: string } | undefined)?.partition : undefined;
+        if (word === undefined || at === undefined || !samePartition(at, word)) throw e;
+        there = true; // The move is done: what comes now is the change after it.
+        return next(undefined);
+      });
+      const forgotten = unsaid !== undefined && !samePartition(unsaid, n.context.partition) ? unsaid : undefined, half = n.differing.find((d) => d.forPartition !== undefined);
+      const moved = there ? [`Accumulate has moved the account to partition ${word} already, so it was looked at without that word. Leave it out from now on (movingTo, --moving-to).`] : [];
       const whys = n.waits.map((w) => w.why);
-      const state: KernelFleetState = n.state === 'done' ? (n.waits.length || n.move ? 'waiting' : 'done') : n.ready ? 'sign'
+      const state: KernelFleetState = forgotten !== undefined ? 'waiting' : n.state === 'done' ? (n.waits.length || n.move || half ? 'waiting' : 'done') : n.ready ? 'sign'
         : whys.every((w) => w === 'signatures') ? 'signing' : whys.every((w) => w === 'signatures' || w === 'execution') ? 'running' : 'waiting';
       // Ready for a move: what is left is the change after it.
       const change = n.state !== 'done' ? n.state : n.move ? 'remove' : null, others = n.others.filter((x) => !n.unknown.includes(x) && !n.unsigned.includes(x));
-      return { ...base, state, change, since: change === null ? null : was?.change === change && was.movingTo === a.movingTo && was.since !== null ? was.since : now, say: n.say, ...(n.elsewhere ? { elsewhere: n.elsewhere } : {}), ...(n.unknown.length ? { unknown: n.unknown } : {}), ...(others.length ? { others } : {}), ...(n.unsigned.length ? { unsigned: n.unsigned } : {}), ...(n.notes.length ? { notes: n.notes } : {}), nodes: n.nodes, ...(n.deadline ? { deadline: n.deadline } : {}), waits: n.waits, spec: n.spec, context: n.context };
+      const told = [...moved, ...(forgotten === undefined ? [] : [`An earlier look was told that Accumulate will move this account to partition ${forgotten}, and this one was not. Nobody is asked for anything before that is clear: name the partition again (movingTo, --moving-to), or say that no move is coming (movingTo: null, --not-moving).`])];
+      const { movingTo: _over, ...plain } = base, known: typeof base = there ? plain : base, notes = [...moved, ...n.notes];
+      return { ...known, ...(forgotten === undefined ? {} : { moveUnsaid: forgotten }), state, change, since: change === null ? null : was?.change === change && (was.movingTo ?? was.moveUnsaid) === (there ? undefined : word ?? forgotten) && was.since !== null ? was.since : now, say: [...told, ...n.say], ...(n.elsewhere ? { elsewhere: n.elsewhere } : {}), ...(n.unknown.length ? { unknown: n.unknown } : {}), ...(others.length ? { others } : {}), ...(n.unsigned.length ? { unsigned: n.unsigned } : {}), ...(notes.length ? { notes } : {}), nodes: n.nodes, ...(n.deadline ? { deadline: n.deadline } : {}), waits: n.waits, spec: forgotten === undefined ? n.spec : null, context: n.context };
     } catch (e) {
       const code = e instanceof CertenError ? e.code : 'KERNEL_FLEET_UNREAD', why = e instanceof Error ? e.message : String(e);
       return blind(e instanceof CertenError && !LATER.has(code) ? 'refused' : 'unread', code, why);
@@ -155,7 +174,7 @@ export async function kernelFleet(p: KernelFleetParams): Promise<KernelFleet> {
   for (const [k, r] of earlier) {
     if (wanted.has(k) || letGo.has(k)) continue;
     rows.push({
-      chainId: r.chainId, kernel: r.kernel, control: r.control, ...(r.account ? { account: r.account } : {}), ...(r.movingTo !== undefined ? { movingTo: r.movingTo } : {}), state: 'unread', code: 'KERNEL_FLEET_GONE', change: r.change, since: r.since,
+      chainId: r.chainId, kernel: r.kernel, control: r.control, ...(r.account ? { account: r.account } : {}), ...(r.movingTo !== undefined ? { movingTo: r.movingTo } : {}), ...(r.moveUnsaid !== undefined ? { moveUnsaid: r.moveUnsaid } : {}), state: 'unread', code: 'KERNEL_FLEET_GONE', change: r.change, since: r.since,
       say: ['The list no longer names this account, and an earlier look did. Find out why. When it is right that it is gone, say so (gone, --gone), and it is left out from then on.'], waits: [], spec: null,
     });
   }

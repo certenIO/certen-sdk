@@ -452,6 +452,8 @@ describe('certen kernel next', () => {
     // In the middle of a change of pairs: the older one makes room.
     w.has = [A, C, A2, C2];
     expect(envelope(await next('--moving-to', 'BVN2')).data).toMatchObject({ state: 'clear', ready: true, ops: [{ addr: A.address }, { addr: C.address }] });
+    expect(envelope(await next('--moving-to', 'BVN2', '--keep-anchor', A.anchor)).data).toMatchObject({ state: 'clear', ops: [{ addr: A2.address }, { addr: C2.address }] });
+    expect((await next('--keep-anchor', A.anchor)).code).toBe(2);
     w.has = [A, C, A9, C9];
     expect((await certen(nextArgs('--moving-to', 'BVN2').filter((x) => x !== '--json'), { home })).stdout).toContain('Before the move to BVN2: ready');
     w.levels = { BVN2: 1 };

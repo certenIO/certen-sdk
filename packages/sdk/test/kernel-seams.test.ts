@@ -60,10 +60,10 @@ describe('the step before a move, for an account that has V1', () => {
     // A pair of which one half is dead is no older pair to be cleared away: its dead half goes first, and the living one stays what it is.
     const half = { release: { ...RELEASE, chains: { [MOVING.chainId]: { ...chain, nobodySigns: [A.address] } } } };
     expect(why([A, C, A2, C2], half).message).toMatch(new RegExp(`nothing else: A \\(${A.address}\\)\\.`));
-    // What reads a third partition proves nothing here, so C, which alone can prove, is not named.
-    const A3 = { ...A, address: `0x${'a3'.repeat(20)}`, name: 'A3', partition: 'BVN3', anchor: `0x${'e3'.repeat(20)}` };
-    const wide = { release: { ...RELEASE, chains: { [MOVING.chainId]: { ...chain, verifiers: [...chain.verifiers, A3] } } }, updateLevel: 3 };
-    expect(why([C, OLD, A9, A3], wide).message).toMatch(new RegExp(`nothing else: A4 \\(${OLD.address}\\) and A9 \\(${A9.address}\\) and A3 \\(${A3.address}\\)\\.`));
+    // A9 proves nothing before the move, so C, which alone can prove, is not named.
+    const B4 = { ...OLD, address: `0x${'b4'.repeat(20)}`, name: 'B4' };
+    const wide = { release: { ...RELEASE, chains: { [MOVING.chainId]: { ...chain, verifiers: [...chain.verifiers, B4] } } }, updateLevel: 3 };
+    expect(why([C, OLD, A9, B4], wide).message).toMatch(new RegExp(`nothing else: A4 \\(${OLD.address}\\) and B4 \\(${B4.address}\\)\\.`));
   });
   it('with the pair for the new partition and nothing else that works, the move itself is the help, and only when that is where it goes', () => {
     for (const has of [[V1, A9, C9], [A9, C9]] as Has[]) {

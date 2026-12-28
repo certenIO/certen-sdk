@@ -89,9 +89,15 @@ describe('certen kernel fleet', () => {
     expect(JSON.parse(readFileSync(join(home, 'move', `84532-${KERNELS[0]}.context.json`), 'utf8')).movingTo).toBe('BVN2');
     // The list is public: what it says of a move is not a person's word.
     put('kernels.json', { kernels: KERNELS.map((k) => entry(k, { movingTo: 'BVN2' })) });
+    // And the word of the look before is not forgotten: without it nobody is asked for anything, until somebody says that no move is coming.
+    const forgot = await fleet();
+    expect(forgot.stdout).toMatch(/waiting [^\n]*\n[^\n]*An earlier look was told that Accumulate will move this account to partition BVN2, and this one was not[^\n]*--not-moving/);
+    expect(report()).toMatchObject({ count: { done: 0, waiting: 3 }, files: [], notices: [], rows: [{ moveUnsaid: 'BVN2' }, { moveUnsaid: 'BVN2' }, { moveUnsaid: 'BVN2' }] });
+    expect(envelope(await fleet('--json', '--not-moving', 'harbor.acme')).data).toMatchObject({ count: { done: 3 } });
+    for (const bad of [['nobody.acme'], ['harbor.acme', '--moving-to', 'harbor.acme=BVN2']]) expect([bad, (await fleet('--json', '--not-moving', ...bad)).code]).toEqual([bad, 2]);
     expect(envelope(await fleet('--json')).data).toMatchObject({ count: { done: 3 } });
     for (const bad of [['BVN2'], [''], ['harbor.acme='], ['nobody.acme=BVN2'], ['harbor.acme=BVN2', '--moving-to', 'harbor.acme=BVN3']]) expect([bad, (await fleet('--json', '--moving-to', ...bad)).code]).toEqual([bad, 2]);
-  }, 90_000);
+  }, 150_000);
 
   it('leaves a folder of somebody else, and one of another choice of accounts, as it is', async () => {
     mkdirSync(join(home, 'move')); put('move/notes.txt', 'mine');

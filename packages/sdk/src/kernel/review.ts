@@ -90,7 +90,7 @@ export interface KernelReleaseList {
   release?: string;
   kernelCreationHash: string;
   /**
-   * Keyed by decimal chain id. `nobodySigns`: addresses of verifiers for which nobody signs any more, such as `V1` since the validators were stopped. An account may still have one, and it proves nothing. It
+   * Keyed by decimal chain id. The pairs of a partition stand oldest first: where an account has two and one has to go before a move, the one named first goes. `nobodySigns`: addresses of verifiers for which nobody signs any more, such as `V1` since the validators were stopped. An account may still have one, and it proves nothing. It
    * stands beside the rows and not in them: older readers pass over a member of a chain that they do not know, and the Console refuses a row with one.
    */
   chains: Record<string, { verifiers: KernelReleaseVerifier[]; /** The approval helpers offered. */ helpers?: KernelReleaseVerifier[]; nobodySigns?: string[] }>;

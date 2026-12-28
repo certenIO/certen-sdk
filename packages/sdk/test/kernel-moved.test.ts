@@ -145,7 +145,8 @@ describe('from start to end', () => {
     expect([room.row.state, room.row.change, room.f.changesLeft]).toEqual(['sign', 'clear', 3]);
     expect(room.f.notices[0]!.text).toMatch(/remove the older adapters, to make room/);
     w.partitions['acc://harbor.acme'] = 'BVN2'; ran(w, [A, C, A9, C9]);
-    expect((await look('BVN2')).row).toMatchObject({ state: 'refused', code: KERNEL_MOVING_TO });
+    // The word is over: what comes now is looked at without it (kernel-move-told.test.ts).
+    expect((await look('BVN2')).row).toMatchObject({ state: 'sign', change: 'remove' });
     // Two entries for one kernel that disagree about it: neither is taken.
     const twice = await kernelFleet({ accounts: ['BVN2', undefined].map((movingTo) => ({ chainId: MOVING.chainId, kernel: MOVING.kernel, control: MOVING.control, movingTo })), evm: evm(), accumulateRpc: w.url, release: RELEASE });
     expect(twice.rows[0]).toMatchObject({ state: 'refused', code: 'KERNEL_FLEET_LIST' });

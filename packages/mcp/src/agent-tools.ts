@@ -167,16 +167,19 @@ export async function runKernelNext(client: CertenClient, args: Record<string, u
     chainId: info.chainId, kernel: text('kernel') ?? '', control: text('control') ?? '', evm, release: release as unknown as KernelReleaseList, accumulateRpc: env[ACCUMULATE_RPC_ENV_VAR]?.trim() || DEFAULT_ACCUMULATE_RPC,
     ...(account ? { account } : {}), ...(anchor ? { anchor } : {}), ...(paymentsAdapter ? { paymentsAdapter } : {}), ...(controlAdapter ? { controlAdapter } : {}), voidPayments: args.voidPayments === true,
   });
+  // A change that gets the account ready for a move is not one to turn down, and that a move is coming is the person's to say.
+  const early = next.differing.find((d) => d.forPartition !== undefined)?.forPartition;
+  const ready = `A change in \`differing\` adds verifiers for partition ${early}: so an account is got ready before Accumulate moves it there. Say that to the person, and keep nobody from signing it: whether the move is coming is theirs to know, and \`certen kernel next --moving-to\` takes it.`;
   const intent = next.spec ? kernelIntentToJson(await buildKernelIntent({ ...next.spec, evm })) : null;
   return {
     state: next.waits.length ? 'not_yet' : next.state === 'done' ? 'done' : next.ready ? next.state : 'not_yet', change: next.state, say: next.say,
     waits: next.waits.map((w) => ({ why: w.why, account: w.account, ...(w.txHash === undefined ? {} : { tx_hash: w.txHash }), ...(w.until === undefined ? {} : { until: w.until }) })),
     not_yours: next.notYours.slice(0, 20).map((x) => ({ tx_hash: x.txHash, account: x.account })), not_yours_count: next.notYours.length, update_level: next.updateLevel, others: next.others, unsigned: next.unsigned,
-    differing: next.differing.map((d) => ({ tx_hash: d.txHash, account: d.account, signed: d.signed, until: d.until, differs: d.differs })),
+    differing: next.differing.map((d) => ({ tx_hash: d.txHash, account: d.account, signed: d.signed, until: d.until, differs: d.differs, ...(d.forPartition === undefined ? {} : { for_partition: d.forPartition }) })),
     pair: next.pair, context: next.context, intent,
-    how: next.state === 'done' && !next.waits.length ? `Nothing is left to do. Say to the person that the account has moved on and the old pair is gone${next.unsigned.length ? `, that it still has ${next.unsigned.join(' and ')}, for which nobody signs any more` : ''}${next.others.length > next.unsigned.length ? `, and that it still trusts ${next.others.filter((x) => !next.unsigned.includes(x)).join(' and ')}` : ''}.`
+    how: next.state === 'done' && !next.waits.length ? early !== undefined ? ready : `Nothing is left to do. Say to the person that the account has moved on and the old pair is gone${next.unsigned.length ? `, that it still has ${next.unsigned.join(' and ')}, for which nobody signs any more` : ''}${next.others.length > next.unsigned.length ? `, and that it still trusts ${next.others.filter((x) => !next.unsigned.includes(x)).join(' and ')}` : ''}.`
       : next.ready ? 'Nothing was sent or signed. Give `intent`, `context` and the same release to certen_kernel_control_open, which shows the change in words for the person to say yes to. Say all of `say` too: it has the deadline, when there is one. After it has run, call this again.'
-        : 'Nothing to sign now. Tell the person what it waits for (`waits`), and call this again later. Make no second change meanwhile. Entries in `not_yours` are not part of this: nobody has to sign them, also when one looks like this change. For one in `differing` say what differs, and ask nobody to sign it. voidPayments: true only when the PERSON says that the payments named may be lost.',
+        : 'Nothing to sign now. Tell the person what it waits for (`waits`), and call this again later. Make no second change meanwhile. Entries in `not_yours` are not part of this: nobody has to sign them, also when one looks like this change. For one in `differing` say what differs' + (early === undefined ? ', and ask nobody to sign it. ' : `. ${ready} `) + 'voidPayments: true only when the PERSON says that the payments named may be lost.',
   };
 }
 
@@ -219,6 +222,8 @@ export async function runKernelControlOpen(client: CertenClient, args: Record<st
   const changes = describeKernelControl(intent, review.release);
   const text = [
     `You are asked to change who controls a kernel account, by an entry on ${intent.account}`, ...changes.map((l) => `  ${l}`),
+    // Said by the review and not by the agent: a removal that may take away what the account was got ready for a move with.
+    ...findings.filter((f) => f.rule === 'verifier_partition').map((f) => `  Mind: ${f.message}`),
     `The account is held by ${authorities.filter((x) => !x.disabled).map((x) => x.url).join(', ')}, and the change runs only when each has signed.`,
     `Signed with the key ${key} on ${keyPage}`, `Entry ${intent.entryHash}`,
   ];

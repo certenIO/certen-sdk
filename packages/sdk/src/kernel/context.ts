@@ -5,7 +5,7 @@
 import type { KernelEvmReader, KernelIntent, KernelIntentLeg } from './build.js';
 import { accumulateNode, extraOf, type AccumulateNode } from './node.js';
 import { WRITTEN, known, readEntries, readLevel, type AccountEntries, type Entry, type KernelEntry } from './reading.js';
-import { KERNEL_MOVING_TO, KERNEL_PARTITION_UNKNOWN, KERNEL_TWO_PARTITIONS, nextAdapterStep, partitionToMoveTo, refuseTwoPartitions, samePartition, type NextAdapterParams, type NextAdapterStep } from './partition.js';
+import { KERNEL_MOVING_TO, KERNEL_PARTITION_UNKNOWN, KERNEL_TWO_PARTITIONS, nextAdapterStep, partitionToMoveTo, readsElsewhere, refuseTwoPartitions, releaseRows, samePartition, type NextAdapterParams, type NextAdapterStep } from './partition.js';
 import type { KernelReleaseList } from './review.js';
 import { readKernelVerifiers } from './rpc.js';
 import { KERNEL_ERROR_CODES, KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_MEMO, KERNEL_OP_ADD, KERNEL_OP_REMOVE, address20, checkKernelUrl, encodeKernelControl, encodeKernelIndex, isZero32, kernelAccountId, kernelFail, kernelKeccak, type Hex } from './wire.js';
@@ -159,9 +159,11 @@ export interface KernelDifferingChange {
   until: number;
   /** What is different, in words. */
   differs: string[];
+  /** It adds verifiers that read this partition, on which the account is not: so an account is got ready before Accumulate moves it there. Whether that is coming is a person's word. */
+  forPartition?: string;
 }
 
-export interface KernelNextParams extends KernelContextParams, Pick<NextAdapterParams, 'anchor' | 'anchors' | 'paymentsAdapter' | 'controlAdapter'> {
+export interface KernelNextParams extends KernelContextParams, Pick<NextAdapterParams, 'anchor' | 'anchors' | 'keepAnchor' | 'paymentsAdapter' | 'controlAdapter'> {
   release: KernelReleaseList;
   /** Go on although payments that have not run are lost by it. */
   voidPayments?: boolean;
@@ -226,9 +228,10 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
   const step = nextAdapterStep({
     chainId, kernel, current: Object.values(context.currentVerifiers)[0]!, release: p.release, partition: context.partition, updateLevel: reading.level, levelFrom: reading.from, partitionFrom: where.from,
     ...(movingTo !== undefined ? { movingTo } : {}), ...(to ? { movingToLevel: to.level } : {}),
-    ...(p.anchor ? { anchor: p.anchor } : {}), ...(p.anchors ? { anchors: p.anchors } : {}), ...(p.paymentsAdapter ? { paymentsAdapter: p.paymentsAdapter } : {}), ...(p.controlAdapter ? { controlAdapter: p.controlAdapter } : {}),
+    ...(p.anchor ? { anchor: p.anchor } : {}), ...(p.anchors ? { anchors: p.anchors } : {}), ...(p.keepAnchor ? { keepAnchor: p.keepAnchor } : {}), ...(p.paymentsAdapter ? { paymentsAdapter: p.paymentsAdapter } : {}), ...(p.controlAdapter ? { controlAdapter: p.controlAdapter } : {}),
   });
 
+  const rows = releaseRows(p.release, chainId);
   const notes: string[] = [...where.notes, ...reading.notes, ...(to?.notes ?? [])];
   const notYours: KernelNext['notYours'] = [];
   const differing: KernelDifferingChange[] = [];
@@ -284,10 +287,13 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
         continue;
       }
       const differs = [...(ops ? [ops] : []), ...form];
-      differing.push({ txHash: t.hash, account: context.controlAccount, signed: t.signed, until, differs });
+      const early = readsElsewhere(rows, (l.ops ?? []).filter((o) => o.kind === KERNEL_OP_ADD).map((o) => o.addr), context.partition).filter((r) => movingTo === undefined || !samePartition(r.partition!, movingTo));
+      const forPartition = early[0]?.partition;
+      differing.push({ txHash: t.hash, account: context.controlAccount, signed: t.signed, until, differs, ...(forPartition === undefined ? {} : { forPartition }) });
+      const ready = `It adds ${early.map((r) => r.name).join(' and ')} for partition ${forPartition}: so an account is got ready before Accumulate moves it there. If that move is coming, this is the right change, and it has to have run before the move: keep nobody from signing it, and ask again with that partition (movingTo, --moving-to). If you know that no move is coming, vote no`;
       const how = `The account has accepted a change that is not the one that comes now, ${t.hash}${t.signed ? ', and it has all its signatures' : ''}: ${differs.join('; ')}.`;
-      if (waitsHere) told.push(`Not yet: ${how} If it runs, what comes next may be another change. ${t.signed ? `It runs by ${at(until)} or never` : `If you do not want it, let nobody sign it further, or vote no; it is over at ${at(until)}`}. Ask again then.`);
-      else other.push(`${how} It may never run, so it holds up nothing${step.state === 'done' ? '' : ', and the change that comes now can be made beside it'}. Let nobody sign it further. Only one change can run in this epoch of the kernel: after it, the kernel refuses the other one.`);
+      if (waitsHere) told.push(`Not yet: ${how} If it runs, what comes next may be another change. ${t.signed ? `It runs by ${at(until)} or never` : `${early.length ? ready : 'If you do not want it, let nobody sign it further, or vote no'}; it is over at ${at(until)}`}. Ask again then.`);
+      else other.push(`${how} It may never run, so it holds up nothing${step.state === 'done' ? '' : ', and the change that comes now can be made beside it'}. ${early.length ? ready : 'Let nobody sign it further'}. Only one change can run in this epoch of the kernel: after it, the kernel refuses the other one.`);
     }
   }
   if (step.state !== 'done' && !p.voidPayments) {

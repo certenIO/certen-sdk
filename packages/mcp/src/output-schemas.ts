@@ -343,7 +343,7 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
       differing: {
         type: 'array',
         items: {
-          type: 'object', properties: { tx_hash: str, account: str, signed: { type: 'boolean' }, until: { type: 'integer' }, differs: { type: 'array', items: str } },
+          type: 'object', properties: { tx_hash: str, account: str, signed: { type: 'boolean' }, until: { type: 'integer' }, differs: { type: 'array', items: str }, for_partition: str },
           required: ['tx_hash', 'account', 'signed', 'until', 'differs'], additionalProperties: false,
         },
       },

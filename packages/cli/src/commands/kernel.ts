@@ -355,16 +355,18 @@ export function registerKernelCommands(program: Command): void {
     .option('--accumulate-rpc <url>', 'The Accumulate node that says which partition the account is on. Default: the public Kermit node')
     .option('--second-accumulate-rpc <url>', 'An Accumulate node of somebody else: which level of Accumulate runs then has to be the same at both. Without it no answer tells you to give an account up')
     .option('--moving-to <partition>', 'The partition that Accumulate will move the account to, when the people who run it have said so, e.g. BVN2: adds the pair for it beside the one that works now, while that one can still prove it. Refused when it is empty, or where the account is already')
+    .option('--keep-anchor <address>', 'With --moving-to, when the account has two whole pairs for the partition it is on: the anchor of the pair that stays until the move. Else the one stays that the release list names last')
     .option('--void-payments', 'Go on although payments that have not run are lost by the change')
     .option('--wait <minutes>', 'When it is not yet time for the next change, ask again until it is, at most this long')
     .option('--every <seconds>', 'How often to ask while waiting', '30')
     .option('--spec-out <file>', 'Write the change for `kernel build --spec`: a new file, or the one this command wrote the last time')
     .option('--context-out <file>', 'Write what was read for `--context` of `kernel build`, `kernel send`, `pending sign` and `keys sign`: a new file, or the one this command wrote the last time')
-    .action(async (address: string, opts: { control: string; account?: string; chainId: string; rpc: string; release: string; voidPayments?: boolean; wait?: string; every: string; anchor?: string; paymentsAdapter?: string; controlAdapter?: string; accumulateRpc?: string; secondAccumulateRpc?: string; movingTo?: string; specOut?: string; contextOut?: string }) => {
+    .action(async (address: string, opts: { control: string; account?: string; chainId: string; rpc: string; release: string; voidPayments?: boolean; wait?: string; every: string; anchor?: string; paymentsAdapter?: string; controlAdapter?: string; accumulateRpc?: string; secondAccumulateRpc?: string; movingTo?: string; keepAnchor?: string; specOut?: string; contextOut?: string }) => {
       if (!/^\d+$/.test(opts.chainId)) throw new UsageError('--chain-id takes a number, e.g. 84532', 'INVALID_ARGUMENT');
       const chainId = String(BigInt(opts.chainId));
       // Before a file is touched: an unset variable would else ask the ordinary question, whose answer takes away what was got ready.
       if (opts.movingTo !== undefined && opts.movingTo.trim() === '') throw new UsageError('--moving-to names no partition. Name the one that the people who run Accumulate have told you, e.g. BVN2, or leave it out when no move is coming.', 'KERNEL_MOVING_TO');
+      if (opts.keepAnchor !== undefined && opts.movingTo === undefined) throw new UsageError('--keep-anchor says which pair stays until a move, so it needs --moving-to', 'INVALID_ARGUMENT');
       const release = readJson(opts.release, 'release list') as KernelReleaseList;
       const second = parseRpc(opts.secondAccumulateRpc);
       const until = opts.wait === undefined ? 0 : Date.now() + minutesOf(opts.wait, '--wait') * 60_000;
@@ -373,7 +375,7 @@ export function registerKernelCommands(program: Command): void {
       const ask = () => kernelNext({
         chainId, kernel: address, control: opts.control, ...(opts.account ? { account: opts.account } : {}), evm: kernelEvmReaderFromRpc({ [chainId]: opts.rpc }), release,
         accumulateRpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC, ...(opts.anchor ? { anchor: opts.anchor } : {}), voidPayments: opts.voidPayments === true, ...(second ? { secondAccumulateRpc: second } : {}), ...(opts.movingTo !== undefined ? { movingTo: opts.movingTo } : {}),
-        ...(opts.paymentsAdapter ? { paymentsAdapter: opts.paymentsAdapter } : {}), ...(opts.controlAdapter ? { controlAdapter: opts.controlAdapter } : {}),
+        ...(opts.keepAnchor ? { keepAnchor: opts.keepAnchor } : {}), ...(opts.paymentsAdapter ? { paymentsAdapter: opts.paymentsAdapter } : {}), ...(opts.controlAdapter ? { controlAdapter: opts.controlAdapter } : {}),
       });
       // A spec of the change before must not be built once more, so it goes before anything is asked. The context stays until there is a new one: while a change waits, its other signers check it with this file.
       if (opts.contextOut) isOwn(opts.contextOut, '--context-out');
@@ -412,17 +414,23 @@ export function registerKernelCommands(program: Command): void {
     .option('--rpc <chainId=url>', 'A node you trust for one chain; repeat per chain. An account on a chain without one is said as not read', collect, [])
     .option('--under <identity>', 'Only accounts whose control account is under this identity; repeat', collect, [])
     .option('--anchor <address>', 'The anchor of the pair to move to; needed when the list has more than one pair for a partition. Repeat it for accounts on several partitions or chains: each is used where it fits', collect, [])
-    .option('--moving-to <identity=partition>', 'An identity that Accumulate will move to another partition, when the people who run it have said so, e.g. harbor.acme=BVN2; repeat. Its accounts are got ready for it, and not asked to undo that', collect, [])
+    .option('--moving-to <identity=partition>', 'An identity that Accumulate will move to another partition, when the people who run it have said so, e.g. harbor.acme=BVN2; repeat. Its accounts are got ready for it, and not asked to undo that. Name it in every look until it has moved', collect, [])
+    .option('--not-moving <identity>', 'An identity that an earlier look was told will move, and that will not: its accounts are looked at as all others again; repeat', collect, [])
     .option('--gone <chainId:kernel>', 'An account of the last look that may be missing from the list: it is left out from now on; repeat', collect, [])
     .option('--accumulate-rpc <url>', 'The Accumulate node that says which partition each account is on. Default: the public Kermit node')
     .option('--second-accumulate-rpc <url>', 'An Accumulate node of somebody else: where each account is and which level of Accumulate runs then has to be the same at both')
-    .action(async (opts: { kernels: string; release: string; dir: string; rpc: string[]; under: string[]; anchor: string[]; gone: string[]; movingTo: string[]; accumulateRpc?: string; secondAccumulateRpc?: string }) => {
+    .action(async (opts: { kernels: string; release: string; dir: string; rpc: string[]; under: string[]; anchor: string[]; gone: string[]; movingTo: string[]; notMoving: string[]; accumulateRpc?: string; secondAccumulateRpc?: string }) => {
       const under = [...new Set(opts.under.map(identityOf))].sort();
       const { accounts: listed, notLookedAt, givenUp } = fleetAccounts(opts.kernels, under);
       const notKernels = notLookedAt.length;
       const moving = movingIdentities(opts.movingTo);
       for (const id of moving.keys()) if (!listed.some((a) => identityOf(a.control) === id)) throw new UsageError(`--moving-to names ${id}, and no account of the list is under it`, 'INVALID_ARGUMENT');
-      const accounts = listed.map((a) => { const to = moving.get(identityOf(a.control)); return to === undefined ? a : { ...a, movingTo: to }; });
+      const staying = new Set(opts.notMoving.map(identityOf));
+      for (const id of staying) {
+        if (moving.has(id)) throw new UsageError(`--moving-to and --not-moving both name ${id}`, 'INVALID_ARGUMENT');
+        if (!listed.some((a) => identityOf(a.control) === id)) throw new UsageError(`--not-moving names ${id}, and no account of the list is under it`, 'INVALID_ARGUMENT');
+      }
+      const accounts = listed.map((a) => { const id = identityOf(a.control), to = staying.has(id) ? null : moving.get(id); return to === undefined ? a : { ...a, movingTo: to }; });
       for (const g of opts.gone) if (!/^\d+:0x[0-9a-f]+$/i.test(g)) throw new UsageError('--gone takes <chainId>:<kernel>, e.g. 84532:0xabc...', 'INVALID_ARGUMENT');
       const release = readJson(opts.release, 'release list') as KernelReleaseList;
       const rpcs = urlsByChain(opts.rpc, '--rpc');

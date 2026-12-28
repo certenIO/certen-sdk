@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { CertenClient, buildKernelIntent, kernelIntentToJson, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL } from '@certen.io/sdk';
 import { ALL_TOOLS } from '../src/tools.js';
@@ -24,7 +25,7 @@ const next = async (more: object = {}, e = env()): Promise<any> => {
   return r;
 };
 const open = (r: any): Promise<any> => tool('certen_kernel_control_open').run(client(), {
-  intent: r.intent, context: r.context, release: RELEASE, keyPage: 'acc://harbor.acme/control-book/1', signerPublicKey: '12'.repeat(32), confirm: true,
+  intent: r.intent, context: r.context, release: r.release ?? RELEASE, keyPage: 'acc://harbor.acme/control-book/1', signerPublicKey: '12'.repeat(32), confirm: true,
 }, env()) as Promise<any>;
 
 describe('certen_kernel_next', () => {
@@ -51,6 +52,27 @@ describe('certen_kernel_next', () => {
       await expect(open({ intent: kernelIntentToJson(k), context })).rejects.toMatchObject({ code: 'KERNEL_REVIEW_REFUSED', message: expect.stringMatching(/verifier_partition: A9 .*reads partition BVN2, but/) });
     }
     await expect(next({ movingTo: 'BVN2' })).rejects.toThrow(/movingTo/);
+  });
+  it('an agent cannot hide it either: the text that the person says yes to names what a removal takes away', async () => {
+    w.has = [A, C, PAIRS.A9, PAIRS.C9];
+    const release = { ...RELEASE, chains: { [MOVING.chainId]: { verifiers: [A, C, PAIRS.A9, PAIRS.C9] } } };
+    const made = await next({ release, anchor: A.anchor });
+    expect(made).toMatchObject({ state: 'remove', change: 'remove' });
+    // The agent keeps the sentence of `say` to itself, and the context too.
+    for (const given of [made, { intent: made.intent }]) {
+      const shown = await open({ ...given, release });
+      expect(shown.text.join('\n')).toMatch(/Mind: this change takes away[^]*about to move the account to partition BVN2, which A9 [^]*do not make this change/);
+      expect(shown.text_hash).toBe(createHash('sha256').update(shown.text.join('\n')).digest('hex'));
+    }
+  });
+  it('a preparation for a move that some have signed is not called one to turn down', async () => {
+    w.has = [A, C];
+    const release = { ...RELEASE, chains: { [MOVING.chainId]: { verifiers: [A, C, PAIRS.A9, PAIRS.C9] } } };
+    w.waiting = [w.signed(await w.change([PAIRS.A9, PAIRS.C9].map((v) => ({ kind: 'add', addr: v.address, codeHash: v.codeHash }))))];
+    const r = await next({ release, anchor: A.anchor });
+    expect(r.differing).toMatchObject([{ for_partition: 'BVN2' }]);
+    expect(r.how).toMatch(/keep nobody from signing it[^]*certen kernel next --moving-to/);
+    expect(`${r.how} ${r.say.join(' ')}`).not.toMatch(/ask nobody to sign it|let nobody sign it further|Nothing is left to do\./i);
   });
   it('names entries of strangers apart, what else the account trusts, and the update', async () => {
     const evil = await w.suggested([{ kind: 'add', addr: `0x${'66'.repeat(20)}`, codeHash: `0x${'66'.repeat(32)}` }], 3650 * 86_400);

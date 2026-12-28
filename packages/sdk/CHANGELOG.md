@@ -10,6 +10,9 @@ Requires `@certen.io/proof-verify` `^0.8.2` for `@certen.io/sdk/verify`. Made fo
   removes a pair for another partition says to keep it when a move is coming (`elsewhere`), and so does the notice of `kernelFleet`, which takes `movingTo` for each account. An account with two whole pairs is told to remove the older one
   first. The level of the other partition is looked at (`move.ready`), and an account that cannot pay until the move is told so. An empty partition, the present one, or one that Accumulate does not have is `KERNEL_MOVING_TO`.
   A verifier for which nobody signs any more helps no move and is no pair to move to; where there is no room it is the one to remove first. An account whose only working pair reads the partition it goes to is told to wait for the move.
+  A pair for a third partition is cleared away first, both halves together; `keepAnchor` (`--keep-anchor`) names which of two pairs stays. The review warns of every removal of verifiers that read another partition, so a further signer sees it,
+  and the text of `certen_kernel_control_open` has it. A preparation that some have signed is named as one (`differing[].forPartition`) and not as a change to turn down. `kernelFleet` keeps the word of an earlier look (`moveUnsaid`,
+  taken back with `movingTo: null`), and refuses one word for all accounts.
 - **A kernel payment can say under which Grant, for whom, by which mandate and after which policy it was made**: `subject`, `grantRef`, `mandateRef`, `policyHash` and `exceptionRequested` in `execute.send`,
   `transaction.create` and `CertenAgent`. They are signed in the header of the payment. The SDK signs only exactly the claims that were asked for and says them in words, also to a further signer, who gives
   no approval to claims that cannot be read. The gateway checks them on Accumulate (`GRANT_REFUSED`, `MANDATE_REFUSED`, `CLAIMS_UNREADABLE`); a kernel account does not.
