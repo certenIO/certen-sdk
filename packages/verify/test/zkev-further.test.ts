@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { withStanding } from '../src/entries.js';
 import { unhex, type Hex } from '../src/zk/bytes.js';
 import { furtherApprovers, furtherLines } from '../src/zk/further.js';
+import { oneLine } from '../src/zk/refusal.js';
 import { told, verifyZkevFile, withoutApproval } from '../src/zk/index.js';
 import { checkReleaseList } from '../src/zk/release.js';
 import { decodeTransaction } from '../src/zk/statement/transaction.js';
@@ -27,6 +28,16 @@ describe('the names in the header', () => {
       expect(furtherApprovers(t.approvers, null)).toEqual(v.want);
     });
   }
+});
+
+describe('the words for a name', () => {
+  const raw = bytes('./fixtures/zkev-further/further-words.json');
+  it('are those of the Go verifier, letter for letter (proofs-service pkg/zkev/testdata)', () => {
+    expect(createHash('sha256').update(raw).digest('hex')).toBe('64602895c439c42ad611a2e31e1f6d0fc2d67512d7eb54f71d763e308081e41d');
+    const words: { name: string; line: string }[] = JSON.parse(raw.toString('utf8'));
+    expect(words.length).toBeGreaterThan(12);
+    for (const { name, line } of words) expect(furtherLines(furtherApprovers([new TextEncoder().encode(name)], null), false).map(oneLine)).toEqual([line]);
+  });
 });
 
 describe('what the answer says of them', () => {
