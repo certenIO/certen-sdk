@@ -225,12 +225,13 @@ const KEY_IS_TAKEN = ['IDEMPOTENCY_KEY_MISMATCH', 'IDEMPOTENCY_KEY_IN_FLIGHT'];
 
 /**
  * How an operation that an earlier call opened ended, when it can never be signed again. `gone`: the gateway waits for a signature, and what was to be signed is no longer there (it is kept for an hour, and
- * dropped when Accumulate refuses it). `failed`: the gateway calls it failed.
+ * dropped when Accumulate refuses it). `failed`: the gateway calls it failed, so its transaction did not run and will not. `refused`: the same, of one that THIS call signed: to ask for the next at once would
+ * meet the same reason.
  */
-export interface EndedOperation { id: string; how: 'gone' | 'failed' }
+export interface EndedOperation { id: string; how: 'gone' | 'failed' | 'refused' }
 const ended = new WeakMap<CertenError, EndedOperation>();
 export const endedOperation = (e: CertenError): EndedOperation | undefined => ended.get(e);
-const endedBy = (e: CertenError, id: string, how: EndedOperation['how']): CertenError => { ended.set(e, { id, how }); return e; };
+export const endedBy = (e: CertenError, id: string, how: EndedOperation['how']): CertenError => { ended.set(e, { id, how }); return e; };
 /** The gateway puts an operation back to `signing_required` only when Accumulate did not show its transaction. After these two answers the prepared one is not there any more. */
 const PREPARED_IS_DROPPED = ['PREPARED_REQUEST_GONE', 'BAD_REQUEST'];
 const lastErrorOf = (op: object): string | undefined => {
@@ -240,7 +241,7 @@ const lastErrorOf = (op: object): string | undefined => {
 };
 
 /** One governance operation, checked and signed by the principal's own key, or by the provider when the identity is provider-signed. */
-async function signedOperation(client: CertenClient, a: { principal: string; page: string; signer: PrincipalSigner; operation: Record<string, unknown>; expected: Record<string, unknown>; idempotencyKey?: string }): Promise<{ id: string; tx?: string; status: string; signedBy: 'principal' | 'provider' }> {
+async function signedOperation(client: CertenClient, a: { principal: string; page: string; signer: PrincipalSigner; operation: Record<string, unknown>; expected: Record<string, unknown>; idempotencyKey?: string }, unsigned?: () => void): Promise<{ id: string; tx?: string; status: string; signedBy: 'principal' | 'provider' }> {
   const created = await client.governance.create({ identity: a.principal, operations: [a.operation], signerKeyPage: a.page, signerPublicKey: a.signer.publicKey, ...(a.idempotencyKey ? { idempotencyKey: a.idempotencyKey } : {}) })
     .catch((e: unknown) => { throw a.idempotencyKey && e instanceof CertenError && KEY_IS_TAKEN.includes(e.code) ? e.speaksOfAnEarlier({ request: 'POST /v1/governance', kind: 'governance' }) : e; });
   if (created.signing_mode === 'provider' || !created.signing_data) return { id: created.governance_op_id, ...(created.tx_hash ? { tx: created.tx_hash } : {}), status: created.status ?? 'submitted', signedBy: 'provider' };
@@ -259,13 +260,16 @@ async function signedOperation(client: CertenClient, a: { principal: string; pag
   if (before?.status === 'signing_required' && PREPARED_IS_DROPPED.includes(lastErrorOf(before) ?? '')) {
     throw endedBy(new CertenError(`What governance operation ${id} was to sign is no longer at the gateway, and Accumulate did not show its transaction.`, 409, 'PREPARED_REQUEST_GONE').speaksOfAnEarlier(governanceSent(id, undefined)), id, 'gone');
   }
+  if (before?.status === 'failed') throw endedBy(new CertenError(`Governance operation ${id} of an earlier call has failed: its transaction${before.accum_tx_hash ? ` (${before.accum_tx_hash})` : ''} did not run.`, 409, 'BAD_REQUEST').speaksOfAnEarlier(governanceSent(id, before.accum_tx_hash ?? undefined)), id, 'failed');
+  // One with an error was signed before, and put back when Accumulate did not take it.
+  if (before?.status === 'signing_required' && ((before as { last_error?: unknown }).last_error ?? null) === null) unsigned?.();
   const submitted: { status?: string; tx_hash?: string } = await client.governance.submitSignature(created.governance_op_id, { signature: a.signer.sign(hash), publicKey: a.signer.publicKey })
     .catch(async (e: unknown) => {
       // One that was signed already takes no second signature, and says how far it is.
       if (!a.idempotencyKey || !(e instanceof CertenError) || (e.status !== 400 && e.status !== 409)) throw e;
       const was = await now();
       if (was && SIGNED_ALREADY.includes(was.status)) return signedThen(was);
-      if (was?.status === 'failed') throw endedBy(e, id, 'failed');
+      if (was?.status === 'failed') throw endedBy(e, id, 'refused');
       // Only an operation that still asks for a signature says that this one was not taken. Without that word it can have been signed by the call before.
       if (was?.status !== 'signing_required') throw e.speaksOfAnEarlier(governanceSent(id, undefined));
       throw e.code === 'PREPARED_REQUEST_GONE' ? endedBy(e, id, 'gone') : e;
@@ -282,8 +286,8 @@ async function signedOperation(client: CertenClient, a: { principal: string; pag
 export function writePrincipalEntry(client: CertenClient, a: { kind: PrincipalEntryKind; principal: string; page: string; document: unknown; signer: PrincipalSigner; idempotencyKey?: string }): Promise<PrincipalWriteResult> {
   return asOneWrite((left) => writePrincipalEntrySteps(client, a, left));
 }
-/** The same, for a call of several writes that keeps its own list of what has left (`left`). */
-export async function writePrincipalEntrySteps(client: CertenClient, a: { kind: PrincipalEntryKind; principal: string; page: string; document: unknown; signer: PrincipalSigner; idempotencyKey?: string }, left: Left): Promise<PrincipalWriteResult> {
+/** The same, for a call of several writes that keeps its own list of what has left (`left`). `unsigned` is called when the gateway says of the entry's write, before it is signed here, that it still waits for a first signature. */
+export async function writePrincipalEntrySteps(client: CertenClient, a: { kind: PrincipalEntryKind; principal: string; page: string; document: unknown; signer: PrincipalSigner; idempotencyKey?: string }, left: Left, unsigned?: () => void): Promise<PrincipalWriteResult> {
   const entry = buildPrincipalEntry(a);
   const principal = a.principal.toLowerCase().replace(/\/+$/, '');
   const page = a.page.toLowerCase();
@@ -307,7 +311,7 @@ export async function writePrincipalEntrySteps(client: CertenClient, a: { kind: 
     operation: { type: 'write_data', account_url: entry.account, entries: entry.elements },
     expected: { type: 'write_data', account_url: entry.account, entries: entry.elements },
     ...(a.idempotencyKey ? { idempotencyKey: a.idempotencyKey } : {}),
-  });
+  }, unsigned);
   return { entry, accountCreated, ...(createTx ? { createTx } : {}), ...(w.tx ? { writeTx: w.tx } : {}), writeOperationId: w.id, writeSignedBy: w.signedBy, writeStatus: w.status };
 }
 

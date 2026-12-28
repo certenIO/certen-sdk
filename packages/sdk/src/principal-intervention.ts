@@ -27,7 +27,7 @@ import { accumulateNode } from './kernel/node.js';
 import { standingEntries, type StandingEntry } from './principal-standing.js';
 import { checkCosigning, checkGovernanceSigning } from './signing-check.js';
 import { hashGrant } from './core/hashes.js';
-import { buildPrincipalEntry, endedOperation, issueGrant, PRINCIPAL_ENTRY_REFUSED_BY_CORE, writePrincipalEntrySteps, type PrincipalEntry, type PrincipalEntryKind, type PrincipalSigner, type PrincipalWriteResult } from './principal-entries.js';
+import { buildPrincipalEntry, endedBy, endedOperation, issueGrant, PRINCIPAL_ENTRY_REFUSED_BY_CORE, writePrincipalEntrySteps, type PrincipalEntry, type PrincipalEntryKind, type PrincipalSigner, type PrincipalWriteResult } from './principal-entries.js';
 import type { CertenClient } from './client.js';
 import { resolveSignTarget } from './sign-target.js';
 import type { SignResponse } from './types.js';
@@ -291,7 +291,7 @@ export async function cancelByRejectVote(client: CertenClient, a: { identity: st
 
 /** Something stands on Accumulate already that this replacement would write over, or does not stand where it has to. Nothing was signed or sent. */
 export const INTERVENTION_STANDS = 'INTERVENTION_STANDS';
-/** Something that is no answer of the gateway, such as a key that was removed, ended a call of several writes after a part of them. `cause` has it, `guidance` says what is out. */
+/** A call of several writes ended after a part of them, by something that is no answer of the gateway, such as a key that was removed (`cause` has it), or because Accumulate refused one of them. `guidance` says what is out. */
 export const INTERVENTION_STOPPED = 'INTERVENTION_STOPPED';
 
 export interface ReplaceDocuments { principal: string; page: string; retiredRegistration: unknown; newRegistration: unknown; newGrant: unknown; seat: string; reason: string }
@@ -350,7 +350,8 @@ const STEP_NAMES: Record<Step, string> = { retired: 'the retirement of the old a
  * one that would be a second version beside what stands is refused (`INTERVENTION_STANDS`). It is read again before the second and the third. So after a stop in the middle the SAME call goes on where it
  * stopped. What may still be on its way at the gateway is asked for under the key of the first call, and is answered with the first operation (the gateway keeps a key for a day). When what that operation was to
  * sign is no longer there, it is asked for under a next key, which follows from the operation: only when the gateway says that it still waits for a signature, which it says only of a transaction that
- * Accumulate did not show, and when your node, read again, does not show the document either.
+ * Accumulate did not show, and when your node, read again, does not show the document either. The same holds for an operation of an earlier call that failed, such as one that a second signer refused.
+ * A write that Accumulate refuses in THIS call ends the call: the writes after it are not made.
  *
  * The old agent's Grant and its key are NOT ended by this: `revokeGrant` and `revokeAgentKey` end them. `say` says so too, and how far each write is: with a page that needs several signatures none
  * of the three has run when this returns.
@@ -371,9 +372,11 @@ export async function replaceAgent(client: CertenClient, given: ReplaceDocuments
   const documents: Record<Step, unknown> = { retired: a.retiredRegistration, registered: a.newRegistration, grant: a.newGrant };
   const done: Partial<Record<Step, ReplaceWrite>> = {};
   const sent: SentWrite[] = [];
+  // From a write that nobody had signed before this call, no earlier call came to a later one.
+  let first = false;
   for (const step of STEPS) {
     try {
-      done[step] = await makeWrite(client, a, step, documents[step], plan, (w) => { sent.push(w); });
+      done[step] = await makeWrite(client, a, step, documents[step], plan, (w) => { sent.push(w); }, () => { first = true; });
     } catch (thrown) {
       const begun = Object.keys(done).length > 0;
       // What a signer throws says nothing of the writes before it.
@@ -382,7 +385,7 @@ export async function replaceAgent(client: CertenClient, given: ReplaceDocuments
       if (e instanceof CertenError) {
         const open = e.outcomeUnknown;
         e.followsSending(sent);
-        if (open || begun || endedOperation(e)) e.stoppedAt(stopWords(done, step, e, open, a.command));
+        if (open || begun || endedOperation(e)) e.stoppedAt(stopWords({ done, at: step, e, open, plan, first, command: a.command }));
       }
       throw e;
     }
@@ -404,33 +407,41 @@ export async function replaceAgent(client: CertenClient, given: ReplaceDocuments
 const MOST_OPERATIONS = 20;
 /**
  * One of the three writes, unless Accumulate has it. The plan was read before the first; before each later one, and before one is asked for under a next key, it is read again: somebody else can have
- * written meanwhile.
+ * written meanwhile. `unsigned`: nobody had signed this write before.
  */
-async function makeWrite(client: CertenClient, a: ReplaceDocuments & { signer: PrincipalSigner; accumulateRpc?: string; accumulateFetch?: typeof fetch }, step: Step, document: unknown, plan: ReplacementPlan, left: (w: SentWrite) => void): Promise<ReplaceWrite> {
+async function makeWrite(client: CertenClient, a: ReplaceDocuments & { signer: PrincipalSigner; accumulateRpc?: string; accumulateFetch?: typeof fetch }, step: Step, document: unknown, plan: ReplacementPlan, left: (w: SentWrite) => void, unsigned: () => void): Promise<ReplaceWrite> {
   const insteadOf: string[] = [];
-  for (let now = step === 'retired' ? plan[step] : await plannedStep(a, step); ; now = await plannedStep(a, step)) {
+  for (let now = step === 'retired' ? plan[step] : await plannedStep(a, step, plan); ; now = await plannedStep(a, step, plan)) {
     const { entry, state, tx, followedBy } = now;
     const more = { ...(insteadOf.length ? { insteadOf } : {}), ...(followedBy !== undefined ? { followedBy } : {}) };
     if (state !== 'to write') return { entry, status: state === 'written' ? 'completed' : 'pending_signatures', alreadyThere: true, accountCreated: false, ...(tx ? { writeTx: tx } : {}), ...more };
     try {
       const idempotencyKey = `certen-replace-${entry.hash.replace(/^0x/, '')}${insteadOf.length ? `-after-${insteadOf.at(-1)}` : ''}`;
-      const { writeStatus, ...w } = await writePrincipalEntrySteps(client, { kind: entry.kind, principal: a.principal, page: a.page, document, signer: a.signer, idempotencyKey }, left);
+      const { writeStatus, ...w } = await writePrincipalEntrySteps(client, { kind: entry.kind, principal: a.principal, page: a.page, document, signer: a.signer, idempotencyKey }, left, insteadOf.length ? undefined : unsigned);
       left(governanceSent(w.writeOperationId, w.writeTx));
+      if (writeStatus === 'failed') throw endedBy(new CertenError(`Accumulate refused ${STEP_NAMES[step]} (${byWhich({ ...w, status: writeStatus, alreadyThere: false })}), so it was not written.`, 0, INTERVENTION_STOPPED), w.writeOperationId, 'refused');
       return { ...w, status: writeStatus, alreadyThere: false, ...more };
     } catch (e) {
       const end = e instanceof CertenError ? endedOperation(e) : undefined;
-      if (end?.how !== 'gone' || insteadOf.includes(end.id) || insteadOf.length + 1 >= MOST_OPERATIONS) throw e;
+      if (end === undefined || end.how === 'refused' || insteadOf.includes(end.id) || insteadOf.length + 1 >= MOST_OPERATIONS) throw e;
       insteadOf.push(end.id);
     }
   }
 }
-const plannedStep = async (a: ReplaceDocuments & { accumulateRpc?: string; accumulateFetch?: typeof fetch }, step: Step): Promise<PlannedWrite> => (await judgedPlan(a, a, `${upper(STEP_NAMES[step])} was not written.`))[step]();
+/** This write as Accumulate shows it now. What the same reading shows of the later ones goes into `plan`, for whoever is told how far they are. */
+async function plannedStep(a: ReplaceDocuments & { accumulateRpc?: string; accumulateFetch?: typeof fetch }, step: Step, plan: ReplacementPlan): Promise<PlannedWrite> {
+  const read = await judgedPlan(a, a, `${upper(STEP_NAMES[step])} was not written.`);
+  for (const later of STEPS.slice(STEPS.indexOf(step) + 1)) {
+    try { plan[later] = read[later](); } catch (e) { if (!(e instanceof CertenError)) throw e; } // said when its turn comes
+  }
+  return plan[step] = read[step]();
+}
 
 const upper = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
 const byWhich = (w: ReplaceWrite): string => [w.writeOperationId && `governance operation ${w.writeOperationId}`, w.writeTx && `transaction ${w.writeTx}`].filter(Boolean).join(', ');
 /** How far a write is, never more than what is known. */
 function farAs(w: ReplaceWrite): string {
-  const instead = w.insteadOf?.length ? `in place of governance operation ${w.insteadOf.join(', ')}, which can no longer be signed and which Accumulate does not show` : '';
+  const instead = w.insteadOf?.length ? `in place of governance operation ${w.insteadOf.join(', ')}, which ended without a write that Accumulate shows` : '';
   const by = byWhich(w) || instead ? ` (${[byWhich(w), instead].filter(Boolean).join('; ')})` : '';
   if (w.status === 'completed') return `stands on Accumulate${by}${w.followedBy ? `, but another entry came after it, and that one counts: ${w.followedBy}` : ''}`;
   if (w.status === 'pending_signatures') return `waits for more signatures${by}`;
@@ -441,23 +452,33 @@ function farAs(w: ReplaceWrite): string {
 const oldAgentKeeps = (principal: string, old: string): string => `The Grant and the key of ${old} are not ended by this and stay valid: what is signed with that key and needs no approval seat is not stopped. To end both: `
   + `certen agent revoke --identity ${principal} --grant <file of its Grant> --agent-page <its key page> --agent-key-hash <hash of its key> --revocation-key-hash <hash of a key of yours> --seat <seat> --reason <why> --sign-with <key>`;
 
-/** After a stop: what goes on, which writes are out and which are left. "Not made" is said only of what cannot be on its way. */
-function stopWords(done: Partial<Record<Step, ReplaceWrite>>, at: Step, e: CertenError, open: boolean, command: string | undefined): string {
-  const left = STEPS.slice(STEPS.indexOf(at) + (open ? 1 : 0));
+/**
+ * After a stop: what goes on, which writes are out and which are left. "Not made" is said only of what cannot be on its way: by what Accumulate showed last (`plan`), and only when nobody had come so far
+ * before this call (`first`).
+ */
+function stopWords(x: { done: Partial<Record<Step, ReplaceWrite>>; at: Step; e: CertenError; open: boolean; plan: ReplacementPlan; first: boolean; command: string | undefined }): string {
+  const { done, at, e, open, plan, first, command } = x;
   const end = endedOperation(e), op = end?.id ?? e.sent?.at(-1)?.id;
-  const goOn = `${command ? 'run the same command again, with the same files' : 'make the same call again, with the same three documents and the same signer'}. It reads Accumulate first, writes nothing that is there, and meets what may be on its way under the same key.`;
+  const stands = e.code === INTERVENTION_STANDS;
+  const again = command ? 'run the same command again, with the same files' : 'make the same call again, with the same three documents and the same signer';
+  const reads = 'It reads Accumulate first, writes nothing that is there, and meets what may be on its way under the same key.';
+  const seen = (s: Step): string => (plan[s].state === 'written' ? 'stands on Accumulate' : 'waits for more signatures') + (plan[s].tx ? ` (transaction ${plan[s].tx})` : '');
+  const [out, left] = [STEPS.filter((s) => !done[s] && plan[s].state !== 'to write' && !(s === at && open)), STEPS.filter((s) => !done[s] && plan[s].state === 'to write' && !(s === at && (open || end !== undefined || stands)))];
+  const names = (xs: readonly Step[]): string => xs.map((s) => STEP_NAMES[s]).join(' and ');
   return [
-    end?.how === 'failed'
-      ? `Governance operation ${end.id} has failed for good, and the same call meets it again for a day. Write what is missing on its own, first ${STEP_NAMES[at]}, when Accumulate does not show it: certen agent register, certen agent issue-grant (registerAgent, issueGrant).`
-      : `To go on, ${goOn}`,
+    // The same call would meet the same thing again: the way on is in the message.
+    stands ? `The message says what stands in the way and what to do. The same ${command ? 'command' : 'call'} stops here again until that is done.`
+      : end?.how === 'refused' ? `To go on, look first why Accumulate refused it (governance operation ${end.id}), and then ${again}. ${reads} It asks for a new operation then.`
+        : `To go on, ${again}. ${reads}`,
     ...(e.code === 'IDEMPOTENCY_KEY_MISMATCH' ? ['The gateway has this very write from another signer or for another page. It goes on with that signer, or by itself as soon as Accumulate shows the write. Do not write it in another way: a second one beside it would spoil both for good.'] : []),
-    'Do not make new versions of the documents for it.',
+    ...(stands ? [] : ['Do not make new versions of the documents for it.']),
     'A replacement is three writes, and this one stopped in the middle.',
-    ...STEPS.flatMap((s) => (done[s] ? [`Out: ${STEP_NAMES[s]}, which ${farAs(done[s]!)}.`] : [])),
+    ...STEPS.flatMap((s) => (done[s] ? [`Out: ${STEP_NAMES[s]}, which ${farAs(done[s]!)}.`] : out.includes(s) ? [`Out: ${STEP_NAMES[s]}, which ${seen(s)}.`] : [])),
     ...(open ? [`Not known: ${STEP_NAMES[at]}, which may have been sent${op ? ` (governance operation ${op})` : ''}.`] : []),
-    ...(left.length ? [`Not made: ${left.map((s) => STEP_NAMES[s]).join(' and ')}.`] : []),
+    ...(end !== undefined && !open ? [`Ended without a write: ${STEP_NAMES[at]}.`] : []),
+    ...(left.length ? [first ? `Not made: ${names(left)}.` : `Not looked at: ${names(left)}. An earlier call may have sent ${left.length > 1 ? 'them' : 'it'}, so do not write ${left.length > 1 ? 'them' : 'it'} in another way.`] : []),
     // Last, with nothing behind it that would be copied with it.
-    ...(command && end?.how !== 'failed' ? [`The command that goes on: ${command}`] : []),
+    ...(command && !stands ? [`The command that goes on: ${command}`] : []),
   ].join(' ');
 }
 

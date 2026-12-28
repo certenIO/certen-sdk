@@ -49,6 +49,8 @@ async function start(identity: string, o: { existing?: string[]; submit?: (n: nu
       built.push({ op, body, hash: answer.body.signing_data.hash_to_sign, transaction: answer.body.signing_data.transaction });
       return answer;
     },
+    // As the gateway makes each one: it waits for a first signature.
+    'GET /v1/governance/{id}': () => ({ body: { governance_op_id: OP, status: 'signing_required' } }),
     'POST /v1/governance/{id}/signature': ({ body }) => { signatures.push(body); return o.submit?.(signatures.length) ?? { body: { governance_op_id: OP, status: 'completed', tx_hash: TX } }; },
     'POST /v1/sign': ({ body }) => {
       const answer = honestCosign(pendingTx, { publicKey: body.public_key, signer: body.signer_url, vote: body.vote === 'approve' ? 'accept' : body.vote }, OP); // Accumulate's name for the yes

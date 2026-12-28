@@ -416,6 +416,8 @@ describe('replace: what stands on Accumulate, a stop in the middle, and what is 
   async function world(submit: (n: number, op: Op) => { status?: number; body: any; runs?: boolean } = () => ({ body: { status: 'completed' }, runs: true })) {
     const ops: Op[] = [], keys = new Map<string, Op>();
     let signed = 0;
+    /** `answer` takes the place of `submit` when it is set later. */
+    const w: { answer?: typeof submit } = {};
     const server = http.createServer(async (req, res) => {
       let raw = '';
       for await (const c of req) raw += c;
@@ -433,14 +435,14 @@ describe('replace: what stands on Accumulate, a stop in the middle, and what is 
       const made = ops.find((o) => path.split('/')[3] === o.id)!;
       if (req.method === 'GET') return made.unreadable ? send(503, { error: 'down', code: 'UPSTREAM_UNAVAILABLE' }) : send(200, { governance_op_id: made.id, status: made.status, accum_tx_hash: made.tx, ...(made.lastError ? { last_error: made.lastError } : {}) });
       if (made.status !== 'signing_required') return send(400, { error: `Governance operation status is '${made.status}', expected 'signing_required'`, code: 'BAD_REQUEST' });
-      const out = submit(++signed, made);
+      const out = (w.answer ?? submit)(++signed, made);
       if (out.runs) made.tx = ledger.writeElements(made.op.account_url, made.op.entries);
       if ((out.status ?? 200) < 300) made.status = out.body.status;
       return send(out.status ?? 200, { ...(made.tx ? { tx_hash: made.tx } : {}), ...out.body });
     });
     await new Promise<void>((r) => { server.listen(0, '127.0.0.1', r); });
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`, signer = ed25519Signer();
-    return { ops, signer, close: () => server.close(), replace: (d: ReturnType<typeof docs> = docs(), more: object = {}) => replaceAgent(clientFor(url), { ...d, signer, accumulateRpc: ledger.url, ...more }) };
+    return Object.assign(w, { ops, signer, close: () => server.close(), replace: (d: ReturnType<typeof docs> = docs(), more: object = {}) => replaceAgent(clientFor(url), { ...d, signer, accumulateRpc: ledger.url, ...more }) });
   }
   const caught = (p: Promise<unknown>): Promise<any> => p.then(() => { throw new Error('it did not fail'); }, (e) => e);
   const bothAccounts = () => [ledger.written[SUBJECTS]?.length ?? 0, ledger.written[GRANTS]?.length ?? 0];
@@ -549,16 +551,121 @@ describe('replace: what stands on Accumulate, a stop in the middle, and what is 
       expect([r.retired.writeOperationId, r.retired.status, r.oldAgentRetired, w.ops.length]).toEqual(['gov-1', 'queued', false, 3]);
     } finally { w.close(); }
   });
-  it('an operation that failed for good is not taken for one that is on its way', async () => {
-    const w = await world((n, op) => { if (n === 1) { op.status = 'failed'; return { status: 503, body: { error: 'down', code: 'UPSTREAM_UNAVAILABLE' } }; } return { body: { status: 'completed' } }; });
+  it('an operation that failed for good is not taken for one that is on its way: the same call asks for the next', async () => {
+    const w = await world((n, op) => { if (n === 1) { op.status = 'failed'; return { status: 503, body: { error: 'down', code: 'UPSTREAM_UNAVAILABLE' } }; } return { body: { status: 'completed' }, runs: true }; });
     try {
       await caught(w.replace());
-      const e = await caught(w.replace());
-      expect(e).toMatchObject({ code: 'BAD_REQUEST', message: expect.stringContaining('failed') });
-      // Here, and only here, the way on is to write it on its own.
-      expect(e.guidance).toMatch(/^Governance operation gov-1 has failed for good.*on its own, first the retirement of the old agent, when Accumulate does not show it: certen agent register/);
-      expect(e.guidance).not.toMatch(/To go on|same command again/);
+      const r = await w.replace();
+      expect(r).toMatchObject({ oldAgentRetired: true, retired: { writeOperationId: 'gov-2', insteadOf: ['gov-1'] } });
+      expect(w.ops[1]!.key).toMatch(/-after-gov-1$/);
+      expect([w.ops.length, ...bothAccounts()]).toEqual([4, 3, 1]);
+    } finally { w.close(); }
+  });
+  /** What stands of the new agent: a second registration of one version would spoil it for good. */
+  const versionsOf = (adi: string) => ledger.written[SUBJECTS]!.map((x) => JSON.parse(Buffer.from(x.data[0]!, 'hex').toString())).filter((x) => x.adi === adi).map((x) => x.version);
+  /** A page with two signers: all three wait, the second signer refuses some of them, and his yes to the others makes them run. */
+  const withASecondSigner = async (refused: readonly number[], shown = true) => {
+    const w = await world(() => ({ body: { status: 'pending_signatures' } }));
+    const first = await w.replace();
+    expect([first.retired, first.registered, first.grant].map((x) => x.status)).toEqual(Array(3).fill('pending_signatures'));
+    w.ops.forEach((o, i) => { if (refused.includes(i + 1)) o.status = 'failed'; else if (shown) { o.status = 'completed'; o.tx = ledger.writeElements(o.op.account_url, o.op.entries); } });
+    return w;
+  };
+  it('a second signer refuses the retirement and signs the other two: the same command asks for the retirement again, and nothing is there twice', async () => {
+    const w = await withASecondSigner([1]);
+    try {
+      const plan = await planReplacement(docs(), { accumulateRpc: ledger.url });
+      expect([plan.retired.state, plan.registered.state, plan.grant.state]).toEqual(['to write', 'written', 'written']);
+      const r = await w.replace(docs(), { command: 'CMD' });
+      expect([r.retired.writeOperationId, r.retired.insteadOf, r.retired.status, r.registered.alreadyThere, r.grant.alreadyThere]).toEqual(['gov-4', ['gov-1'], 'pending_signatures', true, true]);
+      expect([w.ops.length, versionsOf(NEW)]).toEqual([4, [1]]);
+      // He refuses once more: the next one follows that operation, and one new operation is all that a call asks for.
+      w.ops[3]!.status = 'failed';
+      expect((await w.replace()).retired).toMatchObject({ writeOperationId: 'gov-5', insteadOf: ['gov-1', 'gov-4'] });
+      const last = w.ops[4]!; last.status = 'completed'; last.tx = ledger.writeElements(last.op.account_url, last.op.entries);
+      expect((await w.replace(docs(), { signer: noKey })).oldAgentRetired).toBe(true);
+      expect([w.ops.length, versionsOf(NEW), versionsOf(AGENT), ...bothAccounts()]).toEqual([5, [1], [1, 2], 3, 1]);
+    } finally { w.close(); }
+  });
+  it.each([1, 2, 3])('write %i is refused by Accumulate in its block: the call ends there, says why it is no way round, and a repeat that is refused too stops in the same place', async (at) => {
+    let no = true;
+    const w = await world((n) => (no && n >= at ? { body: { status: 'failed' } } : runs));
+    try {
+      const e = await caught(w.replace(docs(), { command: 'CMD' }));
+      expect(e).toMatchObject({ code: 'INTERVENTION_STOPPED', message: expect.stringContaining(`Accumulate refused ${names[at - 1]} (governance operation gov-${at})`), outcomeUnknown: false, isRetryable: false });
+      expect(e.guidance).toMatch(new RegExp(`^To go on, look first why Accumulate refused it \\(governance operation gov-${at}\\), and then run the same command again.*Ended without a write: ${names[at - 1]}\\..*The command that goes on: CMD$`));
+      expect(e.guidance).not.toMatch(/certen agent register|registerAgent/);
+      if (at < 3) expect(e.guidance).toContain(`Not made: ${names.slice(at).join(' and ')}.`); else expect(e.guidance).not.toContain('Not made');
+      expect(w.ops).toHaveLength(at);
+      expect(await caught(w.replace())).toMatchObject({ code: 'INTERVENTION_STOPPED', message: expect.stringContaining(`gov-${at + 1}`) });
+      expect(w.ops).toHaveLength(at + 1); // one more for each call, and not twenty
+      no = false;
+      expect((await w.replace()).oldAgentRetired).toBe(true);
+      expect([versionsOf(NEW), versionsOf(AGENT), ...bothAccounts()]).toEqual([[1], [1, 2], 3, 1]);
+    } finally { w.close(); }
+  });
+  it('after a stop, what Accumulate shows of the later writes is out, and what an earlier call may have sent is "not looked at"', async () => {
+    const said = async (w: Awaited<ReturnType<typeof world>>) => (await caught(w.replace(docs(), { command: 'CMD' }))).guidance as string;
+    let w = await withASecondSigner([1]);
+    try {
+      w.ops[0]!.status = 'queued'; w.ops[0]!.unreadable = true;
+      const g = await said(w);
+      expect(g).toMatch(/Out: the registration of the new agent, which stands on Accumulate \(transaction .*Out: the Grant of the new agent, which stands on Accumulate \(transaction .*Not known: the retirement of the old agent/);
+      expect(g).not.toMatch(/Not made|Not looked at|certen agent register/);
+    } finally { w.close(); }
+    // The gateway has all three in line and Accumulate shows none of them.
+    ledger.stop(); ledger = await new PrincipalLedger().start(); ledger.write(SUBJECTS, registration);
+    w = await withASecondSigner([], false);
+    try {
+      w.ops[0]!.unreadable = true;
+      const g = await said(w);
+      expect(g).toMatch(/Not known: the retirement of the old agent.*Not looked at: the registration of the new agent and the Grant of the new agent\. An earlier call may have sent them, so do not write them in another way\./);
+      expect(g).not.toMatch(/Not made|certen agent register/);
+    } finally { w.close(); }
+  });
+  it('an operation that was put back to be signed again was signed by an earlier call, which can have sent the later ones', async () => {
+    const w = await withASecondSigner([], false);
+    try {
+      Object.assign(w.ops[0]!, { status: 'signing_required', lastError: { status: 503, code: 'UPSTREAM_UNAVAILABLE', message: 'not taken' } });
+      w.answer = () => ({ status: 503, body: { error: 'down', code: 'UPSTREAM_UNAVAILABLE' } });
+      const g = (await caught(w.replace())).guidance;
+      expect(g).toMatch(/Not looked at: the registration of the new agent and the Grant of the new agent\. An earlier call may have sent them/);
+      expect(g).not.toContain('Not made');
+    } finally { w.close(); }
+  });
+  it('an operation that fails while it is being signed ends the call, and is not followed by the next at once', async () => {
+    const w = await world((n, op) => { if (n > 1) return runs; op.status = 'failed'; return { status: 400, body: { error: 'The network rejected this transaction', code: 'BAD_REQUEST' } }; });
+    try {
+      expect((await caught(w.replace())).guidance).toMatch(/^To go on, look first why Accumulate refused it \(governance operation gov-1\).*Ended without a write: the retirement of the old agent\. Not made: the registration/);
       expect(w.ops).toHaveLength(1);
+      expect((await w.replace()).retired.insteadOf).toEqual(['gov-1']);
+    } finally { w.close(); }
+  });
+  it('also when the retirement is asked for anew and refused, and when a later write came to stand during this call', async () => {
+    let w = await withASecondSigner([1], false);
+    try {
+      // The gateway has the other two in line, and Accumulate shows neither: a new operation for the first says nothing of them.
+      w.answer = () => ({ body: { status: 'failed' } });
+      const g = (await caught(w.replace())).guidance;
+      expect(g).toMatch(/Ended without a write: the retirement of the old agent\. Not looked at: the registration of the new agent and the Grant of the new agent\./);
+      expect(g).not.toContain('Not made');
+    } finally { w.close(); }
+    ledger.stop(); ledger = await new PrincipalLedger().start(); ledger.write(SUBJECTS, registration);
+    w = await world((n) => { if (n === 1) ledger.write(GRANTS, docs().newGrant); return n === 2 ? { body: { status: 'failed' } } : runs; });
+    try {
+      const g = (await caught(w.replace())).guidance;
+      expect(g).toMatch(/Out: the retirement of the old agent, .*Out: the Grant of the new agent, which stands on Accumulate \(transaction .*Ended without a write: the registration of the new agent\./);
+      expect(g).not.toContain('Not made');
+    } finally { w.close(); }
+  });
+  it('what the same command cannot pass is not answered with the same command', async () => {
+    const w = await world((n) => { if (n === 1) ledger.write(SUBJECTS, { ...registration, adi: NEW, submitters: ['acc://x.acme'] }); return runs; });
+    try {
+      const e = await caught(w.replace(docs(), { command: 'CMD' }));
+      expect(e).toMatchObject({ code: 'INTERVENTION_STANDS', message: expect.stringMatching(/give it as the new registration; else change it with certen agent register/) });
+      expect(e.guidance).toMatch(/^The message says what stands in the way and what to do\. The same command stops here again until that is done\./);
+      expect(e.guidance).toMatch(/Out: the retirement of the old agent, which stands on Accumulate/);
+      expect(e.guidance).not.toMatch(/To go on|CMD|Do not make new versions/);
     } finally { w.close(); }
   });
   const down = { status: 503, body: { error: 'down', code: 'UPSTREAM_UNAVAILABLE' } };
