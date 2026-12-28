@@ -72,14 +72,22 @@ describe('from the chain', () => {
     expect(g.rows[0]).toMatchObject({ state: 'done', unsigned: [expect.stringMatching(/^V1/)] });
     expect(g.rows[0]!.others).toBeUndefined();
   });
-  const review = async (legs: object[], has: { address: string }[] | undefined, release: object = STOPPED, url = MOVING.control) => reviewKernelIntent(await buildKernelIntent({ principalOrControlUrl: url, evm: evm(), legs } as never),
-    { release: release as never, partition: 'BVN1', paymentPartition: 'BVN1', updateLevel: 2, ...(has ? { currentVerifiers: { [`${MOVING.chainId}:${MOVING.kernel}`]: has.map((v) => v.address) } } : {}) }).filter((f) => f.level === 'refuse');
+  const review = async (legs: object[], has: { address: string }[] | undefined, release: object = STOPPED, url = MOVING.control, more: object = {}) => reviewKernelIntent(await buildKernelIntent({ principalOrControlUrl: url, evm: evm(), legs } as never),
+    { release: release as never, partition: 'BVN1', paymentPartition: 'BVN1', updateLevel: 2, ...more, ...(has ? { currentVerifiers: { [`${MOVING.chainId}:${MOVING.kernel}`]: has.map((v) => v.address) } } : {}) }).filter((f) => f.level === 'refuse');
   const add = (...v: { address: string; codeHash: string }[]) => [{ chainId: MOVING.chainId, kernel: MOVING.kernel, ops: v.map((x) => ({ kind: 'add', addr: x.address, codeHash: x.codeHash })) }];
   it('the review refuses what it alone would have to prove, once and by name', async () => {
     expect(await review(add(A2, C2), [V1])).toEqual([expect.objectContaining({ rule: 'nobody_signs', message: expect.stringMatching(/nobody signs for V1 any more: nothing that kernel 0x(ab)+ has can prove this change/) })]);
     expect(await review(add(A2, C2), [V1], RELEASE)).toEqual([]);
     expect((await review([{ ...add()[0], ops: [{ kind: 'remove', addr: A.address }, { kind: 'remove', addr: C.address }] }], [V1, A, C])).map((f) => f.rule)).toContain('nobody_signs');
     expect(await review(add(A2, C2), [A, C])).toEqual([]);
+  });
+  it('beside verifiers of another partition, and with a level that nobody could read, it is still this one refusal', async () => {
+    const moved = { partition: 'BVN2', paymentPartition: 'BVN2' };
+    expect(await review(add(A9, C9), [V1, A], STOPPED, MOVING.control, moved)).toEqual([expect.objectContaining({ rule: 'nobody_signs', message: expect.stringMatching(/nobody signs for V1 any more, and A reads BVN1, not BVN2: nothing that kernel/) })]);
+    expect((await review(add(A2, C2), [V1], STOPPED, MOVING.control, { updateLevel: null })).map((f) => f.rule)).toEqual(['nobody_signs']);
+    // The mark goes before the partition: an adapter that has both is dead wherever the account is.
+    const adapters = { ...STOPPED, chains: { [MOVING.chainId]: { ...chain, nobodySigns: [A.address, C.address] } } };
+    expect((await review(add(A9, C9), [A, C], adapters, MOVING.control, moved)).map((f) => f.rule)).toEqual(['nobody_signs']);
   });
   it('a payment from such an account is refused too', async () => {
     const pay = [{ chainId: MOVING.chainId, kernel: MOVING.kernel, calls: [{ target: `0x${'77'.repeat(20)}`, value: 1n, data: '0x' }] }];
