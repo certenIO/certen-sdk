@@ -1,0 +1,3306 @@
+{
+  "set": "grant-signature",
+  "version": 1,
+  "description": "The grantor-book signature envelope over a Grant hash, checked against a snapshot of the key pages. Negatives included.",
+  "cases": [
+    {
+      "id": "gs-01",
+      "title": "one key, threshold 1: valid",
+      "covers": [
+        "GR-SIGN"
+      ],
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "ed25519",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "844311161529e0933171530a3b9734750c08fb77f9e94e344ae164df12055ec7",
+              "signature": "ec8b1776463edd20ada85d60d37219ff246ea39649963f7c55e1b5140cf8e3109bd6e59d873885931867f68d4f4fdb54ca2f9956724d449701bcd225f2645e06"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "13412db6aff5542f9a0111cf168bc009bcaf916733f67527b6ea5ac5b13f3fdc"
+              ],
+              "threshold": 1
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book"
+          ]
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "pages": [
+          "acc://harbor-mfg.acme/book/1"
+        ]
+      }
+    },
+    {
+      "id": "gs-02",
+      "title": "two of three keys, threshold 2: valid",
+      "covers": [
+        "GR-SIGN"
+      ],
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "ed25519",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "844311161529e0933171530a3b9734750c08fb77f9e94e344ae164df12055ec7",
+              "signature": "ec8b1776463edd20ada85d60d37219ff246ea39649963f7c55e1b5140cf8e3109bd6e59d873885931867f68d4f4fdb54ca2f9956724d449701bcd225f2645e06"
+            },
+            {
+              "alg": "ed25519",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "0dea9282733f93426eab6a627bad5fe705552a08d7dbcb17ae6ee573cc942016",
+              "signature": "d3d4989c6c156a4918eec8849ba0e4fd4a7df4e9a4973f09cde48c8aecc8790ed5b4635062807b369817d813320a234dbe455442acad99ae41b201b3e398640e"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "13412db6aff5542f9a0111cf168bc009bcaf916733f67527b6ea5ac5b13f3fdc",
+                "451929f5041fb1177ec6720c9c14ea33132ee86777608a0fd9f9026781cec0a9",
+                "77e56432dbac14574ff7786d5d381acf8c1e7d818fc96bb084ab69100d575504"
+              ],
+              "threshold": 2
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book"
+          ]
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "pages": [
+          "acc://harbor-mfg.acme/book/1"
+        ]
+      }
+    },
+    {
+      "id": "gs-03",
+      "title": "a flipped signature byte is refused",
+      "covers": [
+        "GR-SIGN"
+      ],
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "ed25519",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "844311161529e0933171530a3b9734750c08fb77f9e94e344ae164df12055ec7",
+              "signature": "ec8b1776460edd20ada85d60d37219ff246ea39649963f7c55e1b5140cf8e3109bd6e59d873885931867f68d4f4fdb54ca2f9956724d449701bcd225f2645e06"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "13412db6aff5542f9a0111cf168bc009bcaf916733f67527b6ea5ac5b13f3fdc"
+              ],
+              "threshold": 1
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book"
+          ]
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "reason": "signature_invalid"
+      }
+    },
+    {
+      "id": "gs-04",
+      "title": "a key that is on no page of the grantor book: a non-grantor signed",
+      "covers": [
+        "GR-SIGN"
+      ],
+      "negative": "grant_signed_by_non_grantor",
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "ed25519",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "82ff9b0e8376127bb6826214e499c27a40118796ab6f2c8c336b33b1ca4ccebd",
+              "signature": "355edef899e78af71e287fdb8a92791f2828101e6888c921aafccc568bbe349ca65ae64e8f5209d103531e6ad0a98acbc21013b6965d3feae763a622fabe4803"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "13412db6aff5542f9a0111cf168bc009bcaf916733f67527b6ea5ac5b13f3fdc"
+              ],
+              "threshold": 1
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book"
+          ]
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "reason": "signer_not_grantor"
+      }
+    },
+    {
+      "id": "gs-05",
+      "title": "the subject signs its own Grant with its own key",
+      "covers": [
+        "GR-SIGN",
+        "GR-SEPARATION"
+      ],
+      "negative": "subject_edits_own_grant",
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "ed25519",
+              "page": "acc://agent-7.harbor-mfg.acme/book/1",
+              "publicKey": "791f191f412b8f4712848100e28c43a85595aadbb1fa29f4e9ecf478667cb178",
+              "signature": "d3a903b9aab49b532e76154d44dbe2395e40645a860ad4b6519000f0682704679d1c03620ac311053c61ee6aa4633318ca764a30a7c074431519ea2a96a82b09"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "13412db6aff5542f9a0111cf168bc009bcaf916733f67527b6ea5ac5b13f3fdc"
+              ],
+              "threshold": 1
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book"
+          ]
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "reason": "grant_signed_by_subject"
+      }
+    },
+    {
+      "id": "gs-06",
+      "title": "the subject key claimed on a page of the grantor book is still the subject key",
+      "covers": [
+        "GR-SIGN",
+        "GR-SEPARATION"
+      ],
+      "negative": "subject_edits_own_grant",
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "ed25519",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "791f191f412b8f4712848100e28c43a85595aadbb1fa29f4e9ecf478667cb178",
+              "signature": "0764e2c29591d2ce512a13f03cb3c77914ff7fce55df10c89e546ce46dfe749f4e1fa68ca38b7c0439c337d58b66cdb7b989681d15a10864ee35f4b50c90d30b"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "13412db6aff5542f9a0111cf168bc009bcaf916733f67527b6ea5ac5b13f3fdc",
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book"
+          ]
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "reason": "grant_signed_by_subject"
+      }
+    },
+    {
+      "id": "gs-07",
+      "title": "threshold 2 with one signature is refused",
+      "covers": [
+        "GR-SIGN"
+      ],
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "ed25519",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "844311161529e0933171530a3b9734750c08fb77f9e94e344ae164df12055ec7",
+              "signature": "ec8b1776463edd20ada85d60d37219ff246ea39649963f7c55e1b5140cf8e3109bd6e59d873885931867f68d4f4fdb54ca2f9956724d449701bcd225f2645e06"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "13412db6aff5542f9a0111cf168bc009bcaf916733f67527b6ea5ac5b13f3fdc",
+                "451929f5041fb1177ec6720c9c14ea33132ee86777608a0fd9f9026781cec0a9",
+                "77e56432dbac14574ff7786d5d381acf8c1e7d818fc96bb084ab69100d575504"
+              ],
+              "threshold": 2
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book"
+          ]
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "reason": "threshold_not_met"
+      }
+    },
+    {
+      "id": "gs-08",
+      "title": "the same key twice counts once",
+      "covers": [
+        "GR-SIGN"
+      ],
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "ed25519",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "844311161529e0933171530a3b9734750c08fb77f9e94e344ae164df12055ec7",
+              "signature": "ec8b1776463edd20ada85d60d37219ff246ea39649963f7c55e1b5140cf8e3109bd6e59d873885931867f68d4f4fdb54ca2f9956724d449701bcd225f2645e06"
+            },
+            {
+              "alg": "ed25519",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "844311161529e0933171530a3b9734750c08fb77f9e94e344ae164df12055ec7",
+              "signature": "ec8b1776463edd20ada85d60d37219ff246ea39649963f7c55e1b5140cf8e3109bd6e59d873885931867f68d4f4fdb54ca2f9956724d449701bcd225f2645e06"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "13412db6aff5542f9a0111cf168bc009bcaf916733f67527b6ea5ac5b13f3fdc",
+                "451929f5041fb1177ec6720c9c14ea33132ee86777608a0fd9f9026781cec0a9",
+                "77e56432dbac14574ff7786d5d381acf8c1e7d818fc96bb084ab69100d575504"
+              ],
+              "threshold": 2
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book"
+          ]
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "reason": "threshold_not_met"
+      }
+    },
+    {
+      "id": "gs-09",
+      "title": "a signature over a different Grant hash: the envelope hash does not match the Grant",
+      "covers": [
+        "GR-SIGN",
+        "GR-HASH"
+      ],
+      "negative": "grant_hash_mismatch",
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x6067130e518465ca83f220a09fdcae2674c17a94eead7a3876aa6abe2cb503cc",
+          "signatures": [
+            {
+              "alg": "ed25519",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "844311161529e0933171530a3b9734750c08fb77f9e94e344ae164df12055ec7",
+              "signature": "238dc8df39da4cfbc8a3771808bd5434059bf35fc344fe7e1559e5fcd76e1d3cd3d2a1629710b32d2a1cc59ed959f42cd7373cfa6580df125227cc712331e201"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "13412db6aff5542f9a0111cf168bc009bcaf916733f67527b6ea5ac5b13f3fdc"
+              ],
+              "threshold": 1
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book"
+          ]
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "reason": "grant_hash_mismatch"
+      }
+    },
+    {
+      "id": "gs-10",
+      "title": "a valid signature whose page belongs to another book",
+      "covers": [
+        "GR-SIGN"
+      ],
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "ed25519",
+              "page": "acc://other.acme/book/1",
+              "publicKey": "82ff9b0e8376127bb6826214e499c27a40118796ab6f2c8c336b33b1ca4ccebd",
+              "signature": "ecf872578c78cedc035275f10c629b26c8e91f0e1b6b7bf39060c314effb9935ceb349655e926aa7f7719a88a25ef7f8472d701084e7a8b7df215002a7b23709"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "13412db6aff5542f9a0111cf168bc009bcaf916733f67527b6ea5ac5b13f3fdc"
+              ],
+              "threshold": 1
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            },
+            "acc://other.acme/book/1": {
+              "book": "acc://other.acme/book",
+              "keyHashes": [
+                "3398b109f254b5ed8ce526f44848650035e8033440340d15a8c5834a38b35c98"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book"
+          ]
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "reason": "signer_not_grantor"
+      }
+    },
+    {
+      "id": "gs-11",
+      "title": "an unsupported algorithm is refused by name",
+      "covers": [
+        "GR-SIGN"
+      ],
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "rsa-pkcs1-sha256",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "844311161529e0933171530a3b9734750c08fb77f9e94e344ae164df12055ec7",
+              "signature": "ec8b1776463edd20ada85d60d37219ff246ea39649963f7c55e1b5140cf8e3109bd6e59d873885931867f68d4f4fdb54ca2f9956724d449701bcd225f2645e06"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "13412db6aff5542f9a0111cf168bc009bcaf916733f67527b6ea5ac5b13f3fdc"
+              ],
+              "threshold": 1
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book"
+          ]
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "reason": "signature_alg_unsupported"
+      }
+    },
+    {
+      "id": "gs-12",
+      "title": "one invalid signature among valid ones refuses the envelope",
+      "covers": [
+        "GR-SIGN"
+      ],
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "ed25519",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "844311161529e0933171530a3b9734750c08fb77f9e94e344ae164df12055ec7",
+              "signature": "ec8b1776463edd20ada85d60d37219ff246ea39649963f7c55e1b5140cf8e3109bd6e59d873885931867f68d4f4fdb54ca2f9956724d449701bcd225f2645e06"
+            },
+            {
+              "alg": "ed25519",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "5a995fb1c53e6c87b9cd7e4883100a311085da58ed93b45543d9abdfc018204f",
+              "signature": "ca28d389ed0eaadd1fa09c181e08e350708fa31aa5f4ec8ce426edf218eca2deff53e9425bebb9bf547c4993d5ef745cd711095ce4f2359d36cb965222270205"
+            },
+            {
+              "alg": "ed25519",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "0dea9282733f93426eab6a627bad5fe705552a08d7dbcb17ae6ee573cc942016",
+              "signature": "d3d4989c6c056a4918eec8849ba0e4fd4a7df4e9a4973f09cde48c8aecc8790ed5b4635062807b369817d813320a234dbe455442acad99ae41b201b3e398640e"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "13412db6aff5542f9a0111cf168bc009bcaf916733f67527b6ea5ac5b13f3fdc",
+                "451929f5041fb1177ec6720c9c14ea33132ee86777608a0fd9f9026781cec0a9",
+                "77e56432dbac14574ff7786d5d381acf8c1e7d818fc96bb084ab69100d575504"
+              ],
+              "threshold": 2
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book"
+          ]
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "reason": "signature_invalid"
+      }
+    },
+    {
+      "id": "gs-13",
+      "title": "the data account authority set includes the subject book: refused before any signature is read",
+      "covers": [
+        "GR-SIGN",
+        "GR-SEPARATION"
+      ],
+      "negative": "subject_edits_own_grant",
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "ed25519",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "844311161529e0933171530a3b9734750c08fb77f9e94e344ae164df12055ec7",
+              "signature": "ec8b1776463edd20ada85d60d37219ff246ea39649963f7c55e1b5140cf8e3109bd6e59d873885931867f68d4f4fdb54ca2f9956724d449701bcd225f2645e06"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "13412db6aff5542f9a0111cf168bc009bcaf916733f67527b6ea5ac5b13f3fdc"
+              ],
+              "threshold": 1
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book",
+            "acc://agent-7.harbor-mfg.acme/book"
+          ]
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "reason": "grant_authority_includes_subject"
+      }
+    },
+    {
+      "id": "gs-14",
+      "title": "the data account authority set does not include the grantor book",
+      "covers": [
+        "GR-SIGN"
+      ],
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "ed25519",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "844311161529e0933171530a3b9734750c08fb77f9e94e344ae164df12055ec7",
+              "signature": "ec8b1776463edd20ada85d60d37219ff246ea39649963f7c55e1b5140cf8e3109bd6e59d873885931867f68d4f4fdb54ca2f9956724d449701bcd225f2645e06"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "13412db6aff5542f9a0111cf168bc009bcaf916733f67527b6ea5ac5b13f3fdc"
+              ],
+              "threshold": 1
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://elsewhere.acme/book"
+          ]
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "reason": "grantor_not_authority"
+      }
+    },
+    {
+      "id": "gs-15",
+      "title": "the payload tag of another object is refused",
+      "covers": [
+        "GR-SIGN"
+      ],
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:subject:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "ed25519",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "844311161529e0933171530a3b9734750c08fb77f9e94e344ae164df12055ec7",
+              "signature": "89499416e52065ace9661f2cadca2aa2e19d326d7baf716fe9e7cc2bb232cfc0b461cb87c863a505a6dc92a8611273d35b8b8464a31169a8d0439e42046ecc03"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "13412db6aff5542f9a0111cf168bc009bcaf916733f67527b6ea5ac5b13f3fdc"
+              ],
+              "threshold": 1
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book"
+          ]
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "reason": "payload_tag_mismatch"
+      }
+    },
+    {
+      "id": "gs-16",
+      "title": "ECDSA P-256 (ieee-p1363) signature by a grantor page key: valid",
+      "covers": [
+        "GR-SIGN"
+      ],
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "ecdsa-p256-sha256",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "04db23b9fd92260a55119255a3739e503678ce1e2dedbc8211e53e82d1d20ffc1374d0609daa9758fa08dcf811247977e55c2a5481be006b50c816726476e3467c",
+              "signature": "ced9eff67dc455f1d7b8e2e4a0b7469c4bf0f88d21ea74f96dbe00830eccd9f63c138c3941f0c1b809c05324de5062997211a80aafe53bd54a1b3e5b55370a49"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "80cf50ad2ec0d6d746a8ce64143904bdd8b5fedeac7342b7b0c25dc30660dc56"
+              ],
+              "threshold": 1
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book"
+          ]
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "pages": [
+          "acc://harbor-mfg.acme/book/1"
+        ]
+      }
+    },
+    {
+      "id": "gs-17",
+      "title": "ECDSA P-256 signature with a flipped byte is refused",
+      "covers": [
+        "GR-SIGN"
+      ],
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "ecdsa-p256-sha256",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "04db23b9fd92260a55119255a3739e503678ce1e2dedbc8211e53e82d1d20ffc1374d0609daa9758fa08dcf811247977e55c2a5481be006b50c816726476e3467c",
+              "signature": "ced9eff67d0455f1d7b8e2e4a0b7469c4bf0f88d21ea74f96dbe00830eccd9f63c138c3941f0c1b809c05324de5062997211a80aafe53bd54a1b3e5b55370a49"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "80cf50ad2ec0d6d746a8ce64143904bdd8b5fedeac7342b7b0c25dc30660dc56"
+              ],
+              "threshold": 1
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book"
+          ]
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "reason": "signature_invalid"
+      }
+    },
+    {
+      "id": "gs-18",
+      "title": "ECDSA P-256 with the 91-byte SPKI DER key: its sha256 is the key hash a real Accumulate key page records (signature.go:1152)",
+      "covers": [
+        "GR-SIGN"
+      ],
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "ecdsa-p256-sha256",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "3059301306072a8648ce3d020106082a8648ce3d03010703420004db23b9fd92260a55119255a3739e503678ce1e2dedbc8211e53e82d1d20ffc1374d0609daa9758fa08dcf811247977e55c2a5481be006b50c816726476e3467c",
+              "signature": "ced9eff67dc455f1d7b8e2e4a0b7469c4bf0f88d21ea74f96dbe00830eccd9f63c138c3941f0c1b809c05324de5062997211a80aafe53bd54a1b3e5b55370a49"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "8cd41fd3aa7cdb1a6cd255ef93cf81c9bc1b61e5fe77fd75ff517227786801c0"
+              ],
+              "threshold": 1
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book"
+          ],
+          "keyHashConvention": "accumulate"
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "pages": [
+          "acc://harbor-mfg.acme/book/1"
+        ]
+      }
+    },
+    {
+      "id": "gs-19",
+      "title": "the SPKI key against a page that holds the hash of the 65-byte point: not on the page",
+      "covers": [
+        "GR-SIGN"
+      ],
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "ecdsa-p256-sha256",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "3059301306072a8648ce3d020106082a8648ce3d03010703420004db23b9fd92260a55119255a3739e503678ce1e2dedbc8211e53e82d1d20ffc1374d0609daa9758fa08dcf811247977e55c2a5481be006b50c816726476e3467c",
+              "signature": "ced9eff67dc455f1d7b8e2e4a0b7469c4bf0f88d21ea74f96dbe00830eccd9f63c138c3941f0c1b809c05324de5062997211a80aafe53bd54a1b3e5b55370a49"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "80cf50ad2ec0d6d746a8ce64143904bdd8b5fedeac7342b7b0c25dc30660dc56"
+              ],
+              "threshold": 1
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book"
+          ],
+          "keyHashConvention": "accumulate"
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "reason": "signer_not_grantor"
+      }
+    },
+    {
+      "id": "gs-20",
+      "title": "a 65-byte point presented where the snapshot is a real Accumulate page is refused by name",
+      "covers": [
+        "GR-SIGN"
+      ],
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "ecdsa-p256-sha256",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "04db23b9fd92260a55119255a3739e503678ce1e2dedbc8211e53e82d1d20ffc1374d0609daa9758fa08dcf811247977e55c2a5481be006b50c816726476e3467c",
+              "signature": "ced9eff67dc455f1d7b8e2e4a0b7469c4bf0f88d21ea74f96dbe00830eccd9f63c138c3941f0c1b809c05324de5062997211a80aafe53bd54a1b3e5b55370a49"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "8cd41fd3aa7cdb1a6cd255ef93cf81c9bc1b61e5fe77fd75ff517227786801c0"
+              ],
+              "threshold": 1
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book"
+          ],
+          "keyHashConvention": "accumulate"
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "reason": "signer_key_form_invalid"
+      }
+    },
+    {
+      "id": "gs-21",
+      "title": "the SPKI key with a flipped signature byte is refused",
+      "covers": [
+        "GR-SIGN"
+      ],
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "ecdsa-p256-sha256",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "3059301306072a8648ce3d020106082a8648ce3d03010703420004db23b9fd92260a55119255a3739e503678ce1e2dedbc8211e53e82d1d20ffc1374d0609daa9758fa08dcf811247977e55c2a5481be006b50c816726476e3467c",
+              "signature": "ced9eff67d0455f1d7b8e2e4a0b7469c4bf0f88d21ea74f96dbe00830eccd9f63c138c3941f0c1b809c05324de5062997211a80aafe53bd54a1b3e5b55370a49"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "8cd41fd3aa7cdb1a6cd255ef93cf81c9bc1b61e5fe77fd75ff517227786801c0"
+              ],
+              "threshold": 1
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book"
+          ],
+          "keyHashConvention": "accumulate"
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "reason": "signature_invalid"
+      }
+    },
+    {
+      "id": "gs-22",
+      "title": "ed25519 is unchanged under the Accumulate key-hash convention",
+      "covers": [
+        "GR-SIGN"
+      ],
+      "input": {
+        "grant": {
+          "schema": "certen.grant/v1",
+          "grantId": "agent7-vendor-pay",
+          "version": 1,
+          "priorHash": null,
+          "issuedAt": 1793055600,
+          "subject": {
+            "type": "agent",
+            "adi": "acc://agent-7.harbor-mfg.acme"
+          },
+          "grantor": {
+            "adi": "acc://harbor-mfg.acme",
+            "keyBook": "acc://harbor-mfg.acme/book"
+          },
+          "scope": {
+            "actions": [
+              "erc20.transfer"
+            ],
+            "accounts": [
+              {
+                "chainId": 84532,
+                "address": "0x2230c5be48612d45553a1e71c8092313d02ed7af"
+              }
+            ],
+            "beneficiaries": [
+              {
+                "chainId": 84532,
+                "address": "0x88661b64eb88096782fef8bbe2d0e26ba2246b98"
+              },
+              {
+                "chainId": 84532,
+                "address": "0xd5552958dc5b0c1b0370050f625af15b0f82457a"
+              }
+            ],
+            "assets": [
+              {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              }
+            ]
+          },
+          "limits": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "perTransaction": "25000000000",
+              "cumulative": {
+                "amount": "100000000000",
+                "periodSeconds": 86400
+              },
+              "count": {
+                "max": 4,
+                "periodSeconds": 86400
+              }
+            }
+          ],
+          "validity": {
+            "notBefore": 1793059200,
+            "notAfter": 1795651200
+          },
+          "approvals": [
+            {
+              "asset": {
+                "chainId": 84532,
+                "token": "0x0a8331e2dc2e8dc37526e0c457e6041217ce0765"
+              },
+              "tiers": [
+                {
+                  "upTo": "10000000000",
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    }
+                  ]
+                },
+                {
+                  "upTo": null,
+                  "required": [
+                    {
+                      "book": "acc://harbor-mfg.acme/treasury",
+                      "threshold": 1
+                    },
+                    {
+                      "book": "acc://fdb.acme/risk",
+                      "threshold": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "conditions": {
+            "all": []
+          }
+        },
+        "envelope": {
+          "payloadTag": "certen:grant:v1",
+          "payloadHash": "0x443a8408f68428bf755e5d1249d5e5dd0abeb6058643d54f3c52881000e1d341",
+          "signatures": [
+            {
+              "alg": "ed25519",
+              "page": "acc://harbor-mfg.acme/book/1",
+              "publicKey": "844311161529e0933171530a3b9734750c08fb77f9e94e344ae164df12055ec7",
+              "signature": "ec8b1776463edd20ada85d60d37219ff246ea39649963f7c55e1b5140cf8e3109bd6e59d873885931867f68d4f4fdb54ca2f9956724d449701bcd225f2645e06"
+            }
+          ]
+        },
+        "chain": {
+          "pages": {
+            "acc://harbor-mfg.acme/book/1": {
+              "book": "acc://harbor-mfg.acme/book",
+              "keyHashes": [
+                "13412db6aff5542f9a0111cf168bc009bcaf916733f67527b6ea5ac5b13f3fdc"
+              ],
+              "threshold": 1
+            },
+            "acc://agent-7.harbor-mfg.acme/book/1": {
+              "book": "acc://agent-7.harbor-mfg.acme/book",
+              "keyHashes": [
+                "2ccff32e312911a324e7ecc0283619a5a30750201bd86c93e29cc29dd9776043"
+              ],
+              "threshold": 1
+            }
+          },
+          "dataAccountAuthorities": [
+            "acc://harbor-mfg.acme/book"
+          ],
+          "keyHashConvention": "accumulate"
+        },
+        "subjectBooks": [
+          "acc://agent-7.harbor-mfg.acme/book"
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "pages": [
+          "acc://harbor-mfg.acme/book/1"
+        ]
+      }
+    }
+  ]
+}

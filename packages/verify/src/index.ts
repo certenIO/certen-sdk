@@ -57,6 +57,8 @@ export type { SigningData, SigningSummary, SummaryLeg, Expectation, ExpectedLeg,
 export { encodeCall, parseSignature, AbiUnsupported } from './abi.js';
 export { verifyAgentPack, mandateHashOf, exceptionHashOf, requestHashOf, jcs as agentPackCanonical, AGENT_PACK_SCHEMA, AGENT_PACK_NOT_VERIFIED, DEC2_DEFAULT_WINDOW_SECONDS } from './agent-pack.js';
 export type { AgentPackVerdict } from './agent-pack.js';
+export { verifyGrantEnvelope, verifyPrincipalEnvelope, countGrantSigners, pageCountText, grantHashOfDocument, GRANT_ENVELOPE_NOT_VERIFIED } from './grant-envelope.js';
+export type { GrantEnvelopeVerdict, PrincipalEnvelopeVerdict, SignerCountVerdict, GrantSigner, KeyPages, KeyPageState, PageCount } from './grant-envelope.js';
 export * from './sigtypes/index.js';
 export * from './s3/index.js';
 export * from './s6/index.js';

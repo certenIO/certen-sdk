@@ -2,6 +2,9 @@
 
 ## 0.9.0 — who else had to approve a payment (unreleased; tag verify-v0.9.0 publishes it)
 
+- **The signatures of a Grant.** `verifyGrantEnvelope` says whether enough of the grantor's officers signed a Grant, as Accumulate counts them. An officer counts by a key on the grantor's page or through
+  a key book that the page names as a delegate (`delegators` in the signature). `counted` shows entries and keys, because one key behind two entries counts twice. `countGrantSigners` gives the same count
+  before anybody signs, and `verifyPrincipalEnvelope` judges registrations and mandates too. You give the key pages as they stood when the Grant was written: `notVerified` says that nobody checks them here.
 - What is refused before signing says which it is: an authority that is missing from the transaction, or one that was not asked for.
 - **Who else had to approve.** A payment can name further approvers in its header. The hash covered them, and the answer never said so. `furtherApprovers` and `summary` name each one now, with the page that the evidence
   shows its approval by, or that it shows none. Names that cannot be read are said to be there.
