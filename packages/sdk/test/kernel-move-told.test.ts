@@ -58,7 +58,7 @@ describe('4: the verifier of the validators, marked (T-337)', () => {
   it('beside version 4 the account gets the deadline of KourouPatch1, and is not said to pay after it', () => {
     const marked = { release: { ...WIDE, chains: { [MOVING.chainId]: { ...WIDE.chains[MOVING.chainId]!, nobodySigns: [V1.address] } } } };
     expect(step([OLD, V1], { updateLevel: 0, ...marked }).deadline).toMatch(/before KourouPatch1 comes on partition BVN1 too/);
-    expect(step([OLD, V1], { updateLevel: 0 }).deadline).not.toMatch(/KourouPatch1/); // not marked: the validators sign
+    expect(step([OLD, V1], { updateLevel: 0 }).deadline).not.toMatch(/KourouPatch1/); // that list says that somebody signs
     expect(why([OLD, V1], { updateLevel: 1, ...marked }).code).toBe('KERNEL_UPDATE_PASSED');
   });
 });

@@ -44,7 +44,7 @@ const pay = (over: Record<string, unknown> = {}) => buildKernelIntent({
 });
 const release: KernelReleaseList = {
   kernelCreationHash: '0x' + 'aa'.repeat(32),
-  chains: { [SEPOLIA.toString()]: { verifiers: [{ address: VERIFIER_V, codeHash: VERIFIER_V_CODE, name: 'V1' }, { address: VERIFIER_A, codeHash: VERIFIER_A_CODE, name: 'A', partition: 'BVN1' }] } },
+  chains: { [SEPOLIA.toString()]: { verifiers: [{ address: VERIFIER_V, codeHash: VERIFIER_V_CODE, name: 'V1' }, { address: VERIFIER_A, codeHash: VERIFIER_A_CODE, name: 'A', partition: 'BVN1' }], somebodySigns: [VERIFIER_V] } },
 };
 const rules = (f: KernelReviewFinding[]) => f.map((x) => `${x.rule}:${x.level}`);
 

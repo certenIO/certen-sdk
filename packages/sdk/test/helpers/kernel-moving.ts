@@ -17,7 +17,8 @@ export const PAIRS = {
   /** The next pair, but for another partition. */
   A9: half('A9', 'a9', 'payments', 'e9', 'BVN2'), C9: half('C9', 'c9', 'control', 'e9', 'BVN2'),
 };
-export const RELEASE = { kernelCreationHash: `0x${'aa'.repeat(32)}`, chains: { [MOVING.chainId]: { verifiers: Object.values(PAIRS) } } };
+/** Here somebody still signs for V1, and the list says so; `nobodySigns` beside it comes before that. */
+export const RELEASE = { kernelCreationHash: `0x${'aa'.repeat(32)}`, chains: { [MOVING.chainId]: { verifiers: Object.values(PAIRS), somebodySigns: [PAIRS.V1.address] } } };
 
 const word = (hex: string): string => hex.replace(/^0x/, '').padStart(64, '0');
 const selector = (s: string): string => String(kernelKeccak(new TextEncoder().encode(s))).replace(/^0x/, '').slice(0, 8);

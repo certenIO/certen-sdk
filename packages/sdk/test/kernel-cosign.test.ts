@@ -191,7 +191,7 @@ describe('a second signature on other entries of a kernel account', () => {
   });
 
   it('a yes to a control change needs the published list or the word of the signer; a no needs neither', async () => {
-    const tx = await control(), listed = (address: string, codeHash = CODE) => ({ release: { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address, codeHash, name: 'V1' }] } } } });
+    const tx = await control(), listed = (address: string, codeHash = CODE) => ({ release: { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address, codeHash, name: 'V1' }], somebodySigns: [address] } } } });
     const yes = (more?: ControlVoteOptions) => vote(tx, 'approve', undefined, undefined, more);
     expect(await refusal(yes())).toMatch(/^SIGNING_DATA_MISMATCH .*no release list supplied.*Nothing was signed/);
     expect(await refusal(inspectSigningData(cosignData(tx, 'approve'), { existing: true }))).toMatch(/no release list supplied/);
@@ -205,7 +205,7 @@ describe('a second signature on other entries of a kernel account', () => {
 
   it('an unknown helper is treated as an unknown verifier, and a list nobody can read keeps nobody from a no', async () => {
     const HELPER = `0x${'ee'.repeat(20)}`, tx = await control([{ kind: 'set_helper', addr: HELPER, codeHash: CODE }]);
-    const list = (helpers?: object[]) => ({ release: { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address: HELPER, codeHash: CODE, name: 'V1' }], ...(helpers ? { helpers } : {}) } } } }) as ControlVoteOptions;
+    const list = (helpers?: object[]) => ({ release: { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address: HELPER, codeHash: CODE, name: 'V1' }], somebodySigns: [HELPER], ...(helpers ? { helpers } : {}) } } } }) as ControlVoteOptions;
     expect(await refusal(vote(tx, 'approve', undefined, undefined, list()))).toMatch(/^SIGNING_DATA_MISMATCH .*helper 0xeeee.* is not on the release list/);
     expect((await vote(tx, 'approve', undefined, undefined, { ...list(), ...KNOWN })).text[1]).toMatch(/^  WARNING: 0xeeee/);
     expect((await vote(tx, 'approve', undefined, undefined, list([{ address: HELPER, codeHash: CODE, name: 'H1' }]))).text.join('\n')).not.toContain('WARNING');

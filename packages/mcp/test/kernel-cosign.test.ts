@@ -51,7 +51,7 @@ describe('a waiting kernel payment', () => {
     const bad = await call('certen_sign_create', { targetId: tx.txid, vote: 'approve' }, tx);
     expect(bad.signing).toBeUndefined();
     expect(bad.signing_check.message).toMatch(/no release list supplied/);
-    const releaseList = { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: CODE, name: 'V1' }] } } };
+    const releaseList = { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: CODE, name: 'V1' }], somebodySigns: [VERIFIER] } } };
     expect((await call('certen_sign_create', { targetId: tx.txid, vote: 'approve', releaseList }, tx)).signing).toMatchObject({ kind: 'kernel control change' });
     expect((await call('certen_sign_create', { targetId: tx.txid, vote: 'reject' }, tx)).signing.text[1]).toMatch(/WARNING/);
   });
@@ -60,7 +60,7 @@ describe('a waiting kernel payment', () => {
     const old = { address: `0x${'d4'.repeat(20)}`, codeHash: `0x${'d4'.repeat(32)}`, name: 'A4', partition: 'BVN1' };
     const tx = await control([{ kind: 'add', addr: VERIFIER, codeHash: CODE }]);
     const context = { currentVerifiers: { [`84532:${KERNEL.toLowerCase()}`]: [old.address] } };
-    const releaseList = { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: CODE, name: 'V1' }, old] } } };
+    const releaseList = { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: CODE, name: 'V1' }, old], somebodySigns: [VERIFIER] } } };
     const ask = (level: number | null, vote = 'approve') => call('certen_sign_create', { targetId: tx.txid, vote, releaseList, context }, tx, level);
     expect((await ask(0)).signing).toMatchObject({ kind: 'kernel control change' });
     expect((await ask(1)).signing_check).toMatchObject({ ok: false, details: { rule: 'kernel_update_level' } });

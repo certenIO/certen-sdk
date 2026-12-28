@@ -21,7 +21,8 @@ describe('the step before a move, for an account that has V1', () => {
       expect([updateLevel, movingTo, e?.code]).toEqual([updateLevel, movingTo, 'KERNEL_NOBODY_SIGNS']);
       expect(e.message).toMatch(/Make a new kernel account/);
     }
-    // The list as it is today, without the mark: V1 is taken for one that proves it.
+    // A list that marks it neither way says the same: the validators are off. Only one that says that somebody signs lets it prove.
+    expect(why([V1], { release: { ...RELEASE, chains: { [MOVING.chainId]: { verifiers: chain.verifiers } } } }).code).toBe('KERNEL_NOBODY_SIGNS');
     expect(step([V1], { release: RELEASE })).toMatchObject({ state: 'add', waitsFor: null });
   });
   it.each([['version 4', [OLD]], ['the half for changes', [C]], ['the half for payments', [A]], ['a pair of which half is there for the new partition', [A2, C9]]] as [string, Has][])('V1 beside %s decides nothing: the step is that of the account without it, at every level', (_n, has) => {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildKernelIntent, kernelEvmReaderFromRpc, kernelFleet, kernelNext, nextAdapterStep, reviewKernelIntent } from '../src/index.js';
-import { changeProof } from '../src/kernel/partition.js';
+import { changeProof, releaseRows } from '../src/kernel/partition.js';
 import { MOVING, Moving, PAIRS, RELEASE, ran } from './helpers/kernel-moving.js';
 
 /** T-337: the validators were stopped on 26 December. A verifier for which they signed is still in some accounts, and proves nothing: the release list says so beside its rows (`nobodySigns`). */
@@ -22,8 +22,14 @@ describe('an account that has only a verifier for which nobody signs any more', 
     expect(why([V1], { release: { ...RELEASE, chains: { [MOVING.chainId]: { verifiers: [V1], nobodySigns: [V1.address.toUpperCase().replace('0X', '0x')] } } } }).code).toBe('KERNEL_NOBODY_SIGNS');
     expect(why([V1], { release: { ...RELEASE, chains: { [MOVING.chainId]: { verifiers: [A2, C2], nobodySigns: [V1.address] } } } }).code).toBe('KERNEL_NOBODY_SIGNS');
   });
-  it('a list without the mark says what it said, and one whose mark cannot be read is refused', () => {
-    expect(step([V1], { release: RELEASE })).toMatchObject({ state: 'add', waitsFor: null, unsigned: [] });
+  it('a list that marks it neither way counts it as one that nobody signs for: the validators are off', () => {
+    const plain = { ...RELEASE, chains: { [MOVING.chainId]: { verifiers: chain.verifiers } } }, signed = { ...RELEASE, chains: { [MOVING.chainId]: { verifiers: chain.verifiers, somebodySigns: [V1.address] } } };
+    expect(why([V1], { release: plain }).code).toBe('KERNEL_NOBODY_SIGNS');
+    expect(why([V1, OLD], { release: plain, updateLevel: 2 }).code).toBe('KERNEL_UPDATE_PASSED');
+    expect(step([V1], { release: signed })).toMatchObject({ state: 'add', waitsFor: null, unsigned: [] });
+    expect([plain, signed, STOPPED].map((r) => [0, 1, 2, 3].map((n) => changeProof(releaseRows(r, MOVING.chainId), [V1.address], n)))).toEqual([Array(4).fill('never'), Array(4).fill('proves'), Array(4).fill('never')]);
+  });
+  it('one whose mark cannot be read is refused', () => {
     for (const nobodySigns of [V1.address, ['V1'], [7], {}]) expect(why([V1], { release: { ...RELEASE, chains: { [MOVING.chainId]: { ...chain, nobodySigns } } } }).code, JSON.stringify(nobodySigns)).toBe('KERNEL_RELEASE_MALFORMED');
   });
 });

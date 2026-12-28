@@ -305,7 +305,7 @@ describe('pending sign --sign-with', () => {
     const { home, publicKey } = await homeWithKey();
     const tx = await control(), pay = await payment();
     const list = join(home, 'release.json');
-    writeFileSync(list, JSON.stringify({ kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: CODE, name: 'V1' }] } } }));
+    writeFileSync(list, JSON.stringify({ kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: CODE, name: 'V1' }], somebodySigns: [VERIFIER] } } }));
     const vote = async (named: typeof tx, extra: string[], change: object = {}) => {
       const g = await stub((e) => {
         if (e.path !== '/v1/sign') return { body: { status: 'submitted' } };

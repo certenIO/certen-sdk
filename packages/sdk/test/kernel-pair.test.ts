@@ -100,7 +100,7 @@ describe('a verifier of another partition', () => {
   });
   it('a row without a partition is refused, but for V and a number, which the validators sign for', async () => {
     for (const name of ['verifier A v4', 'V1b', 'V 1', 'Validator', 'VA', '']) expect(await review(add({ ...V1, name }), { release: list({ ...V1, name }) }), name).toEqual(['verifier_partition_unknown:refuse']);
-    for (const name of ['V', 'v2', 'V10']) expect(await review(add({ ...V1, name }), { release: list({ ...V1, name }) }), name).toEqual([]);
+    for (const name of ['V', 'v2', 'V10']) expect(await review(add({ ...V1, name }), { release: { ...list({ ...V1, name }), chains: { [CHAIN]: { verifiers: [{ ...V1, name }], somebodySigns: [V1.address] } } } }), name).toEqual([]);
     for (const partition of ['', null]) { const row = { ...V1, partition } as any; expect(await review(add(row), { release: list(row) })).toEqual(['verifier_partition_unknown:refuse']); }
   });
 });

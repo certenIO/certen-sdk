@@ -78,11 +78,13 @@ function signedFor(marked: unknown, chainId: bigint | number | string): Set<stri
 }
 /** A row of a release list, with what the list says beside its rows. */
 export type ReleaseRow = KernelReleaseVerifier & { nobodySigns?: true; somebodySigns?: true };
-/** The verifiers of a chain, with the mark on those for which nobody signs any more. One that has the mark and no row gets one without a code hash: it is known, and not released. */
+/** The verifiers of a chain, with the mark on those for which nobody signs any more: those that the list names so, and those of the validators unless it says that somebody signs (`somebodySigns`). One that has the mark and no row gets one without a code hash: it is known, and not released. */
 export function releaseRows(release: KernelReleaseList | null | undefined, chainId: bigint | number | string): ReleaseRow[] {
   const chain = release?.chains?.[BigInt(chainId).toString()], rows = Array.isArray(chain?.verifiers) ? chain.verifiers : [], marked = chain?.nobodySigns;
-  const alive = signedFor(chain?.somebodySigns, chainId), signs = (r: KernelReleaseVerifier): ReleaseRow => (alive.has(low(r?.address)) ? { ...r, somebodySigns: true as const } : r);
-  if (marked === undefined) return alive.size === 0 ? rows : rows.map(signs);
+  const alive = signedFor(chain?.somebodySigns, chainId);
+  // The validators are off since 26 December 2026: a verifier of theirs that the list does not mark either way is one that nobody signs for (T-422).
+  const signs = (r: KernelReleaseVerifier): ReleaseRow => (alive.has(low(r?.address)) ? { ...r, somebodySigns: true as const } : r && isValidatorVerifier(r) ? { ...r, nobodySigns: true as const } : r);
+  if (marked === undefined) return rows.map(signs);
   // A mark that cannot be read would let a dead verifier count as one that proves.
   if (!Array.isArray(marked) || marked.some((a) => typeof a !== 'string' || !/^0x([0-9a-f]{40}|[0-9a-f]{64})$/i.test(a))) return kernelFail(KERNEL_RELEASE_MALFORMED, `nobodySigns of chain ${chainId} in the release list is not a list of addresses`);
   const dead = new Set(marked.map(low));
@@ -241,7 +243,7 @@ export const patchName = (level: number): string => `KourouPatch${level}`;
 
 /**
  * What a verifier can do about a change of verifiers at this level. `special`: only by a proof that gives no results. `later`: not yet, but at a later level. `never`: not now and not later.
- * One that the validators sign for, or that the list does not name, does not read the level; one for which nobody signs any more (`nobodySigns`) proves nothing at any. The adapter for changes of control (certen-contracts, KernelAdapterV9Control._admits) takes every change under rules that its
+ * One that the validators sign for (`somebodySigns`), or that the list does not name, does not read the level; one for which nobody signs any more proves nothing at any. The adapter for changes of control (certen-contracts, KernelAdapterV9Control._admits) takes every change under rules that its
  * partner does not know. Under those that the partner knows it takes one only while no proof with results is there for it (GEN2-DESIGN E5, STATEMENTS 19.5), and an ordinary proof gives results.
  */
 export type ChangeProof = 'proves' | 'special' | 'later' | 'never';

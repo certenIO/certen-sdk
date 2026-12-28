@@ -94,7 +94,7 @@ export interface KernelReleaseList {
   kernelCreationHash: string;
   /**
    * Keyed by decimal chain id. The pairs of a partition stand oldest first: where an account has two and one has to go before a move, the one named first goes. `nobodySigns`: addresses of verifiers for which nobody signs any more, such as `V1` since the validators were stopped. An account may still have one, and it proves nothing. It
-   * stands beside the rows and not in them. `somebodySigns`: addresses of verifiers of the validators (`V1`) for which somebody signs; only such a one counts as one that lasts when Accumulate changes its rules (`update_coming`), and `nobodySigns` goes before it. Both stand beside the rows: older readers pass over a member of a chain that they do not know, and the Console refuses a row with one.
+   * stands beside the rows and not in them. `somebodySigns`: addresses of verifiers of the validators (`V1`) for which somebody signs; only such a one can prove anything, a list that names it in neither says that nobody signs, and `nobodySigns` goes before it. Both stand beside the rows: older readers pass over a member of a chain that they do not know, and the Console refuses a row with one.
    */
   chains: Record<string, { verifiers: KernelReleaseVerifier[]; /** The approval helpers offered. */ helpers?: KernelReleaseVerifier[]; nobodySigns?: string[]; somebodySigns?: string[] }>;
 }
