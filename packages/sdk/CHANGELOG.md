@@ -26,6 +26,8 @@ Requires `@certen.io/proof-verify` `^0.8.2` for `@certen.io/sdk/verify`. Made fo
   way. Review rule `nobody_signs`; `unsigned` in the answers names them. A mark that cannot be read is `KERNEL_RELEASE_MALFORMED`. A list without the mark is read as before.
 - **Further approvers of one kernel payment** (`additionalAuthorities`). `encodeKernelHeader` writes them, `checkKernelSigningData` takes the ones that were asked for and refuses a transaction that names others, fewer or none, and
   the text before signing lists them ("also requires"). It needs a gateway whose proofs carry them; until then the answer is `KERNEL_AUTHORITIES_ON_ACCOUNT`, as before.
+  Each must be the URL of a key book in the spelling that signers write (`acc://firm.acme/book`). `additionalAuthorities` mends capitals and a trailing slash; a user, a port, a path of dots, a host that
+  ends in a number or a letter outside ASCII is refused, and a transaction that has such a name in its header gets no yes: nobody could sign it, and it would stand still.
 - **`kernelFleet`**: `kernelNext` for a list of kernel accounts. Each account comes out in one state (`sign`, `signing`, `running`, `waiting`, `refused`, `unread`, `done`), also one that cannot be read, cannot be moved or is
   gone from the list since the last look; with since when its change is due, the change for `buildKernelIntent`, and the words for its owner. Reads only. Each row says which verifiers the validators sign for (`others`),
   what was not confirmed (`notes`), and which Accumulate nodes said the same (`nodes`).

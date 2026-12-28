@@ -12,6 +12,7 @@
  * anything that does not come back byte for byte, so a payload has exactly one accepted spelling, the one Solidity's abi.encode makes.
  */
 import { CertenError } from '../errors.js';
+import { isBookUrl } from '../header-fields.js';
 import { keccak256 } from '../execution-proof.js';
 import { sha256 } from '../sha256.js';
 import { bytesToHex, concatBytes, hexToBytes, utf8 } from '../bytes.js';
@@ -450,13 +451,15 @@ function uvarint(n: number): Uint8Array {
 
 /**
  * What keeps a payment with these further approvers in its header (field 7) from being proven (ZK light client STATEMENTS 20.4), or null. They are key books
- * that must sign this one transaction besides the authorities of the account; Accumulate holds it until they have.
+ * that must sign this one transaction besides the authorities of the account; Accumulate holds it until they have. A name that signers do not write back
+ * as it stands (`isBookUrl`) could be proven, and is refused here because nobody could sign it.
  */
 export function kernelHeaderAuthoritiesProblem(books: unknown): string | null {
   if (!Array.isArray(books) || books.length < 1 || books.length > 16) return 'the header may name 1 to 16 further authorities';
   for (const b of books) {
     const n = typeof b === 'string' ? utf8(b).length : 0;
     if (n < 7 || n > 1024 || !/^acc:\/\//i.test(b as string)) return `the header names ${JSON.stringify(b)} as a further authority, and that is no acc:// URL of at most 1,024 bytes`;
+    if (!isBookUrl(b)) return `the header names ${JSON.stringify(b)} as a further authority, and that is not the URL of a key book as signers write it (acc://firm.acme/book, in lower case, nothing after it): nobody could sign the payment`;
   }
   return null;
 }
