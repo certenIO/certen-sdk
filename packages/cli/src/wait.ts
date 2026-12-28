@@ -226,7 +226,7 @@ export async function waitForTransaction(
 ): Promise<Record<string, unknown>> {
   const say = progress();
   say(`Waiting for the proof cycle. It takes minutes, not seconds (about half an hour for each proof). Ctrl-C is safe: certen watch ${intentId} picks it up.`);
-  let told = '';
+  let told = '', deferred = '', delayed = '';
 
   try {
     const result = await client.execute.wait(intentId, {
@@ -238,6 +238,13 @@ export async function waitForTransaction(
         const waits = printable(tx.waits_for?.message, 400);
         if (waits && waits !== told) say(waits);
         told = waits;
+        // Why a payment that is signed and paid for does not run yet (T-412). The time at which its turn comes moves, and that alone is nothing new.
+        const later = tx.deferred === undefined ? deferred : `${tx.deferred.limit} ${tx.deferred.cap}`;
+        if (later !== deferred) say(printable(tx.deferred?.message, 400) || 'CERTEN proves this payment later: its account has as many proofs in work as it may have.');
+        deferred = later;
+        const none = tx.delayed === undefined ? delayed : String(tx.delayed.reason);
+        if (none !== delayed) say(printable(tx.delayed?.message, 600) || `CERTEN has no proof of this payment (${printable(none, 60)}).`);
+        delayed = none;
       },
       onState: (event) => {
         if (event.class === 'executed' && !intentOutcome(event.transaction).terminal) {

@@ -9482,7 +9482,7 @@
                     "items": {
                       "type": "string"
                     },
-                    "description": "Key books that must ALSO sign this one transaction, written into the Accumulate transaction header (`authorities`). At most 8; each an `acc://` key book URL; lowercased and deduplicated; never the principal ADI's own book (`<adi>/book`). Accumulate holds the transaction until every one signs. Not for a payment from a kernel account, which refuses it: there the key book of the payment account decides who signs. Refused with 422 `HEADER_AUTHORITY_NOT_EXECUTABLE` on a deployment that has opted out (`INTENT_HEADER_AUTHORITIES=reject`); there, use an account-level authority on the account that pays, `<adi>/kernel` (POST /v1/governance add_authority).",
+                    "description": "Key books that must ALSO sign this one transaction, written into the Accumulate transaction header (`authorities`). At most 8; each an `acc://` key book URL; lowercased and deduplicated; never the principal ADI's own book (`<adi>/book`). Accumulate holds the transaction until every one signs. For a payment from a kernel account they are taken where the deployment allows it (`KERNEL_HEADER_AUTHORITIES=allow`), and else refused with 422 `KERNEL_AUTHORITIES_ON_ACCOUNT`: there, add the key book to the account that pays, and it approves every payment. For any other payment refused with 422 `HEADER_AUTHORITY_NOT_EXECUTABLE` on a deployment that has opted out (`INTENT_HEADER_AUTHORITIES=reject`); there, use an account-level authority on the account that pays, `<adi>/kernel` (POST /v1/governance add_authority).",
                     "nullable": true
                   },
                   "expires_at": {

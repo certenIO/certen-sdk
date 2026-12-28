@@ -597,6 +597,10 @@ export interface TransactionResponse {
    * `account_suspended`, `kernel_unregistered`), `message` and `until`, the end of its window. With status `queued`, why its write waits: `reason` and `since`.
    */
   waits_for?: { code?: string; message?: string; until?: string; leg_index?: number; reason?: string; since?: string };
+  /** The prover takes a leg of this kernel payment later, because the account has `cap` proofs in work already: that frees at `frees_at`. Absent when it is not so. */
+  deferred?: { limit?: string; cap?: number; frees_at?: string; message?: string };
+  /** CERTEN has no proof of a leg of this kernel payment and makes none, for `reason`; unless somebody else runs it, it ends with its window, and nothing is charged. Absent when it is not so. */
+  delayed?: { reason?: string; since?: string; message?: string };
   intent_type?: string;
   /** Null until the intent has been submitted to Accumulate. */
   accum_tx_hash?: string | null;

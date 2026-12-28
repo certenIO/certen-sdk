@@ -134,7 +134,7 @@ describe('buildKernelIntent', () => {
   it('a token transfer or approval cannot be built without checkReturn; any other call can (VR C04-A4, KERNEL_SPEC 1.5)', async () => {
     const sel = (s: string) => kernelKeccak(new TextEncoder().encode(s)).slice(0, 10);
     const build = (data: string, checkReturn?: boolean) => pay({ legs: [{ chainId: SEPOLIA, kernel: K1, calls: [{ target: RECIPIENT, value: 1n }, { target: RECIPIENT, data, ...(checkReturn === undefined ? {} : { checkReturn }) }] }] });
-    for (const signature of ['transfer(address,uint256)', 'transferFrom(address,address,uint256)', 'approve(address,uint256)', 'increaseAllowance(address,uint256)', 'decreaseAllowance(address,uint256)']) {
+    for (const signature of ['transfer(address,uint256)', 'transferFrom(address,address,uint256)', 'approve(address,uint256)', 'increaseAllowance(address,uint256)', 'decreaseAllowance(address,uint256)', 'increaseApproval(address,uint256)', 'decreaseApproval(address,uint256)']) {
       const data = sel(signature) + '00'.repeat(96);
       for (const written of [data, '0x' + data.slice(2).toUpperCase()]) {
         await expect(build(written, false), signature).rejects.toMatchObject({ code: 'KERNEL_BUILD_INVALID', message: expect.stringContaining(`legs[0].calls[1].checkReturn must not be false for ${signature}`), details: { rule: 'token_check_return' } });

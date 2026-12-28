@@ -6,6 +6,7 @@ Requires `@certen.io/sdk` `^0.22.0` and `@certen.io/proof-verify` `^0.9.0`.
 
 - `certen kernel build` refuses a member of the spec that it would drop (`after_tx`, `additionalAuthorities`), and `certen kernel send` an intent whose header has further authorities, an order or claims: it wrote them without.
 - An empty `--idempotency-key` is refused, and was no key before.
+- While it waits, `certen send`, `watch` and `tx status --wait` say once when the prover takes a payment later (`deferred`), and when CERTEN has no proof of it and makes none (`delayed`).
 - **`certen kernel build` and `certen kernel review` read for a change of verifiers what `kernel send` reads**: the partition of the account and the level of Accumulate there (`--accumulate-rpc`, by default the public Kermit node), and with
   `--rpc` what the account has. They were silent without `--context`. What cannot be read is said by name. A change that leaves the account with nothing for Accumulate's next update is refused (`update_coming`, `update_coming_unknown`),
   by `kernel send`, `pending sign` and `keys sign` too; to say yes to the removal of an old pair, `pending sign` and `keys sign` need `--context`.

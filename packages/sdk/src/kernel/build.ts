@@ -230,7 +230,8 @@ export function checkKernelHeaderFields(header: Record<string, unknown> | undefi
 
 /** Token calls that answer with a bool, or with nothing: a refusal can be an answer of false. ERC-721 shares two of them and answers with nothing. */
 const TOKEN_CALLS: ReadonlyMap<string, string> = new Map(
-  ['transfer(address,uint256)', 'transferFrom(address,address,uint256)', 'approve(address,uint256)', 'increaseAllowance(address,uint256)', 'decreaseAllowance(address,uint256)']
+  ['transfer(address,uint256)', 'transferFrom(address,address,uint256)', 'approve(address,uint256)', 'increaseAllowance(address,uint256)', 'decreaseAllowance(address,uint256)',
+    'increaseApproval(address,uint256)', 'decreaseApproval(address,uint256)'] // the older names of the two before
     .map((s) => [`0x${bytesToHex(keccak256(utf8(s)).slice(0, 4))}`, s]),
 );
 

@@ -21,6 +21,7 @@ Requires `@certen.io/proof-verify` `^0.9.0` for `@certen.io/sdk/verify`.
   counts only when the list names it in the new member `somebodySigns` of the chain. When the list names adapters only for other partitions, that is said (`update_coming_elsewhere`).
   Adding the new pair, removing the old one after that, and moving from pair to pair stay as they were; a change that only makes room is a warning.
   When `currentVerifiers` or `partition` is missing and the answer hangs on it, that is `update_coming_unknown` and refused too: **a further signer who removes an old pair has to give `currentVerifiers`**, where it was a warning before.
+- `checkReturn: false` is refused for `increaseApproval` and `decreaseApproval` too, as for the other token calls. `deferred` and `delayed` of a kernel payment have types.
 - **A release list that names no verifier for the chain is no release list** (`release_list_missing`): a change of verifiers there was signed without a word, also one of attestors on Midnight.
 - **An account can be got ready before Accumulate moves it to another partition** (`movingTo` of `kernelNext`, `nextAdapterStep`, `reviewKernelIntent` and the options for a yes to a change of control; `certen kernel next
   --moving-to`). The pair of adapters for the new partition is added beside the one that works. Without that word such a pair is refused as before (`verifier_partition`); with it, whoever signs is told what it rests on. The step that

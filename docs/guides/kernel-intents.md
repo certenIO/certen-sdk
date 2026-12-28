@@ -39,7 +39,7 @@ The builder:
   than 7 days, and every other index rule (1 to 16 legs, one leg per (chain, kernel), a control leg alone);
 - defaults each call to `minGas` 50,000 and `checkReturn` true (a call to the kernel itself, `approveHash`/`revokeHash`, gets 0 and
   false, which the kernel requires), and refuses `checkReturn: false` for a token's `transfer`, `transferFrom`, `approve`, `increaseAllowance` and
-  `decreaseAllowance` (`token_check_return`): a token that answers false would leave the payment spent and nothing moved.
+  `decreaseAllowance`, `increaseApproval` and `decreaseApproval` (`token_check_return`): a token that answers false would leave the payment spent and nothing moved.
   A token that answers false although it moved the money cannot be paid with through the builder: with the check the kernel undoes the transfer;
 - refuses any header field but the memo and metadata: no `Expire`, `HoldUntil`, extra authorities, hash lock or field above 8 (D-2);
 - signs no transaction whose header has exactly 64 bytes, which no light client can prove; the gateway adds the memo to it, so that it is longer;
