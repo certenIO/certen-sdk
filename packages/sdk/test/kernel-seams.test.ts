@@ -83,6 +83,8 @@ describe('the step before a move, for an account that has V1', () => {
       expect(why([A, C], { release: { ...RELEASE, chains: { [MOVING.chainId]: { ...chain, nobodySigns: bad.map((x) => x.address) } } } }))
         .toMatchObject({ code: 'KERNEL_NEXT_PAIR', message: expect.stringMatching(new RegExp(`nobody signs for ${names} any more, and has no other pair for partition BVN2`)) });
     }
+    // What is marked has another anchor than the one that was asked for: it is not the reason.
+    expect(why([A, C], { anchor: `0x${'77'.repeat(20)}`, release: { ...RELEASE, chains: { [MOVING.chainId]: { ...chain, nobodySigns: [A9.address] } } } }).message).toMatch(/^(?!.*nobody signs).*no pair of adapters for partition BVN2/);
     // Nothing is marked there: the list just has no pair for it.
     expect(why([A, C], { movingTo: 'BVN7' }).message).toMatch(/no pair of adapters for partition BVN7/);
   });
