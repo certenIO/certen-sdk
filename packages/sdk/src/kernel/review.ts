@@ -15,13 +15,14 @@
  * | `control_after_payment` | a change of verifiers that runs only after a payment (`afterTx`): no tool of CERTEN makes one, and it may never run | refuse |
  * | `update_level` | at the level of Accumulate on the partition (`updateLevel`) no verifier that stays can prove the change | refuse |
  * | `update_level_unknown` | that level was asked for and could not be read | refuse, or warn when the verifiers are not known |
- * | `update_coming` | the list names adapters for the next rules of Accumulate, and after this change the account has none of them: from the update on it could neither pay nor be changed. Judged at every level, also without `updateLevel` | refuse, or warn when the change only takes away what does not last |
+ * | `update_coming` | the list names adapters for the next rules of Accumulate, and after this change the account has no whole pair of them: from the update on it could not pay, or could never be changed again. Judged at every level, also without `updateLevel` | refuse, or warn when the change only takes away what does not last |
+ * | `update_coming_elsewhere` | the list names adapters for the next rules of Accumulate only for other partitions than the account's, so nothing was compared | warn |
  * | `update_coming_unknown` | whether that is so hangs on `currentVerifiers` or `partition`, which are not given | refuse |
  * | `epoch_passed` | the kernel is in another epoch than the one the change was made for (`currentEpochs`): another change ran since | refuse |
  * | `control_pair_incomplete` | adapter A without adapter C or C without A is what the account would have; a half that the change does not touch counts when no whole pair for the account's partition is there, or that partition is not given | refuse / warn when nothing is removed |
  * | `control_pair_order` | a new pair is added and verifiers are removed in one change; or the old pair is removed, and whether the new one is there is not known | refuse / warn |
  * | `verifier_set_full` | more than four verifiers | refuse |
- * | `release_list_missing` | no release list supplied | refuse for CONTROL, warn for EXECUTE |
+ * | `release_list_missing` | no release list supplied; or a change of verifiers on a chain for which the list names none | refuse for CONTROL, warn for EXECUTE |
  * | `call_defaults` | a call with minGas 0 or checkReturn false that the building tool did not set explicitly | warn |
  * | `control_pending` | another CONTROL intent for the same kernel is pending | warn |
  * | `account_busy` | another write to the same data account is open, or its authorities are being changed: the validators read the
@@ -61,7 +62,7 @@ import { CertenError } from '../errors.js';
 export type KernelReviewRule =
   | 'control_change' | 'verifier_not_released' | 'helper_not_released' | 'release_list_missing' | 'call_defaults' | 'control_pending' | 'moment_sensitive'
   | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules' | 'account_busy' | 'own_authority' | 'shielded_amount'
-  | 'leg_order' | 'claims' | 'zero_target' | 'verifier_partition' | 'verifier_partition_unknown' | 'kernel_two_partitions' | 'payment_partition_unknown' | 'verifier_there' | 'verifier_not_there' | 'epoch_passed' | 'control_after_payment' | 'update_level' | 'update_level_unknown' | 'update_coming' | 'update_coming_unknown' | 'control_pair_incomplete' | 'control_pair_order' | 'verifier_set_full' | 'nobody_signs';
+  | 'leg_order' | 'claims' | 'zero_target' | 'verifier_partition' | 'verifier_partition_unknown' | 'kernel_two_partitions' | 'payment_partition_unknown' | 'verifier_there' | 'verifier_not_there' | 'epoch_passed' | 'control_after_payment' | 'update_level' | 'update_level_unknown' | 'update_coming' | 'update_coming_elsewhere' | 'update_coming_unknown' | 'control_pair_incomplete' | 'control_pair_order' | 'verifier_set_full' | 'nobody_signs';
 
 export interface KernelReviewFinding {
   rule: KernelReviewRule;
@@ -93,9 +94,9 @@ export interface KernelReleaseList {
   kernelCreationHash: string;
   /**
    * Keyed by decimal chain id. The pairs of a partition stand oldest first: where an account has two and one has to go before a move, the one named first goes. `nobodySigns`: addresses of verifiers for which nobody signs any more, such as `V1` since the validators were stopped. An account may still have one, and it proves nothing. It
-   * stands beside the rows and not in them: older readers pass over a member of a chain that they do not know, and the Console refuses a row with one.
+   * stands beside the rows and not in them. `somebodySigns`: addresses of verifiers of the validators (`V1`) for which somebody signs; only such a one counts as one that lasts when Accumulate changes its rules (`update_coming`), and `nobodySigns` goes before it. Both stand beside the rows: older readers pass over a member of a chain that they do not know, and the Console refuses a row with one.
    */
-  chains: Record<string, { verifiers: KernelReleaseVerifier[]; /** The approval helpers offered. */ helpers?: KernelReleaseVerifier[]; nobodySigns?: string[] }>;
+  chains: Record<string, { verifiers: KernelReleaseVerifier[]; /** The approval helpers offered. */ helpers?: KernelReleaseVerifier[]; nobodySigns?: string[]; somebodySigns?: string[] }>;
 }
 
 export interface KernelReviewContext {
@@ -479,15 +480,20 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
       if (!leg.midnight && release) {
         for (const p of verifierProblems({ ops, rows: rowsHere, current, partition: context.partition, paymentPartition: context.paymentPartition, movingTo: context.movingTo })) out.push({ ...p, leg: i });
       }
+      if (release && (leg.midnight?.kind === KERNEL_KIND_CONTROL || ops.some((o) => o.kind === KERNEL_OP_ADD || o.kind === KERNEL_OP_REMOVE)) && !release.chains?.[leg.chainId.toString()]?.verifiers?.length) {
+        out.push({ rule: 'release_list_missing', level: 'refuse', leg: i, message: `the release list names no verifier for chain ${leg.chainId}, so this verifier change cannot be checked against it, nor whether the account could still pay after the next update of Accumulate` });
+      }
       const coming = leg.midnight || !release ? 'kept' : forUpdate({ ops, rows: rowsHere, current, partition: context.partition, movingTo: context.movingTo });
       // Said once: these refuse the same leg for what it leaves the account with, and what they ask for puts this right too, or brings it up again.
       const said = ['update_level', 'control_pair_order', 'control_pair_incomplete', 'verifier_partition'];
-      if (coming !== 'kept' && !out.some((f) => f.leg === i && f.level === 'refuse' && said.includes(f.rule))) {
+      if (coming === 'elsewhere') {
+        out.push({ rule: 'update_coming_elsewhere', level: 'warn', leg: i, message: `the release list names adapters for the next rules of Accumulate only for another partition than ${context.partition}, so it was not checked whether the account has one after this change` });
+      } else if (coming !== 'kept' && coming !== 'unlisted' && !out.some((f) => f.leg === i && f.level === 'refuse' && said.includes(f.rule))) {
         const from = patchName(KERNEL_V4_ENDS_AT_LEVEL), at = context.partition === undefined ? '' : ` for partition ${context.partition}`;
-        const end = `From ${from} on such an account can neither pay nor be changed, and nobody can help it then`;
+        const end = `From ${from} on such an account could not pay, or could never be changed again, and nobody can help it then`;
         out.push(coming === 'unknown'
-          ? { rule: 'update_coming_unknown', level: 'refuse', leg: i, message: `it is not known whether the account has an adapter for the next rules of Accumulate after this change: ${current ? 'which partition it is on (partition) was not given' : 'which verifiers it has now (currentVerifiers) was not given'}. ${end}. Read both from the chain (kernelContext, \`certen kernel next --context-out\`) and ask again` }
-          : { rule: 'update_coming', level: coming === 'lost' ? 'refuse' : 'warn', leg: i, message: `after this change the account has no adapter for the next rules of Accumulate, though the release list names one${at}. ${end}. ${coming === 'lost' ? 'Add the new pair, and leave it there' : 'Add the new pair before that'} (kernelNext, \`certen kernel next\`)` });
+          ? { rule: 'update_coming_unknown', level: 'refuse', leg: i, message: `it is not known whether the account has a whole pair of adapters for the next rules of Accumulate after this change: ${current ? 'which partition it is on (partition) was not given' : 'which verifiers it has now (currentVerifiers) was not given'}. ${end}. Read both from the chain (kernelContext, \`certen kernel next --context-out\`) and ask again` }
+          : { rule: 'update_coming', level: coming === 'lost' ? 'refuse' : 'warn', leg: i, message: `after this change the account has no whole pair of adapters for the next rules of Accumulate, though the release list names one${at}: one for payments and one for changes of control, over one anchor. ${end}. ${coming === 'lost' ? 'Add the pair, both halves in one change, and leave it there' : 'Add the pair before that'} (kernelNext, \`certen kernel next\`)` });
       }
       const pending = (context.pendingControlIntents ?? []).filter((p) => legKey(p.chainId, p.kernel) === key);
       if (pending.length) {

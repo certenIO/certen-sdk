@@ -1797,7 +1797,7 @@ const WRITE_TOOLS: ToolDef[] = [
       type: 'object',
       properties: {
         intent: { type: 'object', description: 'The CONTROL intent as `certen kernel build` or kernelIntentToJson() writes it' },
-        release: { type: 'object', description: 'The release list that the person trusts: { kernelCreationHash, chains: { "<chain id>": { verifiers: [{ address, codeHash, name, partition, role, anchor }], nobodySigns: [addresses for which nobody signs any more] } } }. Required' },
+        release: { type: 'object', description: 'The release list that the person trusts: { kernelCreationHash, chains: { "<chain id>": { verifiers: [{ address, codeHash, name, partition, role, anchor }], nobodySigns: [addresses for which nobody signs any more], somebodySigns: [addresses of verifiers of the validators for which somebody signs] } } }. Required' },
         keyPage: str('The key page that signs, of a key book that holds the control account, e.g. acc://harbor.acme/control-book/1'),
         signerPublicKey: str('The PUBLIC key that will sign, 64-char hex'),
         context: { type: 'object', description: 'OPTIONAL facts for the review: `context` of certen_kernel_next, or { currentVerifiers, paymentAccount, pendingControlIntents, authorities }' },

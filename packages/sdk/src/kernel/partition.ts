@@ -70,17 +70,24 @@ export const isPaired = (v: KernelReleaseVerifier): boolean => v.role !== undefi
  * begins with a V, a light-client verifier would go uncompared.
  */
 export const isValidatorVerifier = (v: KernelReleaseVerifier): boolean => !isPaired(v) && v.partition === undefined && /^v\d*$/i.test(v.name);
+/** The verifiers of the validators for which the list says that somebody signs. */
+function signedFor(marked: unknown, chainId: bigint | number | string): Set<string> {
+  if (marked === undefined) return new Set();
+  if (!Array.isArray(marked) || marked.some((a) => typeof a !== 'string' || !/^0x([0-9a-f]{40}|[0-9a-f]{64})$/i.test(a))) return kernelFail(KERNEL_RELEASE_MALFORMED, `somebodySigns of chain ${chainId} in the release list is not a list of addresses`);
+  return new Set(marked.map(low));
+}
 /** A row of a release list, with what the list says beside its rows. */
-export type ReleaseRow = KernelReleaseVerifier & { nobodySigns?: true };
+export type ReleaseRow = KernelReleaseVerifier & { nobodySigns?: true; somebodySigns?: true };
 /** The verifiers of a chain, with the mark on those for which nobody signs any more. One that has the mark and no row gets one without a code hash: it is known, and not released. */
 export function releaseRows(release: KernelReleaseList | null | undefined, chainId: bigint | number | string): ReleaseRow[] {
   const chain = release?.chains?.[BigInt(chainId).toString()], rows = Array.isArray(chain?.verifiers) ? chain.verifiers : [], marked = chain?.nobodySigns;
-  if (marked === undefined) return rows;
+  const alive = signedFor(chain?.somebodySigns, chainId), signs = (r: KernelReleaseVerifier): ReleaseRow => (alive.has(low(r?.address)) ? { ...r, somebodySigns: true as const } : r);
+  if (marked === undefined) return alive.size === 0 ? rows : rows.map(signs);
   // A mark that cannot be read would let a dead verifier count as one that proves.
   if (!Array.isArray(marked) || marked.some((a) => typeof a !== 'string' || !/^0x([0-9a-f]{40}|[0-9a-f]{64})$/i.test(a))) return kernelFail(KERNEL_RELEASE_MALFORMED, `nobodySigns of chain ${chainId} in the release list is not a list of addresses`);
   const dead = new Set(marked.map(low));
   return [
-    ...rows.map((r) => (dead.has(low(r?.address)) ? { ...r, nobodySigns: true as const } : r)),
+    ...rows.map((r) => (dead.has(low(r?.address)) ? { ...r, nobodySigns: true as const } : signs(r))),
     ...[...dead].filter((a) => !rows.some((r) => low(r?.address) === a)).map((a) => ({ address: a, codeHash: '', name: a, nobodySigns: true as const })),
   ];
 }
@@ -253,29 +260,40 @@ export function changeProof(rows: readonly KernelReleaseVerifier[], held: readon
 }
 
 /**
- * What a change of verifiers leaves an account with for the update of Accumulate, once the release list names adapters for it (T-408). `kept`: one that can prove changes and payments from
- * then on, or the change takes none away, or the list has none. `unprepared`: the account had none and has none yet, and the change only makes room. `lost`: it goes back to, or stays
- * with, what proves nothing from the update on, and then the account can neither pay nor be changed, for good. `unknown`: that hangs on what the account has now, or on its partition, and nobody said it.
- * It asks nothing of the level that runs today: the day before the update is when it matters.
+ * What a change of verifiers leaves an account with for the update of Accumulate, once the release list names adapters for it (T-408). `kept`: a whole pair for its partition stays, or nothing that lasts
+ * is taken away, or the list has none of version 5. `elsewhere`: the list has some, but none for this partition, so nothing was compared. `unprepared`: the account had no pair and has none yet, and the change only makes room.
+ * `lost`: it goes back to, or stays with, what proves nothing from the update on, or keeps half a pair, and then it cannot pay or can never be changed again. `unknown`: that hangs on what the account has now, or on its
+ * partition, and nobody said it. `unlisted`: the list has nothing for the chain, so nothing can be checked, as with no list. The verifier of the validators counts only while the list says that somebody signs for it
+ * (`somebodySigns`). It asks nothing of the level that runs today: the day before the update is when it matters.
  */
-export type ForUpdate = 'kept' | 'unprepared' | 'lost' | 'unknown';
+export type ForUpdate = 'kept' | 'elsewhere' | 'unprepared' | 'lost' | 'unknown' | 'unlisted';
 export function forUpdate(c: Pick<VerifierChange, 'ops' | 'rows' | 'current' | 'partition' | 'movingTo'>): ForUpdate {
   const last = new Map(c.ops.filter((o) => o.kind === KERNEL_OP_ADD || o.kind === KERNEL_OP_REMOVE).map((o) => [low(o.addr), o.kind === KERNEL_OP_ADD]));
+  if (last.size === 0) return 'kept';
+  // A row that only a mark made (`releaseRows`) has no code hash.
+  if (c.rows.every((r) => r.codeHash === '')) return 'unlisted';
   const homes = [c.partition, c.movingTo].filter((p) => p !== undefined);
-  const next = c.rows.filter((r) => r.role !== undefined && r.partition !== undefined && r.nobodySigns !== true && (homes.length === 0 || homes.some((p) => samePartition(p, r.partition!))));
-  if (last.size === 0 || next.length === 0) return 'kept';
+  const here = (p: string): boolean => homes.length === 0 || homes.some((h) => samePartition(h, p));
+  const lasting = c.rows.filter((r) => r.role !== undefined && r.partition !== undefined && r.nobodySigns !== true), next = lasting.filter((r) => here(r.partition!));
+  if (lasting.length === 0) return 'kept';
+  if (next.length === 0) return 'elsewhere';
+  const row = (a: string): ReleaseRow | undefined => c.rows.find((r) => low(r.address) === a);
   // What the validators sign for reads no level, for as long as they sign.
-  const lasts = (a: string): boolean => next.some((r) => low(r.address) === a) || c.rows.some((r) => low(r.address) === a && isValidatorVerifier(r) && r.nobodySigns !== true);
+  const signed = (a: string): boolean => { const r = row(a); return r !== undefined && isValidatorVerifier(r) && r.somebodySigns === true && r.nobodySigns !== true; };
+  const lasts = (a: string): boolean => next.some((r) => low(r.address) === a) || signed(a);
+  // Of version 4, and somebody signs: it proves today, so it can still bring in a pair.
+  const today = (a: string): boolean => { const r = row(a); return r !== undefined && !isPaired(r) && readsOnePartition(r) && (r.partition === undefined || here(r.partition)); };
+  const whole = (set: readonly string[]): boolean => set.some(signed) || next.some((r) => set.includes(low(r.address)) && partnersOf(c.rows, r).some((x) => set.includes(low(x.address))));
   const adds = [...last].filter(([, there]) => there).map(([a]) => a), takes = [...last].some(([a, there]) => !there && lasts(a));
   const now = c.current?.map(low).filter((a) => a !== NOBODY);
-  const after = [...(now ?? []).filter((a) => last.get(a) !== false), ...adds].filter(lasts);
-  if (after.length) {
+  const after = [...(now ?? []).filter((a) => last.get(a) !== false), ...adds];
+  if (whole(after)) {
     // Without the partition a pair of any one counts, and what stays can be the pair of another one.
-    const reads = new Set([...after, ...[...last.keys()].filter(lasts)].flatMap((a) => next.filter((r) => low(r.address) === a).map((r) => low(r.partition!))));
+    const reads = new Set([...after, ...last.keys()].filter(lasts).flatMap((a) => next.filter((r) => low(r.address) === a).map((r) => low(r.partition!))));
     return takes && homes.length === 0 && reads.size > 1 ? 'unknown' : 'kept';
   }
-  if (!takes && adds.length === 0) return now ? 'unprepared' : 'kept';
-  return now ? 'lost' : 'unknown';
+  if (!now) return !takes && adds.length === 0 ? 'kept' : 'unknown';
+  return adds.length === 0 && !whole(now) && after.some(today) ? 'unprepared' : 'lost';
 }
 
 /** Of `held`, the whole pairs that read this partition. */

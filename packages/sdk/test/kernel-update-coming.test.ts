@@ -11,15 +11,16 @@ import { SECOND, cosignData, pending } from './helpers/kernel-pending.js';
 const file = readFileSync(new URL('./fixtures/kernel/update-coming.json', import.meta.url));
 const V = JSON.parse(file.toString('utf8')) as {
   chainId: number; stranger: string; lists: Record<string, KernelReleaseList['chains'][string]['verifiers']>;
-  cases: { name: string; list: string; nobodySigns: string[]; partition: string | null; movingTo: string | null; has: string[] | null; add: string[]; remove: string[]; want: 'kept' | 'unprepared' | 'lost' | 'unknown' }[];
+  cases: { name: string; list: string | null; nobodySigns: string[]; somebodySigns: string[]; partition: string | null; movingTo: string | null; has: string[] | null; add: string[]; remove: string[]; want: 'kept' | 'elsewhere' | 'unprepared' | 'lost' | 'unknown' | 'unlisted' }[];
 };
-const UPDATE_COMING_SHA256 = '030964bc9593a74667e415c4d4a8133575ebc1ad19defb3c33b41bdb341b8433';
+const UPDATE_COMING_SHA256 = 'abe5aa22b0a1ef4f5b97bdd52b35e6d3c0310a4767a666c887b8bf136204eef0';
 const K = `0x${'ab'.repeat(20)}`, CONTROL = 'acc://harbor.acme/control';
 const evm = { getCode: async () => '0x6080' as const, call: async () => `0x${'07'.repeat(32)}` as `0x${string}` };
 const row = (name: string) => V.lists.all!.find((r) => r.name === name)!;
 const at = (name: string) => (name === 'stranger' ? V.stranger : row(name).address);
 type Case = (typeof V.cases)[number];
-const listOf = (c: Pick<Case, 'list' | 'nobodySigns'>): KernelReleaseList => ({ kernelCreationHash: `0x${'aa'.repeat(32)}`, chains: { [V.chainId]: { verifiers: V.lists[c.list]!, ...(c.nobodySigns.length ? { nobodySigns: c.nobodySigns.map(at) } : {}) } } });
+const listOf = (c: Pick<Case, 'list' | 'nobodySigns' | 'somebodySigns'>): KernelReleaseList => ({ kernelCreationHash: `0x${'aa'.repeat(32)}`, chains: c.list === null ? { 1: { verifiers: V.lists.all! } }
+  : { [V.chainId]: { verifiers: V.lists[c.list]!, ...(c.nobodySigns.length ? { nobodySigns: c.nobodySigns.map(at) } : {}), ...(c.somebodySigns.length ? { somebodySigns: c.somebodySigns.map(at) } : {}) } } });
 const change = (c: Pick<Case, 'add' | 'remove'>) => buildKernelIntent({ principalOrControlUrl: CONTROL, evm, legs: [{ chainId: V.chainId, kernel: K, ops: [
   ...c.add.map((n) => ({ kind: 'add' as const, addr: at(n), codeHash: row(n).codeHash as `0x${string}` })), ...c.remove.map((n) => ({ kind: 'remove' as const, addr: at(n) }))] }] });
 const context = (c: Case, more: KernelReviewContext = {}): KernelReviewContext => ({
@@ -29,13 +30,15 @@ const context = (c: Case, more: KernelReviewContext = {}): KernelReviewContext =
 describe('a change of control and the update of Accumulate that comes', () => {
   it('the cases are the ones that the console and the signer read', () => {
     expect(createHash('sha256').update(file).digest('hex')).toBe(UPDATE_COMING_SHA256);
-    expect(new Set(V.cases.map((c) => c.want))).toEqual(new Set(['kept', 'unprepared', 'lost', 'unknown']));
+    expect(new Set(V.cases.map((c) => c.want))).toEqual(new Set(['kept', 'elsewhere', 'unprepared', 'lost', 'unknown', 'unlisted']));
   });
 
   it.each(V.cases)('$name: $want', async (c) => {
     const intent = await change(c), found = reviewKernelIntent(intent, context(c));
-    const own = found.filter((f) => f.rule === 'update_coming' || f.rule === 'update_coming_unknown').map((f) => `${f.rule}:${f.level}`);
-    if (c.want === 'kept') expect(own).toEqual([]);
+    const own = found.filter((f) => f.rule.startsWith('update_coming')).map((f) => `${f.rule}:${f.level}`);
+    expect(found.some((f) => f.rule === 'release_list_missing' && f.level === 'refuse')).toBe(c.want === 'unlisted');
+    if (c.want === 'kept' || c.want === 'unlisted') expect(own).toEqual([]);
+    else if (c.want === 'elsewhere') expect(own).toEqual(['update_coming_elsewhere:warn']);
     else if (c.want === 'unprepared') expect(own).toEqual(['update_coming:warn']);
     else {
       expect(kernelReviewRefuses(found)).toBe(true);
@@ -52,7 +55,7 @@ describe('a change of control and the update of Accumulate that comes', () => {
     expect(rules({ updateLevel: 0 })).toEqual(['update_coming']);
     expect(rules({ updateLevel: 2 })).toEqual(['update_level']);
     const said = reviewKernelIntent(intent, context(c)).find((f) => f.rule === 'update_coming')!.message;
-    expect(said).toMatch(/KourouPatch1.*neither pay nor be changed.*Add the new pair/);
+    expect(said).toMatch(/no whole pair.*KourouPatch1.*could not pay, or could never be changed again.*Add the pair/);
   });
 
   it('the way to version 5 stays open before, during and after the update', async () => {
@@ -62,6 +65,12 @@ describe('a change of control and the update of Accumulate that comes', () => {
     }
   });
 
+  it('a mark that is no list of addresses is refused: a mark that is half read could let a dead verifier count', async () => {
+    const c = V.cases[0]!, bad = listOf(c), intent = await change(c);
+    (bad.chains[V.chainId] as { somebodySigns: unknown }).somebodySigns = ['V1'];
+    expect(() => reviewKernelIntent(intent, { ...context(c), release: bad })).toThrow(/somebodySigns/);
+  });
+
   it('a further signer is refused a yes, by name, and never kept from a no', async () => {
     const vote = async (c: Case, v: 'approve' | 'reject') => {
       const intent = await change(c), tx = pending(intent.account, intent.items), { release, partition, currentVerifiers } = context(c);
@@ -69,6 +78,9 @@ describe('a change of control and the update of Accumulate that comes', () => {
     };
     expect(await vote(V.cases[0]!, 'approve')).toBe('kernel_update_coming');
     expect(await vote(V.cases[0]!, 'reject')).toMatch(/a no to/);
+    const unlisted = V.cases.find((c) => c.want === 'unlisted' && c.remove.length === 2)!;
+    expect(await vote(unlisted, 'approve')).toBe('kernel_release_list_missing');
+    expect(await vote(unlisted, 'reject')).toMatch(/a no to/);
     const unknown = V.cases.find((c) => c.want === 'unknown' && c.has === null)!;
     expect(await vote(unknown, 'approve')).toBe('kernel_update_coming_unknown');
   });

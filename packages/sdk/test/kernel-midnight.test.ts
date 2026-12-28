@@ -234,6 +234,11 @@ describe('building and reviewing', () => {
     expect(ok.find((f) => f.rule === 'control_change')!.message).toMatch(/add attestor record CERTEN BVN1 \(4 attestors, 3 of 4 must sign\); remove attestor record 0x.*Resulting set: \{CERTEN BVN1\}/);
     expect(reviewKernelIntent(i, { now: NOW, release: release(V.records[3].id) }).filter((f) => f.level === 'refuse').map((f) => f.rule)).toEqual(['verifier_not_released']);
     expect(ok.filter((f) => f.rule === 'control_change')).toHaveLength(1);
+    // T-408: with a list that does not name the network a removal was checked against nothing, and nobody said so.
+    const goes = await build({ change: { remove: [V.records[3].id] } }, { principalOrControlUrl: CONTROL });
+    const refused = (r: ReturnType<typeof release>) => reviewKernelIntent(goes, { now: NOW, release: r }).filter((f) => f.level === 'refuse').map((f) => f.rule);
+    expect(refused({ ...release(id), chains: { 84532: release(id).chains[String(NET)]! } })).toEqual(['release_list_missing']);
+    expect(refused(release(id))).toEqual([]);
   });
   it('a shielded payment that Midnight never runs is refused in the review of somebody else\'s entry', () => {
     const g = V.good[4];

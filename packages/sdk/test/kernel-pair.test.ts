@@ -20,7 +20,7 @@ const A2 = half('A2', 'a2', 'payments', 'e2'), C2 = half('C2', 'c2', 'control', 
 const A9 = half('A9', 'a9', 'payments', 'e9', 'BVN2'), C9 = half('C9', 'c9', 'control', 'e9', 'BVN2');
 const OLD = { address: at('d4'), codeHash: code('d4'), name: 'A', partition: 'BVN1' };
 const V1 = { address: at('b1'), codeHash: code('b1'), name: 'V1' };
-const list = (...verifiers: KernelReleaseList['chains'][string]['verifiers']): KernelReleaseList => ({ kernelCreationHash: code('aa'), chains: { [CHAIN]: { verifiers } } });
+const list = (...verifiers: KernelReleaseList['chains'][string]['verifiers']): KernelReleaseList => ({ kernelCreationHash: code('aa'), chains: { [CHAIN]: { verifiers, ...(verifiers.includes(V1) ? { somebodySigns: [V1.address] } : {}) } } }); // here somebody still signs for V1 (T-408)
 const ALL = list(A, C, A2, C2, A9, C9, OLD, V1);
 const evm = { getCode: async () => '0x6080' as const, call: async () => code('07') as `0x${string}` };
 type Row = { address: string; codeHash: string };

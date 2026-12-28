@@ -101,9 +101,10 @@ The encoder writes the bytes of the validators' Go code and refuses what that co
 | `control_after_payment` | a change of verifiers that runs only after a payment (`afterTx`): it may never run, and holds up the one that is needed | refuse |
 | `update_level` | at the level of Accumulate on the partition no verifier that stays can prove the change (`updateLevel`, read by `readKernelChangeFacts`) | refuse |
 | `update_level_unknown` | that level was asked for and could not be read | refuse, or warn when the verifiers are not known |
-| `update_coming` | the release list names adapters for the next rules of Accumulate, and after this change the account has none of them: it goes back to version 4 alone, or stays with it. From the update on it could neither pay nor be changed, for good. Judged at every level, also when nobody gave one | refuse, or warn when the change only makes room |
+| `update_coming` | the release list names adapters for the next rules of Accumulate, and after this change the account has no whole pair of them (one for payments and one for changes of control, over one anchor): it goes back to version 4 alone, stays with it, or keeps half a pair. From the update on it could not pay, or could never be changed again. The verifier of the validators counts only when the list names it in `somebodySigns`. Judged at every level, also when nobody gave one | refuse, or warn when the change only makes room |
+| `update_coming_elsewhere` | the release list names adapters for the next rules only for other partitions than the account's, so nothing was compared | warn |
 | `update_coming_unknown` | whether that is so hangs on what the account has now (`currentVerifiers`), or on its partition, and that was not given | refuse |
-| `release_list_missing` | no release list supplied | refuse for CONTROL, warn for EXECUTE |
+| `release_list_missing` | no release list supplied, or a change of verifiers on a chain for which the list names none | refuse for CONTROL, warn for EXECUTE |
 | `call_defaults` | a call with `minGas` 0 or `checkReturn` false that the building tool did not set explicitly | warn |
 | `control_pending` | another CONTROL intent for the same kernel is pending | warn |
 | `account_busy` | another write to the same data account is open, or its authorities are being changed (the validators refuse a write that shares its block with another, or whose account's authorities change before they read it) | warn |
