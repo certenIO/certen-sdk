@@ -144,9 +144,20 @@ async function openKernelAccountsSteps(client: CertenClient, p: OpenKernelAccoun
   for (const k of now) {
     let done = registered(k, paid);
     if (!done && p.register !== false && k.state === 'deployed' && k.address) {
-      await client.kernelAccounts.register({
-        chainId: k.chain_id, kernel: k.address, keyPage: page, principal: account, control, publicKey: p.signer.publicKey, sign: (h) => p.signer.sign(h),
-      });
+      for (let waits = false; ;) {
+        try {
+          await client.kernelAccounts.register({
+            chainId: k.chain_id, kernel: k.address, keyPage: page, principal: account, control, publicKey: p.signer.publicKey, sign: (h) => p.signer.sign(h),
+          });
+          break;
+        } catch (e) {
+          // The gateway takes the account from the list of checked ones, which names a new one some minutes after its deployment.
+          if (!(e instanceof CertenError && e.code === 'KERNEL_NOT_LISTED' && Date.now() < until)) throw e;
+          if (!waits) step(`${k.chain}: deployed; waiting until the list of checked accounts names it`);
+          waits = true;
+          await sleep();
+        }
+      }
       left({ request: 'POST /v1/kernel-accounts', kind: 'record', id: k.address });
       done = true;
     }

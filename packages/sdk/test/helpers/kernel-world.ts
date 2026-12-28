@@ -47,6 +47,8 @@ export class World {
   stopAt?: string;
   fail = false;
   never = false;
+  /** So many times the list of checked accounts does not name a new account yet. */
+  listedAfter = 0;
   noCredits = 0;
   otherPrincipal?: string;
   /** A gateway that changes what it was asked for. */
@@ -302,6 +304,7 @@ export class World {
     }
     if (path === '/v1/kernel-accounts' && method === 'GET') return { status: 200, body: { data: this.paid } };
     if (path === '/v1/kernel-accounts/challenge') {
+      if (this.listedAfter-- > 0) return no(404, 'KERNEL_NOT_LISTED');
       const message = ['CERTEN: pay for this kernel account', `organisation: ${'1'.repeat(36)}`, `chain: ${q.chain_id}`, `kernel: ${q.kernel}`, `principal: ${this.otherPrincipal ?? `${this.adi}/kernel`}`,
         `key page: ${q.key_page}`, 'challenge: c1', 'valid until: 2026-12-20T10:00:00.000Z'].join('\n');
       return { status: 200, body: { id: 'c1', message, chain: q.chain_id } };

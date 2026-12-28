@@ -46,6 +46,8 @@ Requires `@certen.io/proof-verify` `^0.8.2` for `@certen.io/sdk/verify`. Made fo
 - `replaceAgent` takes `reviewed`, the hashes that a person has read, and refuses other documents.
 
 ### Fixed
+- **`openKernelAccounts` waits until the public list of checked accounts names a new account**, within its `timeoutMs`. That list is some minutes behind a deployment, so opening an account could
+  end with `KERNEL_NOT_LISTED` after everything had been paid for; a second call then went through.
 - `replaceAgent` stops with `INTERVENTION_STOPPED`, and its `guidance` begins with the way on. A write that is in line is never called not made. An operation that ended without effect no longer blocks the repeat for a day: the next one has its
   own idempotency key; so does the one after a write that failed, such as a retirement that a second signer refused. Accumulate is read again before the second and the third write. A write that Accumulate refuses ends the call, and
   the writes after it are not made.
