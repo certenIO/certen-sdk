@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Command } from 'commander';
 import {
   CertenClient, CertenError, DEFAULT_ACCUMULATE_RPC, KERNEL_ERROR_CODES, chainInfo, describeKernelControl, readKernelAccountAuthorities, writeKernelIntent, openKernelAccounts, giveKernelOwnAuthority, separateKernelControl, buildKernelIntent, kernelEvmReaderFromRpc, kernelNext, kernelFleet, readKernelChangeFacts, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
-  type BuildKernelIntentParams, type KernelFleetAccount, type KernelFleetRow, type KernelReleaseList, type KernelReviewContext, type KernelReviewFinding,
+  type BuildKernelIntentParams, type KernelIntent, type KernelFleetAccount, type KernelFleetRow, type KernelReleaseList, type KernelReviewContext, type KernelReviewFinding,
 } from '@certen.io/sdk';
 import { printOutput, hint, human, isJsonMode } from '../output.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
@@ -37,7 +37,7 @@ import { controlParams, withControlOptions, type ControlFlags } from '../control
  *   kernel own-authority <identity> --account --sign-with  give an account that obeys its identity a list of its own, held by the same key books as today
  *   kernel register --chain --kernel --key-page --sign-with    start paying for one: signs the gateway's text after checking it word for word
  *
- * `build` and `review` neither sign nor send; a payment is signed by `certen send` and `certen call`. `build` reads each kernel's code and `epoch()` from the node named for its chain (the only network it touches);
+ * `build` and `review` neither sign nor send; a payment is signed by `certen send` and `certen call`. `build` reads each kernel's code and `epoch()` from the node named for its chain; for a change of verifiers `build` and `review` also ask an Accumulate node where the account is and which level runs there;
  * `review` reads nothing. Both exit 1 when any finding refuses, and `build` then writes no intent. No release list is published yet:
  * pass one with --release (kernel-spec release/LAUNCH_SETS.md shape), or a control intent is refused and a payment warned.
  */
@@ -146,6 +146,8 @@ function movingIdentities(given: string[]): Map<string, string> {
   return out;
 }
 
+const LEVEL_NODE_OPTION = ['--accumulate-rpc <url>', 'For a change of verifiers: the Accumulate node that says which partition the account is on and which level of Accumulate runs there. Default: the public Kermit node'] as const;
+
 function reviewContext(opts: { release?: string; context?: string; now?: string; partition?: string }): KernelReviewContext {
   const ctx = (opts.context ? readJson(opts.context, 'review context') : {}) as KernelReviewContext;
   if (opts.release) ctx.release = readJson(opts.release, 'release list') as KernelReleaseList;
@@ -155,6 +157,21 @@ function reviewContext(opts: { release?: string; context?: string; now?: string;
     ctx.now = Number(opts.now);
   }
   return ctx;
+}
+
+/**
+ * For a change of verifiers: what `kernel send` reads again before it signs is read here too, and goes before what a file says. The nodes of `--rpc` say which verifiers the account has,
+ * and Accumulate says where it is and which level runs there. What cannot be read is said by the review (`update_level_unknown`), and the words of the file stay.
+ */
+async function withChangeFacts(intent: KernelIntent, review: KernelReviewContext, rpcs: Record<string, string>, accumulateRpc: string | undefined): Promise<KernelReviewContext> {
+  if (!review.release || !intent.legs.some((l) => l.ops?.some((o) => o.kind === 1 || o.kind === 2))) return review;
+  const read = (nodes: Record<string, string>) => readKernelChangeFacts({
+    intent, paymentAccount: review.paymentAccount, accumulateRpc: parseRpc(accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC, evm: kernelEvmReaderFromRpc(nodes), hasNode: (id) => nodes[id.toString()] !== undefined,
+  });
+  // That the accounts are the wrong ones is an answer. Everything else is a node that gave none.
+  const judged = (e: unknown): void => { if (e instanceof CertenError && ['KERNEL_ACCOUNT_DIFFERS', 'KERNEL_TWO_PARTITIONS'].includes(e.code ?? '')) throw new CliError(e.message, e.code!, EXIT.FAILED, false, e.details as Record<string, unknown> | undefined); };
+  try { return { ...review, ...await read(rpcs) }; } catch (e) { judged(e); }
+  try { return { ...review, ...await read({}) }; } catch (e) { judged(e); return { ...review, updateLevel: null }; }
 }
 
 function renderFindings(findings: KernelReviewFinding[]): void {
@@ -318,8 +335,9 @@ export function registerKernelCommands(program: Command): void {
     .option('--release <file>', 'The release list (per chain: verifiers {address, codeHash, name}; kernelCreationHash)')
     .option('--context <file>', 'Review context JSON (currentVerifiers, pendingControlIntents, authorities, kernelHasCode)')
     .option(...PARTITION_OPTION)
+    .option(...LEVEL_NODE_OPTION)
     .option('--out <file>', 'Also write the intent JSON to this file')
-    .action(async (opts: { spec: string; rpc: string[]; midnightIndexer: string[]; midnightNode: string[]; release?: string; context?: string; partition?: string; out?: string }) => {
+    .action(async (opts: { spec: string; rpc: string[]; midnightIndexer: string[]; midnightNode: string[]; release?: string; context?: string; partition?: string; accumulateRpc?: string; out?: string }) => {
       const { writtenBy: _writtenBy, ...spec } = readJson(opts.spec, 'spec') as Omit<BuildKernelIntentParams, 'evm' | 'midnight'> & { writtenBy?: string };
       const rpcs = urlsByChain(opts.rpc, '--rpc');
       const nodes = urlsByChain(opts.midnightNode, '--midnight-node');
@@ -331,7 +349,7 @@ export function registerKernelCommands(program: Command): void {
         if (e instanceof CertenError) throw new CliError(e.message, e.code, EXIT.FAILED, false, e.details as Record<string, unknown> | undefined);
         throw e;
       }
-      const findings = reviewKernelIntent(intent, reviewContext(opts));
+      const findings = reviewKernelIntent(intent, await withChangeFacts(intent, reviewContext(opts), rpcs, opts.accumulateRpc));
       renderFindings(findings);
       if (kernelReviewRefuses(findings)) refuse(findings);
       const json = kernelIntentToJson(intent);
@@ -552,8 +570,10 @@ export function registerKernelCommands(program: Command): void {
     .option('--release <file>', 'The release list (per chain: verifiers {address, codeHash, name}; kernelCreationHash)')
     .option('--context <file>', 'Review context JSON (currentVerifiers, pendingControlIntents, authorities, kernelHasCode)')
     .option(...PARTITION_OPTION)
+    .option('--rpc <chainId=url>', 'For a change of verifiers: a node you trust for one chain, which then says which verifiers the account has; repeat per chain', collect, [])
+    .option(...LEVEL_NODE_OPTION)
     .option('--now <seconds>', 'Judge the window at this Unix time instead of now')
-    .action(async (file: string, opts: { release?: string; context?: string; now?: string; partition?: string }) => {
+    .action(async (file: string, opts: { rpc: string[]; release?: string; context?: string; now?: string; partition?: string; accumulateRpc?: string }) => {
       const raw = readJson(file, 'intent') as Record<string, unknown>;
       let intent;
       try {
@@ -566,7 +586,7 @@ export function registerKernelCommands(program: Command): void {
         }
         throw e;
       }
-      const findings = reviewKernelIntent(intent, reviewContext(opts));
+      const findings = reviewKernelIntent(intent, await withChangeFacts(intent, reviewContext(opts), urlsByChain(opts.rpc, '--rpc'), opts.accumulateRpc));
       renderFindings(findings);
       if (kernelReviewRefuses(findings)) refuse(findings);
       printOutput({ findings, refused: false }, { machineOnly: true });

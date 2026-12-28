@@ -15,6 +15,8 @@
  * | `control_after_payment` | a change of verifiers that runs only after a payment (`afterTx`): no tool of CERTEN makes one, and it may never run | refuse |
  * | `update_level` | at the level of Accumulate on the partition (`updateLevel`) no verifier that stays can prove the change | refuse |
  * | `update_level_unknown` | that level was asked for and could not be read | refuse, or warn when the verifiers are not known |
+ * | `update_coming` | the list names adapters for the next rules of Accumulate, and after this change the account has none of them: from the update on it could neither pay nor be changed. Judged at every level, also without `updateLevel` | refuse, or warn when the change only takes away what does not last |
+ * | `update_coming_unknown` | whether that is so hangs on `currentVerifiers` or `partition`, which are not given | refuse |
  * | `epoch_passed` | the kernel is in another epoch than the one the change was made for (`currentEpochs`): another change ran since | refuse |
  * | `control_pair_incomplete` | adapter A without adapter C or C without A is what the account would have; a half that the change does not touch counts when no whole pair for the account's partition is there, or that partition is not given | refuse / warn when nothing is removed |
  * | `control_pair_order` | a new pair is added and verifiers are removed in one change; or the old pair is removed, and whether the new one is there is not known | refuse / warn |
@@ -48,7 +50,7 @@ import {
 import { KERNEL_MIDNIGHT_MAX_SHIELDED, type KernelMidnightPayload } from './midnight.js';
 import { decodeKernelIntent, type KernelIntent, type KernelIntentCall } from './build.js';
 import { kernelOwnAuthorityProblem } from './lightclient.js';
-import { KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, isPaired, isValidatorVerifier, changeProof, patchName, readsElsewhere, releaseRows, unsignedOf, verifierProblems } from './partition.js';
+import { KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, isPaired, isValidatorVerifier, changeProof, forUpdate, patchName, readsElsewhere, releaseRows, unsignedOf, verifierProblems } from './partition.js';
 import { claimsWords, readClaims } from './claims.js';
 import { describeKernelOrder, kernelOrderOf, kernelOrderProblem, type KernelLegOrder } from './order.js';
 import { chainInfo } from '../chains.js';
@@ -59,7 +61,7 @@ import { CertenError } from '../errors.js';
 export type KernelReviewRule =
   | 'control_change' | 'verifier_not_released' | 'helper_not_released' | 'release_list_missing' | 'call_defaults' | 'control_pending' | 'moment_sensitive'
   | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules' | 'account_busy' | 'own_authority' | 'shielded_amount'
-  | 'leg_order' | 'claims' | 'zero_target' | 'verifier_partition' | 'verifier_partition_unknown' | 'kernel_two_partitions' | 'payment_partition_unknown' | 'verifier_there' | 'verifier_not_there' | 'epoch_passed' | 'control_after_payment' | 'update_level' | 'update_level_unknown' | 'control_pair_incomplete' | 'control_pair_order' | 'verifier_set_full' | 'nobody_signs';
+  | 'leg_order' | 'claims' | 'zero_target' | 'verifier_partition' | 'verifier_partition_unknown' | 'kernel_two_partitions' | 'payment_partition_unknown' | 'verifier_there' | 'verifier_not_there' | 'epoch_passed' | 'control_after_payment' | 'update_level' | 'update_level_unknown' | 'update_coming' | 'update_coming_unknown' | 'control_pair_incomplete' | 'control_pair_order' | 'verifier_set_full' | 'nobody_signs';
 
 export interface KernelReviewFinding {
   rule: KernelReviewRule;
@@ -476,6 +478,16 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
       }
       if (!leg.midnight && release) {
         for (const p of verifierProblems({ ops, rows: rowsHere, current, partition: context.partition, paymentPartition: context.paymentPartition, movingTo: context.movingTo })) out.push({ ...p, leg: i });
+      }
+      const coming = leg.midnight || !release ? 'kept' : forUpdate({ ops, rows: rowsHere, current, partition: context.partition, movingTo: context.movingTo });
+      // Said once: these refuse the same leg for what it leaves the account with, and what they ask for puts this right too, or brings it up again.
+      const said = ['update_level', 'control_pair_order', 'control_pair_incomplete', 'verifier_partition'];
+      if (coming !== 'kept' && !out.some((f) => f.leg === i && f.level === 'refuse' && said.includes(f.rule))) {
+        const from = patchName(KERNEL_V4_ENDS_AT_LEVEL), at = context.partition === undefined ? '' : ` for partition ${context.partition}`;
+        const end = `From ${from} on such an account can neither pay nor be changed, and nobody can help it then`;
+        out.push(coming === 'unknown'
+          ? { rule: 'update_coming_unknown', level: 'refuse', leg: i, message: `it is not known whether the account has an adapter for the next rules of Accumulate after this change: ${current ? 'which partition it is on (partition) was not given' : 'which verifiers it has now (currentVerifiers) was not given'}. ${end}. Read both from the chain (kernelContext, \`certen kernel next --context-out\`) and ask again` }
+          : { rule: 'update_coming', level: coming === 'lost' ? 'refuse' : 'warn', leg: i, message: `after this change the account has no adapter for the next rules of Accumulate, though the release list names one${at}. ${end}. ${coming === 'lost' ? 'Add the new pair, and leave it there' : 'Add the new pair before that'} (kernelNext, \`certen kernel next\`)` });
       }
       const pending = (context.pendingControlIntents ?? []).filter((p) => legKey(p.chainId, p.kernel) === key);
       if (pending.length) {

@@ -118,7 +118,7 @@ describe('the pair of adapters', () => {
     ['the next pair in the place of an old adapter', [...add(A2, C2), ...remove(OLD)], has(OLD), ['control_pair_order:refuse']],
     ['the old pair, with the new one there', remove(A, C), has(A, C, A2, C2), []],
     ['the old pair, with nothing left', remove(A, C), has(A, C), ['control_pair_order:refuse']],
-    ['the old pair, when it is not known what is left', remove(A, C), {}, ['control_pair_order:warn']],
+    ['the old pair, when it is not known what is left', remove(A, C), {}, ['control_pair_order:warn', 'update_coming_unknown:refuse']],
     ['A of the old pair', remove(A), has(A, C, A2, C2), ['control_pair_incomplete:refuse']],
     ['C of the old pair', remove(C), has(A, C, A2, C2), ['control_pair_incomplete:refuse']],
     ['A, when it is not known whether C stays', remove(A), {}, ['control_pair_incomplete:refuse', 'control_pair_order:warn']],
@@ -286,10 +286,12 @@ describe('a further signer', () => {
     expect(await vote(add(A, C), {})).toBe('kernel_verifier_partition_unknown');
     expect(await vote(add(A, C), { partition: 'BVN2' })).toBe('kernel_verifier_partition');
     asked.length = 0;
-    expect(await vote(remove(A, C), { partitionOf })).toMatch(/next pair is there already/);
+    // Whether anything that lasts is left hangs on what the account has: without that a yes is refused (T-408).
+    expect(await vote(remove(A, C), { partitionOf })).toBe('kernel_update_coming_unknown');
+    expect(await vote(remove(A, C), { partitionOf, ...has(A, C, A2, C2) })).toMatch(/You are about to sign/);
     expect(await vote(remove(V1), { partitionOf, ...has(A9, C9, A, V1) })).toBe('kernel_control_pair_incomplete');
     expect(await vote(remove(V1), { partitionOf: async () => 'BVN2', ...has(A9, C9, A, V1) })).toMatch(/You are about to sign/);
-    expect(asked).toEqual([CONTROL, CONTROL]);
+    expect(asked).toEqual([CONTROL, CONTROL, CONTROL]);
     asked.length = 0;
     expect(await vote(add(A9, C9), { partitionOf }, 'reject')).toMatch(/a no to/);
     expect(asked).toEqual([]);

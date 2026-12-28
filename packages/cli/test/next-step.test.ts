@@ -297,6 +297,8 @@ describe('next-step: the drift gate', () => {
       'commands/gas.ts err.code',
       // The SDK's refusal of a kernel spec, carried on under its KERNEL_* code (each in the table, so the ladder places it).
       'commands/kernel.ts e.code',
+      // What the review reads of the account: another account than the one named, or two partitions (KERNEL_ACCOUNT_DIFFERS, KERNEL_TWO_PARTITIONS).
+      'commands/kernel.ts e.code!',
       'commands/proof-verify.ts err.code',
       'commands/proof-verify.ts err.code',
       'commands/proof-verify.ts err.code',

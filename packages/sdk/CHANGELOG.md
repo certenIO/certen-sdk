@@ -15,6 +15,10 @@ Requires `@certen.io/proof-verify` `^0.9.0` for `@certen.io/sdk/verify`.
 - `execute.cosign` hands on every option of the check of a change of control (`partition`, `currentVerifiers` and the others), not only the release list.
 - `execute.send` and `agent.transfer` take `chainId` and refuse one that is not that of `chain`.
 - `checkKernelFunds` says what a kernel account holds, by its own address, against what it is to pay; `payingAccount` says which account of an identity pays on a chain; `gasFundingPlan` takes `kernel: true`.
+- **A change of control that would lock the account at Accumulate's next update is refused** (`update_coming` of `reviewKernelIntent`), also days before the update and also when nobody gave a level. Once the release list names a pair of
+  statement version 5 for the account's partition, a change that leaves the account with none of them, and without a verifier that the validators still sign for, goes back to what proves nothing from KourouPatch1 on: the account could
+  then neither pay nor be changed. There is no way to say yes to it. Adding the new pair, removing the old one after that, and moving from pair to pair stay as they were; a change that only makes room is a warning.
+  When `currentVerifiers` or `partition` is missing and the answer hangs on it, that is `update_coming_unknown` and refused too: **a further signer who removes an old pair has to give `currentVerifiers`**, where it was a warning before.
 - **An account can be got ready before Accumulate moves it to another partition** (`movingTo` of `kernelNext`, `nextAdapterStep`, `reviewKernelIntent` and the options for a yes to a change of control; `certen kernel next
   --moving-to`). The pair of adapters for the new partition is added beside the one that works. Without that word such a pair is refused as before (`verifier_partition`); with it, whoever signs is told what it rests on. The step that
   removes a pair for another partition says to keep it when a move is coming (`elsewhere`), and so does the notice of `kernelFleet`, which takes `movingTo` for each account. An account with two whole pairs is told to remove the older one

@@ -21,7 +21,7 @@ describe('certen kernel fleet', () => {
     expect(first.code, first.stdout + first.stderr).toBe(0);
     expect(envelope(first).data).toMatchObject({ left: 3, changesLeft: 6, count: { sign: 3, done: 0 }, notices: [{ control: MOVING.control }] });
     for (const k of KERNELS) {
-      const built = await certen(['--json', 'kernel', 'build', '--spec', `move/84532-${k}.change.json`, '--context', `move/84532-${k}.context.json`, '--rpc', `84532=${w.url}`, '--release', 'release.json'], { home });
+      const built = await certen(['--json', 'kernel', 'build', '--spec', `move/84532-${k}.change.json`, '--context', `move/84532-${k}.context.json`, '--rpc', `84532=${w.url}`, '--accumulate-rpc', w.url, '--release', 'release.json'], { home });
       expect(built.code, built.stdout + built.stderr).toBe(0);
       expect(envelope(built).data!.intent.legs[0]).toMatchObject({ kernel: k, ops: [{ addr: A2.address }, { addr: C2.address }] });
     }

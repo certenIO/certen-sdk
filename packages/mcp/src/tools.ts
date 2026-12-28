@@ -1635,7 +1635,7 @@ const WRITE_TOOLS: ToolDef[] = [
         publicKey: str('Public key that will sign, 64-char hex — required with a transaction hash'),
         vote: { type: 'string', enum: ['approve', 'reject', 'abstain'], description: 'Vote to cast' },
         releaseList: { type: 'object', description: 'Published release list, from the person and never from a transaction: needed for an approve of a change of who controls a kernel account' },
-        context: { type: 'object', description: 'OPTIONAL with releaseList: { currentVerifiers: { "<chain id>:<kernel>": [addresses] } }, the verifiers the kernel account has now. Without it an approve of a change to one half of a pair of adapters is refused' },
+        context: { type: 'object', description: 'OPTIONAL with releaseList: { currentVerifiers: { "<chain id>:<kernel>": [addresses] } }, the verifiers the kernel account has now. Without it an approve of a change to one half of a pair of adapters is refused, and so is one that takes an adapter away once the list has a pair for the next rules of Accumulate (update_coming_unknown)' },
         controlVoidsSeen: { type: 'array', items: { type: 'string' }, maxItems: 10000, description: 'Only where CERTEN keeps the key: the transaction hash of every payment that the PERSON was shown as void with this change of control, [] when none was listed. Leave it out the first time; never fill it in without their yes.' },
         confirm: CONFIRM,
       },
@@ -1791,7 +1791,8 @@ const WRITE_TOOLS: ToolDef[] = [
       + 'Where CERTEN keeps the key it would sign at once, so the answer is first `voids_to_confirm`, with nothing signed: show `voids`, and after THEIR yes call again with `controlVoidsSeen`, exactly the list that was shown. '
       + 'A verifier that is not on `release` is refused (KERNEL_REVIEW_REFUSED); there is no default list, and an agent must not make one up. '
       + 'So is a light-client verifier for another partition of Accumulate than the account is on (verifier_partition), one adapter of a pair without the other (control_pair_incomplete), and a new pair added '
-      + 'and the old one removed in one change (control_pair_order). Moving on takes two: add the new pair; when that has run, remove the old one. Payments that wait are lost by each, so let them finish first.',
+      + 'and the old one removed in one change (control_pair_order). Once the list has a pair for the next rules of Accumulate, a change that leaves the account with none of them is refused too (update_coming): '
+      + 'from that update on the account could neither pay nor be changed, for good. Moving on takes two: add the new pair; when that has run, remove the old one. Payments that wait are lost by each, so let them finish first.',
     inputSchema: {
       type: 'object',
       properties: {

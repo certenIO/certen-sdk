@@ -252,6 +252,32 @@ export function changeProof(rows: readonly KernelReleaseVerifier[], held: readon
   return BEST.find((b) => can.includes(b)) ?? 'never';
 }
 
+/**
+ * What a change of verifiers leaves an account with for the update of Accumulate, once the release list names adapters for it (T-408). `kept`: one that can prove changes and payments from
+ * then on, or the change takes none away, or the list has none. `unprepared`: the account had none and has none yet, and the change only makes room. `lost`: it goes back to, or stays
+ * with, what proves nothing from the update on, and then the account can neither pay nor be changed, for good. `unknown`: that hangs on what the account has now, or on its partition, and nobody said it.
+ * It asks nothing of the level that runs today: the day before the update is when it matters.
+ */
+export type ForUpdate = 'kept' | 'unprepared' | 'lost' | 'unknown';
+export function forUpdate(c: Pick<VerifierChange, 'ops' | 'rows' | 'current' | 'partition' | 'movingTo'>): ForUpdate {
+  const last = new Map(c.ops.filter((o) => o.kind === KERNEL_OP_ADD || o.kind === KERNEL_OP_REMOVE).map((o) => [low(o.addr), o.kind === KERNEL_OP_ADD]));
+  const homes = [c.partition, c.movingTo].filter((p) => p !== undefined);
+  const next = c.rows.filter((r) => r.role !== undefined && r.partition !== undefined && r.nobodySigns !== true && (homes.length === 0 || homes.some((p) => samePartition(p, r.partition!))));
+  if (last.size === 0 || next.length === 0) return 'kept';
+  // What the validators sign for reads no level, for as long as they sign.
+  const lasts = (a: string): boolean => next.some((r) => low(r.address) === a) || c.rows.some((r) => low(r.address) === a && isValidatorVerifier(r) && r.nobodySigns !== true);
+  const adds = [...last].filter(([, there]) => there).map(([a]) => a), takes = [...last].some(([a, there]) => !there && lasts(a));
+  const now = c.current?.map(low).filter((a) => a !== NOBODY);
+  const after = [...(now ?? []).filter((a) => last.get(a) !== false), ...adds].filter(lasts);
+  if (after.length) {
+    // Without the partition a pair of any one counts, and what stays can be the pair of another one.
+    const reads = new Set([...after, ...[...last.keys()].filter(lasts)].flatMap((a) => next.filter((r) => low(r.address) === a).map((r) => low(r.partition!))));
+    return takes && homes.length === 0 && reads.size > 1 ? 'unknown' : 'kept';
+  }
+  if (!takes && adds.length === 0) return now ? 'unprepared' : 'kept';
+  return now ? 'lost' : 'unknown';
+}
+
 /** Of `held`, the whole pairs that read this partition. */
 function partnersIn(rows: readonly ReleaseRow[], held: readonly string[], partition: string): Set<string> {
   return new Set(held.filter((x) => {

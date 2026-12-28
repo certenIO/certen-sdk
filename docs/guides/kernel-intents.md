@@ -39,7 +39,8 @@ The builder:
   than 7 days, and every other index rule (1 to 16 legs, one leg per (chain, kernel), a control leg alone);
 - defaults each call to `minGas` 50,000 and `checkReturn` true (a call to the kernel itself, `approveHash`/`revokeHash`, gets 0 and
   false, which the kernel requires), and refuses `checkReturn: false` for a token's `transfer`, `transferFrom`, `approve`, `increaseAllowance` and
-  `decreaseAllowance` (`token_check_return`): a token that answers false would leave the payment spent and nothing moved;
+  `decreaseAllowance` (`token_check_return`): a token that answers false would leave the payment spent and nothing moved.
+  A token that answers false although it moved the money cannot be paid with through the builder: with the check the kernel undoes the transfer;
 - refuses any header field but the memo and metadata: no `Expire`, `HoldUntil`, extra authorities, hash lock or field above 8 (D-2);
 - signs no transaction whose header has exactly 64 bytes, which no light client can prove; the gateway adds the memo to it, so that it is longer;
 - leaves `WriteToState` off unless asked (half the fee);
@@ -100,6 +101,8 @@ The encoder writes the bytes of the validators' Go code and refuses what that co
 | `control_after_payment` | a change of verifiers that runs only after a payment (`afterTx`): it may never run, and holds up the one that is needed | refuse |
 | `update_level` | at the level of Accumulate on the partition no verifier that stays can prove the change (`updateLevel`, read by `readKernelChangeFacts`) | refuse |
 | `update_level_unknown` | that level was asked for and could not be read | refuse, or warn when the verifiers are not known |
+| `update_coming` | the release list names adapters for the next rules of Accumulate, and after this change the account has none of them: it goes back to version 4 alone, or stays with it. From the update on it could neither pay nor be changed, for good. Judged at every level, also when nobody gave one | refuse, or warn when the change only makes room |
+| `update_coming_unknown` | whether that is so hangs on what the account has now (`currentVerifiers`), or on its partition, and that was not given | refuse |
 | `release_list_missing` | no release list supplied | refuse for CONTROL, warn for EXECUTE |
 | `call_defaults` | a call with `minGas` 0 or `checkReturn` false that the building tool did not set explicitly | warn |
 | `control_pending` | another CONTROL intent for the same kernel is pending | warn |
@@ -115,6 +118,9 @@ The encoder writes the bytes of the validators' Go code and refuses what that co
 | `claims` | the header says under which Grant, for whom, by which mandate or after which policy the payment is made: shown in words / it begins like that and cannot be read | warn / refuse |
 
 The review re-derives everything from the intent's items before judging, so it reviews the bytes that will be signed.
+
+For a change of verifiers `certen kernel build` and `certen kernel review` read the partition of the account and the level of Accumulate there themselves (`--accumulate-rpc`), and with `--rpc <chainId>=<url>` also which verifiers
+the account has. What cannot be read is said (`update_level_unknown`, `update_coming_unknown`). In your own code call `readKernelChangeFacts` and hand its answer to `reviewKernelIntent`.
 
 ## What a payment claims: Grant, subject, mandate, policy
 

@@ -6,6 +6,9 @@ Requires `@certen.io/sdk` `^0.22.0` and `@certen.io/proof-verify` `^0.9.0`.
 
 - `certen kernel build` refuses a member of the spec that it would drop (`after_tx`, `additionalAuthorities`), and `certen kernel send` an intent whose header has further authorities, an order or claims: it wrote them without.
 - An empty `--idempotency-key` is refused, and was no key before.
+- **`certen kernel build` and `certen kernel review` read for a change of verifiers what `kernel send` reads**: the partition of the account and the level of Accumulate there (`--accumulate-rpc`, by default the public Kermit node), and with
+  `--rpc` what the account has. They were silent without `--context`. What cannot be read is said by name. A change that leaves the account with nothing for Accumulate's next update is refused (`update_coming`, `update_coming_unknown`),
+  by `kernel send`, `pending sign` and `keys sign` too; to say yes to the removal of an old pair, `pending sign` and `keys sign` need `--context`.
 - **`certen kernel next --moving-to <partition>`** gets an account ready before Accumulate moves it to another partition: the pair for that one is added beside the one that works. `kernel send`, `pending sign` and `keys sign` take the
   word from `--context` and say it to whoever signs. A partition that is empty, the present one, or none of Accumulate's is refused (`KERNEL_MOVING_TO`). `kernel fleet --moving-to <identity=partition>` does the same for many accounts.
 - `certen kernel next` writes no spec when more than 1000 entries wait on an account (`unseen` in `details.waits`); `--accept-unseen` goes on.
