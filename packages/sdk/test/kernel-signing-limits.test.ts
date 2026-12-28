@@ -41,9 +41,10 @@ describe('what a kernel payment cannot carry is refused by name', () => {
   it.each([
     ['executionMode "atomic" over two chains (review M3-2 O4)', { executionMode: 'atomic', legs: [leg, other] }, /all or nothing between chains cannot be kept/],
     ['a leg that depends on none before it', { legs: [{ ...leg, dependsOnLegs: ['z'] }] }, /depends on z/],
-    ['grantRef', { grantRef: 'g', legs: [leg] }, /grantRef/],
-    ['policyHash', { policyHash: 'p', legs: [leg] }, /policyHash/],
-    ['subject', { subject: 's', legs: [leg] }, /subject/],
+    // Until VF-26 no claim could be carried. Now one that is none is refused (kernel-claims.test.ts has those that are).
+    ['a grantRef that is none', { grantRef: 'g', legs: [leg] }, /grant is not an object/],
+    ['a policyHash that is none', { policyHash: 'p', legs: [leg] }, /policyHash/],
+    ['a subject inside the intent', { subject: 's', legs: [leg] }, /subject/],
     ['two afterTx on one chain', { legs: [{ ...leg, afterTx: '0a'.repeat(32) }, { ...leg, afterTx: '0b'.repeat(32) }] }, /afterTx/],
   ])('%s', async (_n, asked, why) => {
     await expect(check(asked as Record<string, unknown>)).rejects.toMatchObject(refused(why));

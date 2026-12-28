@@ -7,6 +7,7 @@ import { hex, sha256, unhex, type Hex } from './bytes.js';
 import { RISC0_KEY_DIGEST, SP1_VERIFIER_HASH } from './groth16/index.js';
 import { builtInFinality } from './finality.js';
 import { canonical } from './json.js';
+import { claimsWords, readClaims, type ClaimsReading } from '../claims.js';
 import { ASKED, chainWords, SAID, instructionLines, instructionOf, type Instruction } from './instruction.js';
 import { checkReleaseList } from './release.js';
 import { RELEASE_LIST_TEXT } from './release-list.js';
@@ -44,6 +45,13 @@ export interface ZkevAnswer extends Verdict {
    * function is named for is not shown here.
    */
   instruction: Instruction | null;
+  /**
+   * What the payment claims in its header: a Grant, a subject, a mandate, a policy. `claims` when it is `state: "claims"`; `unreadable` for a text that begins like claims
+   * and is none. It is signed with the payment, and nothing here says that it is true. The verdict does not depend on it. Null when the answer names no leg.
+   */
+  claims: ClaimsReading | null;
+  /** The Accumulate account that signed the payment (the principal of its transaction), as it is written there. Null when the answer names no leg. */
+  account: string | null;
   /** Sentences for people. The first says what is proven, and no more. */
   summary: string[];
 }
@@ -101,9 +109,13 @@ function ownSource(v: Verdict): string[] {
   ];
 }
 
+/** What the payment claims, never as something that was found true. */
+const claimLines = (c: ClaimsReading | null): string[] => (c?.state === 'claims' ? claimsWords(c.claims).map((x) => `The payment says of itself, and nobody checked it here: ${x}`)
+  : c?.state === 'unreadable' ? [`The payment carries claims that cannot be read: ${c.why}. Do not take it for one without claims.`] : []);
+
 /** Every line is one line of printable ASCII, whatever the file holds. */
-export const summaryOf = (v: Verdict, own: boolean, list: ZkevAnswer['releaseList'], asked: Instruction | null = null): string[] => linesOf(v, own, list, asked).map(oneLine);
-function linesOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseList'], asked: Instruction | null): string[] {
+export const summaryOf = (v: Verdict, own: boolean, list: ZkevAnswer['releaseList'], asked: Instruction | null = null, claimed: ClaimsReading | null = null): string[] => linesOf(v, own, list, asked, claimed).map(oneLine);
+function linesOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseList'], asked: Instruction | null, claimed: ClaimsReading | null): string[] {
   if (v.verdict === 'refused') return [`Refused: ${v.reason}. ${v.detail === '' ? 'The parts of the file do not fit together.' : v.detail}`, failed(v.reason!), ...slotLines(v.expectedState)];
   const notShown: Record<string, string> = {
     authority_not_given: 'who approved. The file carries no signature of a key holder.',
@@ -135,7 +147,7 @@ function linesOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseList'], aske
   ] : [`Not established: ${v.reason}. ${v.detail}`, ...ownSource(v), ...(asked === null ? [] : instructionLines(asked, null))];
   if (v.effects?.verdict === 'no_effect_declared') said.push('The leg declares no effect, so none was checked: what its calls did inside other contracts is not shown.');
   return [
-    ...said,
+    ...said, ...claimLines(claimed),
     ...(v.verdict !== 'verified' || v.approvers === 'not_shown' ? [] : approvedBy(v.approvers)),
     ...slotLines(v.expectedState, v.outcome?.block.number),
     ...v.notShown.map((x) => `Not shown: ${notShown[x]}`),
@@ -165,9 +177,11 @@ export async function verifyZkevFile(raw: Uint8Array, options: ZkevOptions = {})
   const { trustedBlocks, require, expectedState, segments = [] } = options;
   const v = verifyZkev(raw, list, { trustedBlocks, require, expectedState, segments: new Map(segments.map((b) => [sha256(b), b])), finality: await builtInFinality() });
   const instruction = v.actionKey === null ? null : instructionOf(intentOf(raw), v.actionKey.legIndex);
+  const tx = v.actionKey === null ? null : decodeTransaction(unhex(intentOf(raw)));
+  const claims = tx && readClaims(tx.metadata);
   const releaseList = { readAt: list.readAt, sha256: sha256(canonical(list)) };
   return {
-    ...v, release: v.release && { ...v.release, source: own ? 'embedded' : 'caller' }, releaseList, verifyingKeys: KEYS, instruction,
-    summary: summaryOf(v, own, releaseList, instruction),
+    ...v, release: v.release && { ...v.release, source: own ? 'embedded' : 'caller' }, releaseList, verifyingKeys: KEYS, instruction, claims, account: tx && tx.principal,
+    summary: summaryOf(v, own, releaseList, instruction, claims),
   };
 }

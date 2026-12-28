@@ -18,6 +18,7 @@ import { KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_OP_ADD, KERNEL_OP_SET_
 import { hexToBytes as hexBytes } from './bytes.js';
 import { checkKernelSigningData, matchKernelPayment, readKernelEntry, type KernelPaymentChain } from './kernel/signing.js';
 import { needsPartition } from './kernel/partition.js';
+import { claimsOfRequest, claimsText, claimsWords, readClaims, type KernelClaims } from './kernel/claims.js';
 import { describeKernelOrder, kernelOrderOf, type KernelLegOrder } from './kernel/order.js';
 import { describeKernelCall, describeKernelMidnightOps, describeKernelOps, describeControlVoids, reviewKernelIntent, type KernelReleaseList, type KernelReviewFinding } from './kernel/review.js';
 import { KERNEL_DEFAULT_MIN_GAS, type KernelIntent, type KernelIntentLeg } from './kernel/build.js';
@@ -238,6 +239,8 @@ export interface IntentSigningContext {
   signerKeyPage?: string;
   additionalAuthorities?: string[];
   expiresAt?: Date | string;
+  /** `subject` of the request, as sent: whom the payment is for. */
+  subject?: unknown;
   /** `kernel`: the intent was opened with `execution: "kernel"`. */
   execution?: 'kernel';
 }
@@ -276,9 +279,7 @@ function kernelMidnightChain(info: ChainCatalogueEntry, src: Record<string, unkn
 export async function kernelChainsFromIntent(intent: Record<string, unknown>): Promise<KernelPaymentChain[]> {
   const legs = intent.legs;
   if (!Array.isArray(legs) || legs.length === 0) return unavailable('a kernel payment is stated as `legs`, whose amounts are in whole units; the single-transfer shape means base units there, which is easily confused');
-  for (const claim of ['grantRef', 'policyHash', 'subject']) {
-    if (intent[claim] !== undefined && intent[claim] !== null) return unavailable(`intent.${claim} cannot be carried in a kernel payment`);
-  }
+  if (intent.subject !== undefined && intent.subject !== null) return unavailable('intent.subject means nothing: the subject stands at the top of the request, beside `intent`');
   const chains: KernelPaymentChain[] = [];
   /** The names of the legs so far, for dependsOnLegs. On another chain it asks for an order (kernelOrderFromIntent). */
   const named = new Set<string>();
@@ -368,6 +369,16 @@ export function kernelOrderFromIntent(intent: Record<string, unknown>): KernelLe
   return order;
 }
 
+/** What the request claims, as the gateway writes it in the header (kernel/claims.ts), or null. An order of the legs stands before them. */
+export function kernelClaimsFromIntent(intent: Record<string, unknown>, adiUrl: string, subject?: unknown): KernelClaims | null {
+  let claims: KernelClaims | null;
+  try {
+    claims = claimsOfRequest(adiUrl, intent, subject);
+    if (claims !== null) claimsText(claims, kernelOrderFromIntent(intent));             // with the order before them they may be too long
+  } catch (e) { return unavailable((e as Error).message); }
+  return claims;
+}
+
 /** The entry is read from its bytes and matched to the request; then the transaction must be exactly that entry, written by the stated key. */
 async function checkKernelPayment(signingData: unknown, c: IntentSigningContext): Promise<SigningSummary> {
   if (c.additionalAuthorities?.length) return unavailable('a kernel payment is approved by the authorities of its data account; it takes no additional ones');
@@ -381,6 +392,7 @@ async function checkKernelPayment(signingData: unknown, c: IntentSigningContext)
   if (typeof inner === 'string' && c.expiresAt !== undefined && seconds(inner) !== seconds(c.expiresAt)) return unavailable('expiresAt and intent.expiresAt differ');
   const end = c.expiresAt ?? (typeof inner === 'string' ? inner : undefined);
   const order = kernelOrderFromIntent(c.intent);
+  const claims = kernelClaimsFromIntent(c.intent, c.adiUrl, c.subject);
   try {
     const account = c.intent.account as string | undefined;
     for (const [i, x] of chains.entries()) {
@@ -389,7 +401,7 @@ async function checkKernelPayment(signingData: unknown, c: IntentSigningContext)
         throw new CertenSigningDataError(`certen: refusing to sign: the payment on chain ${x.chainId} goes to the zero address. Nobody holds it, and what is sent there is lost.`, SIGNING_DATA_MISMATCH, { rule: 'zero_target', leg: i });
       }
     }
-    const intent = matchKernelPayment(signingData, { adiUrl: c.adiUrl, chains, ...(account ? { account } : {}), ...(end ? { expiresAt: end } : {}), ...(order ? { order } : {}) });
+    const intent = matchKernelPayment(signingData, { adiUrl: c.adiUrl, chains, ...(account ? { account } : {}), ...(end ? { expiresAt: end } : {}), ...(order ? { order } : {}), ...(claims ? { claims } : {}) });
     const s = await checkGovernanceSigning(signingData, {
       adiUrl: c.adiUrl,
       operations: [{ type: 'write_data', account_url: intent.account, entries: intent.items.map((i) => i.slice(2)) }],
@@ -464,6 +476,9 @@ function describeKernelEntry(s: SigningSummary, intent: KernelIntent, c: { what:
   try { order = kernelOrderOf(intent.header.metadata as string | undefined); } catch (e) { if (!c.notes?.length) throw e; }
   if (order) text.push(`  ${describeKernelOrder(order, intent.legs.map((l) => chainInfo(Number(l.chainId))?.slug ?? String(l.chainId)))}`);
   else if (intent.legs.length > 1) text.push('  each chain runs its part on its own: one may run and another not');
+  // Claims that cannot be read are in the notes, as such an order is.
+  const claimed = readClaims(intent.header.metadata);
+  if (claimed.state === 'claims') text.push(...claimsWords(claimed.claims).map((l) => `  ${l}`), '  (a kernel does not check what a payment claims; the gateway and the signers of the account can)');
   const asked = ((c.intent?.legs ?? []) as Array<{ contractCall?: { expectedEvents?: unknown[] } }>).some((l) => l?.contractCall?.expectedEvents?.length);
   if (asked) text.push('  the events you expect are not part of what is signed; they are looked at after it has run');
   text.push(...(c.voids ?? []).map((l) => `  ${l}`), ...(c.notes ?? []).map((n) => `  note              ${n}`), `  signing hash      ${s.hashes.toSign}`);
@@ -527,7 +542,7 @@ async function checkKernelEntry(signingData: unknown, check: (v: Verifier) => Si
       continue;
     }
     // The changes and the order have their own words above.
-    if (f.rule === 'release_list_missing' || f.rule === 'control_change' || (f.rule === 'leg_order' && f.level === 'warn')) continue;
+    if (f.rule === 'release_list_missing' || f.rule === 'control_change' || ((f.rule === 'leg_order' || f.rule === 'claims') && f.level === 'warn')) continue;
     if (yes && f.level === 'refuse') return asSigningError(new CertenError(`refusing to sign: ${f.message}. Nothing was signed.`, 0, `kernel_${f.rule}`));
     notes.push(f.message);
   }

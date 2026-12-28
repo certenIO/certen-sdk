@@ -63,11 +63,22 @@ export async function sendWithVoidsSeen<T>(
 }
 
 /**
+ * The order of the legs and the claims stand in the header's metadata, and this way (`POST /v1/governance`, write_data) has no place for that: the payment would be
+ * written, signed and run without them. So nothing is sent.
+ */
+function checkWritable(intent: KernelIntent): void {
+  if (intent.header.metadata !== undefined && intent.header.metadata !== null) {
+    kernelFail(KERNEL_ERROR_CODES.header, 'this kernel intent has metadata in its header (the order of its legs, or what it claims), and this way of writing it has no place for that: it would run without. Nothing was sent. Pay with execute.send or transaction.create, which take an order and claims', { rule: 'metadata', fields: ['metadata'] });
+  }
+}
+
+/**
  * Have the gateway prepare a kernel intent, and check what it returns. Where CERTEN keeps the key, a change of control is refused with `CONTROL_VOIDS_UNSEEN` until
  * `controlVoidsSeen` names the payments that the person was shown. Nothing is signed here; but a gateway that holds the key signs at once, so review and ask
  * first. `check` refuses signing data that is anything else than this intent.
  */
 export async function openKernelIntent(client: CertenClient, a: { intent: KernelIntent; identity: string; page: string; signerPublicKey: string; controlVoidsSeen?: readonly string[] }) {
+  checkWritable(a.intent);
   const identity = a.identity.toLowerCase().replace(/\/+$/, '');
   const page = a.page.toLowerCase();
   const op = { type: 'write_data' as const, account_url: a.intent.account, entries: a.intent.items.map((h) => h.toLowerCase().replace(/^0x/, '')) };
@@ -83,6 +94,7 @@ export async function openKernelIntent(client: CertenClient, a: { intent: Kernel
 
 /** The review, and verifier A's limits when the intent is meant for it: nothing reaches the gateway that either refuses. */
 function checked(a: { intent: KernelIntent; review?: KernelReviewContext; lightClient?: KernelAOptions }): KernelReviewFinding[] {
+  checkWritable(a.intent);
   if (a.lightClient) checkKernelIntentForA(a.intent, { ...(a.review?.now !== undefined ? { now: a.review.now } : {}), ...(a.review?.accountAuthorities ? { accountAuthorities: a.review.accountAuthorities } : {}), ...a.lightClient });
   const findings = reviewKernelIntent(a.intent, a.review ?? {});
   if (kernelReviewRefuses(findings)) {

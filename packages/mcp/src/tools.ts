@@ -1025,7 +1025,7 @@ const READ_TOOLS: ToolDef[] = [
       'Moving a kernel account on to the next pair of adapters takes TWO changes of control: add the new pair, and when that has run, remove the old one. This says where the account is on that way, from the chain and '
       + 'from Accumulate: `add` or `remove` (make this change now; `intent` and `context` are ready for certen_kernel_control_open), `not_yet` (`waits` says for what: signatures, the run of a signed change, a payment '
       + 'that the change would void, another change that the account has accepted, a later level of Accumulate, `update_unknown`: that level could not be read, or `special_proof`: the account can be saved, but not in the usual way; `say` has the two ways, and it must NOT be given up), or `done` (the old pair is gone; `others` is what the account still trusts besides the new one). A verifier of statement version 4 proves nothing from ' + `KourouPatch${KERNEL_V4_ENDS_AT_LEVEL} of Accumulate on, one of version 5 nothing before KourouPatch${KERNEL_V5_BEGINS_AT_LEVEL}` + '. So coming from version 4 there is a DEADLINE: the first change must have RUN before '
-      + `KourouPatch${KERNEL_V4_ENDS_AT_LEVEL}` + '; after it nobody can change the account any more (`KERNEL_UPDATE_PASSED`; when it says that it rests on one node, do not tell the person to give the account up). `not_yours` are entries that no page of the account has accepted: nobody has to sign them. `differing` are accepted changes that are not this one, with what differs. Ask it again after each change, and whenever somebody stopped halfway: everything is read anew. Sends and signs nothing. Refused by name: the payment and the control account on two '
+      + `KourouPatch${KERNEL_V4_ENDS_AT_LEVEL}` + '; after it nobody can change the account any more (`KERNEL_UPDATE_PASSED`; when it says that it rests on one node, do not tell the person to give the account up). `KERNEL_PARTITION_MOVED`: Accumulate has the account on another partition than its verifiers read, so nothing that it has can prove a change or a payment; have a second node asked before anybody gives it up. `KERNEL_NOBODY_SIGNS`: nobody signs any more for any verifier that it has, so nobody can move it or pay from it, for good; say so, and that a new kernel account is the way. `not_yours` are entries that no page of the account has accepted: nobody has to sign them. `differing` are accepted changes that are not this one, with what differs. Ask it again after each change, and whenever somebody stopped halfway: everything is read anew. Sends and signs nothing. Refused by name: the payment and the control account on two '
       + 'partitions of Accumulate (`KERNEL_TWO_PARTITIONS`), a kernel that obeys other accounts than the ones named (`KERNEL_ACCOUNT_DIFFERS`), no node of the operator for the chain (`KERNEL_NODE_NOT_CONFIGURED`), '
       + 'and a pair that is not clear from the list (`KERNEL_NEXT_PAIR`: ask the person for the anchor).',
     inputSchema: {
@@ -1502,6 +1502,20 @@ const WRITE_TOOLS: ToolDef[] = [
             + '(422 KERNEL_AUTHORITIES_ON_ACCOUNT): there, add the key book to the payment account (<adi>/kernel), and every payment waits for it. '
             + 'A gateway whose operator has opted out refuses it for every payment (HEADER_AUTHORITY_NOT_EXECUTABLE).',
         },
+        subject: {
+          type: 'object',
+          properties: {
+            adi: str('The ADI of the subject, e.g. acc://agent-7.acme'), type: { type: 'string', enum: ['agent', 'merchant', 'client'] },
+            grantor: { type: 'object', properties: { adi: { type: 'string' }, key_book: { type: 'string' } }, required: ['adi', 'key_book'], description: 'Who gave the Grant, when it is not the identity that pays.' },
+            key_book: { type: 'string' }, id: str('Your own reference. It is written on Accumulate, where everybody can read it.'),
+          },
+          required: ['adi', 'type'],
+          additionalProperties: false,
+          description:
+            'OPTIONAL. Whom a payment from a kernel account is for, e.g. the agent. Needs `intent.grantRef` {grantId, version, grantHash}; `intent.mandateRef` {mandateId, version, mandateHash}, '
+            + '`intent.policyHash` and `intent.exceptionRequested` go beside it. All of them are signed with the payment. The gateway holds the Grant, the subject and the mandate to '
+            + 'Accumulate and refuses by name what does not hold (GRANT_REFUSED, SUBJECT_UNPROVEN, MANDATE_REFUSED). The kernel account itself does not check them.',
+        },
         expiresAt: str(
           'OPTIONAL deadline, RFC 3339 with an offset (e.g. 2026-09-14T12:30:00Z), between 90 seconds and 7 days from now '
           + '(the gateway minimum is 60 s; 90 s leaves room for request latency). If signatures '
@@ -1531,6 +1545,7 @@ const WRITE_TOOLS: ToolDef[] = [
         identityId: s(a, 'identityId'),
         execution: optS(a, 'execution'),
         intent: a.intent as never,
+        subject: a.subject as never,
         // Pass through only when it is the object the endpoint expects; an array here is the caller
         // misreading the field, and forwarding it just produces a confusing 400.
         contractAddresses: (a.contractAddresses && typeof a.contractAddresses === 'object'
@@ -1551,6 +1566,7 @@ const WRITE_TOOLS: ToolDef[] = [
           intentId: (created as { intent_id?: string }).intent_id,
           adiUrl,
           intent,
+          subject: a.subject,
           signerPublicKey: optS(a, 'signerPublicKey'),
           signerKeyPage: optS(a, 'signerKeyPage'),
           additionalAuthorities: a.additionalAuthorities as string[] | undefined,
@@ -1779,7 +1795,7 @@ const WRITE_TOOLS: ToolDef[] = [
       type: 'object',
       properties: {
         intent: { type: 'object', description: 'The CONTROL intent as `certen kernel build` or kernelIntentToJson() writes it' },
-        release: { type: 'object', description: 'The release list that the person trusts: { kernelCreationHash, chains: { "<chain id>": { verifiers: [{ address, codeHash, name, partition, role, anchor }] } } }. Required' },
+        release: { type: 'object', description: 'The release list that the person trusts: { kernelCreationHash, chains: { "<chain id>": { verifiers: [{ address, codeHash, name, partition, role, anchor }], nobodySigns: [addresses for which nobody signs any more] } } }. Required' },
         keyPage: str('The key page that signs, of a key book that holds the control account, e.g. acc://harbor.acme/control-book/1'),
         signerPublicKey: str('The PUBLIC key that will sign, 64-char hex'),
         context: { type: 'object', description: 'OPTIONAL facts for the review: `context` of certen_kernel_next, or { currentVerifiers, paymentAccount, pendingControlIntents, authorities }' },

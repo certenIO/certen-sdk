@@ -1,4 +1,5 @@
 import type { KernelAccountRule } from './webhook-events.js';
+import type { ClaimFields } from './resources/execute.js';
 
 // ---- Client Options ----
 
@@ -289,8 +290,13 @@ export interface CreateTransactionParams {
   /** `kernel` is what the hosted gateway takes; without it the payment is in the format of before 2026-12-26, which that gateway refuses (`LEGACY_INTAKE_CLOSED`). A kernel payment states its transfers as `legs`, in whole units. */
   execution?: TransactionExecution;
   identityId: string;
-  /** REQUIRED by the API. */
+  /**
+   * REQUIRED by the API. A payment from a kernel account can name in it what it is made under: `grantRef`, `mandateRef`, `policyHash`, `exceptionRequested`
+   * (`ClaimFields` says what each means).
+   */
   intent: TransactionIntent;
+  /** Whom the payment is for or about, e.g. an agent. Needs `intent.grantRef`. */
+  subject?: ClaimFields['subject'];
   /**
    * Per-deployment contract addresses. An OBJECT keyed by role, not a list.
    *
@@ -685,6 +691,8 @@ export interface GovernanceParams {
   keyPageUrl?: string;
   signerKeyPage?: string;
   signerPublicKey?: string;
+  /** The same key with the same request is answered with the operation of the first one. Default: a new key for each call. */
+  idempotencyKey?: string;
   /**
    * Only where CERTEN keeps the key and a change of who controls a kernel account is signed at once: the transaction hash of every payment that the person was shown as void with it
    * (`[]` when none was listed). Without it the gateway signs nothing and answers `CONTROL_VOIDS_UNSEEN` with the list. Never fill it in from the answer unseen: `sendWithVoidsSeen` asks.
@@ -1358,8 +1366,8 @@ export interface SharedProof {
  * - `sponsor_below_floor` — identity creation will return 202 and then NEVER complete. Do not
  *   create identities until this clears; every signal you would normally trust says it worked.
  * - `sponsor_low_warning` — appears alongside `ready: true`. A scheduling signal, not an outage.
- * - `entitlement_unpublished` / `entitlement_expired` — validators are refusing EVERY intent on the
- *   fleet right now. Work will not execute until this clears; nothing is wrong with your request.
+ * - `worker` — the background worker has not been alive for five minutes. Payments already sent are not
+ *   followed or settled, and deposits are not credited, until it is back; do not send anything again.
  * - `database`, `api_bridge`, `proofs_service`, `accumulate` — a component is down. None of these
  *   are anything a caller can fix by changing their own setup.
  */
@@ -1990,7 +1998,7 @@ export interface TransactionQuoteResponse {
    * would be refused with `code`, and `reason` says what to do. `unknown`: something could not be read. Absent where the gateway cannot judge it.
    */
   kernel_rules?: { state: 'fits' | 'mismatch' | 'unknown'; chain?: string; kernel?: string; code?: 'KERNEL_RULES_MISMATCH' | (string & {}); reason?: string };
-  /** `{ state: 'disabled' }` or `{ state: 'not_gated' }` where nothing is priced; otherwise `state: 'priced'` with `enforcing`, `price` and `funds`. */
+  /** `{ state: 'disabled' }` where nothing is priced (an older gateway also said `not_gated`); otherwise `state: 'priced'` with `enforcing`, `price` and `funds`. */
   billing: {
     state?: 'disabled' | 'not_gated' | 'priced';
     /** Whether a shortfall is refused (true) or only recorded (false). */

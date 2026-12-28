@@ -8,10 +8,11 @@ export * from './review.js';
 export * from './status.js';
 export * from './rpc.js';
 export {
-  KERNEL_NEXT_PAIR, KERNEL_PARTITION_DIFFERS, KERNEL_PARTITION_UNKNOWN, KERNEL_TWO_PARTITIONS, KERNEL_UPDATE_PASSED, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, nextAdapterStep, partitionByTable, type NextAdapterParams, type NextAdapterStep,
+  KERNEL_NEXT_PAIR, KERNEL_NOBODY_SIGNS, KERNEL_RELEASE_MALFORMED, KERNEL_PARTITION_DIFFERS, KERNEL_PARTITION_MOVED, KERNEL_PARTITION_UNKNOWN, KERNEL_TWO_PARTITIONS, KERNEL_UPDATE_PASSED, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, nextAdapterStep, partitionByTable, type NextAdapterParams, type NextAdapterStep,
 } from './partition.js';
 export { readAccountPartition } from './node.js';
 export * from './context.js';
+export * from './fleet.js';
 export * from './lightclient.js';
 export * from './midnight.js';
 export * from './midnight-state.js';

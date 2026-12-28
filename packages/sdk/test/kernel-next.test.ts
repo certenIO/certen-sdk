@@ -351,7 +351,8 @@ describe('kernelNext and the levels of Accumulate', () => {
       expect(await two()).toMatchObject({ ready: false, updateLevel: null, waits: [{ why: 'update_unknown' }], say: expect.arrayContaining([expect.stringMatching(/says level 2, .* says level 0/)]) });
       other.level = 2;
       await expect(two()).rejects.toMatchObject({ code: 'KERNEL_UPDATE_PASSED', message: expect.stringMatching(/both say so. Make a new kernel account/), details: { nodes: [expect.any(String), expect.any(String)] } });
-      expect(other.asked.every((x) => x.includes('ledger'))).toBe(true);
+      // The second node is asked for the level and for the partition, and for nothing about the account.
+      expect([...new Set(other.asked.filter((x) => !x.includes('ledger')))]).toEqual(['network-status']);
     } finally { other.stop(); }
   });
   it('the texts for people name the two levels that the code judges by', async () => {

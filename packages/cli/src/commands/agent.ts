@@ -1,11 +1,12 @@
 import { Command } from 'commander';
 import { readFileSync } from 'node:fs';
-import { agentBookDisableOperation, cancelByRejectVote, replaceAgent, reviewReplacement, reviewRevocation, revokeAgentKey, revokeGrant, revokeSeatRecord, EXPOSURE_WINDOW_STATEMENT } from '@certen.io/sdk';
-import { CertenClient, CertenError, agentEnrollmentState, agentAuthorityOperation, buildPrincipalEntry, writePrincipalEntry, type AgentEnrollmentFacts, type PrincipalEntryKind } from '@certen.io/sdk';
-import { getApiKey, getApiUrl } from '../config.js';
+import { agentBookDisableOperation, cancelByRejectVote, planReplacement, replaceAgent, reviewReplacement, reviewRevocation, DEFAULT_ACCUMULATE_RPC, revokeAgentKey, revokeGrant, revokeSeatRecord, EXPOSURE_WINDOW_STATEMENT } from '@certen.io/sdk';
+import { CertenClient, CertenError, agentEnrollmentState, agentAuthorityOperation, buildPrincipalEntry, writePrincipalEntry, type AgentEnrollmentFacts, type PrincipalEntryKind, type ReplaceWrite } from '@certen.io/sdk';
+import { getApiKey, getApiUrl, profileWords } from '../config.js';
 import { confirmBeforeSigning, documentRows } from '../card.js';
 import { resolveSigner } from '../signer.js';
-import { printOutput } from '../output.js';
+import { human, isJsonMode, printOutput } from '../output.js';
+import { parseRpc } from '../flag-parsers.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
 import { submitGovernance } from './governance.js';
 
@@ -68,7 +69,6 @@ export function registerAgentCommands(program: Command): void {
   // Each writes one entry to the principal's own data account through the gateway's two-phase governance route (create_data_account
   // when the account is absent, then write_data). Every signature is the principal's key on the principal's page: the command signs
   // ONLY with an explicit --sign-with key. --json, --yes, a pipe or a key in the environment never make it sign without one (F9).
-  /** The SDK makes an account that is not there, in a transaction of its own that needs a signature too. */
   /** Judge what will be written before a key is opened or a request made; a refusal is the caller's input. */
   const judged = <T>(make: () => T): T => {
     try { return make(); } catch (e) {
@@ -82,6 +82,7 @@ export function registerAgentCommands(program: Command): void {
       }
     }
   };
+  /** The SDK makes an account that is not there, in a transaction of its own that needs a signature too. */
   const accountFirst = (accounts: string[]): string => `up to: for each document one for itself and one for its transaction; one more first for each account that is not there yet and is made: ${accounts.join(', ')}`;
   const principalCommand = (name: string, kind: PrincipalEntryKind, what: string) => agent
     .command(name)
@@ -150,6 +151,11 @@ export function registerAgentCommands(program: Command): void {
     if (e instanceof CertenError && e.code === 'INTERVENTION_MALFORMED') throw new UsageError(e.message, 'INTERVENTION_MALFORMED');
     throw e;
   };
+  /** A file as every shell of Windows takes it: Git Bash drops the backslashes of a path without quotes. Elsewhere a backslash is a part of the name. */
+  const fileWord = (path: string): string => (process.platform === 'win32' ? path.replace(/\\/g, '/') : path);
+  /** A command line as it can be typed again. */
+  const commandOf = (words: string[]): string => words.map((w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `"${w.replace(/(["$`])/g, '\\$1')}"`)).join(' ');
+  const revokeCommand = (principal: string, page: string, key: string): string => `${commandOf(['certen', ...profileWords()])} agent revoke --identity ${principal} --signer-key-page ${page} --sign-with ${commandOf([key])} --grant <file of its Grant> --agent-page <its key page> --agent-key-hash <hash of its key> --revocation-key-hash <hash of a key of yours> --seat <seat> --reason <why>`;
   const clientNow = async () => new CertenClient({ apiKey: await getApiKey(), baseUrl: getApiUrl() });
 
   intervention(agent
@@ -212,22 +218,42 @@ export function registerAgentCommands(program: Command): void {
 
   intervention(agent
     .command('replace')
-    .description(`Replace an agent: retire its registration, register the new agent and issue its own Grant (signs only with --sign-with). ${EXPOSURE_WINDOW_STATEMENT}`)
+    .description(`Replace an agent: retire its registration, register the new agent and issue its own Grant (signs only with --sign-with). Run again after a stop, it goes on where it stopped. The old agent's Grant and key are not ended: certen agent revoke does that. ${EXPOSURE_WINDOW_STATEMENT}`)
     .requiredOption('--identity <adi>', 'The PRINCIPAL ADI')
     .requiredOption('--retire <file>', "JSON file of the old agent's next registration version, status retired")
     .requiredOption('--register <file>', 'JSON file of the new agent registration')
     .requiredOption('--grant <file>', "JSON file of the new agent's Grant")
+    .option('--accumulate-rpc <url>', 'The Accumulate node that says what is registered already, so that nothing is written twice. Default: the public Kermit node, never one that the gateway names')
     .option('--signer-key-page <url>', "The principal's page that signs (default <identity>/book/1)"))
-    .action(async (opts: { identity: string; retire: string; register: string; grant: string; signerKeyPage?: string; seat: string; reason: string; signWith?: string; yes?: boolean }) => {
+    .action(async (opts: { identity: string; retire: string; register: string; grant: string; accumulateRpc?: string; signerKeyPage?: string; seat: string; reason: string; signWith?: string; yes?: boolean }) => {
       needKey('replace', opts.signWith);
       const [retiredRegistration, newRegistration, newGrant] = [readDoc(opts.retire, 'retired registration'), readDoc(opts.register, 'new registration'), readDoc(opts.grant, 'new Grant')];
       const principal = opts.identity.toLowerCase().replace(/\/+$/, '');
       const page = (opts.signerKeyPage ?? `${principal}/book/1`).toLowerCase();
-      // All three documents are judged before the card and the first write: a Grant refused later would leave the old agent retired and the new one without a Grant.
-      judged(() => reviewReplacement({ principal, page, retiredRegistration, newRegistration, newGrant, seat: opts.seat, reason: opts.reason }));
+      const accumulateRpc = parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC;
+      const documents = { principal, page, retiredRegistration, newRegistration, newGrant, seat: opts.seat, reason: opts.reason };
+      // All of it is judged before the card and the first write, first by itself and then beside what stands on Accumulate: a Grant refused later would leave the old agent retired and the new one without a Grant.
+      judged(() => reviewReplacement(documents));
+      const plan = await planReplacement(documents, { accumulateRpc });
+      const steps = [['retire', plan.retired], ['register', plan.registered], ['grant', plan.grant]] as const;
+      const there = steps.filter(([, w]) => w.state !== 'to write'), left = steps.filter(([, w]) => w.state === 'to write');
       const signer = await resolveSigner(opts.signWith!);
-      await confirmBeforeSigning({ headline: `Replace an agent of ${principal}`, rows: [['retire', stated(retiredRegistration, 'adi')], ['register', stated(newRegistration, 'adi')], ['grant', `${stated(newGrant, 'grantId')} to ${stated(newGrant, 'subject', 'adi')}`], ...documentRows(retiredRegistration, 'retired'), ...documentRows(newRegistration, 'registration'), ...documentRows(newGrant, 'grant'), ['signatures', accountFirst([`${principal}/certen-subjects`, `${principal}/certen-grants`])], ['signed by', page], ...held(opts)], keyName: opts.signWith!, fromContext: [], summary: 'opened after the yes' }, { yes: opts.yes });
-      const r = await replaceAgent(await clientNow(), { principal, page, signer: { publicKey: signer.publicKey, sign: (h: string) => signer.sign(h) }, retiredRegistration, newRegistration, newGrant, seat: opts.seat, reason: opts.reason }).catch(asUsage);
-      printOutput({ retired: r.retired.entry.hash, registered: r.registered.entry.hash, grant: r.grant.entry.hash, seat: r.seat, reason: r.reason, exposureWindow: r.exposureWindow, seatRecord: r.seatRecord, recordedAtSeat: r.recordedAtSeat, seatRecordStatement: r.seatRecordStatement });
+      const old = stated(retiredRegistration, 'adi');
+      if (left.length > 0) await confirmBeforeSigning({ headline: `Replace an agent of ${principal}`, rows: [['retire', old], ['register', stated(newRegistration, 'adi')], ['grant', `${stated(newGrant, 'grantId')} to ${stated(newGrant, 'subject', 'adi')}`],
+        ...plan.notes.map((n): [string, string] => ['note', n]),
+        ['stays valid', `the Grant and the key of ${old}: this does not end them. ${revokeCommand(principal, page, opts.signWith!)} ends both`],
+        ...documentRows(retiredRegistration, 'retired'), ...documentRows(newRegistration, 'registration'), ...documentRows(newGrant, 'grant'),
+        ...(there.length ? [['there already', there.map(([name, w]) => `${name} (transaction ${w.tx}${w.state === 'waiting' ? ', waits for more signatures' : ''}${w.followedBy ? `; another entry came after it, and that one counts: ${w.followedBy}` : ''})`).join(', ') + ': not written again'] as [string, string]] : []),
+        ['order', `${left.length === 3 ? 'three writes' : `left to write: ${left.map(([name]) => name).join(', ')}`}, one after the other${left.length === 3 ? ': retire, register, grant' : ''}. After a stop in between, the same command goes on: it reads Accumulate first and writes nothing twice`],
+        ['compared', `with what stands on Accumulate, by ${new URL(accumulateRpc).host}: the retirement follows the registration that stands, and neither the new agent nor the grantId has another entry`],
+        ['signatures', accountFirst([`${principal}/certen-subjects`, `${principal}/certen-grants`])], ['signed by', page], ...held(opts)], keyName: opts.signWith!, fromContext: [], summary: 'opened after the yes' }, { yes: opts.yes });
+      // An address of a node that can hold a key is not said again; a plain one is, so that the command can be run as it stands.
+      const at = new URL(accumulateRpc), plainNode = !at.username && !at.password && !at.search && !at.hash && /^\/(v\d+\/?)?$/.test(at.pathname);
+      const command = commandOf(['certen', ...profileWords(), 'agent', 'replace', '--identity', opts.identity, '--retire', fileWord(opts.retire), '--register', fileWord(opts.register), '--grant', fileWord(opts.grant), '--seat', opts.seat, '--reason', opts.reason, '--sign-with', opts.signWith!,
+        ...(opts.accumulateRpc ? ['--accumulate-rpc', plainNode ? opts.accumulateRpc : '<the same node>'] : []), ...(opts.signerKeyPage ? ['--signer-key-page', opts.signerKeyPage] : [])]);
+      const r = await replaceAgent(await clientNow(), { ...documents, signer: { publicKey: signer.publicKey, sign: (h: string) => signer.sign(h) }, accumulateRpc, reviewed: plan, command }).catch(asUsage);
+      if (!isJsonMode()) for (const line of r.say) human(`  ${line}`);
+      const write = (w: ReplaceWrite) => ({ payloadHash: w.entry.hash, status: w.status, alreadyThere: w.alreadyThere, writeTx: w.writeTx ?? null, writeOperationId: w.writeOperationId ?? null, ...(w.insteadOf ? { insteadOf: w.insteadOf } : {}), ...(w.followedBy ? { followedBy: w.followedBy } : {}) });
+      printOutput({ oldAgentRetired: r.oldAgentRetired, writes: { retire: write(r.retired), register: write(r.registered), grant: write(r.grant) }, say: r.say, seat: r.seat, reason: r.reason, exposureWindow: r.exposureWindow, seatRecord: r.seatRecord, recordedAtSeat: r.recordedAtSeat, seatRecordStatement: r.seatRecordStatement });
     });
 }

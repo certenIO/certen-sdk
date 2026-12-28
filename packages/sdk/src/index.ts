@@ -14,7 +14,7 @@ export { CertenAgent, ed25519Signer } from './agent.js';
 export type { AgentIntent, AgentKernelAccount, AgentKernelSetup, AgentOptions, AgentSigner, AuthorityChange, CertenAgentState, ProvisionParams } from './agent.js';
 
 export {
-  CertenSigningDataError, checkIntentSigning, checkCosigning, checkGovernanceSigning, inspectSigningData, kernelChainsFromIntent, kernelOrderFromIntent, legsFromIntent, toBaseUnits,
+  CertenSigningDataError, checkIntentSigning, checkCosigning, checkGovernanceSigning, inspectSigningData, kernelChainsFromIntent, kernelOrderFromIntent, legsFromIntent, toBaseUnits, kernelClaimsFromIntent,
   SIGNING_DATA_MISMATCH, SIGNING_DATA_ABSENT, SIGNING_VERIFIER_UNAVAILABLE, SIGNING_EXPECTATION_UNAVAILABLE,
 } from './signing-check.js';
 export type { SigningSummary, ExpectedLeg, ExpectedOperation, Expectation, ControlVoteOptions } from './signing-check.js';
@@ -28,6 +28,8 @@ export {
   KERNEL_ORDER_TEXT, KERNEL_ORDER_GUARANTEE, KERNEL_ORDER_SENTENCE, KERNEL_ORDER_DEFAULT_LEG_S, KERNEL_ORDER_NOT_UNDERSTOOD,
   kernelOrderMetadata, kernelOrderOf, kernelOrderedEnds, describeKernelOrder, kernelOrderProblem, type KernelLegOrder,
 } from './kernel/order.js';
+// The claims of a payment (Grant, subject, mandate, policy): the header's metadata, signed with it, and read by no kernel.
+export { CLAIMS_MAX_BYTES, CLAIMS_PREFIX, claimsMetadata, claimsOfRequest, claimsProblem, claimsText, claimsWords, orderBesideClaims, readClaims, type ClaimsOrder, type ClaimsReading, type KernelClaims } from './kernel/claims.js';
 export type { KernelPaymentChain, KernelPaymentRequest } from './kernel/signing.js';
 export type { KernelWriteResult } from './kernel/write.js';
 export { giveKernelOwnAuthority, KERNEL_AUTHORITY_SIGNERS_MISSING, type KernelOwnAuthority, type KernelOwnAuthorityParams } from './kernel/own-authority.js';
@@ -47,6 +49,6 @@ export { KERNEL_WAITING_DIFFERS } from './kernel/node.js';
 export { agentEnrollmentState, agentAuthorityOperation, agentBookDisableOperation, isUnderAdi } from './agent-enrollment.js';
 export { buildPrincipalEntry, canonicalJson, coreVerdict, PRINCIPAL_ENTRY_REFUSED_BY_CORE, entryHash, entryTag, envelopeDigestHex, issueGrant, issueMandate, registerAgent, taggedPreimage, writePrincipalEntry, ENTRY_TAGS, PRINCIPAL_ACCOUNTS, PRINCIPAL_ENTRY_MALFORMED, PRINCIPAL_ENTRY_NOT_PRINCIPALS, PRINCIPAL_PAGE_INVALID, PRINCIPAL_WRITE_UNSIGNED } from './principal-entries.js';
 export type { PrincipalEntry, PrincipalEntryKind, PrincipalSigner, PrincipalWriteResult } from './principal-entries.js';
-export { agentKeyRemoval, cancelByRejectVote, openRejectVote, replaceAgent, reviewReplacement, reviewRevocation, revocationOf, revokeAgentKey, revokeGrant, revokeSeatRecord, EXPOSURE_WINDOW_STATEMENT, INTERVENTION_MALFORMED, SEAT_RECORD_ROUTE, SEAT_RECORD_STATEMENT } from './principal-intervention.js';
-export type { CancelResult, InterventionAct, RejectVoteOpened, ReplaceResult, RevokeGrantResult, RevokeKeyResult, SeatRecord, SeatRecordAbsence, SeatRecordAbsenceCode, SeatRecordPart } from './principal-intervention.js';
+export { agentKeyRemoval, cancelByRejectVote, openRejectVote, planReplacement, replaceAgent, reviewReplacement, reviewRevocation, revocationOf, revokeAgentKey, revokeGrant, revokeSeatRecord, EXPOSURE_WINDOW_STATEMENT, INTERVENTION_MALFORMED, INTERVENTION_STANDS, INTERVENTION_STOPPED, SEAT_RECORD_ROUTE, SEAT_RECORD_STATEMENT } from './principal-intervention.js';
+export type { CancelResult, InterventionAct, PlannedWrite, RejectVoteOpened, ReplaceDocuments, ReplacementPlan, ReplaceResult, ReplaceWrite, RevokeGrantResult, RevokeKeyResult, SeatRecord, SeatRecordAbsence, SeatRecordAbsenceCode, SeatRecordPart } from './principal-intervention.js';
 export type { AgentEnrollmentFacts, AgentEnrollmentState, AgentEnrollmentStep, AgentEnrollmentVerdict, AuthorityEntry, SignedDocumentFacts } from './agent-enrollment.js';

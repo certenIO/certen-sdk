@@ -1,4 +1,4 @@
-import { buildKernelIntent, kernelChainsFromIntent, kernelOrderFromIntent, type BuildKernelIntentParams, type KernelEvmReader, type KernelLegOrder } from '../../src/index.js';
+import { buildKernelIntent, claimsOfRequest, kernelChainsFromIntent, kernelOrderFromIntent, type BuildKernelIntentParams, type KernelEvmReader, type KernelLegOrder } from '../../src/index.js';
 import { kernelKeccak } from '../../src/kernel/wire.js';
 import { gatewayEffectRefusal } from './gateway-effect-rule.js';
 import { honestGovernance } from './honest-gateway.js';
@@ -8,7 +8,7 @@ export const KERNEL = `0x${'ab'.repeat(20)}`;
 export const KERNEL2 = `0x${'ac'.repeat(20)}`;
 const evm: KernelEvmReader = { getCode: async () => '0x6080', call: async () => `0x${'07'.repeat(32)}` };
 
-export type Params = Pick<BuildKernelIntentParams, 'principalOrControlUrl' | 'legs' | 'notAfter' | 'notBefore' | 'order' | 'metadata'>;
+export type Params = Pick<BuildKernelIntentParams, 'principalOrControlUrl' | 'legs' | 'notAfter' | 'notBefore' | 'order' | 'metadata' | 'claims'>;
 /**
  * A gateway's answer to a kernel payment: its reading of the request, then what `change` makes of it, then a transaction whose hashes all agree.
  * A contract call that names no effect is refused, as the gateway refuses it.
@@ -30,6 +30,9 @@ export async function honestKernel(
   let order: KernelLegOrder | null = null;
   try { order = kernelOrderFromIntent(body.intent); } catch { order = null; }
   if (order) p.order = order;
+  // And so are the claims of the request.
+  const claims = claimsOfRequest(adi, body.intent, body.subject);
+  if (claims) p.claims = claims;
   o.change?.(p);
   const k = await buildKernelIntent({ ...p, evm });
   const g: any = honestGovernance({ type: 'write_data', account_url: k.account, entries: k.items.map((i) => i.slice(2)) }, adi, {

@@ -23,6 +23,10 @@
       "source": "packages/core/src/hashes.ts",
       "sha256": "4c498d8569659b3a47a91b86ef34322163f0f11226dcb1ecb90b6e9eef1a63cd"
     },
+    "src/core/grant.ts": {
+      "source": "packages/core/src/grant.ts",
+      "sha256": "7844ad38613fe6da0de598c0cc6ad29ad6193755aed64aed126fd2c88cda8fa4"
+    },
     "src/agent/mandate.ts": {
       "source": "packages/agent/src/mandate.ts",
       "sha256": "7c578d4ae76bd7b1d2ede760dcf6988ebedaa40b9aa09e328af2625326aed7d6"

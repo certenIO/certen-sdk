@@ -9,7 +9,7 @@ import { reconstructSigning } from '@certen.io/proof-verify';
 import {
   CertenClient, ed25519Signer, KERNEL_EPOCH_SELECTOR, KERNEL_MEMO, KERNEL_MOMENT_SENSITIVE, buildKernelIntent, decodeKernelIntent,
   encodeKernelHeader, kernelEntryHash, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, kernelTxHash, parseKernelIndex,
-  parseKernelIntentStatement, parseKernelLegReasons, reviewKernelIntent, summarizeKernelLegs, writeKernelIntent, kernelKeccak,
+  parseKernelIntentStatement, parseKernelLegReasons, reviewKernelIntent, summarizeKernelLegs, writeKernelIntent, kernelKeccak, openKernelIntent,
   kernelEvmReaderFromRpc, type KernelEvmReader, type KernelIntent, type KernelReleaseList, type KernelReviewFinding,
 } from '../src/index.js';
 import { toNobody } from './helpers/kernel-pending.js';
@@ -337,6 +337,20 @@ describe('writeKernelIntent', () => {
       expect(r).toMatchObject({ signedBy: 'principal', memo: KERNEL_MEMO, writeToState: false, findings: [] });
       expect(r.txHash).toBe(txHash);
       expect(gw.seen.filter((e) => e.path.endsWith('/signature'))).toHaveLength(1);
+    } finally { gw.close(); }
+  });
+  it('an order of the legs, claims or metadata of one\'s own are not left behind: nothing is sent', async () => {
+    const legs = [{ chainId: SEPOLIA, kernel: K1, calls: [{ target: RECIPIENT, value: 1n }] }, { chainId: BASE, kernel: K1, calls: [{ target: RECIPIENT, value: 1n }] }];
+    const asked: string[] = [], gw = await gateway((e) => (e.path === '/v1/governance' ? writeAnswer(e) : { body: { status: 'completed' } }));
+    try {
+      for (const more of [{ order: 'stop' as const, legs, notAfter: NOW + 86_400 }, { claims: { policyHash: `0x${'c'.repeat(64)}` } }, { metadata: '0xabcd' }]) {
+        const intent = kernelIntentFromJson(JSON.parse(JSON.stringify(kernelIntentToJson(await pay(more as never)))));
+        expect(intent.header.metadata).toBeDefined();
+        const a = { intent, identity: 'acc://harbor.acme', page: 'acc://harbor.acme/book/1', signer: ed25519Signer(), review: { now: NOW, release, partition: 'BVN1' } };
+        await expect(writeKernelIntent(clientFor(gw.url), { ...a, beforeSign: () => { asked.push('asked'); return true; } })).rejects.toMatchObject({ code: 'KERNEL_HEADER_FORBIDDEN', message: expect.stringMatching(/would run without.*Nothing was sent/) });
+        await expect(openKernelIntent(clientFor(gw.url), { ...a, signerPublicKey: a.signer.publicKey })).rejects.toMatchObject({ code: 'KERNEL_HEADER_FORBIDDEN' });
+      }
+      expect([gw.seen, asked]).toEqual([[], []]);
     } finally { gw.close(); }
   });
   it('a transaction with a deadline (Expire) gets no signature', async () => {

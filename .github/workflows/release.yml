@@ -165,6 +165,8 @@ jobs:
         run: npm stage publish --dry-run --access public
 
       - name: Stage the package for approval
+        # It takes one to three minutes; on 2026-12-27 one hung without a word.
+        timeout-minutes: 15
         if: ${{ !inputs.dry_run }}
         working-directory: packages/${{ steps.target.outputs.dir }}
         run: npm stage publish --provenance --access public

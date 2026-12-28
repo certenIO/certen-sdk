@@ -49,6 +49,7 @@ export class TransactionResource {
         identity_id: params.identityId,
         execution: params.execution,
         intent: params.intent,
+        subject: params.subject,
         contract_addresses: params.contractAddresses,
         proof_class: params.proofClass,
         signer_key_page: params.signerKeyPage,

@@ -245,6 +245,28 @@ describe('certen tx create --sign-with', () => {
     } finally { await stub.close(); }
   });
 
+  it('--subject and the claims of --intent reach the gateway, and are signed only as they were given', async () => {
+    const subject = { adi: 'acc://fictional-agent.acme', type: 'agent' };
+    const intent = { adiUrl: 'acc://fictional-customer.acme', legs: [{ chain: 'ethereum-sepolia', toAddress: `0x${'22'.repeat(20)}`, amount: '0.001' }], grantRef: { grantId: 'g1', version: 1, grantHash: B32 } };
+    const go = (stub: Stub, ...more: string[]) => certen(['--json', 'tx', 'create', '--identity', ID, '--intent', JSON.stringify(intent), '--execution', 'kernel', '--sign-with', 'dev', '--no-wait', '--force', ...more], stub.url, { withKey: 'dev' });
+    const gateway = async (change?: (p: { claims?: unknown }) => void) => {
+      const stub: Stub = await stubGateway({ 'POST /v1/transaction': async (res) => { const h = await honestKernel(opens(stub)[0].body, { adi: 'acc://fictional-customer.acme', ...(change ? { change: change as never } : {}) }); json(res, h.status, h.body); } });
+      return stub;
+    };
+    const stub = await gateway();
+    const thief = await gateway((p) => { delete p.claims; });
+    try {
+      const r = await go(stub, '--subject', JSON.stringify(subject));
+      expect(r.code, r.stdout + r.stderr).toBe(0);
+      expect(opens(stub)[0].body).toMatchObject({ subject, intent: { grantRef: intent.grantRef } });
+      const bad = await go(thief, '--subject', JSON.stringify(subject));
+      expect(envelope(bad.stdout).error.code).toBe('SIGNING_DATA_MISMATCH');
+      expect(thief.seen.filter((e) => e.path.endsWith('/signature'))).toHaveLength(0);
+      for (const wrong of ['{', '[]']) expect(envelope((await certen(['--json', 'tx', 'create', '--identity', ID, '--intent', JSON.stringify(intent), '--execution', 'kernel', '--subject', wrong, '--force'], stub.url)).stdout).error.code).toBe('INVALID_SUBJECT_JSON');
+      expect(opens(stub)).toHaveLength(1);
+    } finally { await stub.close(); await thief.close(); }
+  }, 240_000);
+
   it('--execution kernel: another recipient in the entry is not signed', async () => {
     const stub = await stubGateway({ 'POST /v1/transaction': async (res) => {
       const h = await honestKernel(opens(stub)[0].body, { adi: 'acc://fictional-customer.acme', change: (p) => { p.legs[0]!.calls![0]!.target = `0x${'dd'.repeat(20)}`; } });

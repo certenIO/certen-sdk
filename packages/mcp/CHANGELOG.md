@@ -1,5 +1,13 @@
 # Changelog — @certen.io/mcp
 
+## 0.16.0 — payments under a Grant (unreleased; tag mcp-v0.16.0 publishes it)
+
+Requires `@certen.io/sdk` `^0.21.0` and `@certen.io/proof-verify` `^0.8.2`.
+
+### Added
+- `certen_transaction_open` takes `subject`: with `grantRef`, `mandateRef` and `policyHash` in the intent, a payment from a kernel account says under which Grant and for whom it is made, and that is signed with it.
+- `certen_kernel_next` says when nobody signs any more for the verifiers that an account has (`KERNEL_NOBODY_SIGNS`), and `unsigned` names such verifiers beside others. For that the release list has to have `nobodySigns`.
+
 ## 0.15.1 — the text of a tool's result cannot steer a screen (unreleased; tag mcp-v0.15.1 publishes it)
 
 Requires `@certen.io/sdk` `^0.20.0`.

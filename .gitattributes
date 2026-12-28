@@ -8,3 +8,5 @@
 packages/sdk/src/core/*.ts -text
 packages/sdk/src/core/PIN.json -text
 packages/sdk/src/agent/mandate.ts -text
+packages/sdk/src/kernel/claims.ts -text
+packages/verify/src/claims.ts -text

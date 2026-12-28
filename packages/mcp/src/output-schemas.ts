@@ -351,6 +351,8 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
       not_yours: { type: 'array', items: { type: 'object', properties: { tx_hash: str, account: str }, required: ['tx_hash', 'account'], additionalProperties: false } }, not_yours_count: { type: 'integer' },
       // The KourouPatch level of Accumulate on the partition; null: not known.
       update_level: { type: ['integer', 'null'] }, others: { type: 'array', items: str },
+      // Of `others`: nobody signs for them any more, so they prove nothing.
+      unsigned: { type: 'array', items: str },
       pair: { type: 'object', additionalProperties: true },
       context: {
         type: 'object', properties: { currentVerifiers: { type: 'object', additionalProperties: { type: 'array', items: str } }, partition: str, paymentPartition: str, controlAccount: str, paymentAccount: str },
@@ -358,7 +360,7 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       intent: { type: ['object', 'null'], additionalProperties: true },
     },
-    required: ['state', 'change', 'how', 'say', 'waits', 'not_yours', 'not_yours_count', 'differing', 'update_level', 'others', 'pair', 'context', 'intent'],
+    required: ['state', 'change', 'how', 'say', 'waits', 'not_yours', 'not_yours_count', 'differing', 'update_level', 'others', 'unsigned', 'pair', 'context', 'intent'],
     additionalProperties: false,
   },
   // runKernelSetupPlan() in agent-tools.ts, over the SDK's kernelSetupSteps().

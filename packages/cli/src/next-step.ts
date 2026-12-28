@@ -105,7 +105,7 @@ const USAGE_CODES = [
   'CONFLICTING_OPTIONS', 'CONFLICTING_PAGING_FLAGS', 'CONFLICTING_QUOTE_ARGS', 'CONFLICTING_SIGNING_FLAGS', 'CONFLICTING_UNSET',
   'EXPECT_NEEDS_WAIT', 'INCOMPLETE_INTENT', 'INVALID_ACCUMULATE_RPC', 'INVALID_ADDRESS', 'INVALID_AMOUNT', 'INVALID_ARGUMENT',
   'INVALID_EXPECT', 'INVALID_EXPECT_EVENT', 'EFFECT_REQUIRED', 'INVALID_FUNCTION_SIGNATURE', 'INVALID_INTENT_JSON', 'INVALID_LEG_COUNT', 'INVALID_NUMBER', 'INVALID_PAYER_ADDRESS',
-  'INVALID_PROOF_CLASS', 'INVALID_PROOF_TARGET', 'INVALID_PUBLIC_KEY', 'INVALID_RPC', 'INVALID_SIGN_TARGET', 'INVALID_SIGNING_DATA_JSON',
+  'INVALID_PROOF_CLASS', 'INVALID_PROOF_TARGET', 'INVALID_PUBLIC_KEY', 'INVALID_RPC', 'INVALID_SIGN_TARGET', 'INVALID_SIGNING_DATA_JSON', 'INVALID_SUBJECT_JSON',
   // The key store's invocation mistakes: a name that cannot be a file name, a hash that is not hex, two passphrases that differ, nothing to prompt on.
   'INVALID_KEY_NAME', 'INVALID_HASH', 'PASSPHRASE_MISMATCH', 'NO_TTY',
   'INVALID_URL', 'INVALID_VALUE', 'MISSING_CHAIN', 'MISSING_SIGNATURE', 'MISSING_SIGNER_DETAILS', 'MISSING_SIGNING_DATA', 'MISSING_TOKEN',
@@ -143,6 +143,8 @@ const USAGE_CODES = [
   'KERNEL_VOIDS_UNKNOWN',
   // `kernel next`: it is not time yet (the message says what for, the help has --wait), the pair is not clear, or the two data accounts do not fit.
   'KERNEL_NEXT_NOT_YET', 'KERNEL_NEXT_PAIR', 'KERNEL_TWO_PARTITIONS', 'KERNEL_ACCOUNT_DIFFERS', 'KERNEL_SPEC_FILE_TAKEN',
+  // `kernel fleet`: the list, the folder, or accounts that could not be read or cannot be moved (each is named with its reason; the help has --rpc).
+  'KERNEL_FLEET_LIST', 'KERNEL_FLEET_FOLDER', 'KERNEL_FLEET_UNREAD', 'KERNEL_FLEET_REFUSED',
   // An Accumulate node that did not say what was asked, or is not the one: the help of the command has --accumulate-rpc.
   'KERNEL_ACCOUNT_UNREADABLE', 'KERNEL_PARTITION_UNKNOWN',
   // The gateway's list of evidence files is not one, or a file is larger than any evidence file.
@@ -215,6 +217,11 @@ const STEPS: Record<string, Step> = {
   DOCTOR_CHECKS_FAILED: 'certen status',
   // The account cannot be changed or pay any more, or never could: only a new one helps.
   KERNEL_UPDATE_PASSED: 'certen kernel create --help',
+  // Not given up on one node's word: the same question to a second one.
+  KERNEL_PARTITION_MOVED: 'certen kernel next --help',
+  // Nothing can be done for that account; the way on is a new one.
+  KERNEL_NOBODY_SIGNS: 'certen kernel create --help',
+  KERNEL_RELEASE_MALFORMED: 'certen kernel next --help',
   KERNEL_PARTITION_DIFFERS: 'certen kernel create --help',
   KERNEL_CONTROL_KEYS_MISSING: 'certen keys generate --name control-1',
   KERNEL_CONTROL_KEYS_TOO_FEW: 'certen keys generate --name control-2',
@@ -312,6 +319,9 @@ const STEPS: Record<string, Step> = {
   PRINCIPAL_ENTRY_REFUSED_BY_CORE: help,
   // AGT-3: a revoke, cancel or replace without a named seat or a reason of at least 10 characters, or with a malformed page or key hash
   INTERVENTION_MALFORMED: help,
+  // What stands on Accumulate does not fit the replacement: the message says what stands, and the documents have to be made to follow it.
+  INTERVENTION_STANDS: help,
+  INTERVENTION_STOPPED: help,
   // ── webhooks ──
   WEBHOOK_NOT_VERIFIED: 'certen webhooks list',
   // A signature that does not hold is a finding, not a mistake in how the command was typed. For a captured delivery the next question is whether

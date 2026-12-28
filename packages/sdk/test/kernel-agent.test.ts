@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CertenAgent, CertenClient, eventTopic, type CertenAgentState } from '../src/index.js';
+import { CertenAgent, CertenClient, claimsOfRequest, eventTopic, type CertenAgentState } from '../src/index.js';
 import { AT, World, c1, c2, hashOf, payer } from './helpers/kernel-world.js';
 import { honestKernel } from './helpers/honest-kernel.js';
 
@@ -122,6 +122,23 @@ describe('an agent pays from its kernel account', () => {
     await prepare({ target: USDC, functionSignature: 'poke()', args: [], value: '5', expectedEvents: [{ contract: USDC, topic0: eventTopic('Poked()') }] });
     expect(await agent.call({ chain: 'base-sepolia', call: { target: USDC, functionSignature: 'poke()', args: [], value: '5', expectedEvents: [{ contract: USDC, topic0: eventTopic('Poked()') }] } })).toMatchObject({ execution: 'kernel' });
     expect(world.asked('/v1/transaction').map((b) => b.execution)).toEqual(['kernel', 'kernel']);
+  });
+  it('both carry what the payment claims, and a claim without a value or with a name that is none is refused before anything is asked', async () => {
+    const claims = { subject: { adi: 'acc://agent-7.acme', type: 'agent' as const }, grantRef: { grantId: 'g1', version: 2, grantHash: `0x${'a'.repeat(64)}` }, policyHash: `0x${'c'.repeat(64)}` };
+    const { subject, ...inIntent } = claims, call = { target: USDC, functionSignature: 'poke()', args: [], value: '0', expectedEvents: [{ contract: USDC, topic0: eventTopic('Poked()') }] };
+    const agent = await ready();
+    const ways = [(more: object) => agent.transfer({ chain: 'base-sepolia', to: BEEF, amount: '0.001', ...more }), (more: object) => agent.call({ chain: 'base-sepolia', call, ...more })];
+    for (const [i, way] of ways.entries()) {
+      await prepare(i ? call : undefined, { change: (p) => { p.claims = claimsOfRequest('acc://harbor.acme', inIntent, subject)!; } });
+      world.seen.length = 0;
+      await way(claims);
+      expect(world.asked('/v1/transaction')).toEqual([expect.objectContaining({ subject, intent: expect.objectContaining(inIntent) })]);
+      world.seen.length = 0;
+      for (const [bad, said] of [[{ ...claims, grantRef: undefined }, /grantRef is there and undefined/], [{ grant_ref: claims.grantRef }, /"grant_ref" is no parameter of a payment\. Is grantRef meant/], [{ policyhash: claims.policyHash }, /Is policyHash meant/]] as const) {
+        await expect(way(bad), String(said)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringMatching(said) });
+      }
+      expect(world.asked('/v1/transaction')).toEqual([]);
+    }
   });
   it('one that has both kinds uses the kernel; what the state alone knows decides', async () => {
     const agent = await ready({ accounts: { 'base-sepolia': ABSTRACT } });

@@ -1,5 +1,23 @@
 # Changelog — @certen.io/cli
 
+## 0.22.0 — `certen kernel fleet`, payments under a Grant, and `certen agent replace` that goes on (unreleased; tag cli-v0.22.0 publishes it)
+
+Requires `@certen.io/sdk` `^0.21.0` and `@certen.io/proof-verify` `^0.8.2`.
+
+### Added
+- `certen tx create` and `inspect` take `--subject <json|@file>`, for a payment that names a Grant (`grantRef`, `mandateRef` and `policyHash` are members of the intent).
+- `certen kernel next` and `fleet` say when nobody signs any more for the verifiers that an account has (`KERNEL_NOBODY_SIGNS`): nobody can move it, and a new account is the way. For that the release list has to have `nobodySigns`.
+- **`certen kernel fleet`** says for a list of kernel accounts who still has to move to the next pair of adapters and since when, and writes the spec and context files for each change that can be made now. It signs nothing.
+  Exit 1 with `KERNEL_FLEET_UNREAD` as long as one account could not be read, and with `KERNEL_FLEET_REFUSED` when one cannot be moved as it is. Accounts that CERTEN has given up are named with the reason, also when no other is
+  left. It says when the second Accumulate node was silent, and who else can move an account, also for one that is done.
+
+### Changed
+- **`certen agent replace` can be run again after it stopped in the middle.** It reads Accumulate first (`--accumulate-rpc`), writes nothing twice, and refuses what would stand beside another entry (`INTERVENTION_STANDS`). The error
+  names the writes that are out and those that are left, and gives the command that goes on.
+- `certen agent replace` says how far each write is, and calls the old agent retired only when that stands on Accumulate (`oldAgentRetired`, `writes`, `say`; the fields `retired`, `registered` and `grant` are now in `writes`).
+- `certen kernel send` refuses an intent with an order of its legs, claims or other metadata in its header. It wrote the payment without them.
+- The card before and the result after say that the old agent's Grant and key stay valid until `certen agent revoke`, with that command. The command has `--profile` when one was given, and paths that every shell of Windows takes.
+
 ## 0.21.2 — the `certen agent` commands that sign, and two of `certen webhooks`, work (unreleased; tag cli-v0.21.2 publishes it)
 
 Requires `@certen.io/sdk` `^0.20.1`.

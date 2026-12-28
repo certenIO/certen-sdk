@@ -95,6 +95,7 @@ The encoder writes the bytes of the validators' Go code and refuses what that co
 | `control_pair_order` | a new pair is added and verifiers are removed in one change, or every verifier is removed / the old pair is removed and it is not known whether the new one is there | refuse / warn |
 | `verifier_set_full` | the account would have more than four verifiers | refuse |
 | `verifier_there`, `verifier_not_there` | the change adds a verifier that the kernel has, or removes one that it has not (`currentVerifiers`): it can only fail | refuse |
+| `nobody_signs` | nobody signs any more for a verifier that is added, or for any that could prove the payment or change (`nobodySigns` in the release list) | refuse |
 | `epoch_passed` | another change of the kernel has run since this one was made (`currentEpochs`), so it can never run | refuse |
 | `control_after_payment` | a change of verifiers that runs only after a payment (`afterTx`): it may never run, and holds up the one that is needed | refuse |
 | `update_level` | at the level of Accumulate on the partition no verifier that stays can prove the change (`updateLevel`, read by `readKernelChangeFacts`) | refuse |
@@ -111,8 +112,39 @@ The encoder writes the bytes of the validators' Go code and refuses what that co
 | `window` | less than 1 h of the window left / at or after `notAfter` | warn / refuse |
 | `header_forbidden` | header fields D-2 forbids | refuse |
 | `index_rules` | the index, the item shape (`[index, payload…]`) or a payload breaks a rule | refuse |
+| `claims` | the header says under which Grant, for whom, by which mandate or after which policy the payment is made: shown in words / it begins like that and cannot be read | warn / refuse |
 
 The review re-derives everything from the intent's items before judging, so it reviews the bytes that will be signed.
+
+## What a payment claims: Grant, subject, mandate, policy
+
+A payment made by an agent can say under which Grant, for whom, by which mandate and after which policy it was made:
+
+```ts
+await client.execute.send({
+  identityId, chain: 'base-sepolia', toAddress, amount: '0.5', publicKey, sign, execution: 'kernel',
+  subject: { adi: 'acc://agent-7.acme', type: 'agent' },
+  grantRef: { grantId: 'vendors', version: 2, grantHash: '0x…' },
+  mandateRef: { mandateId: 'november', version: 1, mandateHash: '0x…' },
+  policyHash: '0x…',
+});
+```
+
+The claims are written in the metadata of the transaction's header (`certen-claims/1;` and canonical JSON, at most 2048 bytes), so whoever signs the payment signs them, and they are in its evidence file.
+
+| Who | Checks |
+|---|---|
+| The gateway, before it prepares the payment, when the signature comes in, and right before it hands the payment, or the last signature of a further signer, to Accumulate | On Accumulate: the Grant and the mandate are the newest versions and in force, the subject is the Grant's and has accepted, every call is within them. Else `GRANT_REFUSED`, `MANDATE_REFUSED` or `SUBJECT_UNPROVEN` with a `reason`; `CLAIMS_UNREADABLE` when it cannot read them. What else was spent in the same period is not counted |
+| This SDK, before you or a further signer signs | The header has exactly the claims you asked for, and says them in words. It does not read the Grant |
+| Anyone, afterwards | `verifyEvidenceFile` shows the claims (`claims`). `checkClaimsOfFile(answer, { at, grant, mandate, registration, subjectBooks })` holds these documents, which anybody can read from `<grantor>/certen-grants`, `<grantor>/certen-mandates`, `<grantor>/certen-subjects` and the subject's ADI, to the claims and to what the payment did, and names in `notShown` what that does not show. A file shows one leg: with others the verdict is at most `partial`, and `legs` says which was seen. Above a limit with an exception that the producer claims it says `needs_exception`, never `agrees` |
+
+**A kernel account does not read claims.** It runs what the authorities of its data account signed. A false claim that did not come through the gateway is stopped only by an authority that checks, such as a policy signer on
+that account. `policyHash` is your own word. Who approved the payment is not in the claims.
+
+A limit for one payment holds for each call and for all calls and legs of one asset together. `exceptionRequested: true` says that the payment is above a limit for one payment and waits for a signed exception.
+
+A payment whose chains run in an order carries claims too: the order stands first, `certen-order/1;on-failure=stop;certen-claims/1;{...}`, 2048 bytes for both. A payment with one of the two has that text
+alone. A program that knows only the order refuses such a payment or holds it; it never runs it without its order.
 
 ## Moving on to the next pair of adapters
 
@@ -126,8 +158,10 @@ such a one can never pay and be changed through one pair, and `kernelContext`, `
 The next pair takes two changes, never one, because a verifier cannot prove its own removal:
 
 1. Let the payments that are signed and have not run finish: every change of control voids them. Then add the new A and the new C, together. The verifiers of today prove this.
-2. When it has run, let payments finish again, and remove the old ones, together. The new A proves this; C does not take it. If the account trusts another verifier besides (`V1`, or one that is not on the
-   list), that one can prove it as well: then let one payment run through the new A first, or nobody has seen it work.
+2. When it has run, let payments finish again, and remove the old ones, together. The new A proves this; C does not take it. If the account trusts another verifier besides (one that is not on the
+   list, for example), that one can prove it as well: then let one payment run through the new A first, or nobody has seen it work.
+   `V1` proves nothing: nobody signs for it since 2026-12-26 (`nobodySigns` in the release list). An account that has only `V1` cannot be moved by anybody
+   (`KERNEL_NOBODY_SIGNS`): send nothing to it, and make a new kernel account.
 
 **Coming from statement version 4, there is a deadline.** Accumulate has two levels at which the verifiers change over. It records them for each partition, and `kernel next` reads them there:
 
@@ -194,6 +228,30 @@ A change that not everybody signs, or that does not run in its window, changes n
 The payment account is taken to be `kernel` under the same identity; name another one with `--account`. The kernel itself is asked whether it obeys the two accounts (`KERNEL_ACCOUNT_DIFFERS`).
 For an agent, `certen_kernel_next` says the same and gives the `intent` and the `context` that `certen_kernel_control_open` takes. Two adapters of one role on one anchor are allowed: name the one to use with `--payments-adapter` or `--control-adapter`. In code: `kernelNext`, `kernelContext`, `readKernelChangeFacts`. A further signer without
 the context is refused a change to one half of a pair.
+
+### Many accounts at once
+
+`certen kernel fleet` asks the same for a whole list and says who is left. It signs nothing: each change needs the keys of its owner.
+
+```bash
+certen kernel fleet --kernels kernels.json --release release.json --rpc 84532=<your node> --rpc 2017=<your node> --dir move
+```
+
+The list is the public list of kernel accounts, saved as a file, or `[{ "chainId": 84532, "kernel": "0x...", "control": "acc://harbor.acme/control" }]`; `--under harbor.acme` takes only the accounts of one owner. Each
+account is in exactly one state:
+
+| State | Means |
+|---|---|
+| `sign` | the change can be made now, nobody has begun; `move/<chain>-<kernel>.change.json` and `.context.json` go to `kernel build` and `kernel send` as above |
+| `signing`, `running` | it waits for more signatures; it is signed and has not run |
+| `waiting` | something else has to end first, for example Accumulate's update |
+| `refused` | this account cannot be moved as it is, and why; `KERNEL_UPDATE_PASSED` means that nobody can move it any more, `KERNEL_NOBODY_SIGNS` the same, because nobody signs any more for the verifiers that it has (make a new account), `KERNEL_PARTITION_MOVED` that Accumulate has it on a partition which none of its verifiers reads, `KERNEL_FLEET_LIST` that the list is wrong about it. Exit 1, `KERNEL_FLEET_REFUSED`, except for an account on Midnight, which is moved with `change` |
+| `unread` | it could not be looked at, has no `--rpc`, or was there at the last look and is gone from the list (`--gone 84532:0x...` when that is right). Exit 1, `KERNEL_FLEET_UNREAD` |
+| `done` | nothing is left |
+
+With more than one pair for a partition name the anchor to move to, `--anchor`, once for each partition and chain: each is used where it fits. No account is left out, whatever happens to it. Run it again with the same `--dir`: it reads everything anew, replaces its files, and says since when each change is due, so an owner who does not sign is seen. Accounts that CERTEN has given up are
+named with the reason and what they were in the middle of, and are not counted. With `--second-accumulate-rpc` the last line says how many rows rest on the word of one node alone. `notices` in
+`move/fleet.json` has the words to send to each owner. In code: `kernelFleet`.
 
 ## Verifier A, the ZK light client
 

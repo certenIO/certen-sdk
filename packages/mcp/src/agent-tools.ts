@@ -171,10 +171,10 @@ export async function runKernelNext(client: CertenClient, args: Record<string, u
   return {
     state: next.waits.length ? 'not_yet' : next.state === 'done' ? 'done' : next.ready ? next.state : 'not_yet', change: next.state, say: next.say,
     waits: next.waits.map((w) => ({ why: w.why, account: w.account, ...(w.txHash === undefined ? {} : { tx_hash: w.txHash }), ...(w.until === undefined ? {} : { until: w.until }) })),
-    not_yours: next.notYours.slice(0, 20).map((x) => ({ tx_hash: x.txHash, account: x.account })), not_yours_count: next.notYours.length, update_level: next.updateLevel, others: next.others,
+    not_yours: next.notYours.slice(0, 20).map((x) => ({ tx_hash: x.txHash, account: x.account })), not_yours_count: next.notYours.length, update_level: next.updateLevel, others: next.others, unsigned: next.unsigned,
     differing: next.differing.map((d) => ({ tx_hash: d.txHash, account: d.account, signed: d.signed, until: d.until, differs: d.differs })),
     pair: next.pair, context: next.context, intent,
-    how: next.state === 'done' && !next.waits.length ? `Nothing is left to do. Say to the person that the account has moved on and the old pair is gone${next.others.length ? `, and that it still trusts ${next.others.join(' and ')}` : ''}.`
+    how: next.state === 'done' && !next.waits.length ? `Nothing is left to do. Say to the person that the account has moved on and the old pair is gone${next.unsigned.length ? `, that it still has ${next.unsigned.join(' and ')}, for which nobody signs any more` : ''}${next.others.length > next.unsigned.length ? `, and that it still trusts ${next.others.filter((x) => !next.unsigned.includes(x)).join(' and ')}` : ''}.`
       : next.ready ? 'Nothing was sent or signed. Give `intent`, `context` and the same release to certen_kernel_control_open, which shows the change in words for the person to say yes to. Say all of `say` too: it has the deadline, when there is one. After it has run, call this again.'
         : 'Nothing to sign now. Tell the person what it waits for (`waits`), and call this again later. Make no second change meanwhile. Entries in `not_yours` are not part of this: nobody has to sign them, also when one looks like this change. For one in `differing` say what differs, and ask nobody to sign it. voidPayments: true only when the PERSON says that the payments named may be lost.',
   };

@@ -77,7 +77,9 @@ describe('a verifier of another partition', () => {
     expect(await review(add(A9, C9), { partition: undefined, ...has(A, C) })).toEqual(['verifier_partition:refuse', 'verifier_partition:refuse']);
     expect(await review(add(A2, C2), { partition: undefined, ...has(A, C) })).toEqual([]);
     // Where the account is counts more than what it has.
-    expect(await review(add(A9, C9), { partition: 'BVN2', ...has(A, C) })).toEqual([]);
+    expect(await review(add(A9, C9), { partition: 'BVN2', ...has(OLD, V1) })).toEqual([]);
+    // They are the right ones to add; but A and C read the old partition, so nobody can prove it (kernel-moved.test.ts).
+    expect(await review(add(A9, C9), { partition: 'BVN2', ...has(A, C) })).toEqual(['verifier_partition:refuse']);
   });
   it('is refused when nobody says which it is', async () => {
     expect(await review(add(A, C), { partition: undefined })).toEqual(['verifier_partition_unknown:refuse', 'verifier_partition_unknown:refuse']);

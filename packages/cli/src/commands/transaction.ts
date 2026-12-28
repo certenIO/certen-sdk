@@ -31,6 +31,16 @@ function hasSigningData(result: unknown): boolean {
   return Boolean(sd?.hash_to_sign ?? sd?.data_for_signature);
 }
 
+/** Whom the payment is for, as JSON or a file with it. What it must hold is the SDK's rule and the gateway's. */
+function subjectFlag(v: string): { adi: string; type: 'agent' | 'merchant' | 'client' } {
+  let subject: unknown;
+  try { subject = JSON.parse(v.startsWith('@') ? readFileSync(v.slice(1), 'utf8') : v); } catch (err) {
+    throw new UsageError(`--subject is not valid JSON: ${err instanceof Error ? err.message : String(err)}`, 'INVALID_SUBJECT_JSON');
+  }
+  if (typeof subject !== 'object' || subject === null || Array.isArray(subject)) throw new UsageError('--subject is an object with adi and type', 'INVALID_SUBJECT_JSON');
+  return subject as { adi: string; type: 'agent' | 'merchant' | 'client' };
+}
+
 function intentIdOf(result: unknown): string | undefined {
   const r = result as { intent_id?: string; intentId?: string };
   return r.intent_id ?? r.intentId;
@@ -126,6 +136,7 @@ export function registerTransactionCommands(program: Command): void {
     )
     .addOption(new Option('--execution <how>', 'kernel: pay from the identity\'s kernel account (--from then names it, if there are several). Legs on several chains in order: '
       + 'give --intent with executionMode sequential (rollbackPolicy stop or continue_on_failure); the order is signed and serviced, not enforced').choices(['kernel']))
+    .option('--subject <json|@file>', 'Kernel payment: whom it is for, {"adi":"acc://agent-7.acme","type":"agent"}. Needs grantRef in --intent (mandateRef, policyHash and exceptionRequested go there too)')
     .option('--idempotency-key <key>', 'Idempotency key (one is generated if omitted)')
     .option('--sign-with <key>', 'Local key: sign the returned hash and submit it in one step')
     .option('--wait', 'Wait for the proof cycle to reach a terminal state (default off with --json)')
@@ -139,6 +150,7 @@ export function registerTransactionCommands(program: Command): void {
     .addHelpText('after', HEADER_FIELDS_HELP)
     .action(async (opts) => {
       // Flag checks that need no network come first, as in `certen call`.
+      const subject = opts.subject ? subjectFlag(opts.subject) : undefined;
       const additionalAuthorities = parseAuthorityFlags(opts.authority);
       parseExpiresIn(opts.expiresIn); // validated now, measured just before the intent is opened
 
@@ -267,6 +279,7 @@ export function registerTransactionCommands(program: Command): void {
         identityId: who.id!,
         execution: opts.execution,
         intent,
+        subject,
         contractAddresses: opts.contractAddress,
         signerKeyPage: opts.signerKeyPage,
         proofClass: opts.proofClass,
@@ -309,6 +322,7 @@ export function registerTransactionCommands(program: Command): void {
         intentId,
         adiUrl,
         intent,
+        subject,
         signerPublicKey: signer.publicKey,
         signerKeyPage: opts.signerKeyPage,
         additionalAuthorities,
@@ -409,6 +423,7 @@ export function registerTransactionCommands(program: Command): void {
     .command('inspect <id>')
     .description('Rebuild what an open intent asks to be signed, check every hash, and show what a signature would authorise. Signs nothing.')
     .option('--intent <json|@file>', 'The intent as you sent it: with it, the transaction is also matched to your request')
+    .option('--subject <json|@file>', 'The subject as you sent it, when you sent one (with --intent)')
     .option('--identity <ref>', 'The identity the intent belongs to: UUID, ADI URL or name (with --intent, to learn its ADI)')
     .option('--signer-public-key <hex>', 'The key that will sign: the signature metadata must name it')
     .action(async (id: string, opts) => {
@@ -432,7 +447,7 @@ export function registerTransactionCommands(program: Command): void {
         const adiUrl = typeof asked.adiUrl === 'string' && asked.adiUrl
           ? asked.adiUrl
           : opts.identity ? ((await resolveIdentityRef(opts.identity, { client, need: 'adi' })).adi_url ?? '') : '';
-        summary = await checkIntentSigning(sd, { intentId: id, adiUrl, intent: asked, ...((sd as { kernel?: unknown }).kernel ? { execution: 'kernel' as const } : {}), ...(opts.signerPublicKey ? { signerPublicKey: opts.signerPublicKey } : {}) });
+        summary = await checkIntentSigning(sd, { intentId: id, adiUrl, intent: asked, ...(opts.subject ? { subject: subjectFlag(opts.subject) } : {}), ...((sd as { kernel?: unknown }).kernel ? { execution: 'kernel' as const } : {}), ...(opts.signerPublicKey ? { signerPublicKey: opts.signerPublicKey } : {}) });
       } else {
         summary = await inspectSigningData(sd, { signerPublicKey: opts.signerPublicKey });
       }

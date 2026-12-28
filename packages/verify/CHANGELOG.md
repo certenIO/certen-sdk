@@ -1,5 +1,13 @@
 # Changelog — @certen.io/proof-verify
 
+## 0.8.2 — what the payment claims, and who paid (unreleased; tag verify-v0.8.2 publishes it)
+
+### Added
+- **What the payment claims.** The answer on a `zkev/1` file has `claims`: the Grant, the subject, the mandate and the policy hash that the payer signed with the payment, and `summary` says that nobody checked
+  them here. An order of the legs can stand before the claims, and `claims.order` names it. The verdict does not depend on it.
+- **Who paid.** `account` in the answer on a `zkev/1` file is the Accumulate account that signed the payment, read from the signed transaction.
+- **How many legs the payment has.** `instruction.legCount`: a file shows one of them.
+
 ## 0.8.1 (unreleased; tag verify-v0.8.1 publishes it)
 
 Update from every earlier version that reads `zkev/1`: see the first line under Security.

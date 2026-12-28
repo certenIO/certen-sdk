@@ -172,6 +172,11 @@ export function activeProfile(): string {
   return assertProfileName(name);
 }
 
+/** `--profile <name>` as a command to be copied needs it, so that it runs under the same gateway and credential: always when a profile was named somewhere, nothing when none ever was. */
+export function profileWords(): string[] {
+  return profileOverride ?? (process.env[PROFILE_ENV_VAR] || readConfig().profile) ? ['--profile', activeProfile()] : [];
+}
+
 export function profileExists(name: string): boolean {
   return name === DEFAULT_PROFILE || Boolean(readConfig().profiles?.[name]);
 }

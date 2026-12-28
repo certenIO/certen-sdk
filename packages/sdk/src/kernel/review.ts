@@ -7,7 +7,7 @@
  * | `control_change` | any CONTROL leg: what changes, and table 3.4 for the resulting set | warn |
  * | `verifier_not_released` | a verifier being added is not on the release list for that chain (address and code hash) | refuse |
  * | `helper_not_released` | a helper being set is not on that list (`helpers`): it can say yes to any signature question in the account's name | refuse |
- * | `verifier_partition` | a light-client verifier being added reads another partition of Accumulate than the account is on (partition.ts) | refuse |
+ * | `verifier_partition` | a light-client verifier being added reads another partition of Accumulate than the account is on (partition.ts), or all that the kernel has (of a change: all that stay) do | refuse |
  * | `verifier_partition_unknown` | the list does not say which partition it reads, or the account's is not known | refuse |
  * | `kernel_two_partitions` | a light-client verifier is added, and the kernel's payment account is on another partition than its control account | refuse |
  * | `payment_partition_unknown` | a light-client verifier is added, and nobody said which partition the payment account is on | warn |
@@ -32,6 +32,7 @@
  * | `window` | less than 1 h of a leg's window left: warn; after notAfter: refuse | warn / refuse |
  * | `header_forbidden` | header fields D-2 forbids | refuse |
  * | `index_rules` | the index, the item shape or a payload breaks a rule (an item of exactly 64 bytes included) | refuse |
+ * | `claims` | the header claims a Grant, a subject, a mandate or a policy: in words / it begins like claims and cannot be read | warn / refuse |
  * | `own_authority` | the data account's own authority list, when supplied, is empty (inherited) or has no enabled entry | refuse |
  *
  * A change of attestors of a Midnight kernel is judged the same way, by the ids of the records. A payment of more than one shielded coin
@@ -47,7 +48,8 @@ import {
 import { KERNEL_MIDNIGHT_MAX_SHIELDED, type KernelMidnightPayload } from './midnight.js';
 import { decodeKernelIntent, type KernelIntent, type KernelIntentCall } from './build.js';
 import { kernelOwnAuthorityProblem } from './lightclient.js';
-import { KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, isPaired, isValidatorVerifier, changeProof, patchName, verifierProblems } from './partition.js';
+import { KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, isPaired, isValidatorVerifier, changeProof, patchName, readsElsewhere, releaseRows, unsignedOf, verifierProblems } from './partition.js';
+import { claimsWords, readClaims } from './claims.js';
 import { describeKernelOrder, kernelOrderOf, kernelOrderProblem, type KernelLegOrder } from './order.js';
 import { chainInfo } from '../chains.js';
 import { keccak256 } from '../execution-proof.js';
@@ -57,7 +59,7 @@ import { CertenError } from '../errors.js';
 export type KernelReviewRule =
   | 'control_change' | 'verifier_not_released' | 'helper_not_released' | 'release_list_missing' | 'call_defaults' | 'control_pending' | 'moment_sensitive'
   | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules' | 'account_busy' | 'own_authority' | 'shielded_amount'
-  | 'leg_order' | 'zero_target' | 'verifier_partition' | 'verifier_partition_unknown' | 'kernel_two_partitions' | 'payment_partition_unknown' | 'verifier_there' | 'verifier_not_there' | 'epoch_passed' | 'control_after_payment' | 'update_level' | 'update_level_unknown' | 'control_pair_incomplete' | 'control_pair_order' | 'verifier_set_full';
+  | 'leg_order' | 'claims' | 'zero_target' | 'verifier_partition' | 'verifier_partition_unknown' | 'kernel_two_partitions' | 'payment_partition_unknown' | 'verifier_there' | 'verifier_not_there' | 'epoch_passed' | 'control_after_payment' | 'update_level' | 'update_level_unknown' | 'control_pair_incomplete' | 'control_pair_order' | 'verifier_set_full' | 'nobody_signs';
 
 export interface KernelReviewFinding {
   rule: KernelReviewRule;
@@ -87,8 +89,11 @@ export interface KernelReleaseVerifier {
 export interface KernelReleaseList {
   release?: string;
   kernelCreationHash: string;
-  /** Keyed by decimal chain id. */
-  chains: Record<string, { verifiers: KernelReleaseVerifier[]; /** The approval helpers offered. */ helpers?: KernelReleaseVerifier[] }>;
+  /**
+   * Keyed by decimal chain id. `nobodySigns`: addresses of verifiers for which nobody signs any more, such as `V1` since the validators were stopped. An account may still have one, and it proves nothing. It
+   * stands beside the rows and not in them: older readers pass over a member of a chain that they do not know, and the Console refuses a row with one.
+   */
+  chains: Record<string, { verifiers: KernelReleaseVerifier[]; /** The approval helpers offered. */ helpers?: KernelReleaseVerifier[]; nobodySigns?: string[] }>;
 }
 
 export interface KernelReviewContext {
@@ -179,14 +184,15 @@ function nameOf(release: KernelReleaseList | null | undefined, chainId: bigint, 
 }
 
 function setRow(release: KernelReleaseList | null | undefined, chainId: bigint, set: string[]): string {
-  const rows = set.map((a) => release?.chains?.[chainId.toString()]?.verifiers?.find((x) => String(x.address).toLowerCase() === a) ?? { address: a, codeHash: '', name: a });
+  const all = releaseRows(release, chainId), dead = unsignedOf(all, set);
+  const rows = set.map((a) => all.find((x) => String(x.address).toLowerCase() === a) ?? { address: a, codeHash: '', name: a });
   const pair = (['payments', 'control'] as const).every((role) => rows.some((r) => r.role === role));
   const isA = (r: KernelReleaseVerifier): boolean => isPaired(r) || /^a\d*$/i.test(r.name);
   const hasV = rows.some(isValidatorVerifier);
   const hasA = rows.some(isA);
   const other = rows.filter((r) => !isValidatorVerifier(r) && !isA(r));
   const row = other.length ? undefined : hasA && hasV ? KERNEL_SET_TABLE[2] : pair ? KERNEL_SET_TABLE[4] : hasA ? KERNEL_SET_TABLE[1] : hasV ? KERNEL_SET_TABLE[0] : undefined;
-  return row ? `this is row "${row.set}" of table 3.4: controls the account besides the ADI: ${row.controls}; freezes it: ${row.freezes}` : 'table 3.4 has no row for this set';
+  return row ? `this is row "${row.set}" of table 3.4: controls the account besides the ADI: ${row.controls}; freezes it: ${row.freezes}${dead.length ? `. Nobody signs for ${dead.map((r) => r.name).join(' and ')} any more, so nothing can be proven through ${dead.length > 1 ? 'them' : 'it'}` : ''}` : 'table 3.4 has no row for this set';
 }
 
 const CALL_WORDS: Record<string, { words: number; addresses: number[]; say: (w: (i: number) => string, n: (i: number) => bigint, target: string) => string }> = {
@@ -331,7 +337,9 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
   }
   // leg_order (C06-A8): the order in the header's metadata, in words, for whoever signs; or why no relayer would run it.
   let order: KernelLegOrder | null = null;
+  let understood = true;
   try { order = kernelOrderOf(header.metadata as string | undefined); } catch (e) {
+    understood = false;
     out.push({ rule: 'leg_order', level: 'refuse', message: e instanceof Error ? e.message : String(e) });
   }
   if (order) {
@@ -339,6 +347,10 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
     if (problem) out.push({ rule: 'leg_order', level: 'refuse', message: `the legs have an order, and ${problem}` });
     else out.push({ rule: 'leg_order', level: 'warn', message: describeKernelOrder(order, it.legs.map((l) => chainInfo(Number(l.chainId))?.slug ?? `chain ${l.chainId}`)) });
   }
+  // claims (VF-26): what the header claims, in words, for whoever signs. Nothing here says that they are true.
+  const claimed = readClaims(header.metadata);
+  if (claimed.state === 'unreadable' && understood) out.push({ rule: 'claims', level: 'refuse', message: claimed.why });
+  if (claimed.state === 'claims') out.push({ rule: 'claims', level: 'warn', message: claimsWords(claimed.claims).join(' ') });
   // account_busy: the validators judge D-7 from the account as they read it after the fact; a write sharing its block with
   // another, or followed by an authority change before they read it, is refused and lost (validator kernel/v1-intents).
   const open = context.openWritesOnAccount ?? [];
@@ -378,6 +390,18 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
     if (left <= 0n) out.push({ rule: 'window', level: 'refuse', leg: i, message: `leg ${i}'s window ended at ${leg.notAfter}; no signature may be added after notAfter` });
     else if (left < 3600n) out.push({ rule: 'window', level: 'warn', leg: i, message: `leg ${i} has ${left} s of its window left (less than 1 h)` });
 
+    // An account that Accumulate has moved: what the kernel has reads the blocks of the partition where it was.
+    const rowsHere = releaseRows(release, leg.chainId), goes = new Set((leg.ops ?? []).filter((o) => o.kind === KERNEL_OP_REMOVE).map((o) => o.addr.toLowerCase()));
+    const stays = (context.currentVerifiers?.[key] ?? []).map((a) => a.toLowerCase()).filter((a) => a !== '0x' + '00'.repeat(20) && !goes.has(a));
+    const away = context.partition === undefined || leg.midnight ? [] : readsElsewhere(rowsHere, stays, context.partition);
+    const dead = leg.midnight ? [] : unsignedOf(rowsHere, stays);
+    const moved = away.length > 0 && away.length === stays.length, silent = dead.length > 0 && away.length + dead.length === stays.length;
+    if (silent) {
+      out.push({ rule: 'nobody_signs', level: 'refuse', leg: i, message: `nobody signs for ${dead.map((v) => v.name).join(' and ')} any more${away.length ? `, and ${away.map((v) => `${v.name} reads ${v.partition}`).join(', ')}, not ${context.partition}` : ''}: nothing that kernel ${leg.kernel} has${goes.size ? ' after this change' : ''} can prove this ${leg.kind === KERNEL_KIND_CONTROL ? 'change' : 'payment'}, so it can never run` });
+    } else if (moved) {
+      out.push({ rule: 'verifier_partition', level: 'refuse', leg: i, message: `this account is on partition ${context.partition}, and ${away.map((v) => `${v.name} reads ${v.partition}`).join(', ')}: nothing that kernel ${leg.kernel} has${goes.size ? ' after this change' : ''} can prove this ${leg.kind === KERNEL_KIND_CONTROL ? 'change' : 'payment'}, so it can never run` });
+    }
+
     if (leg.midnight?.kind === KERNEL_KIND_EXECUTE && leg.midnight.payment.kind === 'shielded' && leg.midnight.payment.amount > KERNEL_MIDNIGHT_MAX_SHIELDED) {
       out.push({ rule: 'shielded_amount', level: 'refuse', leg: i, message: `leg ${i} pays ${leg.midnight.payment.amount}, more than one shielded coin can hold (2^64 - 1); Midnight never runs it` });
     }
@@ -404,13 +428,13 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
       }
       if (!leg.midnight && release && context.updateLevel !== undefined && ops.some((o) => o.kind === KERNEL_OP_ADD || o.kind === KERNEL_OP_REMOVE)) {
         // The kernel takes a removal only from a verifier that stays (CertifierRemoved).
-        const rows = release.chains?.[leg.chainId.toString()]?.verifiers ?? [], gone = new Set(ops.filter((o) => o.kind === KERNEL_OP_REMOVE).map((o) => o.addr.toLowerCase()));
+        const rows = rowsHere, gone = new Set(ops.filter((o) => o.kind === KERNEL_OP_REMOVE).map((o) => o.addr.toLowerCase()));
         const stay = current?.map((a) => a.toLowerCase()).filter((a) => a !== '0x' + '00'.repeat(20) && !gone.has(a));
         const level = context.updateLevel, on = context.partition === undefined ? '' : ` on partition ${context.partition}`;
         // Those that prove at every level: what the validators sign for, and what is not on the list.
         const always = stay?.some((a) => [KERNEL_V4_ENDS_AT_LEVEL - 1, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL].every((n) => changeProof(rows, [a], n) === 'proves'));
-        const can = level !== null && stay ? changeProof(rows, stay, level) : null;
-        if (level === null && !always) {
+        const can = level !== null && stay && !moved && !silent ? changeProof(rows, context.partition === undefined ? stay : stay.filter((a) => readsElsewhere(rows, [a], context.partition!).length === 0), level) : null;
+        if (level === null && !always && !silent) {
           out.push({ rule: 'update_level_unknown', level: stay ? 'refuse' : 'warn', leg: i, message: `it could not be read which level of Accumulate runs${on}, and on that hangs whether anything can prove this change. Ask again` });
         } else if (level !== null && can === 'special') {
           out.push({ rule: 'update_level', level: 'warn', leg: i, message: `Accumulate runs ${patchName(level)}${on}, and of the verifiers that stay only the one for changes of control can prove this change: by a proof that gives no results, or in the usual way from the next level on. An ordinary proof is refused on the chain. Sign it only when such a proof is made for it` });
@@ -438,6 +462,7 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
           out.push({ rule: 'helper_not_released', level: 'refuse', leg: i, message: `helper ${o.addr} with code ${o.codeHash} is not on the release list for chain ${leg.chainId}; a helper can say yes to any signature question in the account's name` });
         }
         if (o.kind !== KERNEL_OP_ADD || !release) continue;
+        for (const v of unsignedOf(rowsHere, [o.addr])) out.push({ rule: 'nobody_signs', level: 'refuse', leg: i, message: `nobody signs for ${v.name} (${o.addr}) any more: added, it proves nothing, and whoever has its old keys can move what the account holds` });
         if (!released(release, leg.chainId, o)) {
           out.push({ rule: 'verifier_not_released', level: 'refuse', leg: i, message: `verifier ${o.addr} with code ${o.codeHash} is not on the release list for chain ${leg.chainId}` });
         }
