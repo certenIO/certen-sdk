@@ -751,8 +751,36 @@ export class ExecuteResource {
 }
 
 const CLAIM_FIELDS = ['subject', 'grantRef', 'mandateRef', 'policyHash', 'exceptionRequested'] as const;
-/** The claims among the parameters of an action, and nothing else of them. */
-export const claimFields = (p: ClaimFields): ClaimFields => Object.fromEntries(CLAIM_FIELDS.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
+/** One letter more, less, other, or two that changed places: 1 each. */
+function lettersApart(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const swapped = i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1] ? d[i - 2]![j - 2]! + 1 : Infinity;
+      d[i]![j] = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1), swapped);
+    }
+  }
+  return d[a.length]![b.length]!;
+}
+/** The claim that a parameter of another name was meant to be. */
+function claimMeantBy(name: string): string | undefined {
+  const plain = name.toLowerCase().replace(/[^a-z]/g, '');
+  const begins = /^(grant|mandate|exception|subject|claim|policyh)/.exec(plain)?.[1];
+  return CLAIM_FIELDS.find((k) => k.toLowerCase().startsWith(begins ?? '-')) ?? CLAIM_FIELDS.find((k) => lettersApart(plain, k.toLowerCase()) <= (k === 'subject' ? 1 : 2)) ?? (begins ? 'grantRef' : undefined);
+}
+/**
+ * The claims among the parameters of an action, and nothing else of them. A payment without the claim that was meant would be signed as one that claims nothing, so a claim that is there without a value,
+ * and a name that is nearly one, are refused.
+ */
+export function claimFields(p: ClaimFields): ClaimFields {
+  const refuse = (why: string): never => { throw new CertenError(`certen: ${why}. Nothing was asked for or signed.`, 0, 'INVALID_ARGUMENT'); };
+  for (const k of Object.keys(p)) {
+    if ((CLAIM_FIELDS as readonly string[]).includes(k)) { if (p[k as keyof ClaimFields] === undefined) refuse(`${k} is there and undefined: leave it out for a payment that claims nothing by it, or give it its value`); continue; }
+    const meant = claimMeantBy(k);
+    if (meant !== undefined) refuse(`${JSON.stringify(k)} is no parameter of a payment. Is ${meant} meant? The claims are ${CLAIM_FIELDS.join(', ')}`);
+  }
+  return Object.fromEntries(CLAIM_FIELDS.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
+}
 
 /** Claims are never dropped without a word: only a payment from a kernel account has the place for them. */
 function refuseClaims(where: string, p: ClaimFields): void {

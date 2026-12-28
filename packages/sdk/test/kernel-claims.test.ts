@@ -189,6 +189,19 @@ describe('nothing is signed but the claims that were asked for', () => {
       expect(seen[0].body).toMatchObject({ execution: 'kernel', subject, intent: { ...asked, exceptionRequested: true } });
       expect(seen[1].path).toMatch(/signature$/);
       await expect(client.execute.send({ ...send, fromAddress: KERNEL })).rejects.toThrow(/subject goes with a payment from a kernel account/);
+      // Without the claim that was meant the payment would be signed as one that claims nothing.
+      const before = seen.length, { grantRef, ...rest } = asked as any, plain = { identityId: 'i', adiUrl: ADI, chain: 'base-sepolia', toAddress: TO, amount: '0.001', publicKey: PUB, sign: () => 'ff'.repeat(64), execution: 'kernel' as const };
+      for (const [bad, meant] of [
+        [{ ...rest, grantRef: undefined }, 'grantRef is there and undefined'], [{ subject: undefined }, 'subject is there and undefined'], [{ exceptionRequested: undefined }, 'exceptionRequested is there and undefined'],
+        ...['grantref', 'grant_ref', 'grantRefs', 'GrantRef', 'grantReference', 'grantRfe', 'grant', 'gratnRef'].map((k) => [{ [k]: grantRef }, 'Is grantRef meant'] as const),
+        ...[['subjcet', 'subject'], ['Subject', 'subject'], ['mandate', 'mandateRef'], ['madateRef', 'mandateRef'], ['policy_hash', 'policyHash'], ['polcyHash', 'policyHash'], ['exceptionRequest', 'exceptionRequested'], ['excepionRequested', 'exceptionRequested']].map(([k, is]) => [{ [k!]: 'x' }, `Is ${is} meant`] as const),
+        [{ claims: asked }, 'The claims are subject, grantRef, mandateRef, policyHash, exceptionRequested'],
+      ] as const) {
+        await expect(client.execute.send({ ...plain, ...bad } as never), meant).rejects.toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringContaining(meant) });
+      }
+      expect(seen).toHaveLength(before);
+      await client.execute.send({ ...plain, chainId: 84532, signerPublicKey: undefined, signerKeyPage: undefined, account: undefined, proofClass: undefined, idempotencyKey: undefined, additionalAuthorities: undefined, expiresAt: undefined, beforeSign: undefined, memo: undefined } as never);
+      expect(seen.length).toBeGreaterThan(before);
       await client.transaction.create({ identityId: 'i', execution: 'kernel', intent: { adiUrl: ADI, legs: [leg], ...asked }, subject });
       expect(seen.at(-1).body.subject).toEqual(subject);
     } finally { server.close(); }
