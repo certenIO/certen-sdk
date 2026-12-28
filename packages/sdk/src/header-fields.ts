@@ -35,8 +35,19 @@ export const LOCAL_EXPIRY_MIN_S = 90;
 
 /** RFC 3339 date-time with a timezone — the gateway's exact pattern. */
 const RFC3339 = /^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/;
-/** An Accumulate URL with a non-empty host and no whitespace — the gateway's exact pattern. */
-const ACC_URL = /^acc:\/\/[^\s/][^\s]*$/;
+/** The gateway's rule for the URL of a key book, as the bridge writes it into the header. */
+const BOOK_URL = /^acc:\/\/([a-z0-9.-]+)((?:\/[a-z0-9._-]+)+)$/;
+
+/**
+ * Is this the URL of a key book in the one spelling that every signer writes back unchanged? accumulate.js, with which signers encode a header, refuses or
+ * rewrites any other: `ACC://`, a trailing slash, a user or a port, a path of dots, a host that ends in a number. A payment that names a book so waits for a
+ * signature that nobody can give.
+ */
+export function isBookUrl(url: unknown): url is string {
+  const m = typeof url === 'string' ? BOOK_URL.exec(url) : null;
+  if (m === null) return false;
+  return !/(?:^|\.)(?:\d+|0x[0-9a-f]*)\.?$/.test(m[1]!) && !m[2]!.split('/').some((s) => s === '.' || s === '..');
+}
 
 /** The gateway's normalisation: trim, lowercase, strip trailing slashes. */
 function normalizeUrl(u: string): string {
@@ -45,8 +56,8 @@ function normalizeUrl(u: string): string {
 
 /**
  * Validate and normalise `additionalAuthorities` exactly as the gateway does: each entry a string of
- * at most 512 characters; trimmed, lowercased and stripped of trailing slashes; then an `acc://` URL
- * with a non-empty host; de-duplicated in caller order; and only THEN at most eight distinct books.
+ * at most 512 characters; trimmed, lowercased and stripped of trailing slashes; then the `acc://` URL
+ * of a key book (`isBookUrl`); de-duplicated in caller order; and only THEN at most eight distinct books.
  *
  * Returns `undefined` for an absent or empty list, so the request body carries the field only when
  * it means something. (The gateway additionally refuses the identity's own key book, which needs
@@ -66,9 +77,10 @@ export function normalizeAdditionalAuthorities(value: unknown, where = 'addition
       );
     }
     const url = normalizeUrl(entry);
-    if (!ACC_URL.test(url)) {
+    // before the lower case: a few letters of other alphabets become an ASCII one in it
+    if (!/^[\x20-\x7e]*$/.test(entry.trim()) || !isBookUrl(url)) {
       throw new CertenError(
-        `${where}[${i}] ${JSON.stringify(entry)} is not an Accumulate URL — expected acc://<host>…, e.g. acc://firm.acme/book`,
+        `${where}[${i}] ${JSON.stringify(entry)} is not an Accumulate URL of a key book — expected acc://<identity>/<book>, e.g. acc://firm.acme/book`,
         0, 'INVALID_ADDITIONAL_AUTHORITIES',
       );
     }

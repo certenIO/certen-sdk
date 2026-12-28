@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { CertenClient, KERNEL_MIDNIGHT_ATTESTATION, cancelByRejectVote, checkCosigning, ed25519Signer, inspectSigningData, type ControlVoteOptions } from '../src/index.js';
+import { kernelHeaderAuthoritiesProblem } from '../src/kernel/wire.js';
 import { honestCosign } from './helpers/honest-gateway.js';
 import { ADI, KERNEL } from './helpers/honest-kernel.js';
 import { ACCOUNT, CODE, CONTROL, MIDNIGHT, PAYEE, SECOND, VERIFIER, broken, control, cosignData, midnight, now, payment, pending, toNobody, votes, type Pending } from './helpers/kernel-pending.js';
@@ -99,6 +100,20 @@ describe('a second signature on a kernel payment', () => {
     const order = withHeader(await payment(), { metadata: Buffer.from('certen-order: sideways').toString('hex') });
     expect(await refusal(vote(order, 'approve'))).toMatch(/^SIGNING_DATA_MISMATCH .*no relayer runs it/);
     expect((await vote(order, 'abstain')).text.join('\n')).toMatch(/  note .*no relayer runs it/);
+  });
+  it('a further approver whose name no signer writes as it stands: no yes, by name, and it can still be turned down', async () => {
+    for (const name of [
+      'ACC://bank.acme/book', 'acc://Bank.acme/book', 'acc://bank.acme/Book', 'acc://', 'acc:///book', 'acc://bank.acme', 'acc://bank.acme/', 'acc://bank.acme/book/', 'acc://bank.acme//book',
+      'acc://user@bank.acme/book', 'acc://bank.acme:80/book', 'acc://bank.acme/bo ok', ' acc://bank.acme/book', 'acc://bank.acme/book\n', 'acc://bank.acme/book?x=1', 'acc://bank.acme/book#1', 'acc://bank.acme/b%6fok',
+      `acc://b${String.fromCodePoint(0xe4)}nk.acme/book`, `acc://bank.acme/boo${String.fromCodePoint(0x212a)}`, 'acc://bank.acme/../book', 'acc://bank.acme/./book', 'acc://1.2/book', 'acc://a.0x7f/book', 'bank.acme/book',
+    ]) {
+      expect(kernelHeaderAuthoritiesProblem([name]), JSON.stringify(name)).toContain(JSON.stringify(name));
+      expect(kernelHeaderAuthoritiesProblem(['acc://bank.acme/book', name]), JSON.stringify(name)).not.toBeNull();
+    }
+    for (const name of ['acc://bank.acme/book', 'acc://sub-1.bank.acme/keys/book_2', 'acc://bank.acme/b..k', `acc://bank.acme/${'b'.repeat(1008)}`]) expect(kernelHeaderAuthoritiesProblem([name]), name).toBeNull();
+    const tx = withHeader(await payment(), { authorities: ['acc://user@bank.acme/book'] });
+    expect(await refusal(vote(tx, 'approve'))).toMatch(/^SIGNING_DATA_MISMATCH .*"acc:\/\/user@bank\.acme\/book" as a further authority/);
+    expect((await vote(tx, 'reject')).kind).toBe('kernel payment');
   });
   it('further approvers of this one payment are said by name, and a yes passes (T-332)', async () => {
     const books = ['acc://bank.acme/book', 'acc://auditor.acme/book'];
