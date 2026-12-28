@@ -15,7 +15,7 @@ export const CLAIM_NAMES = ['subject', 'grantRef', 'mandateRef', 'policyHash', '
 /** Other words for a limit. The names of the API, of Accumulate and of people. */
 const WORDS: readonly (readonly [RegExp, string])[] = [
   [/^grant/, 'grantRef'], [/^mandate/, 'mandateRef'], [/^exception/, 'exceptionRequested'], [/^subject/, 'subject'], [/^policyh/, 'policyHash'], [/^claim/, 'grantRef'],
-  [/^(additional|further|extra|header|co|required|more)?(authorit|approver|approval|signer|cosigner)|^additional|^further/, 'additionalAuthorities'],
+  [/^(additional|further|extra|header|co|required|more)?(authorit|approver|approval)|^(further|extra|co|required|more)signer|^additional|^further/, 'additionalAuthorities'],
   [/^expir|^deadline|^validuntil|^notafter/, 'expiresAt'], [/^idempot/, 'idempotencyKey'], [/^(before|on|confirm)sign/, 'beforeSign'],
   [/^after|^dependson|^prior/, 'afterTx'], [/^notafter|^expir|^deadline|^validuntil/, 'notAfter'], [/^notbefore|^validfrom/, 'notBefore'],
   [/^order|^rollback|^executionm/, 'rollbackPolicy'], [/^order|^rollback|^executionm/, 'order'], [/^expected?e/, 'expectedEvents'], [/^expected?s/, 'expectedState'],

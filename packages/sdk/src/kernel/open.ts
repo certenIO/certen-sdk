@@ -4,6 +4,7 @@
  */
 import type { CertenClient } from '../client.js';
 import { CertenError } from '../errors.js';
+import { checkParameters, type ParameterTable } from '../parameters.js';
 import { asOneWrite, type Left } from '../send-state.js';
 import type { IdentityKernel, KernelOrderCheck } from '../types.js';
 import type { KernelSigner } from './control.js';
@@ -30,6 +31,11 @@ export interface OpenKernelAccountsParams extends Pick<KernelSetupParams, 'contr
   onStep?: (text: string) => void;
 }
 
+const OPEN_TABLE: ParameterTable<OpenKernelAccountsParams> = {
+  identityId: 0, chains: 0, signer: 0, account: 0, control: 0, register: 0, timeoutMs: 0, pollMs: 0, onStep: 0,
+  controlKeys: 2, controlThreshold: 2, controlBook: 0, controlSigners: 0, moreSigners: 0, sponsorKeyHashes: 0, fetch: 0, accumulateRpc: 0, beforeSign: 2,
+};
+
 /** Is this account in the list of those paid for? By its whole address: on a Midnight network `kernel` is only the last 20 bytes of it. */
 export function kernelAccountPaid(list: readonly { chain_id: number; kernel: string; address?: string | null }[], k: { chain_id: number; address?: string | null }): boolean {
   return !!k.address && list.some((x) => x.chain_id === k.chain_id && (x.address ?? x.kernel).toLowerCase() === k.address!.toLowerCase());
@@ -48,6 +54,7 @@ export function openKernelAccounts(client: CertenClient, p: OpenKernelAccountsPa
   return asOneWrite((left) => openKernelAccountsSteps(client, p, left), GOES_ON);
 }
 async function openKernelAccountsSteps(client: CertenClient, p: OpenKernelAccountsParams, left: Left): Promise<OpenedKernelAccount[]> {
+  checkParameters('an opening of kernel accounts', p, OPEN_TABLE);
   const until = Date.now() + (p.timeoutMs ?? 30 * 60_000);
   const step = p.onStep ?? (() => undefined);
   const sleep = () => new Promise((r) => { setTimeout(r, p.pollMs ?? 10_000); });

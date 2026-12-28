@@ -382,7 +382,8 @@ it('stopped at the signature, before and after it arrives: the same call finishe
 });
 it('the set-up of a kernel account names this way out, and goes on after it', async () => {
   await start(); data('kernel');
-  const two = { ...base, control: 'control', controlKeys: [c1, c2, c3].map((k) => k.publicKey), controlThreshold: 2, controlSigners: [c1, c2] };
+  const { account: _other, ...both } = base;           // the set-up has `principal`, and refuses the parameter of another call
+  const two = { ...both, control: 'control', controlKeys: [c1, c2, c3].map((k) => k.publicKey), controlThreshold: 2, controlSigners: [c1, c2] };
   await expect(setupKernelAccounts(client, two)).rejects.toMatchObject({ code: 'KERNEL_AUTHORITY_REFUSED', message: expect.stringContaining('certen kernel own-authority <identity id> --account acc://harbor.acme/kernel --sign-with <key>') });
   expect(world.signatures).toBe(0);
   await unchanged('kernel');

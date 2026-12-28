@@ -27,8 +27,7 @@ export function collect(value: string, previous: string[] | undefined): string[]
 }
 
 export const AUTHORITY_HELP =
-  'Extra header authority (acc://… key book) that must also sign; repeatable, at most 8. '
-  + 'Not for a payment from a kernel account, which refuses it: add the book to the payment account instead — see below';
+  'Extra header authority (acc://… key book) that must approve this one payment too; repeatable, at most 8 — see below';
 
 export const EXPIRES_IN_HELP =
   'Deadline for signatures, from now: 90s to 7d, e.g. 30m, 2h. Unsigned past it, the intent ends failed/expired';

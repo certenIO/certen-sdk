@@ -314,7 +314,7 @@ export interface CreateTransactionParams {
   signerKeyPage?: string;
   /** Which SEAT on the page signs, 64 hex. Defaults to the identity's bound key. */
   signerPublicKey?: string;
-  /** Extra header authorities (`acc://` key books, at most 8). Not for a payment from a kernel account, see `HeaderFields`. */
+  /** Extra header authorities (`acc://` key books, at most 8): each must approve this one payment too. See `HeaderFields`. */
   additionalAuthorities?: string[];
   /** Accumulate deadline. See `HeaderFields.expiresAt`. */
   expiresAt?: string | Date;
@@ -331,8 +331,9 @@ export interface HeaderFields {
    * Key books (`acc://…`, at most 8) added to the Accumulate transaction header as authorities that
    * must also sign. Lowercased and de-duplicated before sending.
    *
-   * Not for a payment from a kernel account, which refuses it (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`): there,
-   * add the key book to the payment account (`<adi>/kernel`), and every payment waits for it. A gateway whose
+   * Each must approve this one payment too, also one from a kernel account. For that a gateway whose proofs
+   * cannot carry them yet refuses it (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`). To make every payment wait for a
+   * key book, add it to the payment account (`<adi>/kernel`). A gateway whose
    * operator has opted out (`INTENT_HEADER_AUTHORITIES=reject`) refuses it for every payment with HTTP 422
    * `HEADER_AUTHORITY_NOT_EXECUTABLE` (`CertenHeaderAuthorityNotExecutableError`).
    */

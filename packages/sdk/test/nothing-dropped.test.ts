@@ -5,7 +5,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CertenAgent, CertenClient, buildKernelIntent, checkIntentSigning, checkKernelSigningData, ed25519Signer, eventTopic, kernelIntentFromJson, kernelIntentToJson, writeKernelIntent, type KernelIntent } from '../src/index.js';
+import { CertenAgent, CertenClient, buildKernelIntent, checkIntentSigning, checkKernelSigningData, ed25519Signer, eventTopic, kernelIntentFromJson, kernelIntentToJson, openKernelAccounts, separateKernelControl, setupKernelAccounts, warmUpKernelAccounts, writeKernelIntent, type KernelIntent } from '../src/index.js';
 import { ADI, KERNEL, honestKernel } from './helpers/honest-kernel.js';
 import { honestGovernance } from './helpers/honest-gateway.js';
 
@@ -106,6 +106,23 @@ describe('the other limits', () => {
     await expect(send({ chainId: 1 })).rejects.toThrow(/chainId 1 is not that of base-sepolia/);
     await send({ chainId: 84532 });
   });
+  it('agent.transfer: takes chainId as the other actions do, and refuses that of another chain, from either kind of account', async () => {
+    for (const a of [agent(), new CertenAgent(client, { ...key, sign, publicKeyHash: '00'.repeat(32) }, { identityId: 'i', adiUrl: ADI, keyPageUrl: `${ADI}/book/1`, accounts: { 'base-sepolia': KERNEL } })]) {
+      await expect(a.transfer({ chain: 'base-sepolia', to: TO, amount: '0.001', chainId: 1 })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringMatching(/chainId 1 is not that of base-sepolia \(84532\)/) });
+    }
+    expect(seen).toEqual([]);
+    await agent().transfer({ chain: 'base-sepolia', to: TO, amount: '0.001', chainId: 84532 });
+    expect(signed).toBe(1);
+  });
+  it('who signs is no further approver: the hint does not say so, and a co-signer is one', async () => {
+    for (const k of ['signer', 'signerUrl', 'signers']) {
+      const e: any = await WAYS[0]![1]({ [k]: 'x' }).then(() => null, (x) => x);
+      expect([k, e?.code, /additionalAuthorities meant/.test(e?.message)]).toEqual([k, 'INVALID_ARGUMENT', false]);
+      expect(e.message).toMatch(/It takes .*sign.*signerKeyPage|Is sign\w* meant/);
+    }
+    for (const k of ['cosigner', 'coSigners', 'additional_signers', 'requiredSigner']) await expect(WAYS[0]![1]({ [k]: 'x' }), k).rejects.toThrow('Is additionalAuthorities meant?');
+    expect(seen).toEqual([]);
+  });
   it('transaction.create: a member of the intent, a leg or a call that has no meaning or no value', async () => {
     const two = [leg, { ...leg, chain: 'arbitrum-sepolia', fromAddress: undefined }];
     for (const [intent, said] of [
@@ -115,6 +132,19 @@ describe('the other limits', () => {
     ] as const) await expect(CREATE({ intent: { adiUrl: ADI, ...intent } }), String(said)).rejects.toMatchObject({ code: 'KERNEL_INTENT_INVALID', message: expect.stringMatching(said) });
     expect(seen).toEqual([]);
     await CREATE({ intent: { adiUrl: ADI, legs: two } });
+  });
+  it('the opening of an account: a threshold or a last question under another name opens nothing', async () => {
+    const own = { signer: { ...key, sign }, controlKeys: ['aa', 'bb', 'cc'].map((x) => x.repeat(32)) }, at = { ...own, identity: ADI, page: `${ADI}/book/1`, control: 'control' };
+    const calls: [string, (more: object) => Promise<unknown>][] = [
+      ['openKernelAccounts', (more) => openKernelAccounts(client, { ...own, identityId: 'i', chains: ['base-sepolia'], ...more })], ['setupKernelAccounts', (more) => setupKernelAccounts(client, { ...at, ...more })],
+      ['separateKernelControl', (more) => separateKernelControl(client, { ...at, ...more })], ['warmUpKernelAccounts', (more) => warmUpKernelAccounts(client, { ...at, ...more })]];
+    for (const [name, call] of calls) {
+      for (const [bad, said] of [[{ controlTreshold: 2 }, /Is controlThreshold meant/], [{ before_sign: () => false }, /Is beforeSign meant/], [{ control_keys: [] }, /Is controlKeys meant/], [{ controlThreshold: null }, /controlThreshold is there and null/],
+        [{ beforeSign: null }, /beforeSign is there and null/], [{ zebra: 1 }, /"zebra" is no parameter of/]] as const) {
+        await expect(call(bad), `${name} ${said}`).rejects.toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringMatching(said) });
+      }
+    }
+    expect([seen, signed]).toEqual([[], 0]);
   });
   it('a vote that got lost is not signed as a yes', async () => {
     const vote = { accumTxHash: 'ab'.repeat(32), identity: ADI, signerUrl: `${ADI}/book/1`, publicKey: key.publicKey, sign };

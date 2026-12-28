@@ -12,7 +12,7 @@ import {
 } from './protocol.js';
 import { features, finishModern, resolveEra, type Era, type EraState, type LegacyVersion } from './era.js';
 import { activeTools, annotationsFor, writesAllowed, type ToolDef } from './tools.js';
-import { checkArguments } from './agent-tools.js';
+import { checkArguments, leaveOutNull } from './agent-tools.js';
 import { outputSchemaFor } from './output-schemas.js';
 import { availableResources, readResource } from './resources.js';
 
@@ -129,7 +129,7 @@ export function createHandlers(opts: ServerOptions = {}): Record<string, Handler
 
     'tools/call': async (params, era) => {
       const name = typeof params.name === 'string' ? params.name : '';
-      const args = (params.arguments ?? {}) as Record<string, unknown>;
+      const args = leaveOutNull(name, (params.arguments ?? {}) as Record<string, unknown>);
       const tool = byName.get(name);
 
       if (!tool) {

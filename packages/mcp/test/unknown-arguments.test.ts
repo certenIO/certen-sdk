@@ -53,10 +53,39 @@ describe('certen_transaction_open', () => {
     const before = asked.length;
     for (const more of [{ additional_authorities: [BANK] }, { additionalAuthority: BANK }, { approvers: [BANK] }]) expect((await call('certen_transaction_open', { ...base, ...more })).error.code).toBe('UNKNOWN_ARGUMENT');
     for (const more of [{ additionalAuthorities: BANK }, { expiresAt: 1800000000 }, { idempotencyKey: 7 }, { subject: 'acc://agent.acme' }]) expect((await call('certen_transaction_open', { ...base, ...more })).error, JSON.stringify(more)).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringMatching(/must be/) });
-    for (const more of [{ additionalAuthorities: null }, { expiresAt: null }, { expiresAt: '' }, { idempotencyKey: null }, { subject: null }]) expect((await call('certen_transaction_open', { ...base, ...more })).error, JSON.stringify(more)).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringMatching(/is there and/) });
+    for (const more of [{ expiresAt: '' }]) expect((await call('certen_transaction_open', { ...base, ...more })).error, JSON.stringify(more)).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringMatching(/is there and/) });
+    expect((await call('certen_transaction_open', { ...base, intent: { ...base.intent, expiresAt: '' } })).error).toMatchObject({ code: 'KERNEL_INTENT_INVALID' });
     expect((await call('certen_transaction_open', { ...base, intent: { ...base.intent, approvers: [BANK] } })).error).toMatchObject({ code: 'KERNEL_INTENT_INVALID' });
     expect(asked).toHaveLength(before);
   });
+  it('null for what may be left out is not given, beside the intent and in it: the payment that opens has none of them', async () => {
+    const legs = [{ ...base.intent.legs[0], afterTx: null, dependsOnLegs: null }];
+    const intent = { ...base.intent, legs, additionalAuthorities: null, expiresAt: null, grantRef: null, mandateRef: null, policyHash: null, exceptionRequested: null, executionMode: null, rollbackPolicy: null };
+    for (const more of [{ additionalAuthorities: null, expiresAt: null, idempotencyKey: null, subject: null }, { intent }]) {
+      const before = asked.length;
+      const out = await call('certen_transaction_open', { ...base, ...more });
+      expect(out.signing?.text?.length, JSON.stringify(out).slice(0, 600)).toBeGreaterThan(3);
+      const sent = asked.slice(before).filter((a) => a.path === '/v1/transaction');
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.body).toMatchObject({ intent: base.intent });
+      expect(JSON.stringify(sent[0]!.body)).not.toContain('null');
+    }
+    const contract = `0x${'cc'.repeat(20)}`, call1 = { target: contract, functionSignature: 'poke()', args: [], value: '0', expectedEvents: [{ contract, topic0: `0x${'11'.repeat(32)}` }] };
+    const from = { chain: 'base-sepolia', fromAddress: KERNEL }, calls = asked.length;
+    await call('certen_transaction_open', { ...base, intent: { adiUrl: ADI, legs: [{ ...from, contractCall: { ...call1, expectedState: null } }] } });
+    expect(asked[calls]?.body.intent).toEqual({ adiUrl: ADI, legs: [{ ...from, contractCall: call1 }] });
+    const agent = { adi: 'acc://agent.acme', type: 'agent' };
+    const before = asked.length;
+    await call('certen_transaction_open', { ...base, intent: { ...base.intent, grantRef: { grantId: 'g1', version: 1, grantHash: `0x${'ab'.repeat(32)}` } }, subject: { ...agent, grantor: null, key_book: null, id: null } });
+    expect(asked[before]!.body.subject).toEqual(agent);
+  });
+  it('null under a name that the tool or the intent does not have stays refused', async () => {
+    const before = asked.length;
+    expect((await call('certen_transaction_open', { ...base, additional_authorities: null })).error.code).toBe('UNKNOWN_ARGUMENT');
+    expect((await call('certen_transaction_open', { ...base, intent: { ...base.intent, additional_authorities: null } })).error).toMatchObject({ code: 'KERNEL_INTENT_INVALID' });
+    expect(asked).toHaveLength(before);
+  });
+  it('the text of the tool says what null means', () => { expect(ALL_TOOLS.find((t) => t.name === 'certen_transaction_open')!.description).toMatch(/`null` .* not given/); });
   it('and with one, beside the intent or in it, says so', async () => {
     for (const more of [{ additionalAuthorities: [BANK] }, { intent: { ...base.intent, additionalAuthorities: [BANK] } }]) {
       const out = await call('certen_transaction_open', { ...base, ...more });
