@@ -261,7 +261,7 @@ describe('certen kernel create and separate-control', () => {
       const intent = await buildKernelIntent({ principalOrControlUrl: `${ADI}/control`, evm, legs: [{ chainId: 84532, kernel: K1, ops: [{ kind: 'add', addr: VERIFIER, codeHash: VERIFIER_CODE }], salt: '0x' + '01'.repeat(32) }], ...over } as any);
       writeFileSync(join(home, 'intent.json'), JSON.stringify(kernelIntentToJson(intent)));
       writeFileSync(join(home, 'release.json'), JSON.stringify({ kernelCreationHash: '0x' + 'aa'.repeat(32), chains: { 84532: { verifiers: [{ address: VERIFIER, codeHash: VERIFIER_CODE, name: 'A', partition: 'BVN1' }] } } }));
-      writeFileSync(join(home, 'other.json'), JSON.stringify({ kernelCreationHash: '0x' + 'aa'.repeat(32), chains: { 84532: { verifiers: [] } } }));
+      writeFileSync(join(home, 'other.json'), JSON.stringify({ kernelCreationHash: '0x' + 'aa'.repeat(32), chains: { 84532: { verifiers: [{ address: `0x${'ee'.repeat(20)}`, codeHash: `0x${'ef'.repeat(32)}`, name: 'another' }] } } }));
     };
     const send = ['send', 'intent.json', '--key-page', `${ADI}/book/1`, '--sign-with', 'me'];
     const list = ['--release', 'release.json'];
