@@ -24,6 +24,8 @@ export interface Proven {
   entry: bigint;
   /** every header that the paths of the core reach */
   heads: ReadonlyMap<bigint, Head>;
+  /** word 4, when the payment was proven in a batch: the hash of the header at `height`, which no path of the core has to reach */
+  bound?: Hex;
 }
 
 /** Networks that never ran an executor whose data entries can look like an account (9.6, "An account value"). */
@@ -47,10 +49,11 @@ function checkForm(files: readonly AdditionOf<'authority'>[]): AdditionOf<'autho
 /** Step 2: that the header at this height is proven, and has this state root. */
 function checkHeader({ header: h }: AdditionOf<'authority'>, p: Proven, prove: Prove): void {
   const height = BigInt(h.height);
-  const head = h.steps.length === 0 ? p.heads.get(height) : followDirect(h.steps, p.heads, height, p.row, prove);
-  need(head !== undefined, 'authority_header', `the core does not reach header ${height}`);
+  // of the header that the statement of a batch names only the hash is known, and not who signs the next one: it can be named here, and no step begins at it
+  const hash = h.steps.length > 0 ? followDirect(h.steps, p.heads, height, p.row, prove).hash : p.heads.get(height)?.hash ?? (height === p.height ? p.bound : undefined);
+  need(hash !== undefined, 'authority_header', `the core does not reach header ${height}`);
   const [a, b, c, d] = h.aunts as [Hex, Hex, Hex, Hex];
-  need(node(d, node(node(b, node(leafHash(h.appHash), a)), c)) === head.hash, 'authority_header', `header ${height} has another state root`);
+  need(node(d, node(node(b, node(leafHash(h.appHash), a)), c)) === hash, 'authority_header', `header ${height} has another state root`);
 }
 
 /** Steps 3 and 4: the accounts, each under its root, and each root in its account. */

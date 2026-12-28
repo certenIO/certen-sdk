@@ -275,6 +275,7 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
     const finals = checkFinality(files.finality, ref.chainId, o, S);
     const approvers = checkAuthority(files.authority, row === null || proof === null || proof.heads === null ? null : {
       row, source: f.intent.principal, txHash: f.intent.hash, transaction: unhex(core.intent.transaction), height: BigInt(proof.pv[3]!), entry: BigInt(proof.pv[10]!), heads: proof.reached,
+      ...('batch' in auth ? { bound: proof.pv[4]! } : {}),
     }, S, prove);
     shown = checkSlots(files.slots, D, S);
     const blocks = checkBlocks(finals, ref.chainId, o, S);
