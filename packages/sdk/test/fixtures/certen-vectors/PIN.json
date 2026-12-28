@@ -17,5 +17,13 @@
     "principal-entries.golden.json": "6d369a0ec05debd087997943ce9373d55ff9f706f5ce4d5f3b31e10e44418907",
     "grant-canonical.json": "14898e29a35446ee82b5f983623d3d93083b7a63b8ea047377a8ad1bbd176e98",
     "subject-registry.json": "59b091afd2b3dda68838729eb8f51bc7444c9747826e61be5b9bf6de70d95335"
+  },
+  "newer": {
+    "grant-delegation.v1.json": {
+      "branch": "vr/r6-grant-delegates",
+      "commit": "0f0cd967db6e960aeba18a948194d8ac51a6f220",
+      "source": "packages/core/fixtures/grant-delegation.v1.json",
+      "sha256": "60cdd7ec6e4b1ca036ee72f650a75739c1dd0813c80e2de81d4d6e186d719000"
+    }
   }
 }

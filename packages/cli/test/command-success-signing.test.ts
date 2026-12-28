@@ -253,6 +253,69 @@ describe('agent: the acts of the principal', () => {
     for (const part of [`Revoke the agent Grant of ${PRINCIPAL}`, document.grantId, AGENT, `${AGENT}/book/1`, agentKey, ownerKey, 'then one for the key change', SEAT[1]!, SEAT[3]!, EXPOSURE_WINDOW_STATEMENT, 'nothing has been signed yet']) expect(r.stderr).toContain(part);
   });
 
+  /** Two have to sign: one by a key of the organisation's page, one through a book of their own that the page names. */
+  const officersWorld = async () => {
+    const { document } = documentOf('grant');
+    const [B, D] = [`${PRINCIPAL}/book`, 'acc://officer.acme/book'];
+    const g = await start(PRINCIPAL, { existing });
+    const node = await new PrincipalLedger().start();
+    open.push({ close: () => node.stop() });
+    const pageWith = (need: number, keys: object[]) => ({ type: 'keyPage', version: 1, acceptThreshold: need, keys });
+    Object.assign(node.accounts, {
+      [`${B}/1`]: pageWith(2, [{ publicKeyHash: g.keyHash }, { delegate: D }]), [`${D}/1`]: pageWith(1, [{ publicKeyHash: g.keyHash }]),
+      [AGENT]: { type: 'identity', authorities: [{ url: `${AGENT}/book` }] }, [`${AGENT}/book`]: { type: 'keyBook', pageCount: 1 }, [`${AGENT}/book/1`]: pageWith(1, [{ publicKeyHash: 'c1'.repeat(32) }]),
+      [`${PRINCIPAL}/certen-grants`]: { type: 'dataAccount', authorities: [{ url: B }] },
+    });
+    const officer = (doc: string, out: string, ...more: string[]) => g.run(['--json', 'agent', 'officer-sign', '--document', doc, '--accumulate-rpc', node.url, '--out', join(g.home, out), '--sign-with', 'dev', ...more]);
+    return { document, g, node, D, officer, file: (n: string) => join(g.home, n) };
+  };
+
+  it('agent officer-sign and issue-grant --signatures: one officer on the page, one as a delegate, and what counts is said before each signature', async () => {
+    const { document, g, node, D, officer, file } = await officersWorld();
+    const doc = g.save('doc.json', document);
+    const first = await officer(doc, 'one.json', '--page', PAGE);
+    expect(ok(first)).toMatchObject({ enough: false, count: `${PAGE}: 1 of 2 needed, 1 entry, 1 key` });
+    expect(first.stderr).toMatch(/would count\s+acc:.*1 of 2 needed, 1 entry, 1 key, not enough yet/);
+    const second = await officer(doc, 'two.json', '--page', `${D}/1`, '--delegators', PAGE, '--signatures', file('one.json'));
+    expect(ok(second)).toMatchObject({ enough: true, count: `${PAGE}: 2 of 2 needed, 2 entries, 1 key`, signature: { delegators: [PAGE] } });
+    expect(second.stderr).toContain('refuses the WHOLE account');
+    expect(g.gateway.seen).toEqual([]);
+
+    const issue = (...more: string[]) => g.run(['--json', 'agent', 'issue-grant', '--identity', PRINCIPAL, '--document', doc, '--accumulate-rpc', node.url, '--sign-with', 'dev', '--yes', '--signatures', file('one.json'), ...more]);
+    const unconfirmed = await issue(file('two.json'));
+    expect([unconfirmed.code, unconfirmed.stderr + unconfirmed.stdout]).toEqual([2, expect.stringMatching(/PRINCIPAL_DELEGATION_UNCONFIRMED/)]);
+    expect(unconfirmed.stderr + unconfirmed.stdout).toMatch(/older one refuses the WHOLE account[^]*--accept-delegated/);
+    const few = await issue('--accept-delegated');
+    expect([few.code, few.stderr + few.stdout]).toEqual([2, expect.stringMatching(/PRINCIPAL_OFFICERS_REFUSED/)]);
+    expect(g.gateway.seen).toEqual([]);
+
+    const done = await issue(file('two.json'), '--accept-delegated');
+    expect(ok(done)).toMatchObject({ writeTx: TX, officers: `${PAGE}: 2 of 2 needed, 2 entries, 1 key` });
+    expect(done.stderr).toMatch(/they count\s+acc:.*2 of 2 needed, 2 entries, 1 key/);
+    const [text, env] = g.built[0]!.transaction.body.entry.data.map((h: string) => JSON.parse(Buffer.from(h, 'hex').toString()));
+    expect(text).toEqual(document);
+    expect(env.signatures).toEqual(['one.json', 'two.json'].map((f) => JSON.parse(readFileSync(file(f), 'utf8'))));
+    g.held();
+  });
+
+  it('agent revocation, officer-sign, revoke --signatures: officers end a Grant; a delegate that the page does not name is told before he signs', async () => {
+    const { document, g, node, D, officer, file } = await officersWorld();
+    const grant = g.save('grant.json', document), issuedAt = String(document.issuedAt + 60);
+    expect(ok(await g.run(['--json', 'agent', 'revocation', '--grant', grant, '--issued-at', issuedAt, '--out', file('end.json')]))).toMatchObject({ document: { version: document.version + 1 } });
+    ok(await officer(file('end.json'), 'one.json', '--page', PAGE));
+    ok(await officer(file('end.json'), 'two.json', '--page', `${D}/1`, '--delegators', PAGE, '--signatures', file('one.json')));
+    const args = ['--json', 'agent', 'revoke', '--identity', PRINCIPAL, '--grant', grant, ...SEAT, '--accumulate-rpc', node.url, '--sign-with', 'dev', '--signatures', file('one.json'), file('two.json'), '--accept-delegated'];
+    expect((await g.run(args)).code).toBe(2);
+    expect(g.gateway.seen).toEqual([]);
+    expect(ok(await g.run([...args, '--issued-at', issuedAt]))).toMatchObject({ grant: { writeTx: TX } });
+    expect(JSON.parse(Buffer.from(g.built[0]!.transaction.body.entry.data[0], 'hex').toString())).toEqual(JSON.parse(readFileSync(file('end.json'), 'utf8')));
+    g.held();
+
+    node.accounts['acc://stranger.acme/book/1'] = node.accounts[`${D}/1`]!;
+    const stranger = await officer(file('end.json'), 'three.json', '--page', 'acc://stranger.acme/book/1', '--delegators', PAGE);
+    expect([stranger.code, stranger.stderr + stranger.stdout]).toEqual([2, expect.stringMatching(/delegation_not_on_page/)]);
+  });
+
   it('agent cancel: a REJECT vote on that transaction and on no other', async () => {
     const page = `${PRINCIPAL}/officers/1`;
     const g = await start(PRINCIPAL);

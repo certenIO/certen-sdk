@@ -79,6 +79,8 @@ const PROVEN_IN: Record<string, string> = {
   'agent add-authority': 'command-success-signing.test.ts',
   'agent register': 'command-success-signing.test.ts',
   'agent issue-grant': 'command-success-signing.test.ts',
+  'agent officer-sign': 'command-success-signing.test.ts',
+  'agent revocation': 'command-success-signing.test.ts',
   'agent issue-mandate': 'command-success-signing.test.ts',
   'agent revoke': 'command-success-signing.test.ts',
   'agent disable-book': 'command-success-signing.test.ts',

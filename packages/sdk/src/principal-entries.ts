@@ -25,6 +25,7 @@ import { parseGrantTextUnhashed, validateGrant } from './core/grant-profile.js';
 import { parseRegistrationTextUnhashed, validateRegistration } from './core/registry-profile.js';
 import { canonicalize } from './core/jcs.js';
 import { mandateShape } from './agent/mandate.js';
+import { officersEnvelope, type EntryOfficers, type OfficerCount } from './principal-officers.js';
 
 export const ENTRY_TAGS = {
   grant: 'certen:grant:v1',
@@ -32,6 +33,8 @@ export const ENTRY_TAGS = {
   subject2: 'certen:subject:v2',
   mandate: 'certen:mandate:v1',
   envelopeSig: 'certen:envelope-sig:v1',
+  /** a signature given as a delegate (principal-officers.ts) */
+  delegatedEnvelopeSig: 'certen:envelope-sig:v2',
 } as const;
 
 export const PRINCIPAL_ACCOUNTS = { registration: 'certen-subjects', grant: 'certen-grants', mandate: 'certen-mandates' } as const;
@@ -143,10 +146,32 @@ const ACC = /^acc:\/\/[a-z0-9][a-z0-9._-]*\.acme(\/[a-z0-9][a-z0-9._-]*)*$/;
 const isObj = (o: unknown): o is Record<string, unknown> => o !== null && typeof o === 'object' && !Array.isArray(o);
 
 /** The principal's book a document names: grant.grantor.keyBook, mandate.principal.keyBook, registration.principal.keyBook. */
-function principalBookOf(kind: PrincipalEntryKind, d: Record<string, unknown>): unknown {
+export function principalBookOf(kind: PrincipalEntryKind, d: Record<string, unknown>): unknown {
   const holder = kind === 'grant' ? d.grantor : d.principal;
   return isObj(holder) ? holder.keyBook : undefined;
 }
+
+/** The document, judged for being written by `page` of this principal: its canonical text, tag, hash and the account it goes to. */
+export function principalDocument(kind: PrincipalEntryKind, principal: unknown, signingPage: unknown, document: unknown): { d: Record<string, unknown>; page: string; account: string; text: string; tag: string; hash: string } {
+  if (!Object.prototype.hasOwnProperty.call(PRINCIPAL_ACCOUNTS, kind)) refuse(PRINCIPAL_ENTRY_MALFORMED, `unknown entry kind ${String(kind)}`);
+  const adi = typeof principal === 'string' ? principal.toLowerCase().replace(/\/+$/, '') : '';
+  if (!ACC.test(adi) || adi.split('/').length !== 3) refuse(PRINCIPAL_PAGE_INVALID, 'the principal must be an ADI URL');
+  const page = typeof signingPage === 'string' ? signingPage.toLowerCase() : '';
+  const book = page.replace(/\/[0-9]+$/, '');
+  if (!ACC.test(page) || !/\/[0-9]+$/.test(page) || !book.startsWith(adi + '/')) refuse(PRINCIPAL_PAGE_INVALID, 'the signing page must be a key page of the principal\'s own book');
+  if (!isObj(document)) refuse(PRINCIPAL_ENTRY_MALFORMED, 'the document must be a JSON object');
+  const d = document as Record<string, unknown>;
+  if (!SCHEMAS[kind].includes(String(d.schema))) refuse(PRINCIPAL_ENTRY_MALFORMED, `a ${kind} entry must carry schema ${SCHEMAS[kind].join(' or ')}`);
+  if (principalBookOf(kind, d) !== book) refuse(PRINCIPAL_ENTRY_NOT_PRINCIPALS, `the ${kind} names another principal book than ${book}, the book of the signing page`);
+  if (kind === 'registration' && d.type !== 'agent') refuse(PRINCIPAL_ENTRY_MALFORMED, 'an agent registration carries subject type agent');
+  // The core's own judgement of the document, before any key is used or anything is sent (AGT-F25).
+  const core = coreVerdict(kind, d);
+  if (core !== null) throw new CertenError(`the core refuses this ${kind}: ${core.reason}${core.detail ? ` (${core.detail})` : ''}`, 0, PRINCIPAL_ENTRY_REFUSED_BY_CORE, { details: core });
+  return { d, page, account: `${adi}/${PRINCIPAL_ACCOUNTS[kind]}`, text: canonicalJson(d), tag: entryTag(kind, d), hash: entryHash(kind, d) };
+}
+
+const entryWith = (kind: PrincipalEntryKind, p: { account: string; tag: string; hash: string; text: string }, envelope: string): PrincipalEntry =>
+  ({ kind, account: p.account, tag: p.tag, hash: p.hash, texts: [p.text, envelope], elements: [bytesToHex(utf8(p.text)), bytesToHex(utf8(envelope))] });
 
 /**
  * Build the entry the principal writes: the canonical document, and an envelope over it signed by the principal's key for the principal's
@@ -155,28 +180,18 @@ function principalBookOf(kind: PrincipalEntryKind, d: Record<string, unknown>): 
  */
 export function buildPrincipalEntry(a: { kind: PrincipalEntryKind; principal: string; page: string; document: unknown; signer: PrincipalSigner }): PrincipalEntry {
   const { kind } = a;
-  if (!(kind in PRINCIPAL_ACCOUNTS)) refuse(PRINCIPAL_ENTRY_MALFORMED, `unknown entry kind ${String(kind)}`);
-  const adi = typeof a.principal === 'string' ? a.principal.toLowerCase().replace(/\/+$/, '') : '';
-  if (!ACC.test(adi) || adi.split('/').length !== 3) refuse(PRINCIPAL_PAGE_INVALID, 'the principal must be an ADI URL');
-  const page = typeof a.page === 'string' ? a.page.toLowerCase() : '';
-  const book = page.replace(/\/[0-9]+$/, '');
-  if (!ACC.test(page) || !/\/[0-9]+$/.test(page) || !book.startsWith(adi + '/')) refuse(PRINCIPAL_PAGE_INVALID, 'the signing page must be a key page of the principal\'s own book');
-  if (!isObj(a.document)) refuse(PRINCIPAL_ENTRY_MALFORMED, 'the document must be a JSON object');
-  const d = a.document as Record<string, unknown>;
-  if (!SCHEMAS[kind].includes(String(d.schema))) refuse(PRINCIPAL_ENTRY_MALFORMED, `a ${kind} entry must carry schema ${SCHEMAS[kind].join(' or ')}`);
-  if (principalBookOf(kind, d) !== book) refuse(PRINCIPAL_ENTRY_NOT_PRINCIPALS, `the ${kind} names another principal book than ${book}, the book of the signing page`);
-  if (kind === 'registration' && d.type !== 'agent') refuse(PRINCIPAL_ENTRY_MALFORMED, 'an agent registration carries subject type agent');
-  // The core's own judgement of the document, before any key is used or anything is sent (AGT-F25).
-  const core = coreVerdict(kind, d);
-  if (core !== null) throw new CertenError(`the core refuses this ${kind}: ${core.reason}${core.detail ? ` (${core.detail})` : ''}`, 0, PRINCIPAL_ENTRY_REFUSED_BY_CORE, { details: core });
+  const p = principalDocument(kind, a.principal, a.page, a.document);
   if (!/^[0-9a-f]{64}$/.test(String(a.signer?.publicKey ?? ''))) refuse(PRINCIPAL_ENTRY_MALFORMED, 'the signer\'s public key must be 32 bytes of lowercase hex (ed25519)');
-  const text = canonicalJson(d);
-  const tag = entryTag(kind, d);
-  const hash = entryHash(kind, d);
-  const signature = String(a.signer.sign(envelopeDigestHex(tag, hash, page))).replace(/^0x/, '').toLowerCase();
+  const signature = String(a.signer.sign(envelopeDigestHex(p.tag, p.hash, p.page))).replace(/^0x/, '').toLowerCase();
   if (!/^[0-9a-f]{128}$/.test(signature)) refuse(PRINCIPAL_WRITE_UNSIGNED, 'the signer returned no 64-byte signature');
-  const envelope = canonicalJson({ payloadTag: tag, payloadHash: hash, signatures: [{ alg: 'ed25519', page, publicKey: a.signer.publicKey, signature }] });
-  return { kind, account: `${adi}/${PRINCIPAL_ACCOUNTS[kind]}`, tag, hash, texts: [text, envelope], elements: [bytesToHex(utf8(text)), bytesToHex(utf8(envelope))] };
+  return entryWith(kind, p, canonicalJson({ payloadTag: p.tag, payloadHash: p.hash, signatures: [{ alg: 'ed25519', page: p.page, publicKey: a.signer.publicKey, signature }] }));
+}
+
+/** The entry with the signatures of several officers in its envelope, in the order given. Refused unless they are enough on the key pages as the node gives them now; nothing is signed or sent. */
+export async function buildOfficersEntry(a: { kind: PrincipalEntryKind; principal: string; page: string; document: unknown; officers: EntryOfficers }): Promise<{ entry: PrincipalEntry; count: OfficerCount }> {
+  const p = principalDocument(a.kind, a.principal, a.page, a.document);
+  const { envelope, count } = await officersEnvelope(a.officers, { kind: a.kind, document: p.d, book: p.page.slice(0, p.page.lastIndexOf('/')), tag: p.tag, hash: p.hash, account: p.account });
+  return { entry: entryWith(a.kind, p, envelope), count };
 }
 
 /** The core profile verdict of a document: null when the core accepts it, else the core's reason and detail. Never throws. */
@@ -217,6 +232,8 @@ export interface PrincipalWriteResult {
   writeSignedBy: 'principal' | 'provider';
   /** How far the entry's write is, in the gateway's word. Only `completed` says that it has run: `pending_signatures` waits for more signatures, `queued` for the write before it, `submitted` is out and not yet seen to have run. */
   writeStatus: string;
+  /** What counted, when `officers` signed the entry. */
+  officers?: OfficerCount;
 }
 
 const SIGNED_ALREADY = ['queued', 'submitted', 'pending_signatures', 'completed'];
@@ -281,14 +298,15 @@ async function signedOperation(client: CertenClient, a: { principal: string; pag
  * Write one of the principal's entries: create its account when absent (authority set: the principal's own book alone), then write the
  * entry. Every signature is the principal's key on the principal's page. A gateway answer of DATA_ACCOUNT_EXISTS means the account is
  * there and is written to as it is (its authority set is judged by the readers of the entry, GRANT.md section 4a).
+ * `officers`: the envelope holds their signatures and not one of `signer`, which then signs the transactions alone.
  * `idempotencyKey`: the entry's write is asked for under this key, so that the same call made again meets the operation of the first one and not a second one.
  */
-export function writePrincipalEntry(client: CertenClient, a: { kind: PrincipalEntryKind; principal: string; page: string; document: unknown; signer: PrincipalSigner; idempotencyKey?: string }): Promise<PrincipalWriteResult> {
+export function writePrincipalEntry(client: CertenClient, a: { kind: PrincipalEntryKind; principal: string; page: string; document: unknown; signer: PrincipalSigner; idempotencyKey?: string; officers?: EntryOfficers }): Promise<PrincipalWriteResult> {
   return asOneWrite((left) => writePrincipalEntrySteps(client, a, left));
 }
 /** The same, for a call of several writes that keeps its own list of what has left (`left`). `unsigned` is called when the gateway says of the entry's write, before it is signed here, that it still waits for a first signature. */
-export async function writePrincipalEntrySteps(client: CertenClient, a: { kind: PrincipalEntryKind; principal: string; page: string; document: unknown; signer: PrincipalSigner; idempotencyKey?: string }, left: Left, unsigned?: () => void): Promise<PrincipalWriteResult> {
-  const entry = buildPrincipalEntry(a);
+export async function writePrincipalEntrySteps(client: CertenClient, a: { kind: PrincipalEntryKind; principal: string; page: string; document: unknown; signer: PrincipalSigner; idempotencyKey?: string; officers?: EntryOfficers }, left: Left, unsigned?: () => void): Promise<PrincipalWriteResult> {
+  const { entry, count } = a.officers ? await buildOfficersEntry({ ...a, officers: a.officers }) : { entry: buildPrincipalEntry(a), count: undefined };
   const principal = a.principal.toLowerCase().replace(/\/+$/, '');
   const page = a.page.toLowerCase();
   const book = page.replace(/\/[0-9]+$/, '');
@@ -312,15 +330,15 @@ export async function writePrincipalEntrySteps(client: CertenClient, a: { kind: 
     expected: { type: 'write_data', account_url: entry.account, entries: entry.elements },
     ...(a.idempotencyKey ? { idempotencyKey: a.idempotencyKey } : {}),
   }, unsigned);
-  return { entry, accountCreated, ...(createTx ? { createTx } : {}), ...(w.tx ? { writeTx: w.tx } : {}), writeOperationId: w.id, writeSignedBy: w.signedBy, writeStatus: w.status };
+  return { entry, accountCreated, ...(createTx ? { createTx } : {}), ...(w.tx ? { writeTx: w.tx } : {}), writeOperationId: w.id, writeSignedBy: w.signedBy, writeStatus: w.status, ...(count ? { officers: count } : {}) };
 }
 
 /** The agent's GR-62 registration in the principal's registry (subject type agent). */
-export const registerAgent = (client: CertenClient, a: { principal: string; page: string; registration: unknown; signer: PrincipalSigner }) =>
-  writePrincipalEntry(client, { kind: 'registration', principal: a.principal, page: a.page, document: a.registration, signer: a.signer });
+export const registerAgent = (client: CertenClient, a: { principal: string; page: string; registration: unknown; signer: PrincipalSigner; officers?: EntryOfficers }) =>
+  writePrincipalEntry(client, { kind: 'registration', principal: a.principal, page: a.page, document: a.registration, signer: a.signer, ...(a.officers ? { officers: a.officers } : {}) });
 /** The Grant the principal issues (certen:grant:v1). */
-export const issueGrant = (client: CertenClient, a: { principal: string; page: string; grant: unknown; signer: PrincipalSigner }) =>
-  writePrincipalEntry(client, { kind: 'grant', principal: a.principal, page: a.page, document: a.grant, signer: a.signer });
+export const issueGrant = (client: CertenClient, a: { principal: string; page: string; grant: unknown; signer: PrincipalSigner; officers?: EntryOfficers }) =>
+  writePrincipalEntry(client, { kind: 'grant', principal: a.principal, page: a.page, document: a.grant, signer: a.signer, ...(a.officers ? { officers: a.officers } : {}) });
 /** The mandate the principal signs (certen.mandate/v1, AGENT-GRANT.md section 3). */
-export const issueMandate = (client: CertenClient, a: { principal: string; page: string; mandate: unknown; signer: PrincipalSigner }) =>
-  writePrincipalEntry(client, { kind: 'mandate', principal: a.principal, page: a.page, document: a.mandate, signer: a.signer });
+export const issueMandate = (client: CertenClient, a: { principal: string; page: string; mandate: unknown; signer: PrincipalSigner; officers?: EntryOfficers }) =>
+  writePrincipalEntry(client, { kind: 'mandate', principal: a.principal, page: a.page, document: a.mandate, signer: a.signer, ...(a.officers ? { officers: a.officers } : {}) });

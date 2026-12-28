@@ -1,5 +1,6 @@
 import { Command } from 'commander';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { countEntrySigners, revocationOf, signEntryAsOfficer, DELEGATION_STATEMENT, type EntryOfficers, type EntrySignature, type EntrySigner, type OfficerCount } from '@certen.io/sdk';
 import { agentBookDisableOperation, cancelByRejectVote, planReplacement, replaceAgent, reviewReplacement, reviewRevocation, DEFAULT_ACCUMULATE_RPC, revokeAgentKey, revokeGrant, revokeSeatRecord, EXPOSURE_WINDOW_STATEMENT } from '@certen.io/sdk';
 import { CertenClient, CertenError, agentEnrollmentState, agentAuthorityOperation, buildPrincipalEntry, writePrincipalEntry, type AgentEnrollmentFacts, type PrincipalEntryKind, type ReplaceWrite } from '@certen.io/sdk';
 import { getApiKey, getApiUrl, profileWords } from '../config.js';
@@ -82,17 +83,93 @@ export function registerAgentCommands(program: Command): void {
       }
     }
   };
+  // ── several officers sign one entry (T-429): each on their own machine with `officer-sign` (or certen-approve.exe), then one person writes it with --signatures ──
+  /** A refusal of the SDK that comes from what was given or from what Accumulate shows, and not from the gateway. */
+  const ofOfficers = (e: unknown): never => {
+    if (e instanceof CertenError) {
+      if (e.code === 'PRINCIPAL_DELEGATION_UNCONFIRMED') throw new UsageError(`${e.message} With this command: --accept-delegated.`, 'PRINCIPAL_DELEGATION_UNCONFIRMED');
+      if (e.code === 'PRINCIPAL_OFFICERS_REFUSED') throw new UsageError(e.message, 'PRINCIPAL_OFFICERS_REFUSED');
+      if (e.code === 'PRINCIPAL_PAGES_UNREADABLE') throw new UsageError(e.message, 'PRINCIPAL_PAGES_UNREADABLE');
+    }
+    throw e;
+  };
+  /** Files of one signature each, as `officer-sign --out` and certen-approve.exe write them, or of a list. */
+  const signaturesOf = (files: string[]): EntrySignature[] => files.flatMap((file) => {
+    let v: unknown;
+    try { v = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { throw new UsageError(`the signature file ${file} is unreadable: ${(e as Error).message}`, 'OFFICER_SIGNATURE_UNREADABLE'); }
+    const list = (Array.isArray(v) ? v : [v]) as Array<Partial<EntrySignature> | null>;
+    if (list.some((x) => !['alg', 'page', 'publicKey', 'signature'].every((k) => typeof (x as Record<string, unknown> | null)?.[k] === 'string') || !/^([0-9a-f]{2})+$/.test(x!.publicKey!))) throw new UsageError(`${file} holds no signature of an officer`, 'OFFICER_SIGNATURE_UNREADABLE');
+    return list as EntrySignature[];
+  });
+  const signerWords = (s: EntrySigner): string => [`${s.page} (${s.publicKey.slice(0, 16)}...)`, ...(s.delegators ?? []).map((d) => `for ${d}`)].join(' ');
+  interface OfficerOptions { signatures?: string[]; acceptDelegated?: boolean; accumulateRpc?: string }
+  const officerOptions = (cmd: Command) => cmd
+    .option('--signatures <file...>', "Files of the officers' signatures of the document (from `certen agent officer-sign` or certen-approve). The entry then carries exactly these; --sign-with signs only the transactions")
+    .option('--accept-delegated', `Needed when an officer signed as a delegate; --yes does not replace it. ${DELEGATION_STATEMENT}`)
+    .option('--accumulate-rpc <url>', 'With --signatures: the Accumulate node that the key pages are read from. Default: the public Kermit node');
+  /** The officers of an entry, counted before the card, and their rows on it. Undefined: the key of --sign-with signs the entry, as always. */
+  const officersFor = async (o: OfficerOptions, kind: PrincipalEntryKind, document: unknown): Promise<{ officers: EntryOfficers; rows: Array<[string, string]> } | undefined> => {
+    if (!o.signatures) return undefined;
+    const signatures = signaturesOf(o.signatures);
+    const accumulateRpc = parseRpc(o.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC;
+    const delegated = signatures.some((s) => s.delegators !== undefined);
+    if (delegated && o.acceptDelegated !== true) throw new UsageError(`An officer signed as a delegate. ${DELEGATION_STATEMENT} Say that you know it with --accept-delegated. Nothing was signed or sent.`, 'PRINCIPAL_DELEGATION_UNCONFIRMED');
+    const count: OfficerCount = await countEntrySigners({ accumulateRpc, kind, document, signers: signatures }).catch(ofOfficers);
+    if (!count.ok) throw new UsageError(`These signatures are not enough for the ${kind}: ${count.reason}${count.detail ? ` (${count.detail})` : ''}. Nothing was signed or sent.`, 'PRINCIPAL_OFFICERS_REFUSED');
+    return {
+      officers: { signatures, accumulateRpc, ...(o.acceptDelegated ? { acceptDelegated: true } : {}) },
+      rows: [...signatures.map((s): [string, string] => ['officer', signerWords(s)]), ['they count', count.words], ...(delegated ? [['readers', DELEGATION_STATEMENT] as [string, string]] : [])],
+    };
+  };
+  agent
+    .command('officer-sign')
+    .description("One officer signs a Grant, a registration or a mandate of the organisation, on its key page or as a delegate; nothing is sent (signs only with --sign-with)")
+    .requiredOption('--document <file>', 'JSON file of the document, the same file for every officer')
+    .requiredOption('--page <url>', "The officer's own key page")
+    .option('--delegators <urls>', "When that page's book is a delegate: the key pages signed for, separated by commas, nearest first; the last is the organisation's")
+    .option('--signatures <file...>', 'Signatures that are there already, so that the count shown includes them')
+    .option('--accumulate-rpc <url>', 'The Accumulate node that the key pages are read from. Default: the public Kermit node')
+    .option('--out <file>', 'Write the signature to this file, for --signatures')
+    .option('--sign-with <key>', 'REQUIRED: the local key of the officer')
+    .option('--yes', 'Say yes to the confirmation in advance; it never replaces --sign-with')
+    .action(async (opts: { document: string; page: string; delegators?: string; signatures?: string[]; accumulateRpc?: string; out?: string; signWith?: string; yes?: boolean }) => {
+      if (!opts.signWith) throw new UsageError('agent officer-sign signs only with an explicit --sign-with <key>; no context, environment or default key is used (sign_with_required)', 'SIGN_WITH_REQUIRED');
+      let document: Record<string, unknown>;
+      try { document = JSON.parse(readFileSync(opts.document, 'utf8')) as Record<string, unknown>; } catch (e) { throw new UsageError(`the document is unreadable: ${(e as Error).message}`, 'PRINCIPAL_DOCUMENT_UNREADABLE'); }
+      const kinds: Record<string, PrincipalEntryKind> = { 'certen.grant/v1': 'grant', 'certen.subject/v2': 'registration', 'certen.mandate/v1': 'mandate' };
+      const kind = kinds[String(document?.schema)];
+      if (kind === undefined) throw new UsageError('the document is no Grant, registration or mandate (schema)', 'PRINCIPAL_ENTRY_MALFORMED');
+      const delegators = opts.delegators === undefined ? undefined : opts.delegators.split(',').map((x) => x.trim());
+      const before = signaturesOf(opts.signatures ?? []);
+      // The document and the path are judged before the key is opened.
+      const blank = judged(() => signEntryAsOfficer({ kind, document, page: opts.page, delegators, signer: { publicKey: '00'.repeat(32), sign: () => '00'.repeat(64) } }));
+      const signer = await resolveSigner(opts.signWith);
+      const self: EntrySigner = { page: blank.page, publicKey: signer.publicKey, ...(blank.delegators ? { delegators: blank.delegators } : {}) };
+      const count: OfficerCount = await countEntrySigners({ accumulateRpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC, kind, document, signers: [...before, self] }).catch(ofOfficers);
+      if (!count.ok && count.reason !== 'threshold_not_met') throw new UsageError(`This signature would not count: ${count.reason}${count.detail ? ` (${count.detail})` : ''}. Nothing was signed.`, 'PRINCIPAL_OFFICERS_REFUSED');
+      await confirmBeforeSigning({
+        headline: `Sign this ${kind} as an officer; nothing is sent`,
+        rows: [...documentRows(document), ['signed by', signerWords(self)], ['would count', `${count.words || count.detail || count.reason}${count.ok ? ', enough' : ', not enough yet'}`], ...(self.delegators ? [['readers', DELEGATION_STATEMENT] as [string, string]] : [])],
+        keyName: opts.signWith, fromContext: [], summary: 'opened after the yes',
+      }, { yes: opts.yes });
+      const signature = judged(() => signEntryAsOfficer({ kind, document, page: opts.page, delegators, signer: { publicKey: signer.publicKey, sign: (h: string) => signer.sign(h) } }));
+      if (opts.out !== undefined) {
+        try { writeFileSync(opts.out, `${JSON.stringify(signature)}\n`, { flag: 'wx' }); } catch (e) { throw new UsageError(`the signature could not be written to ${opts.out} (a file that is there is kept): ${(e as Error).message}`, 'OFFICER_SIGNATURE_UNWRITTEN'); }
+      }
+      printOutput({ signature, enough: count.ok, counted: count.counted, count: count.words, ...(opts.out !== undefined ? { file: opts.out } : {}) });
+    });
+
   /** The SDK makes an account that is not there, in a transaction of its own that needs a signature too. */
   const accountFirst = (accounts: string[]): string => `up to: for each document one for itself and one for its transaction; one more first for each account that is not there yet and is made: ${accounts.join(', ')}`;
-  const principalCommand = (name: string, kind: PrincipalEntryKind, what: string) => agent
+  const principalCommand = (name: string, kind: PrincipalEntryKind, what: string) => officerOptions(agent
     .command(name)
     .description(`The principal ${what} (signs only with --sign-with)`)
     .requiredOption('--identity <adi>', 'The PRINCIPAL ADI, e.g. acc://harbor-mfg.acme')
     .requiredOption('--document <file>', `JSON file of the ${kind} document`)
     .option('--sign-with <key>', "REQUIRED: the local key on the principal's page that signs the entry and its transactions")
     .option('--signer-key-page <url>', "The principal's page that signs (default <identity>/book/1)")
-    .option('--yes', 'Say yes to the confirmation in advance; it never replaces --sign-with')
-    .action(async (opts: { identity: string; document: string; signWith?: string; signerKeyPage?: string; yes?: boolean }) => {
+    .option('--yes', 'Say yes to the confirmation in advance; it never replaces --sign-with'))
+    .action(async (opts: OfficerOptions & { identity: string; document: string; signWith?: string; signerKeyPage?: string; yes?: boolean }) => {
       // Refused before any file, key or request is read: nothing signs without an explicit key (F9).
       if (!opts.signWith) throw new UsageError(`agent ${name} signs only with an explicit --sign-with <key>; no context, environment or default key is used (sign_with_required)`, 'SIGN_WITH_REQUIRED');
       let document: unknown;
@@ -105,20 +182,21 @@ export function registerAgentCommands(program: Command): void {
       const page = (opts.signerKeyPage ?? `${principal}/book/1`).toLowerCase();
       // The entry is built (and refused) before any key is opened or request made: the person then reads the account and the payload hash.
       const preview = judged(() => buildPrincipalEntry({ kind, principal, page, document, signer: { publicKey: '00'.repeat(32), sign: () => '00'.repeat(64) } }));
+      const by = await officersFor(opts, kind, document);
       const signer = await resolveSigner(opts.signWith);
       await confirmBeforeSigning({
         headline: `Write the ${kind} of ${principal} to ${preview.account}`,
         rows: [
           ['account', preview.account], ...documentRows(document), ['payload', `${preview.tag} ${preview.hash}`],
-          ['signatures', accountFirst([preview.account])], ['signed by', `${page} (${signer.publicKey.slice(0, 16)}...)`],
+          ...(by?.rows ?? []), ['signatures', by ? `one for its transaction; one more first if ${preview.account} is not there yet and is made` : accountFirst([preview.account])], ['signed by', `${page} (${signer.publicKey.slice(0, 16)}...)`],
         ],
         keyName: opts.signWith,
         fromContext: [],
         summary: 'opened after the yes',
       }, { yes: opts.yes });
       const client = new CertenClient({ apiKey: await getApiKey(), baseUrl: getApiUrl() });
-      const r = await writePrincipalEntry(client, { kind, principal, page, document, signer: { publicKey: signer.publicKey, sign: (h: string) => signer.sign(h) } });
-      printOutput({ account: r.entry.account, payloadTag: r.entry.tag, payloadHash: r.entry.hash, accountCreated: r.accountCreated, createTx: r.createTx ?? null, writeTx: r.writeTx ?? null, writeOperationId: r.writeOperationId });
+      const r = await writePrincipalEntry(client, { kind, principal, page, document, signer: { publicKey: signer.publicKey, sign: (h: string) => signer.sign(h) }, ...(by ? { officers: by.officers } : {}) }).catch(ofOfficers);
+      printOutput({ account: r.entry.account, payloadTag: r.entry.tag, payloadHash: r.entry.hash, accountCreated: r.accountCreated, createTx: r.createTx ?? null, writeTx: r.writeTx ?? null, writeOperationId: r.writeOperationId, ...(r.officers ? { officers: r.officers.words } : {}) });
     });
   principalCommand('register', 'registration', 'registers its agent in its registry (certen-subjects, subject type agent)');
   principalCommand('issue-grant', 'grant', "issues the agent's Grant (certen-grants)");
@@ -146,6 +224,11 @@ export function registerAgentCommands(program: Command): void {
     const value = path.reduce<unknown>((o, k) => (o as Record<string, unknown> | null | undefined)?.[k], doc);
     return typeof value === 'string' ? value : '(not stated)';
   };
+  const secondsOf = (v: string | undefined): number | undefined => {
+    if (v === undefined) return undefined;
+    if (!/^[1-9][0-9]{0,12}$/.test(v)) throw new UsageError('--issued-at takes Unix seconds', 'INTERVENTION_MALFORMED');
+    return Number(v);
+  };
   const held = (o: { seat: string; reason: string }): Array<[string, string]> => [['seat', o.seat], ['reason', o.reason], ['exposure', EXPOSURE_WINDOW_STATEMENT]];
   const asUsage = (e: unknown): never => {
     if (e instanceof CertenError && e.code === 'INTERVENTION_MALFORMED') throw new UsageError(e.message, 'INTERVENTION_MALFORMED');
@@ -158,7 +241,21 @@ export function registerAgentCommands(program: Command): void {
   const revokeCommand = (principal: string, page: string, key: string): string => `${commandOf(['certen', ...profileWords()])} agent revoke --identity ${principal} --signer-key-page ${page} --sign-with ${commandOf([key])} --grant <file of its Grant> --agent-page <its key page> --agent-key-hash <hash of its key> --revocation-key-hash <hash of a key of yours> --seat <seat> --reason <why>`;
   const clientNow = async () => new CertenClient({ apiKey: await getApiKey(), baseUrl: getApiUrl() });
 
-  intervention(agent
+  agent
+    .command('revocation')
+    .description('Print the Grant that revokes this one, for the officers to sign (`officer-sign`); signs and sends nothing')
+    .requiredOption('--grant <file>', 'JSON file of the Grant head being revoked')
+    .option('--issued-at <seconds>', 'Its time in Unix seconds (default now); give the same one to `agent revoke`')
+    .option('--out <file>', 'Write it to this file')
+    .action((opts: { grant: string; issuedAt?: string; out?: string }) => {
+      const document = judged(() => revocationOf(readDoc(opts.grant, 'Grant'), secondsOf(opts.issuedAt) ?? Math.floor(Date.now() / 1000)));
+      if (opts.out !== undefined) {
+        try { writeFileSync(opts.out, `${JSON.stringify(document)}\n`, { flag: 'wx' }); } catch (e) { throw new UsageError(`the revocation could not be written to ${opts.out} (a file that is there is kept): ${(e as Error).message}`, 'PRINCIPAL_DOCUMENT_UNWRITTEN'); }
+      }
+      printOutput({ document, issuedAt: document.issuedAt, ...(opts.out !== undefined ? { file: opts.out } : {}) });
+    });
+
+  intervention(officerOptions(agent
     .command('revoke')
     .description(`Revoke an agent: supersede its Grant with an empty validity and, with --agent-page, remove its key with the owner's page (signs only with --sign-with). ${EXPOSURE_WINDOW_STATEMENT}`)
     .requiredOption('--identity <adi>', 'The PRINCIPAL ADI')
@@ -166,21 +263,25 @@ export function registerAgentCommands(program: Command): void {
     .option('--agent-page <url>', "The agent's key page whose key the owner removes")
     .option('--agent-key-hash <hex>', "sha256 of the agent's key on that page")
     .option('--revocation-key-hash <hex>', 'sha256 of an OWNER-held key added to the agent page in the same transaction (Accumulate refuses to delete the last key of page 1)')
-    .option('--signer-key-page <url>', "The principal's page that signs (default <identity>/book/1)"))
-    .action(async (opts: { identity: string; grant: string; agentPage?: string; agentKeyHash?: string; revocationKeyHash?: string; signerKeyPage?: string; seat: string; reason: string; signWith?: string; yes?: boolean }) => {
+    .option('--signer-key-page <url>', "The principal's page that signs (default <identity>/book/1)")
+    .option('--issued-at <seconds>', 'With --signatures: the time in the revocation that the officers signed (`agent revocation`)')))
+    .action(async (opts: OfficerOptions & { issuedAt?: string; identity: string; grant: string; agentPage?: string; agentKeyHash?: string; revocationKeyHash?: string; signerKeyPage?: string; seat: string; reason: string; signWith?: string; yes?: boolean }) => {
       needKey('revoke', opts.signWith);
       if (Boolean(opts.agentPage) !== Boolean(opts.agentKeyHash) || Boolean(opts.agentPage) !== Boolean(opts.revocationKeyHash)) throw new UsageError('--agent-page, --agent-key-hash and --revocation-key-hash go together', 'INTERVENTION_MALFORMED');
       const head = readDoc(opts.grant, 'Grant');
+      const issuedAt = secondsOf(opts.issuedAt);
+      if (opts.signatures && issuedAt === undefined) throw new UsageError('--signatures needs --issued-at: the officers signed a revocation of one time', 'INTERVENTION_MALFORMED');
       const principal = opts.identity.toLowerCase().replace(/\/+$/, '');
       const page = (opts.signerKeyPage ?? `${principal}/book/1`).toLowerCase();
       // Both halves are judged before the first is written: a mistyped key would else be refused when the Grant has already ended.
       const keyChange = opts.agentPage ? { agentPage: opts.agentPage, keyHash: opts.agentKeyHash!, revocationKeyHash: opts.revocationKeyHash! } : undefined;
-      judged(() => reviewRevocation({ principal, page, head, key: keyChange, seat: opts.seat, reason: opts.reason }));
+      judged(() => reviewRevocation({ principal, page, head, ...(issuedAt !== undefined ? { issuedAt } : {}), key: keyChange, seat: opts.seat, reason: opts.reason }));
+      const by = await officersFor(opts, 'grant', opts.signatures ? judged(() => revocationOf(head, issuedAt!)) : undefined);
       const signer = await resolveSigner(opts.signWith!);
-      await confirmBeforeSigning({ headline: `Revoke the agent Grant of ${principal}`, rows: [['grant', `${stated(head, 'grantId')} of ${stated(head, 'subject', 'adi')}: its validity becomes empty`], ...(opts.agentPage ? [['key', `on ${opts.agentPage}: add ${opts.revocationKeyHash}, remove ${opts.agentKeyHash}`] as [string, string]] : []), ['signatures', `up to: one for the ended Grant and one for its transaction${opts.agentPage ? ', then one for the key change' : ''}; one more first if ${principal}/certen-grants is not there yet and is made`], ['signed by', page], ...held(opts)], keyName: opts.signWith!, fromContext: [], summary: 'opened after the yes' }, { yes: opts.yes });
+      await confirmBeforeSigning({ headline: `Revoke the agent Grant of ${principal}`, rows: [['grant', `${stated(head, 'grantId')} of ${stated(head, 'subject', 'adi')}: its validity becomes empty`], ...(by?.rows ?? []), ...(opts.agentPage ? [['key', `on ${opts.agentPage}: add ${opts.revocationKeyHash}, remove ${opts.agentKeyHash}`] as [string, string]] : []), ['signatures', `up to: ${by ? 'one for the transaction of the ended Grant' : 'one for the ended Grant and one for its transaction'}${opts.agentPage ? ', then one for the key change' : ''}; one more first if ${principal}/certen-grants is not there yet and is made`], ['signed by', page], ...held(opts)], keyName: opts.signWith!, fromContext: [], summary: 'opened after the yes' }, { yes: opts.yes });
       const client = await clientNow();
       const sign = { publicKey: signer.publicKey, sign: (h: string) => signer.sign(h) };
-      const grant = await revokeGrant(client, { principal, page, head, signer: sign, seat: opts.seat, reason: opts.reason }).catch(asUsage);
+      const grant = await revokeGrant(client, { principal, page, head, ...(issuedAt !== undefined ? { issuedAt } : {}), signer: sign, seat: opts.seat, reason: opts.reason, ...(by ? { officers: by.officers } : {}) }).catch(ofOfficers).catch(asUsage);
       const key = opts.agentPage ? await revokeAgentKey(client, { principal, page, agentPage: opts.agentPage, keyHash: opts.agentKeyHash!, revocationKeyHash: opts.revocationKeyHash!, signer: sign, seat: opts.seat, reason: opts.reason }).catch(asUsage) : null;
       const record = key ? revokeSeatRecord(grant, key) : grant;
       printOutput({ grant: { account: grant.entry.account, payloadHash: grant.entry.hash, writeTx: grant.writeTx ?? null }, key: key ? { agentPage: key.agentPage, txHash: key.txHash ?? null } : null, seat: opts.seat, reason: opts.reason, exposureWindow: EXPOSURE_WINDOW_STATEMENT, seatRecord: record.seatRecord, recordedAtSeat: record.recordedAtSeat, seatRecordStatement: record.seatRecordStatement });

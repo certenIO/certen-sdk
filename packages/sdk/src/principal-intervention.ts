@@ -28,6 +28,7 @@ import { standingEntries, type StandingEntry } from './principal-standing.js';
 import { checkCosigning, checkGovernanceSigning } from './signing-check.js';
 import { hashGrant } from './core/hashes.js';
 import { buildPrincipalEntry, endedBy, endedOperation, issueGrant, PRINCIPAL_ENTRY_REFUSED_BY_CORE, writePrincipalEntrySteps, type PrincipalEntry, type PrincipalEntryKind, type PrincipalSigner, type PrincipalWriteResult } from './principal-entries.js';
+import type { EntryOfficers } from './principal-officers.js';
 import type { CertenClient } from './client.js';
 import { resolveSignTarget } from './sign-target.js';
 import type { SignResponse } from './types.js';
@@ -163,13 +164,14 @@ export interface RevokeGrantResult extends PrincipalWriteResult, SeatRecordPart 
 /**
  * Revoke the agent's Grant: write the superseding version with an empty validity (the core judges it; the principal's page signs).
  * `seatRecord`: act revoke, subject the Grant's agent, txHash the Grant write. With the key half (revokeAgentKey), join the two results with
- * revokeSeatRecord into the one record the seat takes.
+ * revokeSeatRecord into the one record the seat takes. `officers`: they signed `revocationOf(head, issuedAt)`, so `issuedAt` is needed.
  */
-export async function revokeGrant(client: CertenClient, a: { principal: string; page: string; head: unknown; issuedAt?: number; signer: PrincipalSigner; seat: string; reason: string }): Promise<RevokeGrantResult> {
+export async function revokeGrant(client: CertenClient, a: { principal: string; page: string; head: unknown; issuedAt?: number; signer: PrincipalSigner; seat: string; reason: string; officers?: EntryOfficers }): Promise<RevokeGrantResult> {
   const who = act(a);
+  if (a.officers && a.issuedAt === undefined) refuse('officers signed a revocation of one time: give its issuedAt');
   const grant = revocationOf(a.head, a.issuedAt ?? Math.floor(Date.now() / 1000));
   const subject = agentAdi((grant.subject as { adi?: unknown } | undefined)?.adi, 'the Grant head\'s subject');
-  const r = await issueGrant(client, { principal: a.principal, page: a.page, grant, signer: a.signer });
+  const r = await issueGrant(client, { principal: a.principal, page: a.page, grant, signer: a.signer, ...(a.officers ? { officers: a.officers } : {}) });
   const part = seatPart({ act: 'revoke', subject, ...who }, [['txHash', txOf('txHash', r.writeTx, r.writeSignedBy, `the Grant write (operation ${r.writeOperationId})`)]]);
   return { ...r, ...who, exposureWindow: EXPOSURE_WINDOW_STATEMENT, ...part };
 }

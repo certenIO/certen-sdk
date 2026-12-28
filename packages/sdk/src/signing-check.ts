@@ -46,6 +46,9 @@ type Verifier = typeof import('@certen.io/proof-verify');
 const VERIFIER_MODULE: string = '@certen.io/proof-verify';
 let loaded: Promise<Verifier> | undefined;
 
+/** The verifier, for the other modules of this package that need it before something is signed. */
+export const loadVerifier = (): Promise<Verifier> => verifier();
+
 async function verifier(): Promise<Verifier> {
   // The specifier is not a literal on purpose: a browser bundle must not try to resolve the verifier (it uses node:crypto), and so does not.
   // In a browser this fails at run time as SIGNING_VERIFIER_UNAVAILABLE: signing there is refused, not unchecked.

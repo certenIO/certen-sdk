@@ -4,6 +4,11 @@
 
 Requires `@certen.io/proof-verify` `^0.9.0` for `@certen.io/sdk/verify`.
 
+- **Several officers can sign one Grant, also through their own key books.** `signEntryAsOfficer` makes one officer's signature, and `issueGrant`, `revokeGrant`, `registerAgent` and `issueMandate` take them as `officers`. They
+  are counted as Accumulate counts them before anything is sent, on the key pages that an Accumulate node gives; too few, or a signature that does not count, is `PRINCIPAL_OFFICERS_REFUSED`. `countEntrySigners` says beforehand
+  whether they would be enough. One key behind two entries of a page counts twice, as at Accumulate, and the count says "2 entries, 1 key".
+  An officer who is a delegate of the page needs `acceptDelegated: true` each time (`PRINCIPAL_DELEGATION_UNCONFIRMED`): **a gateway, signer, Console or verifier of before this release refuses the whole account, with every Grant in it.**
+  The transaction itself is still signed by a key of the organisation's own page.
 - **`kernelAccounts.stop(id)`** ends that your organization pays for a kernel account. What was admitted before is still sent and charged. `KERNEL_REGISTERED_AGAIN` names the id that still pays.
 - **Paying for kernel accounts needs the scope `kernel:write` (or `billing:write`).** A key of before it is told to run `certen login` again (`KERNEL_PAYER_SCOPE_MISSING`) in place of a bare 403, and `openKernelAccounts` looks (`GET /v1/me`)
   before it signs, orders or pays anything. With `register: false` it does not ask.
