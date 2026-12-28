@@ -219,6 +219,9 @@ const STEPS: Record<string, Step> = {
   KERNEL_UPDATE_PASSED: 'certen kernel create --help',
   // Not given up on one node's word: the same question to a second one.
   KERNEL_PARTITION_MOVED: 'certen kernel next --help',
+  // Nothing can be done for that account; the way on is a new one.
+  KERNEL_NOBODY_SIGNS: 'certen kernel create --help',
+  KERNEL_RELEASE_MALFORMED: 'certen kernel next --help',
   KERNEL_PARTITION_DIFFERS: 'certen kernel create --help',
   KERNEL_CONTROL_KEYS_MISSING: 'certen keys generate --name control-1',
   KERNEL_CONTROL_KEYS_TOO_FEW: 'certen keys generate --name control-2',
@@ -318,6 +321,7 @@ const STEPS: Record<string, Step> = {
   INTERVENTION_MALFORMED: help,
   // What stands on Accumulate does not fit the replacement: the message says what stands, and the documents have to be made to follow it.
   INTERVENTION_STANDS: help,
+  INTERVENTION_STOPPED: help,
   // ── webhooks ──
   WEBHOOK_NOT_VERIFIED: 'certen webhooks list',
   // A signature that does not hold is a finding, not a mistake in how the command was typed. For a captured delivery the next question is whether

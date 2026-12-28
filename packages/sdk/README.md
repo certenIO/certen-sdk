@@ -249,7 +249,8 @@ const { seatRecord } = revokeSeatRecord(grant, key);   // one revoke: txHash = t
 ```
 
 `replaceAgent` makes three writes: it retires the old agent's registration, registers the new agent, and issues its Grant. It reads your Accumulate node first (`accumulateRpc`; default the public Kermit node), writes nothing
-that is there already, and refuses (`INTERVENTION_STANDS`) what would stand beside another entry. When it stops in the middle, the error's `guidance` says which writes are out and which are left, and the same call goes on.
+that is there already, and refuses (`INTERVENTION_STANDS`) what would stand beside another entry. When it stops in the middle, the error's `guidance` says which writes are out and which are left, and the same call goes on
+(`INTERVENTION_STOPPED`). Before each write it reads Accumulate again. A write that waits in line is never called "not made", and one whose operation ended without effect is made again under a new key.
 Look at `oldAgentRetired` and `say`: with a page that needs several signatures nothing has run yet when it returns. The Grant and the key of the old agent stay valid until `revokeGrant` and `revokeAgentKey` end them.
 `planReplacement` shows all of it without a key; give what it returned as `reviewed`, and other documents than the ones that were read are refused.
 

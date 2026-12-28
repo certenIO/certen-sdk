@@ -303,6 +303,16 @@ describe('agent: the acts of the principal', () => {
     const plain = await g.run(['--json', ...args.slice(0, -1), node.url]);
     expect(envelope(plain).error!.guidance).toMatch(new RegExp(`--sign-with dev --accumulate-rpc ${node.url}$`));
     expect(stopped.stderr).toMatch(/note +The new Grant begins only at/);
+    // The way on comes first, without the general words that forbid what it says. Under a profile, the command has it too, and no shell of Windows breaks its paths.
+    expect(guidance).toMatch(/^To go on, run the same command again/);
+    expect(guidance).not.toMatch(/as a new request|\\/);
+    expect(guidance).not.toContain('--profile');
+    // A profile has a gateway and an API key of its own.
+    const file = join(g.home, '.certen', 'config.json'), config = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...config, profiles: { ...config.profiles, prod: { api_key: config.api_key, api_url: config.api_url } } }));
+    const prod = await g.run(['--json', ...args.slice(0, -1), node.url, '--profile', 'prod']);
+    expect(envelope(prod).error!.guidance).toMatch(/The command that goes on: certen --profile prod agent replace /);
+    expect(prod.stderr).toContain('certen --profile prod agent revoke --identity');
 
     down = false;
     node.write(existing[0]!, docs[0]!); // what was out stands there now
@@ -311,7 +321,7 @@ describe('agent: the acts of the principal', () => {
     expect(on.stderr).toMatch(/there already +retire \(transaction [0-9a-f]{64}\): not written again/);
     expect(on.stderr).toMatch(/order +left to write: register, grant, one after the other/);
     expect(on.stdout).toMatch(new RegExp(`${AGENT} is retired[^]*The registration of the new agent \\(${NEXT_AGENT}\\) waits for more signatures[^]*The Grant of the new agent[^]*stay valid`));
-    expect(g.built.slice(4).map((b) => entryOf(b, g.publicKey))).toEqual([docs[1], docs[2]]);
+    expect(g.built.slice(-2).map((b) => entryOf(b, g.publicKey))).toEqual([docs[1], docs[2]]);
 
     // Made anew with a further version, it is refused before anything is asked of the gateway.
     const before = g.gateway.seen.length;

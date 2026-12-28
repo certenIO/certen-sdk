@@ -2,7 +2,7 @@ import { Command } from 'commander';
 import { readFileSync } from 'node:fs';
 import { agentBookDisableOperation, cancelByRejectVote, planReplacement, replaceAgent, reviewReplacement, reviewRevocation, DEFAULT_ACCUMULATE_RPC, revokeAgentKey, revokeGrant, revokeSeatRecord, EXPOSURE_WINDOW_STATEMENT } from '@certen.io/sdk';
 import { CertenClient, CertenError, agentEnrollmentState, agentAuthorityOperation, buildPrincipalEntry, writePrincipalEntry, type AgentEnrollmentFacts, type PrincipalEntryKind, type ReplaceWrite } from '@certen.io/sdk';
-import { getApiKey, getApiUrl } from '../config.js';
+import { getApiKey, getApiUrl, profileWords } from '../config.js';
 import { confirmBeforeSigning, documentRows } from '../card.js';
 import { resolveSigner } from '../signer.js';
 import { human, isJsonMode, printOutput } from '../output.js';
@@ -151,9 +151,11 @@ export function registerAgentCommands(program: Command): void {
     if (e instanceof CertenError && e.code === 'INTERVENTION_MALFORMED') throw new UsageError(e.message, 'INTERVENTION_MALFORMED');
     throw e;
   };
+  /** A file as every shell of Windows takes it: Git Bash drops the backslashes of a path without quotes. Elsewhere a backslash is a part of the name. */
+  const fileWord = (path: string): string => (process.platform === 'win32' ? path.replace(/\\/g, '/') : path);
   /** A command line as it can be typed again. */
-  const commandOf = (words: string[]): string => words.map((w) => (/^[\w@%+=:,./\\-]+$/.test(w) ? w : `"${w.replace(/(["$`])/g, '\\$1')}"`)).join(' ');
-  const revokeCommand = (principal: string, page: string, key: string): string => `certen agent revoke --identity ${principal} --signer-key-page ${page} --sign-with ${commandOf([key])} --grant <file of its Grant> --agent-page <its key page> --agent-key-hash <hash of its key> --revocation-key-hash <hash of a key of yours> --seat <seat> --reason <why>`;
+  const commandOf = (words: string[]): string => words.map((w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `"${w.replace(/(["$`])/g, '\\$1')}"`)).join(' ');
+  const revokeCommand = (principal: string, page: string, key: string): string => `${commandOf(['certen', ...profileWords()])} agent revoke --identity ${principal} --signer-key-page ${page} --sign-with ${commandOf([key])} --grant <file of its Grant> --agent-page <its key page> --agent-key-hash <hash of its key> --revocation-key-hash <hash of a key of yours> --seat <seat> --reason <why>`;
   const clientNow = async () => new CertenClient({ apiKey: await getApiKey(), baseUrl: getApiUrl() });
 
   intervention(agent
@@ -241,17 +243,17 @@ export function registerAgentCommands(program: Command): void {
         ...plan.notes.map((n): [string, string] => ['note', n]),
         ['stays valid', `the Grant and the key of ${old}: this does not end them. ${revokeCommand(principal, page, opts.signWith!)} ends both`],
         ...documentRows(retiredRegistration, 'retired'), ...documentRows(newRegistration, 'registration'), ...documentRows(newGrant, 'grant'),
-        ...(there.length ? [['there already', there.map(([name, w]) => `${name} (transaction ${w.tx}${w.state === 'waiting' ? ', waits for more signatures' : ''})`).join(', ') + ': not written again'] as [string, string]] : []),
+        ...(there.length ? [['there already', there.map(([name, w]) => `${name} (transaction ${w.tx}${w.state === 'waiting' ? ', waits for more signatures' : ''}${w.followedBy ? `; another entry came after it, and that one counts: ${w.followedBy}` : ''})`).join(', ') + ': not written again'] as [string, string]] : []),
         ['order', `${left.length === 3 ? 'three writes' : `left to write: ${left.map(([name]) => name).join(', ')}`}, one after the other${left.length === 3 ? ': retire, register, grant' : ''}. After a stop in between, the same command goes on: it reads Accumulate first and writes nothing twice`],
         ['compared', `with what stands on Accumulate, by ${new URL(accumulateRpc).host}: the retirement follows the registration that stands, and neither the new agent nor the grantId has another entry`],
         ['signatures', accountFirst([`${principal}/certen-subjects`, `${principal}/certen-grants`])], ['signed by', page], ...held(opts)], keyName: opts.signWith!, fromContext: [], summary: 'opened after the yes' }, { yes: opts.yes });
       // An address of a node that can hold a key is not said again; a plain one is, so that the command can be run as it stands.
       const at = new URL(accumulateRpc), plainNode = !at.username && !at.password && !at.search && !at.hash && /^\/(v\d+\/?)?$/.test(at.pathname);
-      const command = commandOf(['certen', 'agent', 'replace', '--identity', opts.identity, '--retire', opts.retire, '--register', opts.register, '--grant', opts.grant, '--seat', opts.seat, '--reason', opts.reason, '--sign-with', opts.signWith!,
+      const command = commandOf(['certen', ...profileWords(), 'agent', 'replace', '--identity', opts.identity, '--retire', fileWord(opts.retire), '--register', fileWord(opts.register), '--grant', fileWord(opts.grant), '--seat', opts.seat, '--reason', opts.reason, '--sign-with', opts.signWith!,
         ...(opts.accumulateRpc ? ['--accumulate-rpc', plainNode ? opts.accumulateRpc : '<the same node>'] : []), ...(opts.signerKeyPage ? ['--signer-key-page', opts.signerKeyPage] : [])]);
       const r = await replaceAgent(await clientNow(), { ...documents, signer: { publicKey: signer.publicKey, sign: (h: string) => signer.sign(h) }, accumulateRpc, reviewed: plan, command }).catch(asUsage);
       if (!isJsonMode()) for (const line of r.say) human(`  ${line}`);
-      const write = (w: ReplaceWrite) => ({ payloadHash: w.entry.hash, status: w.status, alreadyThere: w.alreadyThere, writeTx: w.writeTx ?? null, writeOperationId: w.writeOperationId ?? null });
+      const write = (w: ReplaceWrite) => ({ payloadHash: w.entry.hash, status: w.status, alreadyThere: w.alreadyThere, writeTx: w.writeTx ?? null, writeOperationId: w.writeOperationId ?? null, ...(w.insteadOf ? { insteadOf: w.insteadOf } : {}), ...(w.followedBy ? { followedBy: w.followedBy } : {}) });
       printOutput({ oldAgentRetired: r.oldAgentRetired, writes: { retire: write(r.retired), register: write(r.registered), grant: write(r.grant) }, say: r.say, seat: r.seat, reason: r.reason, exposureWindow: r.exposureWindow, seatRecord: r.seatRecord, recordedAtSeat: r.recordedAtSeat, seatRecordStatement: r.seatRecordStatement });
     });
 }
