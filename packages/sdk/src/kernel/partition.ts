@@ -316,7 +316,13 @@ export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
       { partition: p.partition, verifiers: held, reads: [...new Set(elsewhere.map((r) => r.partition))] });
   }
   const meant = p.anchor ? [low(p.anchor)] : (p.anchors ?? []).map(low).filter((x) => pairs.some((y) => low(y.a.anchor!) === x));
-  const wanted = pairs.filter((x) => (meant.length === 0 || meant.includes(low(x.a.anchor!))) && picked(p.paymentsAdapter, x.a.address) && picked(p.controlAdapter, x.c.address));
+  const asked = pairs.filter((x) => (meant.length === 0 || meant.includes(low(x.a.anchor!))) && picked(p.paymentsAdapter, x.a.address) && picked(p.controlAdapter, x.c.address));
+  const marked = (v: KernelReleaseVerifier): boolean => rows.some((r) => r.nobodySigns === true && low(r.address) === low(v.address));
+  const wanted = asked.filter((x) => !marked(x.a) && !marked(x.c));
+  if (asked.length > 0 && wanted.length === 0) {
+    const names = [...new Set(asked.flatMap((x) => [x.a, x.c]).filter(marked).map((r) => `${r.name} (${low(r.address)})`))].join(' and ');
+    return stop(`the release list says that nobody signs for ${names} any more, and has no other pair for partition ${p.partition} on chain ${p.chainId}${p.anchor ? ` with the anchor ${p.anchor}` : ''}. There is nothing to move to by this list. Is it the right one, and the newest?`);
+  }
   if (wanted.length === 0) return stop(`the release list has no pair of adapters for partition ${p.partition} on chain ${p.chainId}${[p.anchor && ` with the anchor ${p.anchor}`, p.paymentsAdapter && ` with ${p.paymentsAdapter} for payments`, p.controlAdapter && ` with ${p.controlAdapter} for changes of control`].filter(Boolean).join(',')}`);
   if (wanted.length > 1) return stop(`the release list has ${wanted.length} pairs for partition ${p.partition}; name the anchor of the one to move to, or its adapters where they share the anchor (paymentsAdapter, controlAdapter): ${wanted.map((x) => `${x.a.anchor} (${x.a.name} ${x.a.address}, ${x.c.name} ${x.c.address})`).join(', ')}`);
   const { a, c } = wanted[0]!;
