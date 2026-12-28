@@ -505,6 +505,10 @@ async function judgedPlan(a: ReplaceDocuments, o: { accumulateRpc?: string; accu
   };
   const [old, next] = [a.retiredRegistration, a.newRegistration] as Array<Record<string, unknown>>;
   const ofAdi = (d: Record<string, unknown>): StandingEntry[] => subjects.filter((e) => e.document.adi === d.adi);
+  /** The registration that is retired stands there from before the first write on. An answer without it is no answer: Accumulate may be moving the identity, and then "nothing there" would be taken for leave to write a second entry. */
+  const seen = (): void => {
+    if (ofAdi(old!).length === 0) stop(`${node.host} shows no registration of ${String(old!.adi)} in ${entries.retired.account}, where it has to stand, so what else it does not show is not known. Accumulate may be moving the identity to another partition, or the node may not have all of it.`);
+  };
 
   return {
     notes,
@@ -519,12 +523,14 @@ async function judgedPlan(a: ReplaceDocuments, o: { accumulateRpc?: string; accu
       return { entry: entries.retired, state: 'to write' };
     })(),
     registered: () => here(entries.registered, ofAdi(next!)) ?? ((): PlannedWrite => {
+      seen();
       const other = ofAdi(next!).at(-1);
       return other ? stop(`${String(next!.adi)} has another registration already: ${about(other)}. A second one beside it would spoil both for good. If that one is right, give it as the new registration; else change it with certen agent register.`) : { entry: entries.registered, state: 'to write' };
     })(),
     grant: () => {
       const id = (a.newGrant as Record<string, unknown>).grantId, same = grants.filter((e) => e.document.grantId === id), there = here(entries.grant, same);
       if (there) return there;
+      seen();
       const other = same.at(-1), now = ofAdi(next!).at(-1);
       if (other) return stop(`There is another Grant ${JSON.stringify(id)} already: ${about(other)}. A second one beside it would spoil both for good. If that one is right, give it as the new Grant; else take another grantId.`);
       return now && now.document.status !== 'active' ? stop(`${String(next!.adi)} is no longer active: ${about(now)}, ${saysOf(now)}. A Grant for it would do nothing.`) : { entry: entries.grant, state: 'to write' };
