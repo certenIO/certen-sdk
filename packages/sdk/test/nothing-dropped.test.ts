@@ -81,6 +81,8 @@ describe('further approvers', () => {
     await expect(checkIntentSigning(await made([]), ctx)).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH' });
     await expect(checkIntentSigning(await made([BANK]), ctx)).rejects.toMatchObject({ code: 'SIGNING_DATA_MISMATCH' });
     expect(await checkIntentSigning(await made([BANK, AUDIT]), { ...ctx, additionalAuthorities: [AUDIT, BANK] })).toBeTruthy();
+    // What a gateway passed over is not signed for either.
+    await expect(checkIntentSigning(await made([]), { ...ctx, intent: { adiUrl: ADI, legs: [leg], further_approvers: [BANK] } })).rejects.toThrow(/Is additionalAuthorities meant/);
     for (const beside of [[BANK], []]) await expect(checkIntentSigning(await made([BANK, AUDIT]), { ...ctx, additionalAuthorities: beside })).rejects.toThrow(/additionalAuthorities and intent\.additionalAuthorities differ/);
   });
 });

@@ -165,6 +165,9 @@ describe('an entry that is written', () => {
     expect((await next()).ready).toBe(true);
     w.written = [{ ...none, hash: 'ab'.repeat(32) }];
     await expect(next()).rejects.toMatchObject({ code: UNREADABLE });
+    // Nor when its hash cannot be compared.
+    w.written = [{ ...none, transaction: { ...none.transaction, header: { ...none.transaction.header, expire: { atTime: '2027-01-01T00:00:00Z' } } } }];
+    await expect(next()).rejects.toMatchObject({ code: UNREADABLE });
     // The same with the list left out: Accumulate leaves an empty one out.
     const { data: _, ...entry } = none.transaction.body.entry;
     w.written = [{ ...none, transaction: { ...none.transaction, body: { ...none.transaction.body, entry } } }];

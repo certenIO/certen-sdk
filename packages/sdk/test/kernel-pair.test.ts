@@ -6,6 +6,7 @@ import {
   buildKernelIntent, checkCosigning, describeKernelControl, kernelKeccak, nextAdapterStep, openKernelAccounts, partitionByTable, readAccountPartition, readKernelVerifiers, reviewKernelIntent,
   type KernelReleaseList, type KernelReviewContext,
 } from '../src/index.js';
+import { ExecuteResource } from '../src/resources/execute.js';
 import { CONTROL, SECOND, cosignData, pending } from './helpers/kernel-pending.js';
 import { World, payer, c1, c2 } from './helpers/kernel-world.js';
 
@@ -299,9 +300,24 @@ describe('a further signer', () => {
     expect(await vote(add(A, C), { ...at(null), ...has(OLD) })).toBe('kernel_update_level_unknown');
     expect(await vote(add(A, C), { ...at(0), ...has(OLD) })).toMatch(/You are about to sign/);
     expect(await vote(add(A, C), { partitionOf: async () => 'BVN1', updateLevelOf: at(1).updateLevelOf, ...has(OLD) })).toBe('kernel_update_level');
-    expect(asked).toEqual(['BVN1', 'BVN1', 'BVN1', 'BVN1']);
+    // Also for one that reads no partition itself: what stays may.
+    await vote(add(V1), { partitionOf: async () => 'BVN1', updateLevelOf: at(1).updateLevelOf, ...has(OLD) });
+    expect(asked).toEqual(['BVN1', 'BVN1', 'BVN1', 'BVN1', 'BVN1']);
     expect(await vote(add(A, C), { ...at(1), ...has(OLD) }, 'reject')).toMatch(/a no to/);
-    expect(asked).toHaveLength(4);
+    expect(asked).toHaveLength(5);
+  });
+  it('execute.cosign hands on all that the check asks for', async () => {
+    const intent = await change(add(A, C)), tx = pending(intent.account, intent.items), sent: string[] = [];
+    const http = { defaults: { baseURL: 'https://g.example' }, post: async (url: string) => { sent.push(url); return { data: { sign_request_id: 's1', submit_url: '/v1/sign/s1/signature', signing_data: cosignData(tx, 'approve') } }; } };
+    const cosign = (more: object) => new ExecuteResource(http as never, () => 'k').cosign({ accumTxHash: tx.txid, identity: ADI, signerUrl: SECOND.page, publicKey: SECOND.publicKey, sign: () => { sent.push('signed'); return 'ff'.repeat(64); }, release: ALL, ...more })
+      .then(() => 'signed', (e) => String(e.details?.rule ?? e.code));
+    const partitionOf = async () => 'BVN1', updateLevelOf = async () => 1;
+    expect(await cosign({})).toBe('kernel_verifier_partition_unknown');
+    expect(await cosign({ partition: 'BVN2' })).toBe('kernel_verifier_partition');
+    expect(await cosign({ partitionOf, updateLevelOf, ...has(OLD) })).toBe('kernel_update_level');
+    expect(await cosign({ partitionOf, paymentPartition: 'BVN2' })).not.toBe('signed');
+    expect(sent).not.toContain('signed');
+    expect(await cosign({ partitionOf })).toBe('signed');
   });
   it('a node that does not answer is no yes, and keeps nobody from a no', async () => {
     const down = async () => { throw Object.assign(new Error('x'), { code: 'KERNEL_ACCOUNT_UNREADABLE' }); };

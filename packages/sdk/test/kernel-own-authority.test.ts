@@ -235,8 +235,18 @@ describe('a change that waits already', () => {
     expect([r.state, r.tx!.includes(hash), world.pending.size]).toEqual(['waiting', false, 2]);
     // The bank holds the identity too: with its name on it, it is one of the account.
     world.pending.delete([...world.pending.keys()][1]!);
+    const page = 'acc://stranger.acme/book/1', refused = () => expect(give({ othersSignLater: true })).rejects.toMatchObject({ code: 'KERNEL_WAITING_DIFFERS' });
     t.votes = new Map([[`${BANK}/1`, new Set(['ee'.repeat(32)])]]);
-    await expect(give({ othersSignLater: true })).rejects.toMatchObject({ code: 'KERNEL_WAITING_DIFFERS' });
+    await refused();
+    // Or only the word of the bank's book stands on it, or the vote of a book that a page of the account takes as its delegate.
+    t.votes = new Map([[page, new Set(['ee'.repeat(32)])]]);
+    t.agreed = new Map([[BANK, page]]);
+    await refused();
+    t.agreed = undefined;
+    t.votes = new Map([['acc://helper.acme/book/1', new Set(['ee'.repeat(32)])]]);
+    world.book('acc://helper.acme/book', 1, 'dd'.repeat(32));
+    world.accounts[`${ADI}/book/1`].keys.push({ delegate: 'acc://helper.acme/book' });
+    await refused();
   });
   it('nor when the gateway puts it into a new one, or the node does not show it', async () => {
     await two();
