@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { EXPOSURE_WINDOW_STATEMENT, openRejectVote } from '@certen.io/sdk';
 import { CertenError, CertenSigningDataError, describeKernelEnd, intentOutcome, kernelEffectsOpen, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
-import { DEFAULT_ACCUMULATE_RPC, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, readAccountPartition, readUpdateLevel, type CertenClient, type KernelReleaseList, type KernelReviewContext, type WebhookDeliveryStatus } from '@certen.io/sdk';
+import { DEFAULT_ACCUMULATE_RPC, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, readAccountPartition, readUpdateLevel, type CertenClient, type KernelAccount, type KernelReleaseList, type KernelReviewContext, type WebhookDeliveryStatus } from '@certen.io/sdk';
 import { assertChainUsable, assertIntentChains, enabledChainReport } from './chains.js';
 import { ACCUMULATE_RPC_ENV_VAR, voidsSeenOf, runKernelControlOpen, runKernelNext, runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
 import { assertKernelLegs, assertLegAmounts } from './amounts.js';
@@ -55,6 +55,25 @@ import {
 
 export type Tier = 'read' | 'write';
 
+/** The registration that the id names, when its account is the one that was named too. An id alone would stop the wrong payer without anybody seeing it. */
+async function payerToStop(c: CertenClient, a: Record<string, unknown>): Promise<KernelAccount> {
+  const id = s(a, 'id').toLowerCase(), named = s(a, 'kernel').toLowerCase();
+  const { data } = await c.kernelAccounts.list().catch((e: unknown) => {
+    if (!(e instanceof CertenError && e.status === 403)) throw e;
+    throw new CertenError('This API key may not list the kernel accounts that the organization pays for: it lacks the scope billing:read, so the account cannot be compared. Nothing was stopped. The person can run `certen login` again.', 403, 'KERNEL_PAYER_SCOPE_MISSING');
+  });
+  const k = data.find((x) => x.id === id);
+  if (!k) {
+    throw new CertenError(`${id} is not among the kernel accounts that the organization pays for now. ${data.length >= 500
+      ? 'The list holds only the 500 newest: it can be an older one, or its paying is over already. The person can stop an older one with `certen kernel stop <id>`.'
+      : 'Its paying can be over already: read certen_kernel_accounts again.'} Nothing was stopped.`, 0, 'KERNEL_REGISTRATION_NOT_LISTED');
+  }
+  if (![k.address, k.kernel].some((x) => x?.toLowerCase() === named)) {
+    throw new CertenError(`${id} is the registration of ${k.address ?? k.kernel} on chain ${k.chain_id}, and ${named} was named. Nothing was stopped. Ask the person which of the two they mean.`, 0, 'KERNEL_REGISTRATION_DIFFERS');
+  }
+  return k;
+}
+
 export interface ToolDef {
   name: string;
   /** Visibility gate: whether this tool is registered at all without CERTEN_MCP_ALLOW_WRITES=1. */
@@ -80,6 +99,8 @@ export interface ToolDef {
    * intent, deliver again, or whose spent id is refused rather than replayed. Ignored for a tool that does not mutate.
    */
   idempotent?: boolean;
+  /** For a mutating tool: what the call would change, read and shown before it is confirmed. Its fields go into the unconfirmed answer; a refusal here is the answer. */
+  preview?: (client: CertenClient, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   description: string;
   /** The gateway operation this reaches, as `METHOD /path` — checked against the vendored spec. */
   endpoint: string;
@@ -1296,17 +1317,22 @@ const WRITE_TOOLS: ToolDef[] = [
     destructive: true,
     idempotent: true,
     endpoint: 'DELETE /v1/kernel-accounts/{id}',
+    alsoReaches: ['GET /v1/kernel-accounts'],
     description:
-      'Stop paying for a kernel account, by the `id` that certen_kernel_accounts names. New payments of it then wait until somebody registers it again, which takes a signature by a key of the account; what was admitted '
+      'Stop paying for a kernel account, by the `id` and the address that certen_kernel_accounts names; it is refused when the two do not belong together. Without `confirm` the answer shows the account. New payments of it then wait until somebody registers it again, which takes a signature by a key of the account; what was admitted '
       + 'before is still sent and charged. Show the person the account and its address first, and stop only one that they named. KERNEL_REGISTERED_AGAIN means that the organization pays for the account under a newer id, '
       + 'which the message names: ask again before you stop that one.',
     inputSchema: {
       type: 'object',
-      properties: { id: str('The id of the registration (UUID), not the address of the account'), confirm: CONFIRM },
-      required: ['id', 'confirm'],
+      properties: { id: str('The id of the registration (UUID), not the address of the account'), kernel: str('The address of the account, as the person named it: `address` of the list where there is one, else `kernel`'), confirm: CONFIRM },
+      required: ['id', 'kernel', 'confirm'],
       additionalProperties: false,
     },
-    run: (c, a) => c.kernelAccounts.stop(s(a, 'id')),
+    preview: async (c, a) => {
+      const k = await payerToStop(c, a);
+      return { account: { id: k.id, chain_id: k.chain_id, address: k.address ?? k.kernel, data_account: k.principal, control_account: k.control, created_at: k.created_at } };
+    },
+    run: async (c, a) => c.kernelAccounts.stop((await payerToStop(c, a)).id),
   },
   {
     name: 'certen_identity_create',

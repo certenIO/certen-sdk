@@ -60,12 +60,18 @@ const routes = Object.entries(SPEC.paths).flatMap(([template, ops]: [string, any
     schema: successSchemaOf(SPEC, `${method.toUpperCase()} ${template}`),
   })));
 
+export const PAID_KERNEL_ACCOUNT = {
+  id: '396f863c-879c-4046-8591-3f0405c5f6bd', chain_id: 84532, kernel: `0x${'1a'.repeat(20)}`, principal: 'acc://harbor.acme/kernel', control: 'acc://harbor.acme/control', created_at: '2026-01-01T00:00:00Z',
+};
+
 /** The spec documents a few responses only as "object"; where a tool needs a field the gateway really sends, the stub sends it. */
 export const FIXED_RESPONSES: Array<{ method: string; re: RegExp; body: unknown }> = [
   { method: 'GET', re: /^\/v1\/chains$/, body: { accumulate: { sponsor_key_hashes: ['5b'.repeat(32)] }, chains: [{ id: 'ethereum-sepolia', chainId: 11155111 }, { id: 'base-sepolia', chainId: 84532 }, { id: 'arbitrum-sepolia', chainId: 421614 }] } },
   // a payment from a kernel account, by its transaction, with a leg whose file cannot be read now
   { method: 'GET', re: /^\/v1\/kernel-intents\/[^/]+$/, body: { intent_id: 'k1', status: 'completed', execution_mode: 'kernel', accum_tx_hash: 'ab'.repeat(32), legs: [{ leg_index: 0 }] } },
   { method: 'GET', re: /^\/v1\/transaction\/k1\/evidence$/, body: { intent_id: 'k1', legs: [], evm_legs: [{ leg_index: 0, chain_id: 84532, core_sha256: 'cd'.repeat(32), file: null }] } },
+  // the one account that the organisation pays for: certen_kernel_account_stop looks for the id and the address that it is given in this list
+  { method: 'GET', re: /^\/v1\/kernel-accounts$/, body: { data: [PAID_KERNEL_ACCOUNT] } },
   // a terminal status, so certen_execute_wait returns instead of waiting out its budget on an invented one; and a destination, so the tools that return a
   // transaction are run with the field (and the note they put beside it) present
   {
