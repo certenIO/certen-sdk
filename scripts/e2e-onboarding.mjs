@@ -2,7 +2,7 @@
 /**
  * The whole first-run journey, from nothing, with nobody present.
  *
- *   signup (keypair) → identity → funding check → proof-gated call → verified proof
+ *   signup (keypair) → identity → funding check → payment from a kernel account → verified proof
  *
  * This is the journey every customer walks and the only one with no automated coverage, because
  * until self-service signup landed its first step required a human in a browser. **Until this runs,
@@ -13,7 +13,7 @@
  * runnable by hand against staging before it is ever trusted in CI.
  *
  *   node scripts/e2e-onboarding.mjs --url https://staging.example
- *   node scripts/e2e-onboarding.mjs --url … --contract 0xAbc…   # includes a real call + proof
+ *   node scripts/e2e-onboarding.mjs --url … --proof-identity <uuid> --sign-with <key> --proof-rpc <node>   # with CERTEN_E2E_API_KEY: pays and verifies too
  *
  * Keypair signup, not a registration token: nothing has to be handed to CI, which is the entire
  * reason that path exists. The key is generated per run and thrown away.
@@ -42,26 +42,27 @@ function arg(name, fallback) {
 
 const TARGET = (arg('url', process.env.CERTEN_API_URL ?? '') || '').replace(/\/+$/, '');
 const CHAIN = arg('chain', 'base-sepolia');
-const CONTRACT = arg('contract', '');
 /**
- * A funded identity to run the proof cycle with, and the local key that signs for it.
+ * An identity with a funded kernel account, and the local key that signs for it.
  *
- * The proof cycle cannot run on the organization this script just created, and that is a fact about
- * chains rather than a gap in the tooling: a brand-new abstract account holds no gas, so its
- * execution leg parks at `anchoring` forever. Nothing the gateway or this script can do changes
- * that — somebody has to put testnet ETH in the account.
+ * The organization this script just made has no kernel account: that needs a control key book of its own and an order that CERTEN pays for, and then money in it.
+ * `certen setup` does the first, and packages/cli/test/setup-kernel.test.ts runs it against a stand-in on every push. Money comes from outside.
  *
- * So the journey splits honestly. Signup and identity creation run FROM NOTHING, which is the part
- * that was impossible until keypair signup existed. The proof cycle runs against an identity that is
- * kept funded, because that is the only way to exercise it repeatedly.
+ * So the journey splits. Signup and identity creation run FROM NOTHING. The payment runs with an identity that is kept funded, in the organization that has it:
+ * an identity is seen only by its own organization, so that organization's API key is needed too (CERTEN_E2E_API_KEY, never an argument: those are seen by others).
  *
- * A value transfer is used rather than a contract call: it exercises the same proof-gated path —
- * open, sign, submit, anchor, prove — and needs no contract ABI, so the check has one fewer external
- * dependency to go stale.
+ * A value transfer is used rather than a contract call: it takes the same way (open, sign, submit, run, prove) and needs no contract ABI that goes stale.
  */
 const PROOF_IDENTITY = arg('proof-identity', '');
 const PROOF_KEY = arg('sign-with', '');
-const PROOF_FROM = arg('proof-from', '');
+const PROOF_API_KEY = process.env.CERTEN_E2E_API_KEY ?? '';
+/** A node of the chain that is not CERTEN's: the block that the evidence names is compared with the one it has. Without one nothing is `verified`. */
+const PROOF_RPC = arg('proof-rpc', '');
+/** The Accumulate node that the key page is read from. Default: the CLI's own, the public one. */
+const ACCUMULATE_RPC = arg('accumulate-rpc', '');
+const ASSET = arg('asset', 'ETH');
+/** How long the proof may take, in minutes. It waits for the chain to finalize the block: about half an hour on Base Sepolia. */
+const PROOF_MINUTES = arg('proof-minutes', '50');
 /**
  * How long to wait for provisioning, in minutes.
  *
@@ -115,11 +116,12 @@ const env = {
   // Must be unset: it takes precedence over the credential this run is about to obtain, so leaving
   // it in place would silently test an existing account instead of a new one.
   CERTEN_API_KEY: '',
+  CERTEN_E2E_API_KEY: '',
 };
 
-function certen(args) {
+function certen(args, more = {}) {
   return new Promise((done) => {
-    const p = spawn(process.execPath, [CLI, ...args], { env, encoding: 'utf8' });
+    const p = spawn(process.execPath, [CLI, ...args], { env: { ...env, ...more }, encoding: 'utf8' });
     let stdout = '';
     let stderr = '';
     p.stdout.on('data', (d) => { stdout += d; });
@@ -148,13 +150,13 @@ let failed = false;
  * reports everything rather than only the first thing — a journey that stops at step two tells you
  * nothing about steps three to five.
  */
-async function step(name, args, assertFn, { skipIf } = {}) {
+async function step(name, args, assertFn, { skipIf, env: more } = {}) {
   if (skipIf) {
     results.push({ name, status: 'skip', detail: skipIf });
     return null;
   }
   const t0 = Date.now();
-  const res = await certen(args);
+  const res = await certen(args, more);
   const ms = Date.now() - t0;
   const data = payload(res.stdout);
   const problem = res.code !== 0
@@ -285,52 +287,28 @@ await step(
   },
 );
 
-// ── 4. The product: a proof-gated call ─────────────────────────────────────────────────────────
+// ── 4. The product: a payment that is proven ───────────────────────────────────────────────────
 //
-// Needs a contract to call and a funded abstract account, neither of which this script can conjure.
-// Skipped explicitly rather than silently, so a green run never overstates what it covered.
-const canProve = Boolean(PROOF_IDENTITY && PROOF_KEY && PROOF_FROM);
-const skipReason = canProve
-  ? undefined
-  : 'needs --proof-identity, --sign-with and --proof-from (a funded abstract account)';
+// Needs a funded kernel account, which this script cannot conjure. Skipped by name rather than silently, so a green run never overstates what it covered.
+const missing = [[PROOF_IDENTITY, '--proof-identity'], [PROOF_KEY, '--sign-with'], [PROOF_RPC, '--proof-rpc'], [PROOF_API_KEY, 'CERTEN_E2E_API_KEY']].filter(([v]) => !v).map(([, name]) => name);
+const skipReason = missing.length === 0 ? undefined : `needs ${missing.join(', ')} (an identity with a funded kernel account, its key, a node of the chain, and the API key of its organization)`;
+const asOwner = { CERTEN_API_KEY: PROOF_API_KEY };
 
-// A tiny transfer to the burn address. The amount is irrelevant — what is being tested is that the
-// authorization anchors and the proof verifies — so it is kept as small as the chain allows.
-const call = await step(
-  'proof-gated transfer executed',
-  ['tx', 'create', '--identity', PROOF_IDENTITY, '--to-chain', CHAIN,
-    '--from', PROOF_FROM, '--to', '0x000000000000000000000000000000000000dEaD',
-    '--amount', '0.0001', '--sign-with', PROOF_KEY, '--json'],
-  (data) => (data?.intent_id ? null : 'no intent_id returned'),
-  { skipIf: skipReason },
+// A tiny transfer to the burn address: what is tested is that it is approved, runs and is proven, so it is as small as it can be.
+const paid = await step(
+  'payment signed and sent',
+  ['send', '0.0001', ASSET, '--identity', PROOF_IDENTITY, '--chain', CHAIN, '--to', '0x000000000000000000000000000000000000dEaD',
+    '--execution', 'kernel', '--sign-with', PROOF_KEY, '--yes', '--no-wait', ...(ACCUMULATE_RPC ? ['--accumulate-rpc', ACCUMULATE_RPC] : []), '--json'],
+  (data) => (data?.receipt?.intent_id ? null : 'no intent id in the receipt'),
+  { skipIf: skipReason, env: asOwner },
 );
 
-// The proof cycle is real validator work — 60 to 110 seconds — so this waits for the intent to
-// reach a terminal state before asking for its proof. Asking immediately would reliably fail
-// against a system that is working correctly, which is the worst kind of check.
-if (call?.intent_id) {
-  const deadline = Date.now() + 6 * 60_000;
-  for (;;) {
-    const s = await certen(['tx', 'status', call.intent_id, '--json']);
-    const state = payload(s.stdout)?.status;
-    if (['completed', 'failed', 'error'].includes(String(state))) break;
-    if (Date.now() > deadline) break;
-    await new Promise((r) => { setTimeout(r, 15_000); });
-  }
-}
-
+// `watch` waits for the evidence and checks it here, against the hash that was signed and the node that was named. Evidence of another payment, or none in time, is a failure.
 await step(
-  'proof anchored and verifiable',
-  ['proof', 'get', call?.intent_id ?? 'missing', '--json'],
-  (data) => {
-    if (!data) return 'proof did not parse';
-    // Anchored is the property that makes the proof worth anything. A proof that exists and is not
-    // anchored is a claim about a claim.
-    if (data.anchored !== true) return `proof is not anchored (${JSON.stringify(data.anchored)})`;
-    if (!data.receipt) return 'proof carries no receipt';
-    return null;
-  },
-  { skipIf: skipReason ?? (call ? undefined : 'the transfer step did not produce an intent') },
+  'payment ran and is proven',
+  ['watch', paid?.receipt?.intent_id ?? 'missing', '--timeout', `${PROOF_MINUTES}m`, '--rpc', PROOF_RPC, '--json'],
+  (data) => (data?.receipt?.verdict === 'verified' ? null : `the verdict is ${JSON.stringify(data?.receipt?.verdict)}, not verified`),
+  { skipIf: skipReason ?? (paid?.receipt?.intent_id ? undefined : 'the payment step gave no intent'), env: asOwner },
 );
 
 // ── Summary ────────────────────────────────────────────────────────────────────────────────────

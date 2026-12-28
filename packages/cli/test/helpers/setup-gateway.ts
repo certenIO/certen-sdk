@@ -360,6 +360,7 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
         return send(r.status, r.body);
       }
       if (method === 'POST' && path === '/v1/transaction/intent-1/signature') return send(200, { intent_id: 'intent-1', status: 'submitted', tx_hash: 'cd'.repeat(32) });
+      if (method === 'GET' && path === '/v1/transaction/intent-1' && calls.some((c) => c.path === '/v1/transaction/intent-1/signature')) return send(200, { id: 'intent-1', intent_id: 'intent-1', status: 'submitted', execution_mode: 'kernel', legs: [] });
     }
     if (method === 'GET' && path === '/v1/portfolio') {
       return send(200, { identities: [], total_chains: 0 });
