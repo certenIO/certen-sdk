@@ -326,6 +326,13 @@ const STEPS: Record<string, Step> = {
   PRINCIPAL_PAGE_INVALID: help,
   // the core's own profile function refused the document (its reason is in the message): fix the document; the help names what it takes
   PRINCIPAL_ENTRY_REFUSED_BY_CORE: help,
+  // T-429: the signatures of several officers. The message says who is missing or what does not count; the help names --signatures and --accept-delegated
+  PRINCIPAL_DELEGATION_UNCONFIRMED: help,
+  PRINCIPAL_OFFICERS_REFUSED: help,
+  PRINCIPAL_PAGES_UNREADABLE: help,
+  PRINCIPAL_DOCUMENT_UNWRITTEN: help,
+  OFFICER_SIGNATURE_UNREADABLE: help,
+  OFFICER_SIGNATURE_UNWRITTEN: help,
   // AGT-3: a revoke, cancel or replace without a named seat or a reason of at least 10 characters, or with a malformed page or key hash
   INTERVENTION_MALFORMED: help,
   // What stands on Accumulate does not fit the replacement: the message says what stands, and the documents have to be made to follow it.
