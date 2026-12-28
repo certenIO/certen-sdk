@@ -143,7 +143,7 @@ describe('the first pages teach the kernel way', () => {
     ['an identity with a linked chain', "```bash\ncurl -X POST \"$URL/v1/identity\" -d '{ \"name\": \"a\", \"public_key\": \"<64 hex>\", \"chains\": [\"base-sepolia\"] }'\n```\n", /422 LEGACY_INTAKE_CLOSED/],
     ['link-chain in a sentence', 'Then `certen identity link-chain <id> --chain base-sepolia` links it.\n', /LEGACY_INTAKE_CLOSED/],
     ['a transfer that does not say kernel', '```bash\ncerten tx create --to 0xRecipient --amount 0.0001 --sign-with dev\n```\n', /--execution kernel/],
-    ['an estimate that a kernel account cannot have', 'First `certen quote <amount> <asset> --to <address> --json`.\n', /--dry-run/],
+    ['an estimate for an account that the gateway takes no payment from', 'First `certen quote <amount> <asset> --to <address> --execution abstract --json`.\n', /Allowed choices are kernel/],
     ['a sum in wei', "```bash\ncurl -X POST \"$URL/v1/transaction\" -d '{ \"identity_id\": \"<identity id>\", \"execution\": \"kernel\", \"signer_public_key\": \"<public key>\", \"intent\": { \"legs\": [{ \"chain\": \"base-sepolia\", \"toAddress\": \"0xRecipient\", \"amount\": \"100000000000000\" }] } }'\n```\n", /WHOLE units/],
     ['set-up without a terminal and without the passphrase', '```bash\ncerten setup --yes --json --control-sign-with owner-1 --control-key owner-2\n```\n', /PASSPHRASE_REQUIRED/],
     ['a kernel account without a terminal and without the passphrase', '```bash\ncerten kernel create <id> --chain base-sepolia --sign-with agent --control-sign-with owner-1 --control-key owner-2 --yes --json\n```\n', /PASSPHRASE_REQUIRED/],
