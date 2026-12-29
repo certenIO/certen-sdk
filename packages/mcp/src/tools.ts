@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import { EXPOSURE_WINDOW_STATEMENT, openRejectVote } from '@certen.io/sdk';
-import { CertenError, CertenSigningDataError, describeKernelEnd, intentOutcome, kernelEffectsOpen, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
+import { CertenError, CertenSigningDataError, describeKernelEnd, intentOutcome, isScopeRefusal, kernelEffectsOpen, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
 import { DEFAULT_ACCUMULATE_RPC, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, readAccountPartition, readUpdateLevel, type CertenClient, type KernelAccount, type KernelReleaseList, type KernelReviewContext, type WebhookDeliveryStatus } from '@certen.io/sdk';
 import { assertChainUsable, assertIntentChains, enabledChainReport } from './chains.js';
 import { ACCUMULATE_RPC_ENV_VAR, voidsSeenOf, runKernelControlOpen, runKernelNext, runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
@@ -59,7 +59,7 @@ export type Tier = 'read' | 'write';
 async function payerToStop(c: CertenClient, a: Record<string, unknown>): Promise<KernelAccount> {
   const id = s(a, 'id').toLowerCase(), named = s(a, 'kernel').toLowerCase();
   const { data } = await c.kernelAccounts.list().catch((e: unknown) => {
-    if (!(e instanceof CertenError && e.status === 403)) throw e;
+    if (!isScopeRefusal(e)) throw e;
     throw new CertenError('This API key may not list the kernel accounts that the organization pays for: it lacks the scope billing:read, so the account cannot be compared. Nothing was stopped. The person can run `certen login` again.', 403, 'KERNEL_PAYER_SCOPE_MISSING');
   });
   const k = data.find((x) => x.id === id);

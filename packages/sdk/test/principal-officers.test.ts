@@ -121,6 +121,50 @@ describe('a Grant that officers sign through their own key books', () => {
   });
 });
 
+describe('the key pages as Accumulate reads them (T-449)', () => {
+  const pagesBytes = readFileSync(new URL('grant-pages.v1.json', DIR));
+  const P = JSON.parse(pagesBytes.toString('utf8')) as { cases: any[] };
+  it('the cases are the pinned copy', () => {
+    const pin = JSON.parse(readFileSync(new URL('PIN.json', DIR), 'utf8')).newer['grant-pages.v1.json'];
+    expect([createHash('sha256').update(pagesBytes).digest('hex'), P.cases.length]).toEqual([pin.sha256, 17]);
+  });
+  // The writer reads the pages itself, so a case is told by the thresholds and the spelling alone. A threshold that is no number is no page of a node.
+  const usable = P.cases.filter((c) => c.expect.reason !== 'chain_snapshot_malformed');
+  it.each(usable.map((c) => [c.id, c.title, c]))('%s %s', async (_id, _title, c) => {
+    const input = structuredClone(c.input);
+    input.chain.pages[`${input.subjectBooks[0]}/1`] ??= { book: input.subjectBooks[0], keyHashes: ['ab'.repeat(32)], threshold: 1 };
+    const node = await nodeOf(input), gw = await gateway(PRINCIPAL);
+    const r = await issueGrant(gw.client, { principal: PRINCIPAL, page: PAGE, grant: input.grant, signer: ed25519Signer(), officers: { signatures: input.envelope.signatures, accumulateRpc: node.url, acceptDelegated: true } }).then(() => 'ok', (e: any) => e.details?.reason ?? e);
+    expect(r).toBe(c.expect.ok ? 'ok' : c.expect.reason);
+  });
+});
+
+describe('the books of the subject are those of its own ADI, as every reader takes them (T-449)', () => {
+  const issueWith = async (authorities: string[], more: (node: PrincipalLedger, input: any) => void = () => undefined) => {
+    const input = structuredClone(caseOf('gd-01').input), node = await nodeOf(input), gw = await gateway(PRINCIPAL);
+    node.accounts[input.grant.subject.adi].authorities = authorities.map((url) => ({ url }));
+    more(node, input);
+    return issueGrant(gw.client, { principal: PRINCIPAL, page: PAGE, grant: input.grant, signer: ed25519Signer(), officers: { signatures: signaturesOf('gd-01'), accumulateRpc: node.url, acceptDelegated: true } }).then(() => 'ok', (e: any) => e.details?.reason ?? e.code);
+  };
+  const [own] = caseOf('gd-01').input.subjectBooks as [string];
+  it('an enrolled agent, whose ADI carries the book of its organisation as overseer, gets its Grant', async () => {
+    expect(await issueWith([own, `${PRINCIPAL}/book`])).toBe('ok');
+    expect(await issueWith([own, 'acc://nobody-reads-this.acme/book'])).toBe('ok');
+  });
+  it('a book of the subject stays one: in capitals, or of an ADI below it, and one that cannot be read refuses', async () => {
+    const adi = own.replace(/\/book$/, ''), below = adi.replace('acc://', 'acc://desk.');
+    expect(await issueWith([own.replace('acc://a', 'acc://A')])).toBe('ok');
+    expect(await issueWith([own.replace('acc://a', 'acc://A')], (node) => { delete node.accounts[`${own}/1`]; })).toBe('PRINCIPAL_PAGES_UNREADABLE');
+    expect(await issueWith([own, `${below}/book`])).toBe('PRINCIPAL_PAGES_UNREADABLE');
+  });
+  it('a key of the subject still signs nothing for it, and a name that only ends alike is no book of it', async () => {
+    const keysOf = (input: any) => input.chain.pages[input.envelope.signatures[0].page].keyHashes.map((publicKeyHash: string) => ({ publicKeyHash }));
+    expect(await issueWith([own], (node, input) => { node.accounts[`${own}/1`].keys = keysOf(input); })).toBe('grant_signed_by_subject');
+    const alike = `${own.replace('acc://', 'acc://x').replace(/\/book$/, '')}/book`;
+    expect(await issueWith([own, alike])).toBe('ok');
+  });
+});
+
 describe('officers with keys of their own', () => {
   const D = 'acc://fic-officer-a.acme/book', B = `${PRINCIPAL}/book`;
   const hashOf = (publicKey: string) => createHash('sha256').update(Buffer.from(publicKey, 'hex')).digest('hex');

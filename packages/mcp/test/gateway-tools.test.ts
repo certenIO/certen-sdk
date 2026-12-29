@@ -136,6 +136,16 @@ describe('who pays for a kernel account (T-422)', () => {
     expect((await h.call('certen_kernel_account_stop', { id: ID, kernel: row.kernel, chain_id: 84532, confirm: true }, WRITES)).body.error).toMatchObject({ code: 'KERNEL_PAYER_SCOPE_MISSING', message: expect.stringMatching(/billing:read.*Nothing was stopped/s) });
     expect(h.seen.map((q) => q.method)).toEqual(['GET']);
   });
+
+  it('a list that is refused for another reason than the scope says that reason (T-448)', async () => {
+    for (const body of [{ code: 'ORG_SUSPENDED', error: 'This organization is suspended.' }, { code: 'FORBIDDEN', error: 'This address may not use the API.' }]) {
+      const h = await harness((q: any) => (q.method === 'GET' ? { status: 403, body } : { status: 200, body: { ...row, stopped_at: 'y' } }));
+      const { error } = (await h.call('certen_kernel_account_stop', { id: ID, kernel: row.kernel, chain_id: 84532, confirm: true }, WRITES)).body;
+      expect(error).toMatchObject({ code: body.code, message: expect.stringContaining(body.error) });
+      expect(error.message).not.toMatch(/billing:read|certen login/);
+      expect(h.seen.map((q) => q.method)).toEqual(['GET']);
+    }
+  });
 });
 
 // ── the gate ──────────────────────────────────────────────────────────────────────────────────────────────

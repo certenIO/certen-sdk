@@ -1,5 +1,5 @@
 /**
- * The envelope of a Grant, judged by the shared cases of transaction-controls: byte copies of packages/core/fixtures/grant-delegation.v1.json (T-429) and
+ * The envelope of a Grant, judged by the shared cases of transaction-controls: byte copies of packages/core/fixtures/grant-delegation.v1.json (T-429), grant-pages.v1.json (T-449) and
  * docs/core/vectors/grant-signature.json, each pinned here. This package was written from the specification and imports none of the code that made them.
  */
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
@@ -15,13 +15,14 @@ const load = (name: string, sha: string) => {
   return JSON.parse(bytes.toString('utf8')) as { cases: any[] };
 };
 const delegation = load('grant-delegation.v1.json', '60cdd7ec6e4b1ca036ee72f650a75739c1dd0813c80e2de81d4d6e186d719000');
+const pages = load('grant-pages.v1.json', '455c4db7988b7a0b9e94a4d21d32f4ec1a2636cc873986a0f0cfb877b57e511d');
 const direct = load('grant-signature.json', '172cae78bab79389ce80dd2465ad3fcd99f58950d8676d1a21555419046c4c3a');
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const copy = (v: any): any => JSON.parse(JSON.stringify(v));
 
 describe('the shared cases', () => {
-  it('all of them are here', () => expect([delegation.cases.length, direct.cases.length]).toEqual([40, 22]));
-  for (const c of [...delegation.cases, ...direct.cases]) {
+  it('all of them are here', () => expect([delegation.cases.length, pages.cases.length, direct.cases.length]).toEqual([40, 17, 22]));
+  for (const c of [...delegation.cases, ...pages.cases, ...direct.cases]) {
     it(`${c.id} ${c.title}`, () => {
       const r = verifyGrantEnvelope(copy(c.input));
       expect({ ok: r.ok, reason: r.ok ? undefined : r.reason }).toEqual({ ok: c.expect.ok, reason: c.expect.reason });
@@ -56,6 +57,11 @@ describe('the registration of a subject and a mandate are signed by the same rul
 });
 
 describe('what a reader and an issuer are told', () => {
+  it('the count of direct signers names what the page asks for, its response threshold too', () => {
+    const r = verifyGrantEnvelope(copy(pages.cases[2].input));
+    expect(r.ok && r.counted.map((c) => [c.needed, c.entries, c.keys])).toEqual([[2, 2, 2]]);
+  });
+
   it('what this cannot show is named: the pages are given, not read from the chain', () => {
     const r = verifyGrantEnvelope(copy(delegation.cases[0].input));
     expect(r.ok && r.notVerified).toEqual([...GRANT_ENVELOPE_NOT_VERIFIED]);

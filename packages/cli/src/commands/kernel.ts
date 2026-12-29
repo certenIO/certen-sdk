@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import type { Command } from 'commander';
 import {
-  CertenClient, CertenError, DEFAULT_ACCUMULATE_RPC, KERNEL_ERROR_CODES, chainInfo, describeKernelControl, readKernelAccountAuthorities, writeKernelIntent, openKernelAccounts, giveKernelOwnAuthority, separateKernelControl, buildKernelIntent, kernelEvmReaderFromRpc, kernelNext, kernelFleet, readKernelChangeFacts, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
+  CertenClient, CertenError, DEFAULT_ACCUMULATE_RPC, KERNEL_ERROR_CODES, chainInfo, describeKernelControl, readKernelAccountAuthorities, writeKernelIntent, openKernelAccounts, giveKernelOwnAuthority, separateKernelControl, buildKernelIntent, kernelEvmReaderFromRpc, isScopeRefusal, kernelNext, kernelFleet, readKernelChangeFacts, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
   type BuildKernelIntentParams, type KernelIntent, type KernelFleetAccount, type KernelFleetRow, type KernelReleaseList, type KernelReviewContext, type KernelReviewFinding,
 } from '@certen.io/sdk';
 import { printOutput, hint, human, isJsonMode } from '../output.js';
@@ -229,7 +229,7 @@ export function registerKernelCommands(program: Command): void {
       const client = await getClient();
       // Shown before it is ended. One that is not in the list can be over already, or older than the 500 newest: the gateway's answer says which.
       const listed = await client.kernelAccounts.list().catch((e: unknown) => {
-        if (!(e instanceof CertenError && e.status === 403)) throw e;
+        if (!isScopeRefusal(e)) throw e;
         if (opts.yes) return null;
         throw new CliError('This API key may not list the kernel accounts that your organization pays for (it lacks the scope billing:read), so the account cannot be shown. Nothing was stopped. '
           + 'Run `certen login` again, or give --yes to stop paying by the id alone.', 'KERNEL_PAYER_SCOPE_MISSING', EXIT.FAILED, false, { id });

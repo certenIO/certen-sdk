@@ -14,7 +14,7 @@ import { p256 } from '@noble/curves/nist';
 import { sha256 } from '@noble/hashes/sha2';
 import { jcs } from './agent-pack.js';
 
-/** A key page as it stood when the Grant was written. The last three members are needed on every page that a delegate's signature touches. */
+/** A key page as it stood when the Grant was written. The last three members are needed on every page that a delegate's signature touches; a `responseThreshold` that is given counts for every signer. */
 export interface KeyPageState {
   book: string;
   keyHashes: string[];
@@ -105,23 +105,28 @@ function readEnvelope(v: unknown): { ok: true; tag: string; hash: string; signat
 function pagesReadable(v: unknown): v is KeyPages {
   if (!isObj(v) || !isObj(v.pages) || !Array.isArray(v.dataAccountAuthorities) || !v.dataAccountAuthorities.every(isUrl)) return false;
   if (v.keyHashConvention !== undefined && v.keyHashConvention !== 'accumulate') return false;
-  return Object.entries(v.pages).every(([url, p]) => isUrl(url) && isObj(p) && isUrl(p.book) && Array.isArray(p.keyHashes) && p.keyHashes.every((h) => isHex(h, 64)) && isCount(p.threshold, 1));
+  return Object.entries(v.pages).every(([url, p]) => isUrl(url) && isObj(p) && isUrl(p.book) && Array.isArray(p.keyHashes) && p.keyHashes.every((h) => isHex(h, 64)) && isCount(p.threshold, 1)
+    && (p.responseThreshold === undefined || isCount(p.responseThreshold, 0)));
 }
+
+/** What a page has to reach. The signatures of an envelope are accepts only, so it is the larger of its two thresholds (transaction.go: no decision below the response threshold, then the accept threshold). */
+const neededOn = (p: KeyPageState): number => Math.max(p.threshold, p.responseThreshold ?? 0);
 
 /** A page's entries by key and by delegate, once it is given whole. */
 function entriesOf(url: string, p: KeyPageState | undefined): { needed: number; keys: Map<string, number>; delegates: Map<string, number> } | No {
   // A page given without its entries says nothing about delegates: that is not "it has none".
   if (p === undefined || p.version === undefined || p.responseThreshold === undefined || p.entries === undefined) return no('delegation_snapshot_missing', url);
   const wrong = no('chain_snapshot_malformed', url);
-  if (bookOf(url) !== p.book || !isCount(p.version, 1) || !Array.isArray(p.entries) || p.threshold > p.entries.length || !isCount(p.responseThreshold, 0) || p.responseThreshold > p.entries.length) return wrong;
+  if (bookOf(url) !== p.book || !isCount(p.version, 1) || !Array.isArray(p.entries) || p.threshold > p.entries.length || p.responseThreshold > p.entries.length) return wrong;
   const keys = new Map<string, number>(), delegates = new Map<string, number>();
   for (const [i, e] of (p.entries as unknown[]).entries()) {
     if (!isObj(e) || Object.keys(e).some((k) => k !== 'keyHash' && k !== 'delegate') || (e.keyHash === undefined && e.delegate === undefined)) return wrong;
     if (e.keyHash !== undefined) { if (!isHex(e.keyHash, 64) || keys.has(e.keyHash)) return wrong; keys.set(e.keyHash, i); }
-    if (e.delegate !== undefined) { if (typeof e.delegate !== 'string' || e.delegate === '' || delegates.has(e.delegate)) return wrong; delegates.set(e.delegate, i); }
+    // Accumulate keeps a delegate's name as it was written and compares it without regard to capitals (protocol/authority.go, pkg/url/url.go), so two that differ by those alone are one.
+    if (e.delegate !== undefined) { if (typeof e.delegate !== 'string' || e.delegate === '' || delegates.has(e.delegate.toLowerCase())) return wrong; delegates.set(e.delegate.toLowerCase(), i); }
   }
   if (p.keyHashes.length !== keys.size || p.keyHashes.some((h) => !keys.has(h))) return wrong;
-  return { needed: Math.max(p.threshold, p.responseThreshold), keys, delegates };
+  return { needed: neededOn(p), keys, delegates };
 }
 
 interface Party { pages: KeyPages; grantorBook: string; subjectAdi: string; subjectBooks: string[] }
@@ -277,6 +282,6 @@ function judge(tag: string, book: unknown, adi: unknown, document: Obj, a: { env
     if (!holds(e, s)) return no('signature_invalid');
     signed.set(s.page, (signed.get(s.page) ?? new Set()).add(k));
   }
-  const counted = [...signed].map(([page, k]) => ({ page, needed: p.pages.pages[page]!.threshold, entries: k.size, keys: k.size })).filter((c) => c.entries >= c.needed).sort((x, y) => (x.page < y.page ? -1 : 1));
+  const counted = [...signed].map(([page, k]) => ({ page, needed: neededOn(p.pages.pages[page]!), entries: k.size, keys: k.size })).filter((c) => c.entries >= c.needed).sort((x, y) => (x.page < y.page ? -1 : 1));
   return counted.length ? good({ pages: counted.map((c) => c.page), counted }) : no('threshold_not_met');
 }

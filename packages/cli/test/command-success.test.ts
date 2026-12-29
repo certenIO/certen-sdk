@@ -235,6 +235,21 @@ describe('lists and records', () => {
     expect(gateway.seen.slice(before).every((q) => q.method === 'GET')).toBe(true);
   });
 
+  it('kernel stop: a list that is refused for another reason than the scope says that reason, and nothing is stopped, with --yes either (T-448)', async () => {
+    const row = { id: ID, chain_id: 84532, kernel: `0x${'ab'.repeat(20)}`, principal: 'acc://probe.acme/kernel', control: 'acc://probe.acme/control', created_at: AT, stopped_at: AT };
+    for (const body of [{ code: 'ORG_SUSPENDED', error: 'This organization is suspended.' }, { code: 'FORBIDDEN', error: 'This address may not use the API.' }]) {
+      const gateway = await startSpecStub({ 'GET /v1/kernel-accounts': () => ({ status: 403, body }), 'DELETE /v1/kernel-accounts/{id}': () => ({ body: row }) });
+      open.push(gateway);
+      for (const yes of [[], ['--yes']]) {
+        const r = await certen(['--json', 'kernel', 'stop', ID, ...yes], { home: homeFor(gateway.url), apiUrl: gateway.url });
+        expect([r.code === 0, envelope(r).error!.code], r.stderr).toEqual([false, body.code]);
+        expect(envelope(r).error!.message).toContain(body.error);
+        expect(r.stdout + r.stderr).not.toMatch(/billing:read/);
+      }
+      expect(gateway.seen.every((q) => q.method === 'GET')).toBe(true);
+    }
+  });
+
   it('kernel stop with a key of before kernel:write: the next step is to log in again', async () => {
     const gateway = await startSpecStub({ 'GET /v1/kernel-accounts': () => ({ body: { data: [] } }), 'DELETE /v1/kernel-accounts/{id}': () => ({ status: 403, body: { code: 'FORBIDDEN', error: 'Insufficient scope. Required: kernel:write or billing:write.' } }) });
     open.push(gateway);

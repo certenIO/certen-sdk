@@ -62,12 +62,19 @@ export function signEntryAsOfficer(a: { kind: PrincipalEntryKind; document: unkn
   return { alg: 'ed25519', page: at.page, publicKey: a.signer.publicKey, signature, ...(at.delegators ? { delegators: at.delegators } : {}) };
 }
 
+const hostOf = (url: string): string => url.slice('acc://'.length).split('/')[0]!;
+/**
+ * A book of the subject: of its own ADI or one below it. The ADI of an enrolled agent also carries the book of its organisation, as overseer; that one is the organisation's. Every reader of a Grant takes
+ * the same books (transaction-controls packages/core/src/reader.ts `ownBooks`), so what is refused here is what they would refuse.
+ */
+const isBookOf = (book: string, adi: string): boolean => hostOf(book) === hostOf(adi) || hostOf(book).endsWith(`.${hostOf(adi)}`);
+
 /** The key pages that these signers name and those of the subject, as the node gives them now, and who holds the account that is written to. */
 async function pagesNow(node: AccumulateNode, signers: readonly EntrySigner[], book: string, subject: string, account: string) {
   const unread = (what: string): never => refuse(PRINCIPAL_PAGES_UNREADABLE, `The Accumulate node ${node.host} does not show ${what}, so it is not known whether these signatures are enough. Nothing was signed or sent.`);
   const who = await node.account(subject);
   if (who === null || !Array.isArray(who.authorities) || who.authorities.length === 0) return unread(`who holds ${subject}`);
-  const subjectBooks = [...new Set(who.authorities.map((x) => String(x.url ?? '').toLowerCase()))];
+  const subjectBooks = [...new Set(who.authorities.map((x) => String(x.url ?? '').toLowerCase()))].filter((b) => isBookOf(b, subject));
   const wanted = new Set(signers.flatMap((s) => [s.page, ...(s.delegators ?? [])]));
   for (const b of subjectBooks) {
     const n = (await node.account(b))?.pageCount;

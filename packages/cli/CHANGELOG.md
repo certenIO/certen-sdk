@@ -8,6 +8,7 @@ Requires `@certen.io/sdk` `^0.22.0` and `@certen.io/proof-verify` `^0.9.0`.
   `certen agent issue-grant`, `register`, `issue-mandate` and `revoke` take the files with `--signatures`; `certen agent revocation` prints the Grant that officers sign to revoke one. Signatures of delegates need `--accept-delegated`, which
   `--yes` does not replace: programs of before this release refuse the whole account that holds one.
 - **`certen kernel stop <id>`** ends that your organization pays for a kernel account; `certen kernel accounts` names the ids. It shows the account and asks; a script needs `--yes`. With `--yes` a key without `billing:read` stops it by the id alone, and is told that the account could not be shown.
+  A list of the accounts that is refused for another reason than the scope, a suspended organization for one, says that reason; it said that the key lacks `billing:read`. Nothing is stopped then, with `--yes` either.
 - `certen kernel create`, `register`, `stop` and `setup` say "run certen login again" when the API key lacks `kernel:write` (`KERNEL_PAYER_SCOPE_MISSING`), and `create` and `setup` say it before they sign, order or pay anything.
 - `certen fund --token <symbol|address>` for a chain that takes more than one stablecoin; without it the answer says which one to send and which others there are.
 - `V1` counts as a verifier for which nobody signs, also when the release list is silent about it (`KERNEL_NOBODY_SIGNS`).

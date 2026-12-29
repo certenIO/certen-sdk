@@ -21,7 +21,7 @@ export type { SigningSummary, ExpectedLeg, ExpectedOperation, Expectation, Contr
 export type { BeforeSign } from './resources/execute.js';
 // Kernel intents: review, then sign and submit through the governance write_data route (Node: the signing check needs proof-verify). See kernel/write.ts.
 export { writeKernelIntent, openKernelIntent, sendWithVoidsSeen, checkKernelSigningData } from './kernel/write.js';
-export { KERNEL_PAYER_SCOPE_MISSING, type KernelAccount, type RegisterKernelAccountParams, type StoppedKernelAccount } from './resources/kernel-accounts.js';
+export { isScopeRefusal, KERNEL_PAYER_SCOPE_MISSING, type KernelAccount, type RegisterKernelAccountParams, type StoppedKernelAccount } from './resources/kernel-accounts.js';
 export { matchKernelPayment } from './kernel/signing.js';
 // The order of the legs on several chains (C06-A8): the header's metadata, kept by CERTEN's relayer (serviced, not enforced).
 export {

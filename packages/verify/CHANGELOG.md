@@ -5,6 +5,8 @@
 - **The signatures of a Grant.** `verifyGrantEnvelope` says whether enough of the grantor's officers signed a Grant, as Accumulate counts them. An officer counts by a key on the grantor's page or through
   a key book that the page names as a delegate (`delegators` in the signature). `counted` shows entries and keys, because one key behind two entries counts twice. `countGrantSigners` gives the same count
   before anybody signs, and `verifyPrincipalEnvelope` judges registrations and mandates too. You give the key pages as they stood when the Grant was written: `notVerified` says that nobody checks them here.
+- **A page's response threshold counts for every signer** (`responseThreshold` in the pages you give), as at Accumulate, not only when somebody signs as a delegate: one of two signatures no longer passes on a page that
+  asks for two responses. A delegate is the same book however the page capitalises it, and two that differ by capitals alone are `chain_snapshot_malformed`.
 - **Who approved a payment that was proven in a batch** can be shown under the header of the block after the payment, without steps to it: the proof of the batch names that header (`spec/ZKEV1.md` B.2, step 2).
 - What is refused before signing says which it is: an authority that is missing from the transaction, or one that was not asked for.
 - **Who else had to approve.** A payment can name further approvers in its header. The hash covered them, and the answer never said so. `furtherApprovers` and `summary` name each one now, with the page that the evidence

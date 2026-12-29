@@ -35,10 +35,13 @@ export const payerScopeMissing = (scope: 'kernel:write' | 'billing:read', left: 
   `certen: this API key may not ${scope === 'billing:read' ? 'read' : 'say'} which kernel accounts your organization pays for: it lacks the scope ${scope}. ${left} `
   + 'Run `certen login` again, or make a new key in the portal, and use that one: a key of before has not got the scope, and it cannot be added to it.', 403, KERNEL_PAYER_SCOPE_MISSING, requestId ? { requestId } : {});
 
+/** Whether this is the gateway's refusal for a scope that the API key lacks. It answers 403 for other reasons too, a suspended organization for one, and those say their own. */
+export const isScopeRefusal = (e: unknown): e is CertenError => e instanceof CertenError && e.status === 403 && e.code === 'FORBIDDEN' && /insufficient scope/i.test(e.message);
+
 /** The gateway's bare 403 for a missing scope, in words that say what to do. Any other error stays what it is. */
 async function mayPay<T>(left: string, ask: () => Promise<T>): Promise<T> {
   try { return await ask(); } catch (e) {
-    if (e instanceof CertenError && e.status === 403 && e.code === 'FORBIDDEN' && /insufficient scope/i.test(e.message)) throw payerScopeMissing('kernel:write', left, e.requestId);
+    if (isScopeRefusal(e)) throw payerScopeMissing('kernel:write', left, e.requestId);
     throw e;
   }
 }
