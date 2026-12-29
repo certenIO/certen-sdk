@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { EXPOSURE_WINDOW_STATEMENT, openRejectVote } from '@certen.io/sdk';
-import { CertenError, CertenSigningDataError, describeKernelEnd, intentOutcome, kernelEffectsOpen, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
-import { DEFAULT_ACCUMULATE_RPC, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, readAccountPartition, type CertenClient, type KernelReleaseList, type KernelReviewContext, type WebhookDeliveryStatus } from '@certen.io/sdk';
+import { CertenError, CertenSigningDataError, describeKernelEnd, intentOutcome, isScopeRefusal, kernelEffectsOpen, resolveSignTarget, fetchSharedProof, decodeSharedBundle, checkIntentSigning, checkCosigning, inspectSigningData, WEBHOOK_DELIVERY_STATUSES, type SigningSummary } from '@certen.io/sdk';
+import { DEFAULT_ACCUMULATE_RPC, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, readAccountPartition, readUpdateLevel, type CertenClient, type KernelAccount, type KernelReleaseList, type KernelReviewContext, type WebhookDeliveryStatus } from '@certen.io/sdk';
 import { assertChainUsable, assertIntentChains, enabledChainReport } from './chains.js';
 import { ACCUMULATE_RPC_ENV_VAR, voidsSeenOf, runKernelControlOpen, runKernelNext, runKernelSetupPlan, runReadinessTool, runReceiptTool, shareSource } from './agent-tools.js';
 import { assertKernelLegs, assertLegAmounts } from './amounts.js';
@@ -55,6 +55,26 @@ import {
 
 export type Tier = 'read' | 'write';
 
+/** The registration that the id names, when its account is the one that was named too, on the chain that was named: one address stands on several chains. An id alone would stop the wrong payer without anybody seeing it. */
+async function payerToStop(c: CertenClient, a: Record<string, unknown>): Promise<KernelAccount> {
+  const id = s(a, 'id').toLowerCase(), named = s(a, 'kernel').toLowerCase();
+  const { data } = await c.kernelAccounts.list().catch((e: unknown) => {
+    if (!isScopeRefusal(e)) throw e;
+    throw new CertenError('This API key may not list the kernel accounts that the organization pays for: it lacks the scope billing:read, so the account cannot be compared. Nothing was stopped. The person can run `certen login` again.', 403, 'KERNEL_PAYER_SCOPE_MISSING');
+  });
+  const k = data.find((x) => x.id === id);
+  if (!k) {
+    throw new CertenError(`${id} is not among the kernel accounts that the organization pays for now. ${data.length >= 500
+      ? 'The list holds only the 500 newest: it can be an older one, or its paying is over already. The person can stop an older one with `certen kernel stop <id>`.'
+      : 'Its paying can be over already: read certen_kernel_accounts again.'} Nothing was stopped.`, 0, 'KERNEL_REGISTRATION_NOT_LISTED');
+  }
+  const chain = Number(a.chain_id);
+  if (chain !== k.chain_id || ![k.address, k.kernel].some((x) => x?.toLowerCase() === named)) {
+    throw new CertenError(`${id} is the registration of ${k.address ?? k.kernel} on chain ${k.chain_id}, and ${named} on chain ${String(a.chain_id)} was named. Nothing was stopped. Ask the person which of the two they mean.`, 0, 'KERNEL_REGISTRATION_DIFFERS');
+  }
+  return k;
+}
+
 export interface ToolDef {
   name: string;
   /** Visibility gate: whether this tool is registered at all without CERTEN_MCP_ALLOW_WRITES=1. */
@@ -80,6 +100,8 @@ export interface ToolDef {
    * intent, deliver again, or whose spent id is refused rather than replayed. Ignored for a tool that does not mutate.
    */
   idempotent?: boolean;
+  /** For a mutating tool: what the call would change, read and shown before it is confirmed. Its fields go into the unconfirmed answer; a refusal here is the answer. */
+  preview?: (client: CertenClient, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   description: string;
   /** The gateway operation this reaches, as `METHOD /path` — checked against the vendored spec. */
   endpoint: string;
@@ -535,6 +557,17 @@ const READ_TOOLS: ToolDef[] = [
       + 'certen_billing_register_payer to remove that step permanently.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     run: (c) => c.billing.payerAddresses(),
+  },
+  {
+    name: 'certen_kernel_accounts',
+    tier: 'read',
+    mutates: false,
+    endpoint: 'GET /v1/kernel-accounts',
+    description:
+      'The kernel accounts whose payments are charged to this organization, the 500 newest: chain, address and data account of each, and the `id` that certen_kernel_account_stop takes. '
+      + 'It goes on when the API key that registered one is revoked, so after a theft of a key show this list to the person and ask which of them are not theirs.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    run: (c) => c.kernelAccounts.list(),
   },
   {
     name: 'certen_billing_obligations',
@@ -1024,7 +1057,7 @@ const READ_TOOLS: ToolDef[] = [
     description:
       'Moving a kernel account on to the next pair of adapters takes TWO changes of control: add the new pair, and when that has run, remove the old one. This says where the account is on that way, from the chain and '
       + 'from Accumulate: `add` or `remove` (make this change now; `intent` and `context` are ready for certen_kernel_control_open), `not_yet` (`waits` says for what: signatures, the run of a signed change, a payment '
-      + 'that the change would void, another change that the account has accepted, a later level of Accumulate, `update_unknown`: that level could not be read, or `special_proof`: the account can be saved, but not in the usual way; `say` has the two ways, and it must NOT be given up), or `done` (the old pair is gone; `others` is what the account still trusts besides the new one). A verifier of statement version 4 proves nothing from ' + `KourouPatch${KERNEL_V4_ENDS_AT_LEVEL} of Accumulate on, one of version 5 nothing before KourouPatch${KERNEL_V5_BEGINS_AT_LEVEL}` + '. So coming from version 4 there is a DEADLINE: the first change must have RUN before '
+      + 'that the change would void, another change that the account has accepted, `unseen`: more entries wait there than are looked at, a later level of Accumulate, `update_unknown`: that level could not be read, or `special_proof`: the account can be saved, but not in the usual way; `say` has the two ways, and it must NOT be given up), or `done` (the old pair is gone; `others` is what the account still trusts besides the new one). A verifier of statement version 4 proves nothing from ' + `KourouPatch${KERNEL_V4_ENDS_AT_LEVEL} of Accumulate on, one of version 5 nothing before KourouPatch${KERNEL_V5_BEGINS_AT_LEVEL}` + '. So coming from version 4 there is a DEADLINE: the first change must have RUN before '
       + `KourouPatch${KERNEL_V4_ENDS_AT_LEVEL}` + '; after it nobody can change the account any more (`KERNEL_UPDATE_PASSED`; when it says that it rests on one node, do not tell the person to give the account up). `KERNEL_PARTITION_MOVED`: Accumulate has the account on another partition than its verifiers read, so nothing that it has can prove a change or a payment; have a second node asked before anybody gives it up. `KERNEL_NOBODY_SIGNS`: nobody signs any more for any verifier that it has, so nobody can move it or pay from it, for good; say so, and that a new kernel account is the way. `not_yours` are entries that no page of the account has accepted: nobody has to sign them. `differing` are accepted changes that are not this one, with what differs. Ask it again after each change, and whenever somebody stopped halfway: everything is read anew. Sends and signs nothing. Refused by name: the payment and the control account on two '
       + 'partitions of Accumulate (`KERNEL_TWO_PARTITIONS`), a kernel that obeys other accounts than the ones named (`KERNEL_ACCOUNT_DIFFERS`), no node of the operator for the chain (`KERNEL_NODE_NOT_CONFIGURED`), '
       + 'and a pair that is not clear from the list (`KERNEL_NEXT_PAIR`: ask the person for the anchor).',
@@ -1040,6 +1073,7 @@ const READ_TOOLS: ToolDef[] = [
         paymentsAdapter: str('Its adapter for payments, when the anchor has more than one'),
         controlAdapter: str('Its adapter for changes of control, when the anchor has more than one'),
         voidPayments: { type: 'boolean', description: 'true: go on although payments that have not run are lost. Only when the PERSON said so' },
+        acceptUnseen: { type: 'boolean', description: 'true: go on although more entries wait on an account than are looked at (`unseen`). Only when the PERSON said that its signers have signed no other one' },
       },
       required: ['chain', 'kernel', 'control', 'release'],
       additionalProperties: false,
@@ -1278,6 +1312,30 @@ const WRITE_TOOLS: ToolDef[] = [
     }),
   },
   {
+    name: 'certen_kernel_account_stop',
+    tier: 'write',
+    mutates: true,
+    destructive: true,
+    idempotent: true,
+    endpoint: 'DELETE /v1/kernel-accounts/{id}',
+    alsoReaches: ['GET /v1/kernel-accounts'],
+    description:
+      'Stop paying for a kernel account, by the `id`, the address and the chain that certen_kernel_accounts names; it is refused when they do not belong together. Without `confirm` the answer shows the account. New payments of it then wait until somebody registers it again, which takes a signature by a key of the account; what was admitted '
+      + 'before is still sent and charged. Show the person the account and its address first, and stop only one that they named. KERNEL_REGISTERED_AGAIN means that the organization pays for the account under a newer id, '
+      + 'which the message names: ask again before you stop that one.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: str('The id of the registration (UUID), not the address of the account'), kernel: str('The address of the account, as the person named it: `address` of the list where there is one, else `kernel`'), chain_id: num('The `chain_id` of the account that the person means: the same address stands on several chains'), confirm: CONFIRM },
+      required: ['id', 'kernel', 'chain_id', 'confirm'],
+      additionalProperties: false,
+    },
+    preview: async (c, a) => {
+      const k = await payerToStop(c, a);
+      return { account: { id: k.id, chain_id: k.chain_id, address: k.address ?? k.kernel, data_account: k.principal, control_account: k.control, created_at: k.created_at } };
+    },
+    run: async (c, a) => c.kernelAccounts.stop((await payerToStop(c, a)).id),
+  },
+  {
     name: 'certen_identity_create',
     tier: 'write',
     mutates: true,
@@ -1459,7 +1517,8 @@ const WRITE_TOOLS: ToolDef[] = [
       + 'checked or did not match: DO NOT SIGN the hash; its `code` and `message` say why. '
       + 'THIS SERVER DOES NOT SIGN AND HOLDS NO KEY. Nothing executes until a signature is submitted '
       + 'with certen_transaction_submit_signature. Sign the RAW BYTES of the returned hex hash '
-      + 'wherever the key actually lives — do not hash it again and do not sign the ASCII of the hex.',
+      + 'wherever the key actually lives — do not hash it again and do not sign the ASCII of the hex. '
+      + '`null` for `subject`, `additionalAuthorities`, `expiresAt` or `idempotencyKey`, or for a limit inside `intent`, means that it is not given.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1498,8 +1557,8 @@ const WRITE_TOOLS: ToolDef[] = [
           maxItems: 8,
           items: { type: 'string', pattern: '^acc://' },
           description:
-            'OMIT. Extra acc:// key books (at most 8) for the transaction header. Not for a payment from a kernel account, which refuses it '
-            + '(422 KERNEL_AUTHORITIES_ON_ACCOUNT): there, add the key book to the payment account (<adi>/kernel), and every payment waits for it. '
+            'OMIT unless the user names a further key book that must approve this one payment (acc:// URLs, at most 8). For a payment from a kernel account a gateway '
+            + 'whose proofs cannot carry it yet refuses it (422 KERNEL_AUTHORITIES_ON_ACCOUNT). To make every payment wait for a key book, add it to the payment account (<adi>/kernel). '
             + 'A gateway whose operator has opted out refuses it for every payment (HEADER_AUTHORITY_NOT_EXECUTABLE).',
         },
         subject: {
@@ -1545,7 +1604,6 @@ const WRITE_TOOLS: ToolDef[] = [
         identityId: s(a, 'identityId'),
         execution: optS(a, 'execution'),
         intent: a.intent as never,
-        subject: a.subject as never,
         // Pass through only when it is the object the endpoint expects; an array here is the caller
         // misreading the field, and forwarding it just produces a confusing 400.
         contractAddresses: (a.contractAddresses && typeof a.contractAddresses === 'object'
@@ -1554,9 +1612,8 @@ const WRITE_TOOLS: ToolDef[] = [
         signerPublicKey: optS(a, 'signerPublicKey'),
         proofClass: optS(a, 'proofClass') as never,
         // Validated (and normalised) by the SDK before anything is sent; a bad value is refused there.
-        additionalAuthorities: a.additionalAuthorities as never,
-        expiresAt: optS(a, 'expiresAt'),
-        idempotencyKey: optS(a, 'idempotencyKey'),
+        // There and null or empty: handed on as it is, and refused there. A payment is not opened without what was named.
+        ...Object.fromEntries(['subject', 'additionalAuthorities', 'expiresAt', 'idempotencyKey'].filter((k) => k in a).map((k) => [k, a[k]])),
       } as never);
       // The intent is open now. Whether its signing data can be trusted is reported WITH it, never instead of it: an agent must see both.
       const intent = a.intent as Record<string, unknown>;
@@ -1569,7 +1626,7 @@ const WRITE_TOOLS: ToolDef[] = [
           subject: a.subject,
           signerPublicKey: optS(a, 'signerPublicKey'),
           signerKeyPage: optS(a, 'signerKeyPage'),
-          additionalAuthorities: a.additionalAuthorities as string[] | undefined,
+          ...(a.additionalAuthorities ? { additionalAuthorities: a.additionalAuthorities as string[] } : {}),
           expiresAt: optS(a, 'expiresAt'),
           ...(a.execution === 'kernel' ? { execution: 'kernel' as const } : {}),
         });
@@ -1635,7 +1692,7 @@ const WRITE_TOOLS: ToolDef[] = [
         publicKey: str('Public key that will sign, 64-char hex — required with a transaction hash'),
         vote: { type: 'string', enum: ['approve', 'reject', 'abstain'], description: 'Vote to cast' },
         releaseList: { type: 'object', description: 'Published release list, from the person and never from a transaction: needed for an approve of a change of who controls a kernel account' },
-        context: { type: 'object', description: 'OPTIONAL with releaseList: { currentVerifiers: { "<chain id>:<kernel>": [addresses] } }, the verifiers the kernel account has now. Without it an approve of a change to one half of a pair of adapters is refused' },
+        context: { type: 'object', description: 'OPTIONAL with releaseList: { currentVerifiers: { "<chain id>:<kernel>": [addresses] } }, the verifiers the kernel account has now. Without it an approve of a change to one half of a pair of adapters is refused, and so is one that takes an adapter away once the list has a pair for the next rules of Accumulate (update_coming_unknown)' },
         controlVoidsSeen: { type: 'array', items: { type: 'string' }, maxItems: 10000, description: 'Only where CERTEN keeps the key: the transaction hash of every payment that the PERSON was shown as void with this change of control, [] when none was listed. Leave it out the first time; never fill it in without their yes.' },
         confirm: CONFIRM,
       },
@@ -1654,6 +1711,7 @@ const WRITE_TOOLS: ToolDef[] = [
       const list = a.releaseList ? {
         release: a.releaseList as KernelReleaseList, ...(known?.currentVerifiers ? { currentVerifiers: known.currentVerifiers } : {}), ...(known?.paymentPartition ? { paymentPartition: known.paymentPartition } : {}),
         partitionOf: (account: string) => readAccountPartition(account, { rpc: env[ACCUMULATE_RPC_ENV_VAR]?.trim() || DEFAULT_ACCUMULATE_RPC }),
+        updateLevelOf: (partition: string) => readUpdateLevel(partition, { rpc: env[ACCUMULATE_RPC_ENV_VAR]?.trim() || DEFAULT_ACCUMULATE_RPC }),
       } : {};
       if (target.type === 'pending_action') {
         const created = await c.sign.create({
@@ -1790,12 +1848,13 @@ const WRITE_TOOLS: ToolDef[] = [
       + 'Where CERTEN keeps the key it would sign at once, so the answer is first `voids_to_confirm`, with nothing signed: show `voids`, and after THEIR yes call again with `controlVoidsSeen`, exactly the list that was shown. '
       + 'A verifier that is not on `release` is refused (KERNEL_REVIEW_REFUSED); there is no default list, and an agent must not make one up. '
       + 'So is a light-client verifier for another partition of Accumulate than the account is on (verifier_partition), one adapter of a pair without the other (control_pair_incomplete), and a new pair added '
-      + 'and the old one removed in one change (control_pair_order). Moving on takes two: add the new pair; when that has run, remove the old one. Payments that wait are lost by each, so let them finish first.',
+      + 'and the old one removed in one change (control_pair_order). Once the list has a pair for the next rules of Accumulate, a change that leaves the account with none of them is refused too (update_coming): '
+      + 'from that update on the account could neither pay nor be changed, for good. Moving on takes two: add the new pair; when that has run, remove the old one. Payments that wait are lost by each, so let them finish first.',
     inputSchema: {
       type: 'object',
       properties: {
         intent: { type: 'object', description: 'The CONTROL intent as `certen kernel build` or kernelIntentToJson() writes it' },
-        release: { type: 'object', description: 'The release list that the person trusts: { kernelCreationHash, chains: { "<chain id>": { verifiers: [{ address, codeHash, name, partition, role, anchor }], nobodySigns: [addresses for which nobody signs any more] } } }. Required' },
+        release: { type: 'object', description: 'The release list that the person trusts: { kernelCreationHash, chains: { "<chain id>": { verifiers: [{ address, codeHash, name, partition, role, anchor }], nobodySigns: [addresses for which nobody signs any more], somebodySigns: [addresses of verifiers of the validators for which somebody signs] } } }. Required' },
         keyPage: str('The key page that signs, of a key book that holds the control account, e.g. acc://harbor.acme/control-book/1'),
         signerPublicKey: str('The PUBLIC key that will sign, 64-char hex'),
         context: { type: 'object', description: 'OPTIONAL facts for the review: `context` of certen_kernel_next, or { currentVerifiers, paymentAccount, pendingControlIntents, authorities }' },

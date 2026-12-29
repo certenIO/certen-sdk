@@ -141,8 +141,8 @@ const USAGE_CODES = [
   'KERNEL_WAITING_DIFFERS',
   // Which payments a change of control takes away is not known: the message names the flag.
   'KERNEL_VOIDS_UNKNOWN',
-  // `kernel next`: it is not time yet (the message says what for, the help has --wait), the pair is not clear, or the two data accounts do not fit.
-  'KERNEL_NEXT_NOT_YET', 'KERNEL_NEXT_PAIR', 'KERNEL_TWO_PARTITIONS', 'KERNEL_ACCOUNT_DIFFERS', 'KERNEL_SPEC_FILE_TAKEN',
+  // `kernel next`: it is not time yet (the message says what for, the help has --wait), the pair is not clear, the partition to move to is none, or the two data accounts do not fit.
+  'KERNEL_NEXT_NOT_YET', 'KERNEL_NEXT_PAIR', 'KERNEL_MOVING_TO', 'KERNEL_TWO_PARTITIONS', 'KERNEL_ACCOUNT_DIFFERS', 'KERNEL_SPEC_FILE_TAKEN',
   // `kernel fleet`: the list, the folder, or accounts that could not be read or cannot be moved (each is named with its reason; the help has --rpc).
   'KERNEL_FLEET_LIST', 'KERNEL_FLEET_FOLDER', 'KERNEL_FLEET_UNREAD', 'KERNEL_FLEET_REFUSED',
   // An Accumulate node that did not say what was asked, or is not the one: the help of the command has --accumulate-rpc.
@@ -223,6 +223,12 @@ const STEPS: Record<string, Step> = {
   KERNEL_NOBODY_SIGNS: 'certen kernel create --help',
   KERNEL_RELEASE_MALFORMED: 'certen kernel next --help',
   KERNEL_PARTITION_DIFFERS: 'certen kernel create --help',
+  // A key gets its scopes when it is made: a new one has what the old one lacks.
+  KERNEL_PAYER_SCOPE_MISSING: 'certen login',
+  KERNEL_PAYER_SCOPE_UNKNOWN: 'certen whoami',
+  KERNEL_REGISTERED_AGAIN: 'certen kernel accounts',
+  STOP_DECLINED: 'certen kernel accounts',
+  DEPOSIT_TOKEN_DIFFERS: 'certen fund --help',
   KERNEL_CONTROL_KEYS_MISSING: 'certen keys generate --name control-1',
   KERNEL_CONTROL_KEYS_TOO_FEW: 'certen keys generate --name control-2',
   KERNEL_CONTROL_KEY_SHARED: 'certen keys generate --name control-1',
@@ -231,6 +237,9 @@ const STEPS: Record<string, Step> = {
   NO_ABSTRACT_ACCOUNT: 'certen identity link-chain <id> --chain <chain>',
   CHAIN_NOT_LINKED: 'certen identity link-chain <id> --chain <chain>',
   ABSTRACT_ACCOUNT_UNFUNDED: (c) => `certen gas --chain ${chainOf(c.details)} --wait`,
+  KERNEL_ACCOUNT_UNDERFUNDED: (c) => `certen gas --chain ${chainOf(c.details)} --wait`,
+  KERNEL_ACCOUNT_PENDING: (c) => `certen status --chain ${chainOf(c.details)}`,
+  KERNEL_ACCOUNT_FAILED: (c) => `certen status --chain ${chainOf(c.details)}`,
   ABSTRACT_ACCOUNT_UNDERFUNDED: (c) => `certen gas --chain ${chainOf(c.details)} --wait`,
   ABSTRACT_ACCOUNT_FUNDING_UNVERIFIABLE: (c) => `certen status --chain ${chainOf(c.details)}`,
   FUNDS_WAIT_TIMEOUT: ofCommand('setup', 'certen setup', 'certen gas --wait'),
@@ -317,6 +326,13 @@ const STEPS: Record<string, Step> = {
   PRINCIPAL_PAGE_INVALID: help,
   // the core's own profile function refused the document (its reason is in the message): fix the document; the help names what it takes
   PRINCIPAL_ENTRY_REFUSED_BY_CORE: help,
+  // T-429: the signatures of several officers. The message says who is missing or what does not count; the help names --signatures and --accept-delegated
+  PRINCIPAL_DELEGATION_UNCONFIRMED: help,
+  PRINCIPAL_OFFICERS_REFUSED: help,
+  PRINCIPAL_PAGES_UNREADABLE: help,
+  PRINCIPAL_DOCUMENT_UNWRITTEN: help,
+  OFFICER_SIGNATURE_UNREADABLE: help,
+  OFFICER_SIGNATURE_UNWRITTEN: help,
   // AGT-3: a revoke, cancel or replace without a named seat or a reason of at least 10 characters, or with a malformed page or key hash
   INTERVENTION_MALFORMED: help,
   // What stands on Accumulate does not fit the replacement: the message says what stands, and the documents have to be made to follow it.

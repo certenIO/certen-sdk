@@ -15,7 +15,7 @@ const COMMON = {
 };
 const V4 = { ...COMMON, requiredFlags: small(0, 29), allowedExecutorVersions: list(small(1, 255)) };
 /** 5.1. A pair in `rules` is an Accumulate version and its KourouPatch level; the list is that of the anchor. */
-const V5 = { ...COMMON, statementVersion: small(5, 5), role: oneOf('payments', 'control'), rules: list(obj({ version: small(9, 65534), level: small(0, 65534) })) };
+const V5 = { ...COMMON, statementVersion: small(5, 5), role: oneOf('payments', 'control'), rules: list(obj({ version: small(9, 65534), level: small(0, 65534) })), batchProgramA: H32, batchProgramB: H32 };
 const ROW = either(V4, V5);
 const BUILD = obj({
   creationCode: bytes(), creationHash: H32, runtimeCode: bytes(), deployer: ADDRESS, principalHashOffsets: list(small(0, 24576)), controlHashOffsets: list(small(0, 24576)),
@@ -41,10 +41,12 @@ const ofAnchor = (r: Row): string => {
   const { adapter: _a, adapterCodeHash: _c, minHeaderHeight: _m, ...rest } = r;
   return canonicalText({ ...rest, role: null });
 };
+/** 5.1: what proves an intent at this deployment, alone or in a batch. */
+const programsOf = (r: Row): Hex[] => [r.intentProgramA, r.intentProgramB, ...(isV5(r) ? [r.batchProgramA, r.batchProgramB] : [])];
 /** 5.1: the programs of version 4 in the same release prove another statement, and an anchor is no light client. */
 const goodV5 = (rows: readonly Row[]): boolean => rows.every((r) => !isV5(r) || (goodRules(r.rules)
-  && r.intentProgramA !== r.intentProgramB && r.minHeaderHeight !== '0' && r.anchor !== r.lightClient
-  && rows.every((x) => isV5(x) || ![x.intentProgramA, x.intentProgramB].some((p) => p === r.intentProgramA || p === r.intentProgramB))
+  && !twice(programsOf(r)) && r.minHeaderHeight !== '0' && r.anchor !== r.lightClient
+  && rows.every((x) => isV5(x) || !programsOf(x).some((p) => programsOf(r).includes(p)))
   && rows.every((x) => x.chainId !== r.chainId || (x === r || x.adapter !== r.adapter) && (x.anchor !== r.anchor || ofAnchor(x) === ofAnchor(r)))));
 /** Whether a release that has the shape can be used: rows, kernel builds, and no build twice. */
 const usable = (r: Release): boolean => r.deployments.length > 0 && r.kernels.length > 0 && !twice(r.kernels.map((k) => k.creationHash)) && goodV5(r.deployments);

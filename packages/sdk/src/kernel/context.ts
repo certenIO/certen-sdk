@@ -5,7 +5,7 @@
 import type { KernelEvmReader, KernelIntent, KernelIntentLeg } from './build.js';
 import { accumulateNode, extraOf, type AccumulateNode } from './node.js';
 import { WRITTEN, known, readEntries, readLevel, type AccountEntries, type Entry, type KernelEntry } from './reading.js';
-import { KERNEL_PARTITION_UNKNOWN, KERNEL_TWO_PARTITIONS, nextAdapterStep, refuseTwoPartitions, samePartition, type NextAdapterParams, type NextAdapterStep } from './partition.js';
+import { KERNEL_MOVING_TO, KERNEL_PARTITION_UNKNOWN, KERNEL_TWO_PARTITIONS, nextAdapterStep, partitionToMoveTo, readsElsewhere, refuseTwoPartitions, releaseRows, samePartition, type NextAdapterParams, type NextAdapterStep } from './partition.js';
 import type { KernelReleaseList } from './review.js';
 import { readKernelVerifiers } from './rpc.js';
 import { KERNEL_ERROR_CODES, KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_MEMO, KERNEL_OP_ADD, KERNEL_OP_REMOVE, address20, checkKernelUrl, encodeKernelControl, encodeKernelIndex, isZero32, kernelAccountId, kernelFail, kernelKeccak, type Hex } from './wire.js';
@@ -36,6 +36,8 @@ export interface KernelContext {
   /** The partition of the control account, and that of the payment account: the same one, or `kernelContext` refuses. */
   partition: string;
   paymentPartition: string;
+  /** The partition that Accumulate will move the account to, as whoever asked has said (`kernelNext`). Whoever signs with this context is told. */
+  movingTo?: string;
   controlAccount: string;
   paymentAccount: string;
 }
@@ -131,6 +133,12 @@ export async function readKernelChangeFacts(p: KernelChangeFactsParams): Promise
 
 // ── from one pair of adapters to the next ──────────────────────────────────────────────────────────────────────
 
+/** Which KourouPatch level runs on this partition, by one node: `updateLevelOf` of `checkCosigning`. Null when that could not be read. */
+export async function readUpdateLevel(partition: string, o: { rpc: string; fetch?: typeof fetch; timeoutMs?: number; now?: number }): Promise<number | null> {
+  const r = await readLevel(accumulateNode(o.rpc, o), partition, o.now ?? clock());
+  return r.known ? r.value : null;
+}
+
 /** An entry whose window begins later than this many seconds from now is not the change that comes now. */
 const EARLY = 900;
 /** Something that has to end first. */
@@ -138,10 +146,11 @@ export interface KernelNextWait {
   /**
    * `signatures`: exactly this change, which a page of the account has accepted, waits for more signatures on Accumulate. `execution`: it is signed and has not run on the chain. `different`: the account has
    * accepted another change of verifiers (`differing` says which); after it, another change may come next. `payment`: a payment that the change would void, or an entry that may be one.
+   * `unseen`: more entries wait on that account than are looked at, and one that the account has accepted may be among the others (`acceptUnseen` goes on all the same).
    * `update`: the change can be proven only from a later level of Accumulate on. `update_unknown`: that level could not be read. `special_proof`: at this level only the verifier for changes of control is
    * left to prove the change, and only by a proof that gives no results; `say` has the two ways out. The last three have no transaction and no end.
    */
-  why: 'signatures' | 'execution' | 'different' | 'payment' | 'update' | 'update_unknown' | 'special_proof';
+  why: 'signatures' | 'execution' | 'different' | 'payment' | 'unseen' | 'update' | 'update_unknown' | 'special_proof';
   txHash?: string;
   account: string;
   /** Unix seconds: after this it cannot run any more. */
@@ -157,14 +166,21 @@ export interface KernelDifferingChange {
   until: number;
   /** What is different, in words. */
   differs: string[];
+  /** It adds verifiers that read this partition, on which the account is not: so an account is got ready before Accumulate moves it there. Whether that is coming is a person's word. */
+  forPartition?: string;
 }
 
-export interface KernelNextParams extends KernelContextParams, Pick<NextAdapterParams, 'anchor' | 'anchors' | 'paymentsAdapter' | 'controlAdapter'> {
+export interface KernelNextParams extends KernelContextParams, Pick<NextAdapterParams, 'anchor' | 'anchors' | 'keepAnchor' | 'paymentsAdapter' | 'controlAdapter'> {
   release: KernelReleaseList;
   /** Go on although payments that have not run are lost by it. */
   voidPayments?: boolean;
+  /** Go on although more than 1000 entries wait on an account and only the first 1000 were looked at. Anybody can put them there, so this may be the only way on; ask the signers of the account first whether they have signed another one. */
+  acceptUnseen?: boolean;
   /** A second Accumulate node, of somebody else. Which partition the account is on, and what level Accumulate runs at, has to be the same at both; without it, that rests on one node, and no answer tells anybody to give an account up. */
   secondAccumulateRpc?: string;
+  /** The partition that Accumulate will move the account to, when its operators have said so (`NextAdapterParams.movingTo`). Refused (`KERNEL_MOVING_TO`) when the node lists the partitions of
+   * Accumulate and this is none of them; when it does not list them, `say` says that nobody checked. */
+  movingTo?: string;
   /** Unix seconds; default the local clock. */
   now?: number;
 }
@@ -206,21 +222,26 @@ export async function kernelNext(p: KernelNextParams): Promise<KernelNext> {
 async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext> {
   const chainId = BigInt(p.chainId), kernel = p.kernel.toLowerCase(), now = p.now ?? clock();
   const node = accumulateNode(p.accumulateRpc, p.fetch ? { fetch: p.fetch } : {});
-  const context = await kernelContext(p).catch(async (e: unknown) => {
+  const read = await kernelContext(p).catch(async (e: unknown) => {
     // That the two accounts are apart ends the account for good, so the second node is asked before the first is believed.
     if (!(e instanceof CertenError) || e.code !== KERNEL_TWO_PARTITIONS) throw e;
     const at = e.details as { partition: string; paymentPartition: string }, control = checkKernelUrl(p.control);
     const { notes } = await alsoThere(p, node, { ...at, controlAccount: control, paymentAccount: checkKernelUrl(p.account ?? usualAccount(control)) });
     return notes.length ? kernelFail(KERNEL_TWO_PARTITIONS, [e.message, ...notes].join(' '), { ...at }) : Promise.reject(e);
   });
+  const movingTo = p.movingTo === undefined ? undefined : partitionToMoveTo(p.movingTo), away = movingTo !== undefined && !samePartition(movingTo, read.partition);
+  const context: KernelContext = movingTo === undefined ? read : { ...read, movingTo };
   const where = await alsoThere(p, node, context);
   const reading = await levelOf(p, node, context.partition, now);
+  const to = away ? await placeToMoveTo(p, node, movingTo, now) : undefined;
   const step = nextAdapterStep({
     chainId, kernel, current: Object.values(context.currentVerifiers)[0]!, release: p.release, partition: context.partition, updateLevel: reading.level, levelFrom: reading.from, partitionFrom: where.from,
-    ...(p.anchor ? { anchor: p.anchor } : {}), ...(p.anchors ? { anchors: p.anchors } : {}), ...(p.paymentsAdapter ? { paymentsAdapter: p.paymentsAdapter } : {}), ...(p.controlAdapter ? { controlAdapter: p.controlAdapter } : {}),
+    ...(movingTo !== undefined ? { movingTo } : {}), ...(to ? { movingToLevel: to.level } : {}),
+    ...(p.anchor ? { anchor: p.anchor } : {}), ...(p.anchors ? { anchors: p.anchors } : {}), ...(p.keepAnchor ? { keepAnchor: p.keepAnchor } : {}), ...(p.paymentsAdapter ? { paymentsAdapter: p.paymentsAdapter } : {}), ...(p.controlAdapter ? { controlAdapter: p.controlAdapter } : {}),
   });
 
-  const notes: string[] = [...where.notes, ...reading.notes];
+  const rows = releaseRows(p.release, chainId);
+  const notes: string[] = [...where.notes, ...reading.notes, ...(to?.notes ?? [])];
   const notYours: KernelNext['notYours'] = [];
   const differing: KernelDifferingChange[] = [];
   const at = (s: number): string => new Date(s * 1000).toISOString().replace(/\.000Z$/, 'Z');
@@ -233,7 +254,14 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
   // What cannot be told about one of the two accounts ends here, by name (KERNEL_ACCOUNT_UNREADABLE): from here on everything is known.
   const entriesOf = async (account: string): Promise<AccountEntries> => {
     const e = known(await readEntries(node, account, { chainId, kernel, epoch, now }));
-    if (e.waitingInAll !== undefined) notes.push(`${e.waitingInAll} entries wait on ${account}, and only the first 1000 were looked at. If somebody of the account has signed one of the others, let that one finish first.`);
+    if (e.waitingInAll !== undefined) {
+      const crowd = `${e.waitingInAll} entries wait on ${account}, and only the first 1000 were looked at. If somebody of the account has signed one of the others, let that one finish first`;
+      if (p.acceptUnseen) notes.push(`${crowd}.`);
+      else {
+        waits.push({ why: 'unseen', account });
+        told.push(`Not yet: ${crowd}. Anybody can put entries there: when its signers know of no other one, say so (acceptUnseen, --accept-unseen), and this goes on.`);
+      }
+    }
     for (const x of e.strangers) {
       notYours.push({ txHash: x.hash, account });
       if (x.outdated.length) notes.push(`About ${x.hash} on ${account}: ${x.outdated.join('; ')}.`);
@@ -275,10 +303,13 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
         continue;
       }
       const differs = [...(ops ? [ops] : []), ...form];
-      differing.push({ txHash: t.hash, account: context.controlAccount, signed: t.signed, until, differs });
+      const early = readsElsewhere(rows, (l.ops ?? []).filter((o) => o.kind === KERNEL_OP_ADD).map((o) => o.addr), context.partition).filter((r) => movingTo === undefined || !samePartition(r.partition!, movingTo));
+      const forPartition = early[0]?.partition;
+      differing.push({ txHash: t.hash, account: context.controlAccount, signed: t.signed, until, differs, ...(forPartition === undefined ? {} : { forPartition }) });
+      const ready = `It adds ${early.map((r) => r.name).join(' and ')} for partition ${forPartition}: so an account is got ready before Accumulate moves it there. If that move is coming, this is the right change, and it has to have run before the move: keep nobody from signing it, and ask again with that partition (movingTo, --moving-to). If you know that no move is coming, vote no`;
       const how = `The account has accepted a change that is not the one that comes now, ${t.hash}${t.signed ? ', and it has all its signatures' : ''}: ${differs.join('; ')}.`;
-      if (waitsHere) told.push(`Not yet: ${how} If it runs, what comes next may be another change. ${t.signed ? `It runs by ${at(until)} or never` : `If you do not want it, let nobody sign it further, or vote no; it is over at ${at(until)}`}. Ask again then.`);
-      else other.push(`${how} It may never run, so it holds up nothing${step.state === 'done' ? '' : ', and the change that comes now can be made beside it'}. Let nobody sign it further. Only one change can run in this epoch of the kernel: after it, the kernel refuses the other one.`);
+      if (waitsHere) told.push(`Not yet: ${how} If it runs, what comes next may be another change. ${t.signed ? `It runs by ${at(until)} or never` : `${early.length ? ready : 'If you do not want it, let nobody sign it further, or vote no'}; it is over at ${at(until)}`}. Ask again then.`);
+      else other.push(`${how} It may never run, so it holds up nothing${step.state === 'done' ? '' : ', and the change that comes now can be made beside it'}. ${early.length ? ready : 'Let nobody sign it further'}. Only one change can run in this epoch of the kernel: after it, the kernel refuses the other one.`);
     }
   }
   if (step.state !== 'done' && !p.voidPayments) {
@@ -330,6 +361,14 @@ async function alsoThere(p: KernelNextParams, node: AccumulateNode, context: Omi
     }
   }
   return { from: [node.host, second.host], notes: [] };
+}
+
+/** The partition of a move that is to come: whether Accumulate has it, and which level runs there. */
+async function placeToMoveTo(p: KernelNextParams, node: AccumulateNode, target: string, now: number): Promise<{ level: number | null; notes: string[] }> {
+  const { names, whole } = await node.partitions(), has = names.some((n) => samePartition(n, target));
+  if (!has && whole) kernelFail(KERNEL_MOVING_TO, `Accumulate has no partition ${target}, says ${node.host}: it has ${names.join(', ')}. Name the one that the people who run Accumulate have told you.`, { movingTo: target, partitions: names });
+  const { level, why } = await levelOf(p, node, target, now);
+  return { level, notes: [...(has ? [] : [`${node.host} does not list the partitions of Accumulate, and its routing table names no ${target}: whether there is such a partition was not checked.`]), ...(why ? [`About the level on partition ${target}: ${why}.`] : [])] };
 }
 
 /** The level of Accumulate on the partition, by one node, or by two that say the same. */

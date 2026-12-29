@@ -857,6 +857,27 @@ describe('replace: what stands on Accumulate, a stop in the middle, and what is 
       expect(w.ops).toEqual([]);
     } finally { w.close(); }
   });
+  // T-333: while Accumulate moves an identity to another partition, a node can say of accounts that are there that they are not.
+  it.each([['before the first write', 0, 0], ['after the retirement', 1, 1], ['after the registration', 2, 2]] as const)('while the identity is moved, "nothing there" is no leave to write: %s', async (_n, runs, there) => {
+    const kept = () => { const was = ledger.written; ledger.written = {}; return was; };
+    let was: typeof ledger.written | undefined;
+    if (runs === 0) was = kept();
+    const w = await world();
+    let asks = 0;
+    ledger.onAsk = () => { if (!was && w.ops.filter((o) => o.tx).length === runs && ++asks === 1) was = kept(); };
+    try {
+      const e = await caught(w.replace());
+      expect(e).toMatchObject({ code: 'INTERVENTION_STANDS', message: expect.stringMatching(/shows no registration of acc:\/\/agent-7/) });
+      if (runs > 0) expect(e.message).toMatch(/Accumulate may be moving the identity to another partition/);
+      expect(w.ops.filter((o) => o.tx)).toHaveLength(there);
+      expect(w.ops).toHaveLength(there);
+      // Moved, and all of it is there again: the same call goes on and writes what is missing, once.
+      ledger.onAsk = undefined; ledger.written = was!;
+      const r = await w.replace();
+      expect([r.retired.alreadyThere, r.registered.alreadyThere, r.grant.alreadyThere]).toEqual([runs > 0, runs > 1, false]);
+      expect(bothAccounts()).toEqual([3, 1]);
+    } finally { w.close(); ledger.onAsk = undefined; }
+  });
   it('one that waited and is written now stands there once', async () => {
     ledger.waiting[SUBJECTS] = [{ ...ledger.written[SUBJECTS]![0]!, page: PAGE }];
     expect((await planReplacement(docs(), { accumulateRpc: ledger.url })).retired.state).toBe('to write');

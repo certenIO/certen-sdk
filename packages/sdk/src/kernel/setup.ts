@@ -23,6 +23,7 @@ import type { CertenClient } from '../client.js';
 import { CertenError } from '../errors.js';
 import { asOneWrite, type Left } from '../send-state.js';
 import { bytesToHex, utf8 } from '../bytes.js';
+import { checkParameters, type ParameterTable } from '../parameters.js';
 import { KERNEL_WARM_UP_ITEM, kernelFail, kernelUrlProblem } from './wire.js';
 import { KERNEL_AUTHORITY_REFUSED, checkKernelAuthorityOperations, kernelNetworkHostProblem, kernelOwnAuthorityProblem, kernelStateLengthProblem } from './lightclient.js';
 import {
@@ -173,6 +174,11 @@ export interface KernelSetupParams extends KernelAccountPlanParams {
   onStep?: (text: string) => void;
 }
 
+/** What a set-up takes, for `checkParameters`: a threshold or a last question under another name would open an account that was not meant. */
+export const SETUP_TABLE: ParameterTable<KernelSetupParams> = {
+  identity: 0, page: 0, principal: 0, control: 0, controlKeys: 2, controlThreshold: 2, controlBook: 0, warmUp: 0, signer: 0, moreSigners: 0, controlSigners: 0, accumulateRpc: 0, beforeSign: 2, sponsorKeyHashes: 0, fetch: 0, timeoutMs: 0, pollMs: 0, onStep: 0,
+};
+
 const run = (client: CertenClient, left: Left, identity: string, page: string, p: Pick<KernelSetupParams, 'signer' | 'moreSigners' | 'pollMs' | 'timeoutMs' | 'onStep'>, node?: AccumulateNode): Run => ({
   ...(node ? { node } : {}),
   client, left, identity, pay: { page, signers: [p.signer, ...(p.moreSigners ?? [])] },
@@ -242,7 +248,8 @@ async function lookControlBook(node: AccumulateNode, c: KernelControlPlan): Prom
 /** The key that a control book is made with: that of a creation that waits already, else the first that signs. */
 async function firstKey(node: AccumulateNode, identity: string, c: KernelControlPlan, wanted: string): Promise<string> {
   const open = await node.pending(identity);
-  return [wanted, ...c.keyHashes].find((k) => waitingAs(open, { principal: identity, expected: [bookOperation(c, k)] })) ?? wanted;
+  for (const k of [wanted, ...c.keyHashes]) if (await waitingAs(node, open, { principal: identity, expected: [bookOperation(c, k)] })) return k;
+  return wanted;
 }
 
 /** The control book, whole: made if it is not there, its keys and threshold set if that is still to do, and with credits to sign. */
@@ -308,6 +315,7 @@ export function setupKernelAccounts(client: CertenClient, a: KernelSetupParams):
   return asOneWrite((left) => setupKernelAccountsSteps(client, a, left), GOES_ON);
 }
 async function setupKernelAccountsSteps(client: CertenClient, a: KernelSetupParams, left: Left): Promise<KernelAccountSetupResult[]> {
+  checkParameters('a set-up of kernel accounts', a, SETUP_TABLE);
   if (a.control === undefined || a.control === null) {
     const pays = planOf({ ...a, control: null });
     if (a.beforeSign) await approveKernelPlan(a.beforeSign, () => paymentPlan(pays, a));
@@ -492,6 +500,7 @@ export function warmUpKernelAccounts(client: CertenClient, a: KernelSetupParams 
   return asOneWrite((left) => warmUpKernelAccountsSteps(client, a, left), GOES_ON);
 }
 async function warmUpKernelAccountsSteps(client: CertenClient, a: KernelSetupParams & { control: string }, left: Left): Promise<string[]> {
+  checkParameters('the first entries of kernel accounts', a, SETUP_TABLE);
   const plan = planOf({ ...a, control: null });
   const principal = plan.accounts[0]!.url;
   const control = controlUrlOf({ ...plan, principal }, a.control);
@@ -569,6 +578,7 @@ export function separateKernelControl(client: CertenClient, a: KernelSetupParams
   return asOneWrite((left) => separateKernelControlSteps(client, a, left), GOES_ON);
 }
 async function separateKernelControlSteps(client: CertenClient, a: KernelSetupParams & { control: string }, left: Left): Promise<KernelControlSeparation> {
+  checkParameters('a key book of its own for a control account', a, SETUP_TABLE);
   if (a.beforeSign) await approveKernelPlan(a.beforeSign, () => kernelSeparationPlan(client, a));
   const j = await separation(client, a);
   if ('state' in j) return j;

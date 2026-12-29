@@ -19,6 +19,22 @@ describe('.github/workflows', () => {
     });
   }
 
+  it('the weekly onboarding check pays from a kernel account, and against the stand-in when a secret is missing (T-301)', () => {
+    const job = (parse(readFileSync(new URL('e2e-onboarding.yml', dir), 'utf8')) as any).jobs.onboarding;
+    const steps = job.steps as { name?: string; if?: string; run?: string; env?: Record<string, string>; 'working-directory'?: string }[];
+    for (const s of ['E2E_PROOF_IDENTITY', 'E2E_PROOF_API_KEY', 'E2E_SIGNING_KEY', 'E2E_SIGNING_KEY_NAME']) expect(job.env.CAN_PAY).toContain(`secrets.${s} != ''`);
+    const real = steps.find((s) => s.run?.includes('scripts/e2e-onboarding.mjs'))!;
+    expect(real.if).toBeUndefined();
+    expect(real.run).toContain('if [ "$CAN_PAY" = "true" ]; then');
+    const standIn = steps.find((s) => s.run?.includes('test/e2e-script.test.ts'))!;
+    expect([standIn.if, standIn['working-directory']]).toEqual(["env.CAN_PAY != 'true'", 'packages/cli']);
+    expect(steps.indexOf(standIn)).toBeGreaterThan(steps.findIndex((s) => s.run === 'npm run build'));
+    expect(steps.indexOf(standIn)).toBeLessThan(steps.findIndex((s) => s.run === 'npm run check:gateway'));     // a deployment that is behind must not keep it from running
+    // What both run: the script pays in kernel mode, and the stand-in's test holds it to that.
+    expect(readFileSync(new URL('../../../scripts/e2e-onboarding.mjs', import.meta.url), 'utf8')).toMatch(/'--execution', 'kernel'/);
+    expect(readFileSync(new URL('../../cli/test/e2e-script.test.ts', import.meta.url), 'utf8')).toContain('pays from the kernel account of the identity it is given');
+  });
+
   it('the release workflow can be started by hand and by a package tag, and stages rather than publishes', () => {
     const doc = parse(readFileSync(new URL('release.yml', dir), 'utf8')) as any;
     const on = doc.on ?? doc.true;

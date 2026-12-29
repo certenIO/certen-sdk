@@ -183,6 +183,14 @@ describe('client-side validation, before any request', () => {
     expect(() => normalizeAdditionalAuthorities(nine)).toThrow(/9 distinct books/);
   });
 
+  it('refuses a name that no signer writes as it stands, after the spelling is mended; one that was only spelled in capitals passes', () => {
+    for (const name of ['acc://bank.acme', 'acc://bank.acme/', 'acc://user@bank.acme/book', 'acc://bank.acme:80/book', 'acc://bank.acme//book', 'acc://bank.acme/book?x=1', 'acc://bank.acme/b%6fok',
+      `acc://b${String.fromCodePoint(0xe4)}nk.acme/book`, 'acc://bank.acme/../book', 'acc://1.2/book', `acc://bank.acme/boo${String.fromCodePoint(0x212a)}`]) {
+      expect(() => normalizeAdditionalAuthorities([name]), name).toThrow(expect.objectContaining({ code: 'INVALID_ADDITIONAL_AUTHORITIES' }));
+    }
+    expect(normalizeAdditionalAuthorities([' ACC://Bank.acme/Book/ '])).toEqual(['acc://bank.acme/book']);
+  });
+
   it('strips trailing slashes before comparing', () => {
     expect(normalizeAdditionalAuthorities(['acc://fictional-firm.acme/book//', 'acc://fictional-firm.acme/book']))
       .toEqual(['acc://fictional-firm.acme/book']);

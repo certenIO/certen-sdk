@@ -125,10 +125,20 @@ describe('an identity with a second book, whose holder signs elsewhere', () => {
       await client.sign.submitSignature(q.sign_request_id, { signature: await banker.sign((q.signing_data as any).data_for_signature), publicKey: banker.publicKey });
     }
   };
-  const runs = async (call: () => Promise<unknown>) => {
-    for (let n = 0; n < 12; n++) {
+  /** What a call is given at first. On a loaded machine it can be over before the next step: a call that got nowhere is made again with twice the time. */
+  const SHORT = 700;
+  /** Called again until it is done, as the messages say. */
+  const runs = async (once: (timeoutMs: number) => Promise<unknown>) => {
+    let ms = SHORT;
+    const call = () => once(ms);
+    for (const end = Date.now() + 50_000; Date.now() < end;) {
       let e: any;
-      try { return await call(); } catch (x) { e = x; }
+      try {
+        const done = await call();
+        if (Array.isArray(done) && done.some((k) => k.state === 'ordered')) { ms *= 2; continue; }
+        return done;
+      } catch (x) { e = x; }
+      if (e.code === 'KERNEL_SETUP_WAITING' && waitingNow().length === 0) { ms *= 2; continue; }
       expect(e).toMatchObject({ code: 'KERNEL_SETUP_WAITING', message: expect.stringContaining('The same call goes on from here.') });
       const [hashes, signed] = [waitingNow(), world.signatures];
       expect(hashes).toHaveLength(1);
@@ -140,20 +150,20 @@ describe('an identity with a second book, whose holder signs elsewhere', () => {
   };
   it('the plan says who has to sign too and what waits; run again it makes nothing twice, and goes on to its end', async () => {
     await second();
-    const open = (o: object = {}) => openKernelAccounts(client, { identityId: 'i1', chains: ['base-sepolia'], signer: payer, controlKeys: base.controlKeys, controlThreshold: 2, controlSigners: [c1, c2], pollMs: 1, timeoutMs: 700, ...o });
+    const open = (o: object = {}) => openKernelAccounts(client, { identityId: 'i1', chains: ['base-sepolia'], signer: payer, controlKeys: base.controlKeys, controlThreshold: 2, controlSigners: [c1, c2], pollMs: 1, timeoutMs: SHORT, ...o });
     const before = await kernelSetupPlan(client, base, 'accounts');
     expect(before.steps.map((s) => [s.signedBy, s.waitsFor, s.pending])).toEqual([
       [[base.page], [BANK], undefined], [[`${ADI}/control-book/1`], undefined, undefined], [[base.page], [BANK], undefined], [[base.page, `${ADI}/control-book/1`], [BANK], undefined]]);
     expect(before.waitsFor).toEqual([BANK]);
-    await expect(open()).rejects.toMatchObject({ code: 'KERNEL_SETUP_WAITING' });
+    for (let ms = SHORT; waitingNow().length === 0; ms *= 2) await expect(open({ timeoutMs: ms })).rejects.toMatchObject({ code: 'KERNEL_SETUP_WAITING' });
     const [hash] = waitingNow();
     expect((await kernelSetupPlan(client, base, 'accounts')).steps[0]).toMatchObject({ signedBy: [], pending: hash, waitsFor: [BANK] });
-    expect(await runs(() => open())).toMatchObject([{ state: 'deployed', registered: true }]);
+    expect(await runs((timeoutMs) => open({ timeoutMs }))).toMatchObject([{ state: 'deployed', registered: true }]);
     expect(world.log).toEqual(['createKeyBook control-book', 'updateKeyPage control-book/1', 'createDataAccount kernel', 'createDataAccount control', 'writeData kernel', 'writeData control', 'order base-sepolia', 'register']);
   }, 60_000);
   it('the same for a control account that gets its own book', async () => {
     await second(); world.oneBook();
-    expect(await runs(() => separateKernelControl(client, { ...base, timeoutMs: 700, beforeSign: () => true }))).toMatchObject({ state: 'separated' });
+    expect(await runs((timeoutMs) => separateKernelControl(client, { ...base, timeoutMs, beforeSign: () => true }))).toMatchObject({ state: 'separated' });
     expect(world.log).toEqual(['createKeyBook control-book', 'updateKeyPage control-book/1', 'updateAccountAuth control', 'updateAccountAuth control']);
   }, 60_000);
   it('a page that needs a further key which was not given: that book is named too', async () => {

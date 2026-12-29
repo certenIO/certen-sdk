@@ -1,7 +1,7 @@
 {
   "source": "api-gateway src/webhooks/event-types.ts, WEBHOOK_EVENTS",
-  "gateway_commit": "8f85057",
-  "sha256": "9eb73c2557122d976de0ae058f66c154f7059350febe1b11501baf802f148b71",
+  "gateway_commit": "195128f",
+  "sha256": "cceedebdfd65a37160bfda631f4b473a370ad66c75be6eccaa738f22d8de7f04",
   "events": {
     "TransactionCompleted": "transaction.completed",
     "TransactionFailed": "transaction.failed",
@@ -10,6 +10,7 @@
     "TransactionProofUnavailable": "transaction.proof_unavailable",
     "TransactionEffectNotShown": "transaction.effect_not_shown",
     "TransactionApproversShown": "transaction.approvers_shown",
+    "TransactionWaiting": "transaction.waiting",
     "GovernanceCompleted": "governance.completed",
     "InboxActionPending": "inbox.action_pending",
     "InboxActionSigned": "inbox.action_signed",
@@ -23,6 +24,8 @@
     "BillingAccountReinstated": "billing.account_reinstated",
     "BillingTrialExpiring": "billing.trial_expiring",
     "KernelAccountAtRisk": "kernel_account.at_risk",
-    "KernelAccountWell": "kernel_account.well"
+    "KernelAccountWell": "kernel_account.well",
+    "KernelPayerRegistered": "kernel.payer_registered",
+    "KernelPayerStopped": "kernel.payer_stopped"
   }
 }

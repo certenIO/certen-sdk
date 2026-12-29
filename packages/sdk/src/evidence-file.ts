@@ -68,7 +68,7 @@ export async function verifyEvidenceFile(raw: Uint8Array, options: VerifyEvidenc
   const answer: EvidenceFileVerdict = { ...v, standing: null, about: is, file_sha256: Array.from(sha256(raw), (x) => x.toString(16).padStart(2, '0')).join('') };
   const expectedState = slotsNotShown(v.expectedState);
   const refuse = (reason: string, detail: string): EvidenceFileVerdict => ({
-    ...answer, expectedState, verdict: 'refused', reason, detail, intentProven: null, outcome: null, effects: null, approvers: 'not_shown', trust: [], notShown: [], summary: [`Refused: ${reason}. ${detail}`, ...slotLines(expectedState)],
+    ...answer, expectedState, verdict: 'refused', reason, detail, intentProven: null, outcome: null, effects: null, approvers: 'not_shown', furtherApprovers: null, trust: [], notShown: [], summary: [`Refused: ${reason}. ${detail}`, ...slotLines(expectedState)],
   });
   if (v.verdict === 'refused') return file.json ? answer : { ...answer, detail: 'the file is not JSON', summary: ['Refused: the file is not JSON.', ...slotLines(expectedState)] };
   if (want !== null && is !== null && is.tx !== want) return refuse('other_payment', `The file is about Accumulate transaction ${is.tx}, not about ${want}.`);

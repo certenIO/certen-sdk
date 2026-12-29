@@ -148,6 +148,7 @@ describe('facts, and no verdict', () => {
 
   it('each organisation state is named as it is', () => {
     const org = (o: unknown): string => factsLines({ ...FACTS, org: o } as never).join('\n');
+    expect(org({ ...FACTS.org, payments_wait_without_funds: true })).toContain('on a shortfall no call is refused, but a payment waits until the balance covers it');
     expect(org({ state: 'billing_disabled' })).toContain('billing is off on this gateway');
     expect(org({ state: 'not_permitted', scope: 'billing:read' })).toContain('this API key lacks the scope that reads it (billing:read)');
     expect(org({ state: 'unreadable' })).toContain('unknown: the balance could not be read');

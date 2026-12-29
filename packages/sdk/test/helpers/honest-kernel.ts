@@ -15,7 +15,7 @@ export type Params = Pick<BuildKernelIntentParams, 'principalOrControlUrl' | 'le
  * The legs come from the SDK's own reading, so a test of that reading states its calls itself.
  */
 export async function honestKernel(
-  body: any, o: { change?: (p: Params) => void; more?: Record<string, unknown>; publicKey?: string; adi?: string } = {},
+  body: any, o: { change?: (p: Params) => void; more?: Record<string, unknown>; /** The approvers that the header names, in place of those asked for. */ approvers?: string[]; publicKey?: string; adi?: string } = {},
 ): Promise<{ status: number; body: any }> {
   const refused = gatewayEffectRefusal(body.intent, KERNEL);
   if (refused) return refused;
@@ -36,7 +36,9 @@ export async function honestKernel(
   o.change?.(p);
   const k = await buildKernelIntent({ ...p, evm });
   const g: any = honestGovernance({ type: 'write_data', account_url: k.account, entries: k.items.map((i) => i.slice(2)) }, adi, {
-    publicKey: o.publicKey ?? body.signer_public_key, ...(k.header.metadata ? { headerMetadata: String(k.header.metadata).slice(2) } : {}) });
+    publicKey: o.publicKey ?? body.signer_public_key, ...(k.header.metadata ? { headerMetadata: String(k.header.metadata).slice(2) } : {}),
+    // As the gateway of release 5: beside the intent, or in it.
+    headerAuthorities: o.approvers ?? body.additional_authorities ?? body.intent.additionalAuthorities ?? [] });
   return { status: 201, body: {
     intent_id: 'intent-1', status: 'signing_required', execution: 'kernel', signing_mode: 'external', submit_url: '/v1/transaction/intent-1/signature', warnings: [{ code: 'order_unset', message: 'another payment is open' }],
     signing_data: { ...g.body.signing_data, kernel: { account: k.account, items: k.items } }, ...o.more,

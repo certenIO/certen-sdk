@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { DEFAULT_ACCUMULATE_RPC, readAccountPartition, type ControlVoteOptions, type KernelReleaseList, type KernelReviewContext } from '@certen.io/sdk';
+import { DEFAULT_ACCUMULATE_RPC, readAccountPartition, readUpdateLevel, type ControlVoteOptions, type KernelReleaseList, type KernelReviewContext } from '@certen.io/sdk';
 import { UsageError } from './errors.js';
 import { parseRpc } from './flag-parsers.js';
 
@@ -16,7 +16,7 @@ const fileOf = <T>(path: string, what: string): T => {
   }
 };
 
-/** `reads`: this command may ask an Accumulate node for the partition when nobody gave it. `keys sign` never does: it works without a network. */
+/** `reads`: this command may ask an Accumulate node for the partition when nobody gave it, and which level of Accumulate runs there now, whatever a file says. `keys sign` never does: it works without a network. */
 export function controlVoteOptions(o: { release?: string; acceptUnlistedVerifiers?: boolean; partition?: string; context?: string; accumulateRpc?: string }, reads = false): ControlVoteOptions {
   const context = o.context === undefined ? {} : fileOf<KernelReviewContext>(o.context, 'review context');
   const partition = o.partition ?? context?.partition;
@@ -25,7 +25,9 @@ export function controlVoteOptions(o: { release?: string; acceptUnlistedVerifier
     ...(o.acceptUnlistedVerifiers ? { acceptUnlistedVerifiers: true } : {}),
     ...(o.release === undefined ? {} : { release: fileOf<KernelReleaseList>(o.release, 'release list') }),
     ...(partition ? { partition } : reads ? { partitionOf: (account: string) => readAccountPartition(account, { rpc }) } : {}),
+    ...(reads ? { updateLevelOf: (at: string) => readUpdateLevel(at, { rpc }) } : {}),
     ...(context?.paymentPartition ? { paymentPartition: context.paymentPartition } : {}),
+    ...(context?.movingTo ? { movingTo: context.movingTo } : {}),
     ...(context?.currentVerifiers ? { currentVerifiers: context.currentVerifiers } : {}),
   };
 }

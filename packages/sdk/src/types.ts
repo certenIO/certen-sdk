@@ -314,7 +314,7 @@ export interface CreateTransactionParams {
   signerKeyPage?: string;
   /** Which SEAT on the page signs, 64 hex. Defaults to the identity's bound key. */
   signerPublicKey?: string;
-  /** Extra header authorities (`acc://` key books, at most 8). Not for a payment from a kernel account, see `HeaderFields`. */
+  /** Extra header authorities (`acc://` key books, at most 8): each must approve this one payment too. See `HeaderFields`. */
   additionalAuthorities?: string[];
   /** Accumulate deadline. See `HeaderFields.expiresAt`. */
   expiresAt?: string | Date;
@@ -331,8 +331,9 @@ export interface HeaderFields {
    * Key books (`acc://…`, at most 8) added to the Accumulate transaction header as authorities that
    * must also sign. Lowercased and de-duplicated before sending.
    *
-   * Not for a payment from a kernel account, which refuses it (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`): there,
-   * add the key book to the payment account (`<adi>/kernel`), and every payment waits for it. A gateway whose
+   * Each must approve this one payment too, also one from a kernel account. For that a gateway whose proofs
+   * cannot carry them yet refuses it (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`). To make every payment wait for a
+   * key book, add it to the payment account (`<adi>/kernel`). A gateway whose
    * operator has opted out (`INTENT_HEADER_AUTHORITIES=reject`) refuses it for every payment with HTTP 422
    * `HEADER_AUTHORITY_NOT_EXECUTABLE` (`CertenHeaderAuthorityNotExecutableError`).
    */
@@ -375,6 +376,7 @@ export type TransactionReasonCode =
   | 'validator_unprocessed'
   | 'validator_expired'
   | 'proof_not_made'
+  | 'not_paid_for'
   | 'proof_history_unavailable'
   | 'generation_retired'
   | 'relayer_exhausted'
@@ -590,6 +592,15 @@ export interface TransactionResponse {
   intent_id: string;
   identity_id: string;
   status: string;
+  /**
+   * What the payment waits for, while it is not over. Of a kernel payment that CERTEN does not take up for want of something that you can change: `code` (`insufficient_funds`,
+   * `account_suspended`, `kernel_unregistered`), `message` and `until`, the end of its window. With status `queued`, why its write waits: `reason` and `since`.
+   */
+  waits_for?: { code?: string; message?: string; until?: string; leg_index?: number; reason?: string; since?: string };
+  /** The prover takes a leg of this kernel payment later, because the account has `cap` proofs in work already: that frees at `frees_at`. Absent when it is not so. */
+  deferred?: { limit?: string; cap?: number; frees_at?: string; message?: string };
+  /** CERTEN has no proof of a leg of this kernel payment and makes none, for `reason`; unless somebody else runs it, it ends with its window, and nothing is charged. Absent when it is not so. */
+  delayed?: { reason?: string; since?: string; message?: string };
   intent_type?: string;
   /** Null until the intent has been submitted to Accumulate. */
   accum_tx_hash?: string | null;
@@ -1535,6 +1546,10 @@ export interface BalanceResponse {
    * what says how much to add. Optional only because an older gateway does not send it.
    */
   remaining_usd?: string;
+  /** Whether a call is refused with 402 when the balance does not cover it. False does not mean that payments go through. */
+  enforcing?: boolean;
+  /** Always true: whatever `enforcing` says, a payment from a kernel account waits until the balance covers it (`waits_for`), and ends with its window. Absent from an older gateway. */
+  payments_wait_without_funds?: true;
   /** How many pending intents claimed it. `obligations()` says which. */
   pending_intents?: number;
   /** The part of those commitments not already covered by a hold. */
@@ -1643,6 +1658,8 @@ export interface DepositTarget {
   min_confirmations: number;
   /** Null when no amount was supplied — nothing was opened. */
   deposit_intent: DepositIntent | null;
+  /** Every token that is credited on this chain, the one above first. Name another one with `token` of `openPayment`. Absent from an older gateway. */
+  accepted_tokens?: Array<{ token_symbol: string; token_address: string; deposit_address: string }>;
   note: string;
 }
 
@@ -1950,8 +1967,10 @@ export interface IdentityReadinessResponse {
     remaining_usd?: string;
     /** With `ok`. */
     spendable_usd?: string;
-    /** With `ok`: whether a shortfall is refused (true) or only recorded. */
+    /** With `ok`: whether a call is refused on a shortfall (true) or it is only recorded. */
     enforcing?: boolean;
+    /** With `ok`, always true: a payment from a kernel account waits until the balance covers it, whatever `enforcing` says. Absent from a gateway before this one. */
+    payments_wait_without_funds?: true;
     /** With `ok`: the organisation's billing account status. */
     status?: string;
     /** With `not_permitted`: the scope that shows this section. */
@@ -2001,7 +2020,7 @@ export interface TransactionQuoteResponse {
   /** `{ state: 'disabled' }` where nothing is priced (an older gateway also said `not_gated`); otherwise `state: 'priced'` with `enforcing`, `price` and `funds`. */
   billing: {
     state?: 'disabled' | 'not_gated' | 'priced';
-    /** Whether a shortfall is refused (true) or only recorded (false). */
+    /** Whether the call is refused on a shortfall (true). Where it is not, a payment without money waits: `funds.gate`. */
     enforcing?: boolean;
     price?: {
       sku?: string;
@@ -2024,8 +2043,8 @@ export interface TransactionQuoteResponse {
       /** How much more would cover this request and what is already committed. */
       shortfall_usd?: string;
       covered?: boolean;
-      /** The 402 admission would answer with now, only where that gate enforces; otherwise `passes` (read `covered`). */
-      gate?: 'passes' | 'PAYMENT_REQUIRED' | 'COMMITMENT_EXCEEDED';
+      /** The 402 the call would be answered with now, only where that gate enforces. `WAITS_FOR_FUNDS`: it is not refused, but CERTEN does not carry the payment out before the balance covers `max_total_usd`, and it ends with its window. */
+      gate?: 'passes' | 'PAYMENT_REQUIRED' | 'COMMITMENT_EXCEEDED' | 'WAITS_FOR_FUNDS';
     };
   };
 }

@@ -5,6 +5,8 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import { AddressInfo } from 'node:net';
+import { FAKE, startSetupGateway } from './helpers/setup-gateway.js';
+import { certen, newHome } from './helpers/run-cli.js';
 
 /**
  * Does the end-to-end check actually check anything?
@@ -18,7 +20,7 @@ import { AddressInfo } from 'node:net';
  * The two cases that matter are the ones a naive exit-code check would pass:
  *
  *   - an identity created with `can_sign: null` — provisioned, quota consumed, and unable to sign
- *   - a proof that exists and is NOT anchored — a claim about a claim
+ *   - a payment that was sent and is not proven
  *
  * Both are real failures observed on real deployments, and both look like success from outside.
  */
@@ -93,13 +95,13 @@ async function stubGateway(b: Behaviour = {}): Promise<string> {
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
-async function e2e(url: string): Promise<{ code: number; out: string }> {
+async function e2e(url: string, more: string[] = [], env: Record<string, string> = {}): Promise<{ code: number; out: string }> {
   // A tiny provisioning budget. The default is six minutes, which is right against a real gateway
   // and far too long for a stub that will never resolve — the `can_sign: null` case polls until the
   // budget expires, so an unbounded wait here would hang the suite rather than fail it.
-  const args = [SCRIPT, '--url', url, '--wait-minutes', '0.15'];
+  const args = [SCRIPT, '--url', url, '--wait-minutes', '0.15', ...more];
   try {
-    const { stdout, stderr } = await run(process.execPath, args, { encoding: 'utf8' });
+    const { stdout, stderr } = await run(process.execPath, args, { encoding: 'utf8', env: { ...process.env, CERTEN_E2E_API_KEY: '', ...env } });
     return { code: 0, out: stdout + stderr };
   } catch (err) {
     const e = err as { code?: number; stdout?: string; stderr?: string };
@@ -165,15 +167,34 @@ describe('the end-to-end onboarding check', () => {
   }, 30_000);
 
   it('reports a skipped proof cycle as skipped, never as passed', async () => {
-    // Without a contract there is nothing to call. A run that quietly omitted the product's central
+    // Without an account that has money there is nothing to pay from. A run that quietly omitted the product's central
     // flow while printing a green summary would be the most misleading possible outcome.
     const url = await stubGateway();
     const { out } = await e2e(url);
 
-    expect(out).toContain('skipped: proof-gated transfer executed');
-    // Names all three inputs it needs. A proof cycle cannot run on the organization this script just
-    // created — a new abstract account holds no gas, so its execution leg parks at `anchoring` — so
-    // the skip has to say what would make it run rather than merely that it did not.
-    expect(out).toContain('--proof-identity');
+    expect(out).toContain('skipped: payment signed and sent');
+    // The skip says what would make it run, each by name.
+    for (const name of ['--proof-identity', '--sign-with', '--proof-rpc', 'CERTEN_E2E_API_KEY']) expect(out).toContain(name);
   }, 30_000);
+
+  it('pays from the kernel account of the identity it is given, with the key of that organization, and FAILS without evidence', async () => {
+    const gw = await startSetupGateway({ kernelsAfterReads: 1, capOneIdentity: false });
+    try {
+      const home = newHome(), node = ['--accumulate-rpc', `${gw.url}/acc/v3`];
+      for (const name of ['c1', 'c2']) await certen(['--json', 'keys', 'generate', '--name', name, '--no-passphrase'], { home });
+      const setup = await certen(['--json', 'setup', '--yes', '--no-passphrase', '--new-account', '--org-name', 'acme', '--name', 'probe', '--no-keyring', '--poll-interval', '0.1', ...node, '--control-sign-with', 'c1', '--control-key', 'c2'], { home, apiUrl: gw.url });
+      expect(setup.code, setup.stdout + setup.stderr).toBe(0);
+      gw.fund();
+      const [owner] = [...gw.state.acceptedKeys], before = gw.calls.length;
+      const { code, out } = await e2e(gw.url, ['--proof-identity', gw.state.identities[0]!.id, '--sign-with', 'dev', '--proof-rpc', gw.url, '--proof-minutes', '0.1', ...node], { HOME: home, USERPROFILE: home, CERTEN_E2E_API_KEY: owner! });
+      expect(out).toMatch(/pass {2}payment signed and sent/);
+      const sent = gw.calls.slice(before).filter((c) => /^\/v1\/transaction(?!\/quote)/.test(c.path) && c.method === 'POST');
+      expect(sent.map((c) => c.path)).toEqual(['/v1/transaction', '/v1/transaction/intent-1/signature']);
+      expect(sent[0]!.body).toMatchObject({ execution: 'kernel', intent: { legs: [{ chain: 'base-sepolia', fromAddress: FAKE.kernel, amount: '0.0001' }] } });
+      expect(sent.every((c) => c.key === owner)).toBe(true);
+      // The stand-in has no evidence, and that is no pass.
+      expect([code, /FAIL {2}payment ran and is proven/.test(out)], out).toEqual([1, true]);
+      expect(out).not.toContain(owner!);
+    } finally { await gw.close(); }
+  }, 180_000);
 });

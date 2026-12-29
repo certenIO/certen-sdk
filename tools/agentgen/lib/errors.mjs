@@ -538,6 +538,34 @@ export const ERROR_CODES = [
     fix: 'Add the key book to the data account of the kernel.',
   },
   {
+    code: 'CHAIN_NOT_SERVED',
+    status: 409,
+    retryable: false,
+    meaning: 'The served list of CERTEN on Accumulate does not have this chain, or has it off. Nothing new is taken on there. A change of control that only removes verifiers, or adds one that the list names, still goes through.',
+    fix: 'Choose a chain that GET /v1/chains shows with kernel accounts.',
+  },
+  {
+    code: 'CHAIN_PAUSED',
+    status: 409,
+    retryable: true,
+    meaning: 'The served list of CERTEN on Accumulate has this chain paused: no new payment and no new account. Changes of control go on.',
+    fix: 'Wait until GET /v1/chains shows kernel accounts on the chain again.',
+  },
+  {
+    code: 'SERVED_LIST_UNREAD',
+    status: 503,
+    retryable: true,
+    meaning: 'What CERTEN serves is written on Accumulate, and this deployment has not been able to read it yet, so it takes on nothing new. A payment that CERTEN has begun to carry out goes on; one that is signed and not begun waits, and ends with its window if that comes first.',
+    fix: 'Send the same request again in a few minutes.',
+  },
+  {
+    code: 'VERIFIER_NOT_SERVED',
+    status: 409,
+    retryable: false,
+    meaning: 'The served list of CERTEN on Accumulate does not have the verifier that the payment, or the new account, would go through.',
+    fix: 'Add a verifier that GET /v1/chains names to the account with a change of control, which still goes through, or pay from another account.',
+  },
+  {
     code: 'KERNEL_CHAIN_UNSUPPORTED',
     status: 422,
     retryable: false,
@@ -683,6 +711,13 @@ export const ERROR_CODES = [
     retryable: false,
     meaning: 'CERTEN has no verifier on this chain for the part of Accumulate that the identity is on.',
     fix: 'Choose a chain that GET /v1/chains names for this partition.',
+  },
+  {
+    code: 'KERNEL_REGISTERED_AGAIN',
+    status: 409,
+    retryable: false,
+    meaning: 'The registration that was to be stopped is over, but the account was registered again since, and this organization still pays for it.',
+    fix: 'Stop the registration whose id the message names. If a key was stolen, revoke it first.',
   },
   {
     code: 'KERNEL_RELEASE_OUTDATED',

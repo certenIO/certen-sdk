@@ -114,8 +114,8 @@ that evidence. `certen watch` ends in the same states, with the exit code of its
 #### Refused header authorities carry guidance
 
 `HEADER_AUTHORITY_NOT_EXECUTABLE` (HTTP 422, from `--authority`) adds an additive `guidance` string saying
-what to do instead: put the co-signer on the authorities of the account that pays (`<adi>/kernel`). Not retryable. A payment
-from a kernel account refuses `--authority` on every gateway (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`).
+what to do instead: put the co-signer on the authorities of the account that pays (`<adi>/kernel`). Not retryable. For a payment
+from a kernel account a gateway whose proofs cannot carry the field yet refuses `--authority` with 422 `KERNEL_AUTHORITIES_ON_ACCOUNT`.
 
 #### Payment failures carry the fix
 
@@ -607,13 +607,20 @@ gas is the only gap:
 `suggested` when the balance is unknown); `least` is the least to send now to clear `minimum` (`"0"` when it is already cleared). A chain with no estimate has `null` for the three and `estimated: false`: no number is invented.
 `payment_uri` is an EIP-681 request with the network, the account and the amount set, in **integer wei**. Nothing in `funding` is a quote.
 
-**`certen gas`** is for an abstract account. An identity that has a kernel account there needs no gas: the command then exits `1` with `CHAIN_NOT_LINKED`, says so, and `error.next` is `certen status --chain <chain> --amount <amount>`.
-It is the abstract account's gas on one chain: what it holds, what to send where, and (with `--wait`) the moment it arrives. It
+**`certen gas`** is about the account that pays on a chain, chosen as `status` and `send` choose it: the kernel account where the gateway takes payments from no other, where there is no other, or with `--execution kernel`;
+else the abstract account. Where the gateway takes only kernel accounts and the identity has none, it exits `1` with `CHAIN_NOT_LINKED`, and `error.next` opens one.
+
+**A kernel account** needs no gas: CERTEN pays it. `gas` reads what the account itself holds, by its own address (`GET /v1/chains/{id}/addresses/{address}/balance`), and compares it with `--amount` alone. Without `--amount` it says what is
+there and exits `0`; `--wait` and `--drip` then ask for any coin at all. The envelope has `execution: "kernel"`, `kernel_account`, `account` (its data account) and `gas_paid_by: "certen"` in place of `abstract_account`, and `minimum` is the amount.
+Short is `KERNEL_ACCOUNT_UNDERFUNDED`; not there yet is `KERNEL_ACCOUNT_PENDING` or `KERNEL_ACCOUNT_FAILED`; a balance that could not be read is `GAS_UNREADABLE`, never `0`, and on Midnight, where nobody reads it, it says how to fill the account.
+`--drip` names the account to the gateway (`?account=`). `--gas-reserve` is not used.
+
+**For an abstract account** it is that account's gas on one chain: what it holds, what to send where, and (with `--wait`) the moment it arrives. It
 is not `certen fund`, which tops up the organization's gateway balance (the stablecoin that pays CERTEN's fees). It signs nothing and takes no
 key; `--from-wallet` prints the transfer to make from a wallet you control.
 
 ```
-certen gas [--chain <chain>] [--identity <ref>] [--amount <whole units>] [--gas-reserve <amount|none>]
+certen gas [--chain <chain>] [--identity <ref>] [--execution kernel] [--amount <whole units>] [--gas-reserve <amount|none>]
            [--wait] [--from-wallet] [--timeout <duration>] [--poll-interval <interval>]
            [--drip [--yes] [--idempotency-key <key>]]
 ```
@@ -933,12 +940,18 @@ temporary directory.
 | `CONFIRMATION_REQUIRED` | 2 | `send` with no terminal, no `--yes`, no `--json`; `kernel create`, `separate-control`, `own-authority`, `send` and `register`, and `setup` where it opens a kernel account, without `--yes` when there is no terminal **or with `--json`** |
 | `SIGNING_DECLINED` | 1 | a person answered no to the card (any signing command); `details.intent_id` when an intent was opened |
 | `KERNEL_VOIDS_UNKNOWN` | 2 | `kernel send`, `pending sign` with `--yes`: CERTEN did not say which payments a change of control takes away, and `--yes` does not answer for that. `--accept-unlisted-voids` does; `details.voids` has the words |
-| `KERNEL_NEXT_NOT_YET` | 1 | `kernel next`: the next change has to wait; `details.waits` says for what (`signatures`, `execution`, `different`, `payment`, `update`, `update_unknown`, `special_proof`), and no spec is written. Entries that no page of the account has accepted are in `details.notYours` and hold up nothing; accepted changes that are not this one are in `details.differing`. Retryable; `--wait <minutes>` does it |
+| `KERNEL_NEXT_NOT_YET` | 1 | `kernel next`: the next change has to wait; `details.waits` says for what (`signatures`, `execution`, `different`, `payment`, `unseen`, `update`, `update_unknown`, `special_proof`), and no spec is written. `unseen`: more than 1000 entries wait on an account, which anybody can bring about; `--accept-unseen` goes on. Entries that no page of the account has accepted are in `details.notYours` and hold up nothing; accepted changes that are not this one are in `details.differing`. Retryable; `--wait <minutes>` does it |
 | `KERNEL_TWO_PARTITIONS` | 1 | the payment and the control account of a kernel account are on two partitions of Accumulate; nothing was signed |
 | `KERNEL_UPDATE_PASSED` | 1 | `kernel next`: at the level of Accumulate on the account's partition (from KourouPatch1 on for statement version 4) no verifier of the kernel can prove a change any more. `details.nodes` has the Accumulate nodes that said so; with one, ask a second (`--second-accumulate-rpc`) before you give the account up |
 | `KERNEL_PARTITION_MOVED` | 1 | `kernel next`: the account is on another partition of Accumulate than every verifier of the kernel reads, so none can prove a change or a payment. `details` has `partition` (where it is) and `reads`. Ask a second node (`--accumulate-rpc`) before you give the account up |
-| `KERNEL_NOBODY_SIGNS` | 1 | `kernel next`: the kernel has only verifiers for which nobody signs any more (`nobodySigns` in the release list, such as `V1` since 2026-12-26). Nobody can move or change that account, and no payment from it can run, for good. The way on is a new kernel account |
+| `KERNEL_NOBODY_SIGNS` | 1 | `kernel next`: the kernel has only verifiers for which nobody signs any more (`nobodySigns` in the release list, or a verifier of the validators, such as `V1`, that the list does not name in `somebodySigns`: they were stopped on 2026-12-26). Nobody can move or change that account, and no payment from it can run, for good. The way on is a new kernel account |
+| `KERNEL_PAYER_SCOPE_MISSING` | 1 | `kernel create`, `register` and `stop`, and `setup` where it opens a kernel account: the API key lacks `kernel:write` (or `billing:read`), so it cannot say who pays. Run `certen login` again. `create` and `setup` look before they sign, order or pay anything |
+| `KERNEL_PAYER_SCOPE_UNKNOWN` | 1 | `kernel create`, `setup`: what the API key may do could not be read; nothing was signed or ordered |
+| `KERNEL_REGISTERED_AGAIN` | 1 | `kernel stop`: that registration is over, and the organization pays for the account under a newer one, whose id the message names |
+| `STOP_DECLINED` | 1 | `kernel stop`: a person answered no; nothing was stopped. With no terminal or with `--json` and without `--yes` it is `CONFIRMATION_REQUIRED` (2), with the account in `details.account` |
+| `DEPOSIT_TOKEN_DIFFERS` | 1 | `fund --token`: the gateway answered with another token than the one asked for; no address is shown, and the message names the payment that such a gateway opened and when it ends. `fund --json` has `accepted_tokens` where a chain takes more than one |
 | `KERNEL_RELEASE_MALFORMED` | 1 | `kernel next`, `kernel fleet`: `nobodySigns` in the release list is not a list of addresses |
+| `KERNEL_MOVING_TO` | 1, 2 | `kernel next --moving-to`: the partition is empty (2), the one that the account is on already, or none that Accumulate has (`details.partitions`); no spec is written. `kernel fleet` looks at an account that is there already without the word |
 | `KERNEL_SPEC_FILE_TAKEN` | 2 | `kernel next --spec-out` or `--context-out`: a file is there that this command did not write, or that came while it waited; it is left as it is |
 | `KERNEL_FLEET_UNREAD` | 1 | `kernel fleet`: some accounts could not be read, or an earlier look had them and the list no longer names them (`--gone` says that this is right). `details.unread` has each with its reason. The report and the spec files of all the others are written |
 | `KERNEL_FLEET_REFUSED` | 1 | `kernel fleet`: every account was read, and some cannot be moved as they are, or the list is wrong about them; `details.refused` has each with its reason. An account on Midnight (`KERNEL_FLEET_MIDNIGHT`) is shown as `refused` and does not count here. The report and the spec files of all the others are written |
@@ -1153,7 +1166,7 @@ are exactly what they were (the arguments tell the two meanings of each name apa
 certen balance <address> [--chain <chain>]
 certen identity readiness [<ref>] [--chain <chain>]
 certen send <amount> <asset> --to <address> --dry-run    # the estimate for a send (section 10)
-certen quote <amount> <asset> --to <address> [--chain <chain>] [--identity <ref>] [--proof-class on_demand|on_cadence]   # only for an abstract account, the kind of before 2026-12-26
+certen quote <amount> <asset> --to <address> [--chain <chain>] [--identity <ref>] [--execution kernel] [--proof-class on_demand|on_cadence]
 ```
 
 - **`balance <address>`** is the native balance of **any** EVM address on a chain the gateway serves (`GET /v1/chains/{id}/addresses/{address}/balance`). `data` is the gateway's answer:
@@ -1165,9 +1178,9 @@ certen quote <amount> <asset> --to <address> [--chain <chain>] [--identity <ref>
   `chain` (null unless asked), `org`, `read_at`), and every section carries its own `state`. **It reports facts and says nothing like "ready"**; a section that could not be read says so
   (`unreadable`) and is not a failure of the command (exit `0`). It is **not** `certen status` / `doctor` (section 8), which assemble several reads, check the key page against Accumulate itself
   and judge the gas for an amount. The chain comes from `--chain`, `CERTEN_CHAIN` or the profile; it is never inferred from the identity's links.
-- **The estimate for a send is `certen send <amount> <asset> --to <address> --dry-run`** (section 10): it prices the payment that `send` would open, from the kernel account.
-- **`quote <amount> <asset> --to`** is the gateway's **estimate** (`POST /v1/transaction/quote`) for a send from an **abstract account**, the format of before 2026-12-26, which the hosted gateway refuses.
-  For an identity that pays from a kernel account it stops with `CHAIN_NOT_LINKED` (exit `1`) and names the `send … --dry-run` to run. It creates, charges and signs nothing, needs no key, and **exit `0` means the gateway answered**, including when its balance does not cover the request (`billing.funds.covered: false` is a fact
+- **`certen send <amount> <asset> --to <address> --dry-run`** (section 10) shows the estimate with every other check of that send.
+- **`quote <amount> <asset> --to`** is the same **estimate** (`POST /v1/transaction/quote`) on its own, for the account that `send` would pay from: the kernel account (`execution: "kernel"` with the identity), or an abstract one where the
+  gateway still takes it. It creates, charges and signs nothing, needs no key, and **exit `0` means the gateway answered**, including when its balance does not cover the request (`billing.funds.covered: false` is a fact
   in `data`, not a failure). `data` is the gateway's body whole (`estimate: true`, `evaluated_at`, `checked`, `not_checked`, `billing`). In table mode every figure is printed with *AN ESTIMATE …
   it creates, charges and signs nothing, and promises nothing* and both lists. Errors are the command's own (`ENDPOINT_NOT_ON_GATEWAY` on a gateway without the route, exit `1`), unlike on `send`'s card
   (section 10). Given none of an amount, an asset, `--to` or `--identity` it is the older `quote --chain <chain> [--sku <sku>] | --id <quote-id>` (a binding price), unchanged; mixing the two kinds

@@ -29,6 +29,8 @@ export const WEBHOOK_EVENTS = {
   TransactionEffectNotShown: 'transaction.effect_not_shown',
   /** The evidence of a leg of a payment from a kernel account now shows who approved it, and CERTEN's separate verifier confirmed the names. It can come long after the outcome, and changes nothing of it. */
   TransactionApproversShown: 'transaction.approvers_shown',
+  /** CERTEN does not take up a leg of a kernel payment for want of something that you can change: money, an active billing account, or an organisation that pays for the kernel account. No end. */
+  TransactionWaiting: 'transaction.waiting',
   GovernanceCompleted: 'governance.completed',
   /** A transaction is NEWLY awaiting this organization's signature — the push signal that replaces polling `GET /v1/pending`. */
   InboxActionPending: 'inbox.action_pending',
@@ -48,6 +50,10 @@ export const WEBHOOK_EVENTS = {
   KernelAccountAtRisk: 'kernel_account.at_risk',
   /** Every rule is kept again. */
   KernelAccountWell: 'kernel_account.well',
+  /** Another organization now pays for a kernel account that yours registered before. If you know nothing of it, look at the key book of the payment account. */
+  KernelPayerRegistered: 'kernel.payer_registered',
+  /** The one that paid for such an account pays no longer: new payments of it wait until somebody registers it. */
+  KernelPayerStopped: 'kernel.payer_stopped',
 } as const;
 
 export type WebhookEventName = typeof WEBHOOK_EVENTS[keyof typeof WEBHOOK_EVENTS];
@@ -96,6 +102,19 @@ export interface WebhookKernelAccount {
   /** Each broken rule (and the notice `accumulate_update`) by its name, with what to do. `about`: which of the two accounts, where each must keep the rule. Empty when it is well. */
   problems: Array<{ rule: KernelAccountRule | (string & {}); about?: string; message: string }>;
   checked_at: string;
+}
+
+/** A kernel account that your organization registered before, and that another one pays for now or no longer. The event does not say who. */
+export interface WebhookKernelPayer {
+  chain: string;
+  chain_id: number;
+  kernel: string;
+  /** The payment account and the control account on Accumulate. */
+  account: string;
+  control: string;
+  /** Your own last registration of the account, which is over. null: CERTEN deployed the account for you, and you never registered it. */
+  registration_id: string | null;
+  at: string;
 }
 
 /** On the event of a payment from a kernel account. */
@@ -190,6 +209,22 @@ export interface WebhookEventPayloads {
     evidence_url: string;
     approvers: Extract<StatedApprovers, { state: 'checked' }>;
   };
+  /** Once each time a leg comes to wait. It goes on by itself when that has changed, and ends with its window (`until`). */
+  'transaction.waiting': {
+    intent_id: string;
+    identity_id: string | null;
+    tx_hash: string;
+    execution_mode: 'kernel';
+    /** The status of the payment, which this event does not change. */
+    status: string;
+    leg_index: number;
+    chain_id: number;
+    code: 'insufficient_funds' | 'account_suspended' | 'kernel_unregistered' | (string & {});
+    message: string;
+    /** The figures, for the organisation that pays only. */
+    reason?: string;
+    until: string;
+  };
   'transaction.proof_unavailable': {
     intent_id: string;
     identity_id: string | null;
@@ -283,6 +318,8 @@ export interface WebhookEventPayloads {
   };
   'kernel_account.at_risk': WebhookKernelAccount;
   'kernel_account.well': WebhookKernelAccount;
+  'kernel.payer_registered': WebhookKernelPayer & { /** Your organization paid for the account until now, and pays no longer. */ replaced: boolean };
+  'kernel.payer_stopped': WebhookKernelPayer;
 }
 
 /**

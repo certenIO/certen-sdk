@@ -4,7 +4,7 @@
  * The gateway builds the entry, so the entry is read back here from its bytes and compared, call by call, with what the request asks for.
  * Nothing the gateway says about the entry is used. `checkKernelSigningData` then ties the entry to the transaction hash.
  */
-import { KERNEL_ERROR_CODES, KERNEL_INDEX_MAGIC, KERNEL_KIND_EXECUTE, KERNEL_MEMO, KERNEL_WARM_UP_ITEM, encodeKernelHeader, isZero32, kernelFail, kernelTxHash, type Hex } from './wire.js';
+import { KERNEL_ERROR_CODES, KERNEL_INDEX_MAGIC, KERNEL_KIND_EXECUTE, KERNEL_MEMO, KERNEL_WARM_UP_ITEM, encodeKernelHeader, isZero32, kernelHeaderAuthoritiesProblem, kernelFail, kernelTxHash, type Hex } from './wire.js';
 import { KERNEL_DEFAULT_CHECK_RETURN, KERNEL_DEFAULT_MIN_GAS, decodeKernelIntent, type KernelIntent } from './build.js';
 
 import type { KernelMidnightPayment } from './midnight.js';
@@ -12,34 +12,51 @@ import { claimsText, readClaims, type KernelClaims } from './claims.js';
 import { KERNEL_ORDER_TEXT, kernelOrderOf, kernelOrderProblem, type KernelLegOrder } from './order.js';
 
 type Rec = Record<string, unknown>;
-const HEADER_FIELDS = new Set(['principal', 'initiator', 'memo', 'metadata']);
+const HEADER_FIELDS = new Set(['principal', 'initiator', 'memo', 'metadata', 'authorities']);
 const isRec = (v: unknown): v is Rec => v !== null && typeof v === 'object' && !Array.isArray(v);
 const lc = (v: unknown): string => String(v ?? '').toLowerCase();
 
 /**
- * Check the gateway's signing data for a kernel intent beyond the generic data-write check: the header names only fields 1 to 4, the body
+ * Check the gateway's signing data for a kernel intent beyond the generic data-write check: the header names only fields 1 to 4 and
+ * the further approvers asked for (`authorities`; 'any' for a transaction that somebody else opened, whose text names them), the body
  * is a non-scratch WriteData, the transaction hash recomputed from those bytes equals `expectedTxHash`, and the header is not exactly 64 bytes.
  * Accumulate would run a transaction with such a header, and no light client proves one (STATEMENTS I-2, B-3.9): the payment could be signed and
  * would never run. Principal and initiator alone are that long for every account URL of 29 characters. The gateway then adds the memo of kernel intents.
  */
-export function checkKernelSigningData(signingData: unknown, intent: KernelIntent, expectedTxHash: string): { memo?: string; writeToState: boolean; txHash: Hex } {
+export function checkKernelSigningData(signingData: unknown, intent: KernelIntent, expectedTxHash: string, authorities: readonly string[] | 'any' = []): { memo?: string; writeToState: boolean; txHash: Hex } {
   const sd = isRec(signingData) ? signingData : {};
   const tx = isRec(sd.transaction) ? sd.transaction : kernelFail(KERNEL_ERROR_CODES.signing, 'signing data has no transaction');
   const header = isRec(tx.header) ? tx.header : kernelFail(KERNEL_ERROR_CODES.signing, 'transaction has no header');
   const body = isRec(tx.body) ? tx.body : kernelFail(KERNEL_ERROR_CODES.signing, 'transaction has no body');
   const extra = Object.keys(header).filter((k) => !HEADER_FIELDS.has(k) && header[k] !== undefined && header[k] !== null);
   if (extra.length) kernelFail(KERNEL_ERROR_CODES.header, `the gateway's transaction header carries ${extra.join(', ')}; a kernel intent carries none (D-2)`, { rule: 'D-2', fields: extra });
+  const books = header.authorities === undefined || header.authorities === null || (Array.isArray(header.authorities) && header.authorities.length === 0) ? [] : header.authorities as string[];
+  if (books.length || !Array.isArray(books)) {
+    const problem = kernelHeaderAuthoritiesProblem(books);
+    if (problem) kernelFail(KERNEL_ERROR_CODES.header, `${problem} (STATEMENTS 20.4)`, { rule: 'D-2', fields: ['authorities'] });
+  }
+  if (authorities !== 'any') {
+    const names = (l: readonly string[]) => JSON.stringify(l.map((b) => lc(b).replace(/\/+$/, '')).sort());
+    if (names(books) !== names(authorities)) {
+      kernelFail(KERNEL_ERROR_CODES.header, `the gateway's transaction header carries authorities ${books.join(', ') || '(none)'}; ${authorities.length ? `asked for were ${authorities.join(', ')}` : 'none were asked for'}${authorities.some((b) => !names(books).includes(names([b]).slice(1, -1))) ? '. It would run without an approval that was asked for' : ''}`, { rule: 'D-2', fields: ['authorities'] });
+    }
+  }
   if (body.type !== 'writeData') kernelFail(KERNEL_ERROR_CODES.signing, `the transaction is ${String(body.type)}, not writeData (D-1)`);
   if (body.scratch === true) kernelFail(KERNEL_ERROR_CODES.signing, 'the transaction writes a scratch entry (D-1)');
   const writeToState = body.writeToState === true;
   const memo = typeof header.memo === 'string' && header.memo ? header.memo : undefined;
   const metadata = typeof header.metadata === 'string' && header.metadata ? header.metadata : undefined;
+  const asked = intent.header?.metadata ? lc(intent.header.metadata).replace(/^0x/, '') : undefined, there = metadata ? lc(metadata).replace(/^0x/, '') : undefined;
+  if (asked !== there) {
+    kernelFail(KERNEL_ERROR_CODES.signing, `refusing to sign: the header's metadata (the order of the legs, what is claimed) is ${there ?? 'not there'}, and this intent has ${asked ?? 'none'}`, { rule: 'metadata', field: 'transaction.header.metadata' });
+  }
   const initiator = typeof header.initiator === 'string' ? header.initiator : undefined;
   const headerBytes = encodeKernelHeader({
     principal: String(header.principal ?? ''),
     ...(initiator ? { initiator: initiator.startsWith('0x') ? initiator : '0x' + initiator } : {}),
     ...(memo ? { memo } : {}),
     ...(metadata ? { metadata: metadata.startsWith('0x') ? metadata : '0x' + metadata } : {}),
+    ...(books.length ? { authorities: books } : {}),
   });
   const txHash = kernelTxHash(headerBytes, intent.entryHash, writeToState);
   if (txHash.slice(2) !== String(expectedTxHash).toLowerCase().replace(/^0x/, '')) {

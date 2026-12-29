@@ -27,18 +27,17 @@ export function collect(value: string, previous: string[] | undefined): string[]
 }
 
 export const AUTHORITY_HELP =
-  'Extra header authority (acc://… key book) that must also sign; repeatable, at most 8. '
-  + 'Not for a payment from a kernel account, which refuses it: add the book to the payment account instead — see below';
+  'Extra header authority (acc://… key book) that must approve this one payment too; repeatable, at most 8 — see below';
 
 export const EXPIRES_IN_HELP =
   'Deadline for signatures, from now: 90s to 7d, e.g. 30m, 2h. Unsigned past it, the intent ends failed/expired';
 
 export const HEADER_FIELDS_HELP = `
 Header authorities and deadlines:
-  --authority adds a key book to the Accumulate transaction header. Not for a payment from a kernel
-  account, which refuses it (HTTP 422, KERNEL_AUTHORITIES_ON_ACCOUNT): there, add the key book to the
-  payment account (certen governance add-authority --account <adi>/kernel --authority <book>), and every
-  payment waits for it. A gateway whose operator opted out refuses it for every payment
+  --authority adds a key book to the Accumulate transaction header: it must approve this one payment too.
+  For a payment from a kernel account a gateway whose proofs cannot carry it yet refuses it (HTTP 422,
+  KERNEL_AUTHORITIES_ON_ACCOUNT). To make every payment wait for a key book, add it to the payment account
+  (certen governance add-authority --account <adi>/kernel --authority <book>). A gateway whose operator opted out refuses it for every payment
   (HEADER_AUTHORITY_NOT_EXECUTABLE).
 
   --expires-in sets expires_at = now + duration, measured when the intent is opened (after any

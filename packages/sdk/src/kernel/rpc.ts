@@ -44,5 +44,7 @@ export async function readKernelVerifiers(evm: KernelEvmReader, chainId: bigint 
   const words = /^0x[0-9a-f]{512}$/.test(raw) ? raw.slice(2).match(/.{64}/g)! : [];
   const set = words.slice(0, 4);
   if (set.length !== 4 || !set.every((w) => w.startsWith('0'.repeat(24)))) return kernelFail(KERNEL_ERROR_CODES.epoch, `${kernel} on chain ${chainId} does not answer verifiers() as a kernel account does`);
-  return set.map((w) => `0x${w.slice(24)}`).filter((a) => a !== `0x${'00'.repeat(20)}`);
+  const has = set.map((w) => `0x${w.slice(24)}`).filter((a) => a !== `0x${'00'.repeat(20)}`);
+  // A kernel begins with one and never lets the last one go, so none is no answer of a kernel.
+  return has.length > 0 ? has : kernelFail(KERNEL_ERROR_CODES.epoch, `${kernel} on chain ${chainId} answers verifiers() with none, and a kernel account always has one`);
 }

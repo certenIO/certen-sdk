@@ -298,13 +298,8 @@ export async function runReadiness(client: CertenClient, params: ReadinessParams
   const ident = identity!;
 
   // ── chain ──────────────────────────────────────────────────────────────────────────────────────────────
-  const account = (ident.chain_accounts ?? []).find((a) => chainSlug(a.chain_id) === chain);
+  const { account, kernel, byKernel } = payingAccount(ident, chain, { execution: params.execution, registry });
   context.abstract_account = account?.address ?? null;
-  const kernels = (ident.kernels ?? []).filter((k) => chainSlug(k.chain) === chain);
-  const required = registry?.chains.find((c) => chainSlug(c.id) === chain)?.kernel?.required === true;
-  const byKernel = params.execution === 'kernel' || (params.execution === 'auto' && (required || (!account && kernels.length > 0)));
-  // With several, the one named as `certen kernel create` names it: the gateway asks which where it cannot tell.
-  const kernel = kernels.find((k) => k.state === 'deployed' && /\/kernel$/.test(k.account)) ?? kernels.find((k) => k.state === 'deployed') ?? kernels[0];
   if (byKernel) {
     context.kernel_account = kernel?.state === 'deployed' ? kernel.address ?? null : null;
     const served = chainCheck(chain, registry, params.configuredChains, { address: '', status: 'deployed' });
@@ -370,6 +365,32 @@ export async function checkGas(
   }
   const account = (ident.chain_accounts ?? []).find((a) => chainSlug(a.chain_id) === chain);
   return gasCheckOf(client, ident, chain, account?.address, params);
+}
+
+/**
+ * Which account of an identity pays on a chain: its kernel account when that is asked for (`kernel`), or with `auto` where the gateway takes payments from no other (`registry`) or there is no other. `kernel`
+ * is the one that it is or would be, whatever its state, and `account` the abstract one. `runReadiness` decides by it, so whoever asks before a payment gets the account that pays it.
+ */
+export function payingAccount(
+  identity: Pick<IdentityResponse, 'chain_accounts' | 'kernels'>, chain: string, p: { execution?: 'kernel' | 'auto'; registry?: ChainsListResponse } = {},
+): { byKernel: boolean; kernel?: IdentityKernel; account?: IdentityResponse['chain_accounts'][number] } {
+  const slug = chainSlug(chain);
+  const account = (identity.chain_accounts ?? []).find((a) => chainSlug(a.chain_id) === slug);
+  const kernels = (identity.kernels ?? []).filter((k) => chainSlug(k.chain) === slug);
+  const required = p.registry?.chains.find((c) => chainSlug(c.id) === slug)?.kernel?.required === true;
+  // With several, the one named as `certen kernel create` names it: the gateway asks which where it cannot tell.
+  const kernel = kernels.find((k) => k.state === 'deployed' && /\/kernel$/.test(k.account)) ?? kernels.find((k) => k.state === 'deployed') ?? kernels[0];
+  return { byKernel: p.execution === 'kernel' || (p.execution === 'auto' && (required || (!account && kernels.length > 0))), ...(kernel ? { kernel } : {}), ...(account ? { account } : {}) };
+}
+
+/**
+ * What a kernel account holds on its chain, by its own address, against what it is to pay: the check named `gas` of a kernel account, on its own. CERTEN pays the gas of its payments, so only `amount` counts.
+ * Without one the check is `ok` with the balance in `data.balance`; with `needsSome` it fails while the account holds nothing. A balance that could not be read is `unknown`, with the HTTP status in
+ * `data.status`, and never 0.
+ */
+export function checkKernelFunds(client: CertenClient, params: { chain: string; address: string; amount?: string; tokenSymbol?: string; needsSome?: boolean }): Promise<ReadinessCheck> {
+  if (!params.address) return Promise.reject(new CertenError('certen: checkKernelFunds needs the address of a kernel account.', 0, 'MISSING_IDENTITY'));
+  return kernelMoneyCheck(client, chainSlug(params.chain), params.address, params, params.needsSome ? 'some' : 'any');
 }
 
 /** Find the chain's balance rows on an identity already read (falling back to the portfolio on a gateway that predates `balances`) and judge them. */
@@ -494,17 +515,20 @@ async function kernelCheck(client: CertenClient, chain: string, kernel: Identity
 /** What is needed on the chain: only what the payment moves. CERTEN pays the gas of a kernel payment. */
 async function kernelMoneyCheck(
   client: CertenClient, chain: string, address: string | undefined, p: Pick<ReadinessParams, 'amount' | 'tokenSymbol'>,
+  /** Without an amount: do not read the balance, read it, or ask that there is some. */
+  bare: 'unread' | 'any' | 'some' = 'unread',
 ): Promise<ReadinessCheck> {
   if (!address) return check(NAMES.gas, 'skipped', 'needs a deployed kernel account');
   const symbol = nativeSymbolFor(chain);
   const amount = nativeAmountOf(chain, { amount: p.amount, tokenSymbol: p.tokenSymbol });
   const data: Record<string, unknown> = { chain, kernel_account: address, symbol: symbol ?? null, amount: amount ?? null, gas_paid_by: 'certen' };
-  if (amount === undefined || !/[1-9]/.test(amount)) {
+  const nothing = amount === undefined || !/[1-9]/.test(amount);
+  if (nothing && bare === 'unread') {
     return check(NAMES.gas, 'ok', `None needed: CERTEN pays the gas of a kernel payment. ${address} needs only what it is to send.`, { data });
   }
   // The gateway reads balances of EVM chains. A contract on Midnight receives nothing from a plain transfer: the sender's wallet calls the kernel's own circuit.
   if (chainInfo(chain)?.family === 'midnight') {
-    return check(NAMES.gas, 'unknown', `What ${address} holds on ${chain} is not read here, so it is not known whether it covers ${amount}${symbol ? ` ${symbol}` : ''}. Its kernel refuses a payment it cannot cover.`, {
+    return check(NAMES.gas, 'unknown', `What ${address} holds on ${chain} is not read here, so it is not known whether it covers ${nothing ? 'a payment' : `${amount}${symbol ? ` ${symbol}` : ''}`}. Its kernel refuses a payment it cannot cover.`, {
       code: 'GAS_UNREADABLE', data,
       fix: { text: `Fill the account by calling the circuit "deposit" of the contract ${address} on ${chain} from your own Midnight wallet. A plain transfer to it is refused by Midnight, and CERTEN does not deposit for you.` },
     });
@@ -517,12 +541,20 @@ async function kernelMoneyCheck(
       code: 'GAS_UNREADABLE', fix: { text: 'Retry. If it persists, check the gateway status.' }, data: { ...data, status: statusOf(err) ?? null },
     });
   }
-  Object.assign(data, { balance, needed: amount });
+  Object.assign(data, { balance, needed: amount ?? null });
   const decimals = chainInfo(chain)?.nativeDecimals ?? 18;
   const has = parseUnits(balance, decimals);
-  const needs = parseUnits(amount, decimals);
+  if (nothing && has !== undefined) {
+    const holds = `${address} on ${chain} holds ${balance}${symbol ? ` ${symbol}` : ''}`;
+    if (has > 0n || bare === 'any') return check(NAMES.gas, 'ok', `${holds}. No gas is needed: CERTEN pays the gas of a kernel payment, and the account needs only what it is to send`, { data });
+    return check(NAMES.gas, 'fail', `${holds}, so there is nothing that it could send.`, {
+      code: 'KERNEL_ACCOUNT_UNDERFUNDED', data: { ...data, shortfall: null },
+      fix: { text: `Send what it is to pay with to ${address} on ${chain}.`, ...(faucetForChain(chain) ? { url: faucetForChain(chain)! } : {}) },
+    });
+  }
+  const needs = parseUnits(amount ?? '0', decimals);
   if (has === undefined || needs === undefined) {
-    return check(NAMES.gas, 'unknown', `Cannot compare what ${address} holds (${balance}) with ${amount}.`, { code: 'GAS_UNREADABLE', fix: { text: 'Retry. If it persists, check the gateway status.' }, data });
+    return check(NAMES.gas, 'unknown', `Cannot compare what ${address} holds (${balance}) with ${amount ?? 'an amount'}.`, { code: 'GAS_UNREADABLE', fix: { text: 'Retry. If it persists, check the gateway status.' }, data });
   }
   const missing = formatUnits(needs > has ? needs - has : 0n, decimals);
   if (has >= needs) return check(NAMES.gas, 'ok', `${address} on ${chain} holds ${balance}${symbol ? ` ${symbol}` : ''}, enough for ${amount}; CERTEN pays the gas`, { data });
@@ -551,7 +583,7 @@ function keyPageCheck(
 
   if (hold.state === 'holds' || hold.state === 'absent') {
     const r = hold.reading;
-    Object.assign(data, { accumulate_rpc: r.rpc, keys_on_page: r.keyHashes.length, accept_threshold: r.acceptThreshold, version: r.version });
+    Object.assign(data, { accumulate_rpc: r.rpc, keys_on_page: r.keyHashes.length, accept_threshold: r.acceptThreshold, ...(r.responseThreshold ? { response_threshold: r.responseThreshold } : {}), version: r.version });
     const where = `read from Accumulate (${hostOf(r.rpc)}), not the gateway`;
     if (hold.state === 'holds') {
       if (gateway === 'no') {
@@ -560,7 +592,9 @@ function keyPageCheck(
           fix: { text: 'Do not sign yet. Check the identity with the gateway operator: one of the two reads is wrong, and this check will not choose between them.' }, data,
         });
       }
-      const threshold = r.acceptThreshold && r.acceptThreshold > 1 ? `; ${r.acceptThreshold} signatures are needed, so your key alone will not execute` : '';
+      // The page decides once it has its yes votes AND the answers that it asks for.
+      const needed = Math.max(r.acceptThreshold ?? 0, r.responseThreshold ?? 0);
+      const threshold = needed > 1 ? `; ${needed} signatures are needed, so your key alone will not execute` : '';
       return check(NAMES.keyPage, 'ok',
         `${ident.key_page_url} holds your key (${short(keyHash!)}), ${where}${gateway === 'unknown' ? ' (the gateway could not say)' : ''}${threshold}`, { data });
     }

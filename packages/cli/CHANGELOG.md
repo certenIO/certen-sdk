@@ -1,5 +1,32 @@
 # Changelog — @certen.io/cli
 
+## 0.23.0 — `certen gas` and `certen quote` for kernel accounts, and an account that Accumulate is about to move (unreleased; tag cli-v0.23.0 publishes it)
+
+Requires `@certen.io/sdk` `^0.22.0` and `@certen.io/proof-verify` `^0.9.0`.
+
+- **`certen agent officer-sign`**: one officer signs a Grant, a registration or a mandate, on the organisation's key page or as a delegate of it (`--delegators`). It shows the document and what the signature would count, and sends nothing.
+  `certen agent issue-grant`, `register`, `issue-mandate` and `revoke` take the files with `--signatures`; `certen agent revocation` prints the Grant that officers sign to revoke one. Signatures of delegates need `--accept-delegated`, which
+  `--yes` does not replace: programs of before this release refuse the whole account that holds one.
+- **`certen kernel stop <id>`** ends that your organization pays for a kernel account; `certen kernel accounts` names the ids. It shows the account and asks; a script needs `--yes`. With `--yes` a key without `billing:read` stops it by the id alone, and is told that the account could not be shown.
+  A list of the accounts that is refused for another reason than the scope, a suspended organization for one, says that reason; it said that the key lacks `billing:read`. Nothing is stopped then, with `--yes` either.
+- `certen kernel create`, `register`, `stop` and `setup` say "run certen login again" when the API key lacks `kernel:write` (`KERNEL_PAYER_SCOPE_MISSING`), and `create` and `setup` say it before they sign, order or pay anything.
+- `certen fund --token <symbol|address>` for a chain that takes more than one stablecoin; without it the answer says which one to send and which others there are.
+- `V1` counts as a verifier for which nobody signs, also when the release list is silent about it (`KERNEL_NOBODY_SIGNS`).
+- `certen kernel build` refuses a member of the spec that it would drop (`after_tx`, `additionalAuthorities`), and `certen kernel send` an intent whose header has further authorities, an order or claims: it wrote them without.
+- An empty `--idempotency-key` is refused, and was no key before.
+- While it waits, `certen send`, `watch` and `tx status --wait` say once when the prover takes a payment later (`deferred`), and when CERTEN has no proof of it and makes none (`delayed`).
+- **`certen kernel build` and `certen kernel review` read for a change of verifiers what `kernel send` reads**: the partition of the account and the level of Accumulate there (`--accumulate-rpc`, by default the public Kermit node), and with
+  `--rpc` what the account has. They were silent without `--context`. What cannot be read is said by name. A change that leaves the account with nothing for Accumulate's next update is refused (`update_coming`, `update_coming_unknown`),
+  by `kernel send`, `pending sign` and `keys sign` too; to say yes to the removal of an old pair, `pending sign` and `keys sign` need `--context`.
+- **`certen kernel next --moving-to <partition>`** gets an account ready before Accumulate moves it to another partition: the pair for that one is added beside the one that works. `kernel send`, `pending sign` and `keys sign` take the
+  word from `--context` and say it to whoever signs. A partition that is empty, the present one, or none of Accumulate's is refused (`KERNEL_MOVING_TO`). `kernel fleet --moving-to <identity=partition>` does the same for many accounts.
+- `certen kernel next` writes no spec when more than 1000 entries wait on an account (`unseen` in `details.waits`); `--accept-unseen` goes on.
+- `certen pending sign` reads which level of Accumulate runs now, for a yes to a change of verifiers, and refuses one that nothing left on the account can prove (with `--release` and `--context`).
+- **`certen gas` and `certen quote <amount> <asset> --to` work for a kernel account.** `gas` reads what the account holds by its own address, against `--amount` alone, because CERTEN pays the gas; `--wait` waits for it, and `--drip` asks the platform
+  to send it. `quote` prices the payment that `send` would open. Both choose the account as `send` does, and take `--execution kernel`. `gas` sends nobody to an abstract account that the gateway takes no payment from.
+- `certen watch` and every `--wait` say what a payment waits for when CERTEN does not take it up (no money, an inactive billing account, nobody who pays for the kernel account). `certen quote`, `--dry-run` and
+  `certen identity readiness` say that a payment without enough balance is accepted and then waits, where they called it a shortfall that is only recorded.
+
 ## 0.22.0 — `certen kernel fleet`, payments under a Grant, and `certen agent replace` that goes on (unreleased; tag cli-v0.22.0 publishes it)
 
 Requires `@certen.io/sdk` `^0.21.0` and `@certen.io/proof-verify` `^0.8.2`.

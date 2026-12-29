@@ -83,7 +83,7 @@ npm test             # every package, one run — no network, no key
 npm run typecheck
 ```
 
-The suite today: <!-- test-counts:start -->50388 tests in 569 files (sdk 2317, cli 1737, mcp 437, verify 45897), 0 skipped<!-- test-counts:end --> (measured by `npm run test:counts`; `npm run test:counts:write` refreshes this line, and CI fails when it is stale).
+The suite today: <!-- test-counts:start -->50941 tests in 580 files (sdk 2542, cli 1768, mcp 515, verify 46116), 0 skipped<!-- test-counts:end --> (measured by `npm run test:counts`; `npm run test:counts:write` refreshes this line, and CI fails when it is stale).
 
 ### On Windows, trust the summary over npm's exit code
 
@@ -174,28 +174,29 @@ with `--json` so values can be carried forward; round trips and exit codes were 
 mode for every command that reaches the gateway.
 
 **The end-to-end check** signs up with a freshly generated keypair, creates an identity, confirms the
-trial credit covers new work, and — given `--contract` — executes a proof-gated call and verifies the
-proof. It holds no credential: the key is generated per run and discarded, which is the entire reason
+trial credit covers new work, and, given a funded kernel account, pays from it and verifies the
+proof. For the first part it holds no credential: the key is generated per run and discarded, which is the entire reason
 the keypair signup path exists. Every step asserts a PROPERTY rather than an exit code, because a run
 that passed on five zero exits would pass against a gateway that created an identity which cannot
 sign and a proof that does not verify — the two failures the journey exists to catch.
 `packages/cli/test/e2e-script.test.ts` tests the checker itself against a stub that returns
 plausible-but-wrong answers, since a green end-to-end run that cannot go red is worse than none.
 
-**To exercise the proof cycle in CI** (it pays from an abstract account, so since 2026-12-26 it needs a gateway of your own that still takes that format), four repository secrets are needed — without them the run
-still passes and reports the proof step as *skipped*, never as passed:
+**To exercise the payment in CI** four repository secrets are needed. Without them the run
+still passes and reports the two payment steps as *skipped*, never as passed:
 
 | Secret | |
 |---|---|
-| `E2E_PROOF_IDENTITY` | A funded identity's uuid |
-| `E2E_PROOF_FROM` | Its abstract account address on the target chain |
-| `E2E_SIGNING_KEY` | The key file JSON that authorizes it |
+| `E2E_PROOF_IDENTITY` | The uuid of an identity with a funded kernel account on Base Sepolia |
+| `E2E_PROOF_API_KEY` | An API key of its organization, which no other organization's key can stand in for |
+| `E2E_SIGNING_KEY` | The key file JSON that signs its payments, never one of its control key book |
 | `E2E_SIGNING_KEY_NAME` | The name to store it under |
 
 `E2E_SIGNING_KEY` is a real private key in CI, so make it a **dedicated** one: used for nothing else,
 controlling a single testnet identity whose account holds a trivial balance. It authorizes transfers
-from that account and nothing more. Keep that account topped up, or the proof step starts failing for
-lack of gas rather than for a real regression.
+from that account and nothing more. Keep that account topped up (0.0001 ETH a week; CERTEN pays the gas), or the payment step starts failing for
+lack of money rather than for a real regression. While one of the four secrets is missing, the workflow makes the payment against the
+stand-in gateway of the tests instead, with the same script. The repository variable `E2E_PROOF_RPC` names another node of the chain than `sepolia.base.org`.
 
 It runs weekly via `.github/workflows/e2e-onboarding.yml`, and on demand through
 `workflow_dispatch`. **It cannot pass until the gateway is deployed** — `/v1/signup/challenge` is one
@@ -253,12 +254,12 @@ So the journey splits honestly. Signup and identity creation run **from nothing*
 impossible before keypair signup. The proof cycle runs against an identity that is kept funded:
 
 ```bash
-node scripts/e2e-onboarding.mjs --url …   --proof-identity <uuid> --sign-with <local-key> --proof-from <abstract-account>
+CERTEN_E2E_API_KEY=... node scripts/e2e-onboarding.mjs --url … --proof-identity <uuid> --sign-with <local-key> --proof-rpc <a node of the chain>
 ```
 
-It uses a value transfer rather than a contract call: same proof-gated path — open, sign, submit,
-anchor, prove — with no contract ABI to go stale. The proof is asserted **anchored and carrying a
-receipt**, because a proof that exists and is not anchored is a claim about a claim.
+It uses a value transfer rather than a contract call: the same way (open, sign, submit, run,
+prove) with no contract ABI to go stale. `certen watch` checks the evidence here, against the hash that was
+signed and the node that was named; anything but `verified` fails the run.
 
 Re-run both on each release and diff. A regression in round trips is invisible in code review and
 obvious here.

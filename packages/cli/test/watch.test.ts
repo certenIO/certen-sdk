@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { envelope } from './helpers/run-cli.js';
@@ -166,5 +166,33 @@ describe('watch: what it refuses', () => {
     expect(r.code).toBe(1);
     expect(envelope(r).error).toMatchObject({ status: 404 });
     expect(existsSync(join(e.home, '.certen', 'receipts'))).toBe(false);
+  });
+});
+
+describe('watch: a payment that CERTEN does not take up', () => {
+  it('says once what it waits for, in the words of the gateway, and hands every reading on', async () => {
+    const { waitForTransaction } = await import('../src/wait.js');
+    const said: string[] = [];
+    const out = [vi.spyOn(console, 'log'), vi.spyOn(console, 'error')].map((s) => s.mockImplementation((...a: unknown[]) => { said.push(a.join(' ')); }));
+    const waits = { intent_id: 'i', status: 'submitted', waits_for: { code: 'insufficient_funds', message: 'The payment waits. The balance does not cover it' } };
+    const seen: unknown[] = [];
+    const client = { execute: { wait: async (_: string, o: { onPoll(tx: unknown): void }) => { for (const tx of [waits, waits, { intent_id: 'i', status: 'completed' }]) o.onPoll(tx); return { status: 'completed' }; } } };
+    try { await waitForTransaction(client as never, 'i', { timeoutMs: 1000, intervalMs: 1 }, { onPoll: (tx) => seen.push(tx) }); } finally { for (const s of out) s.mockRestore(); }
+    expect(said.filter((t) => t.includes('The balance does not cover it'))).toHaveLength(1);
+    expect(seen).toHaveLength(3);
+  });
+  it('says once that the prover takes it later, and once that no proof of it will come (T-412)', async () => {
+    const { waitForTransaction } = await import('../src/wait.js');
+    const said: string[] = [];
+    const out = [vi.spyOn(console, 'log'), vi.spyOn(console, 'error')].map((s) => s.mockImplementation((...a: unknown[]) => { said.push(a.join(' ')); }));
+    const tx = (more: object) => ({ intent_id: 'i', status: 'submitted', ...more });
+    const later = (at: string) => ({ deferred: { limit: 'per_account', cap: 3, frees_at: at, message: `deferred: per-account limit 3, frees at ${at}` } });
+    const none = { delayed: { reason: 'capture_lost', since: '2026-12-28T00:00:00Z', message: 'delayed: CERTEN has no proof of this leg and will probably make none\u001b[31m' } };
+    const seen = [tx(later('A')), tx({}), tx(later('B')), tx({ ...later('B'), ...none }), tx(none), tx({ status: 'completed' })];
+    const client = { execute: { wait: async (_: string, o: { onPoll(tx: unknown): void }) => { for (const t of seen) o.onPoll(t); return { status: 'completed' }; } } };
+    try { await waitForTransaction(client as never, 'i', { timeoutMs: 1000, intervalMs: 1 }); } finally { for (const s of out) s.mockRestore(); }
+    expect(said.filter((t) => t.includes('per-account limit 3'))).toEqual([expect.stringContaining('frees at A')]);
+    expect(said.filter((t) => t.includes('will probably make none'))).toHaveLength(1);
+    expect(said.join('')).not.toContain('\u001b[31m');
   });
 });

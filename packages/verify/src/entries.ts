@@ -8,7 +8,7 @@
 import { sha256, unhex, type Hex } from './zk/bytes.js';
 import { bytes, canonicalText, leaf, list, num, obj, oneOf, orNull, parse, plain, small, type Of } from './zk/json.js';
 import { need, oneLine, Refusal } from './zk/refusal.js';
-import { withoutApproval, type ZkevAnswer } from './zk/index.js';
+import { furtherNotShown, withoutApproval, type ZkevAnswer } from './zk/index.js';
 import { slotLines, slotsNotShown, withoutSlots } from './zk/slots.js';
 
 export const RESULT_FORMAT = 'certen-exec-result/1';
@@ -204,10 +204,10 @@ export function withStanding<A extends ZkevAnswer>(v: A, read?: AccountRead): A 
   const expectedState = slotsNotShown(v.expectedState);
   const unsaid = slotLines(expectedState);
   if (standing?.state === 'corrected') {
-    return { ...v, standing, verdict: 'refused', reason: OUTCOME_CORRECTED, detail: standing.text, intentProven: null, outcome: null, instruction: null, claims: null, effects: null, approvers: 'not_shown', expectedState, trust: [], notShown: [], summary: [`Refused: ${OUTCOME_CORRECTED}. ${standing.text}`, ...unsaid] };
+    return { ...v, standing, verdict: 'refused', reason: OUTCOME_CORRECTED, detail: standing.text, intentProven: null, outcome: null, instruction: null, claims: null, furtherApprovers: null, effects: null, approvers: 'not_shown', expectedState, trust: [], notShown: [], summary: [`Refused: ${OUTCOME_CORRECTED}. ${standing.text}`, ...unsaid] };
   }
   const missing = v.verdict === 'verified' || standing?.state === 'differs' ? standingMissing(standing, read) : null;
-  if (standing && missing) return { ...v, standing, verdict: 'unverifiable', reason: missing, detail: standing.text, expectedState, summary: [`Not established: ${missing}. ${standing.text}`, ...withoutSlots(withoutApproval(v.summary.slice(1))), ...unsaid] };
+  if (standing && missing) return { ...v, standing, verdict: 'unverifiable', reason: missing, detail: standing.text, furtherApprovers: furtherNotShown(v.furtherApprovers), expectedState, summary: [`Not established: ${missing}. ${standing.text}`, ...withoutSlots(withoutApproval(v.summary.slice(1))), ...unsaid] };
   return { ...v, standing, ...(standing ? { summary: [...v.summary, standing.text] } : {}) };
 }
 

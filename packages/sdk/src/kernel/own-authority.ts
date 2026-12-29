@@ -89,11 +89,11 @@ const same = (a: readonly string[], b: readonly string[]): boolean => a.length =
 interface Judged { node: AccumulateNode; identity: string; account: string; followed: string; book: string; books: string[]; order: string[]; parties: Party[]; waitsFor: string[]; open: PendingTransaction | null }
 
 /** The same change, waiting for signatures: these books added and nothing else. */
-function waiting(all: readonly PendingTransaction[], account: string, order: readonly string[]): PendingTransaction | null {
-  return furthest(all.filter((t) => {
+async function waiting(node: AccumulateNode, account: string, order: readonly string[]): Promise<PendingTransaction | null> {
+  return (await furthest(node, (await node.pending(account)).filter((t) => {
     const ops = t.body.operations as { type?: unknown; authority?: unknown }[] | undefined;
     return t.principal === account && t.body.type === 'updateAccountAuth' && Array.isArray(ops) && ops.every((x) => x?.type === 'addAuthority') && same(ops.map((x) => lower(x.authority)), order);
-  })) ?? null;
+  }))) ?? null;
 }
 
 /** What is there and what would be signed, by the rules of the file comment. Signs nothing. */
@@ -124,7 +124,7 @@ async function judge(a: KernelOwnAuthorityParams): Promise<Judged | KernelOwnAut
   const order = [book, ...books.filter((x) => x !== book)];
   const length = kernelStateLengthProblem(account, order.map((url) => ({ url })));
   if (length) return refuse(account, `With authorities of its own, ${length}.`);
-  const open = waiting(await node.pending(account), account, order);
+  const open = await waiting(node, account, order);
 
   // Which page of each book signs, with which keys. Settled for all before the first signature. What was signed before is not signed again, by a key or by a whole book.
   const keys = [a.signer, ...(a.moreSigners ?? [])].filter((k, i, all) => all.findIndex((x) => lower(x.publicKey) === lower(k.publicKey)) === i);

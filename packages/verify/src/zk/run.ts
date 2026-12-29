@@ -257,7 +257,7 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
       const records = files.records.map((x) => new RecordsFile(x, S));
       const given = { segments: new Map([...(o.segments ?? []), ...segments]), given: new Set(segments.keys()), records, hops: files.hop };
       proof = checkProof(core, f, row, D, out.event, given, S, prove);
-      for (const v of views) checkAnchored(v, proof, row, f, S);
+      for (const v of views) checkAnchored(v, proof, ref.time, row, f, S);
     } else {
       const unknown = auth.status === 'verifier_not_in_release';
       need(run !== null || unknown !== allOurs(chosen, ours), 'authorization_status', 'the verifier set says otherwise');
@@ -275,6 +275,7 @@ export function verifyZkev(raw: Uint8Array, list: ReleaseList, o: Options = {}):
     const finals = checkFinality(files.finality, ref.chainId, o, S);
     const approvers = checkAuthority(files.authority, row === null || proof === null || proof.heads === null ? null : {
       row, source: f.intent.principal, txHash: f.intent.hash, transaction: unhex(core.intent.transaction), height: BigInt(proof.pv[3]!), entry: BigInt(proof.pv[10]!), heads: proof.reached,
+      ...('batch' in auth ? { bound: proof.pv[4]! } : {}),
     }, S, prove);
     shown = checkSlots(files.slots, D, S);
     const blocks = checkBlocks(finals, ref.chainId, o, S);

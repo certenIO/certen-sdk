@@ -3506,7 +3506,11 @@
                         },
                         "enforcing": {
                           "type": "boolean",
-                          "description": "With `ok`: whether a shortfall is refused (true) or only recorded."
+                          "description": "With `ok`: whether a call is refused on a shortfall (true) or it is only recorded."
+                        },
+                        "payments_wait_without_funds": {
+                          "type": "boolean",
+                          "description": "With `ok`, always true: a payment from a kernel account waits until the balance covers it, whatever `enforcing` says."
                         },
                         "status": {
                           "type": "string",
@@ -9478,7 +9482,7 @@
                     "items": {
                       "type": "string"
                     },
-                    "description": "Key books that must ALSO sign this one transaction, written into the Accumulate transaction header (`authorities`). At most 8; each an `acc://` key book URL; lowercased and deduplicated; never the principal ADI's own book (`<adi>/book`). Accumulate holds the transaction until every one signs. Not for a payment from a kernel account, which refuses it: there the key book of the payment account decides who signs. Refused with 422 `HEADER_AUTHORITY_NOT_EXECUTABLE` on a deployment that has opted out (`INTENT_HEADER_AUTHORITIES=reject`); there, use an account-level authority on the account that pays, `<adi>/kernel` (POST /v1/governance add_authority).",
+                    "description": "Key books that must ALSO sign this one transaction, written into the Accumulate transaction header (`authorities`). At most 8; each an `acc://` key book URL; lowercased and deduplicated; never the principal ADI's own book (`<adi>/book`). Accumulate holds the transaction until every one signs. For a payment from a kernel account they are taken where the deployment allows it (`KERNEL_HEADER_AUTHORITIES=allow`), and else refused with 422 `KERNEL_AUTHORITIES_ON_ACCOUNT`: there, add the key book to the account that pays, and it approves every payment. For any other payment refused with 422 `HEADER_AUTHORITY_NOT_EXECUTABLE` on a deployment that has opted out (`INTENT_HEADER_AUTHORITIES=reject`); there, use an account-level authority on the account that pays, `<adi>/kernel` (POST /v1/governance add_authority).",
                     "nullable": true
                   },
                   "expires_at": {
@@ -9637,7 +9641,7 @@
                     },
                     "warnings": {
                       "type": "array",
-                      "description": "Kernel payment: what you should know before you sign. None of it stops the payment.",
+                      "description": "Kernel payment: what you should know before you sign. None of it refuses the payment; with `insufficient_funds`, `account_suspended` or `unregistered` CERTEN does not carry it out as things stand.",
                       "items": {
                         "type": "object",
                         "properties": {
@@ -9873,7 +9877,7 @@
             }
           },
           "409": {
-            "description": "KERNEL_RULES_MISMATCH: a kernel payment only. The verifiers that the kernel account trusts can prove nothing under the rules that Accumulate runs now, so the payment could never run; nothing was prepared. KERNEL_GIVEN_UP: the kernel account can no longer be repaired and is not served; the text says why.",
+            "description": "KERNEL_RULES_MISMATCH: a kernel payment only. The verifiers that the kernel account trusts can prove nothing under the rules that Accumulate runs now, so the payment could never run; nothing was prepared. KERNEL_GIVEN_UP: the kernel account can no longer be repaired and is not served; the text says why. CHAIN_NOT_SERVED, CHAIN_PAUSED, VERIFIER_NOT_SERVED: the served list of CERTEN on Accumulate lets no new payment run there; the text says which way is open.",
             "headers": {
               "x-ratelimit-limit": {
                 "schema": {
@@ -9894,7 +9898,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "KERNEL_RULES_MISMATCH: a kernel payment only. The verifiers that the kernel account trusts can prove nothing under the rules that Accumulate runs now, so the payment could never run; nothing was prepared. KERNEL_GIVEN_UP: the kernel account can no longer be repaired and is not served; the text says why.",
+                  "description": "KERNEL_RULES_MISMATCH: a kernel payment only. The verifiers that the kernel account trusts can prove nothing under the rules that Accumulate runs now, so the payment could never run; nothing was prepared. KERNEL_GIVEN_UP: the kernel account can no longer be repaired and is not served; the text says why. CHAIN_NOT_SERVED, CHAIN_PAUSED, VERIFIER_NOT_SERVED: the served list of CERTEN on Accumulate lets no new payment run there; the text says which way is open.",
                   "type": "object",
                   "additionalProperties": true
                 }
@@ -10097,6 +10101,11 @@
                     "writes_before": {
                       "type": "integer",
                       "description": "Kernel payment with status `queued`: how many writes to the same account go first."
+                    },
+                    "waits_for": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "description": "Kernel payment with status `queued` whose turn has come, but what it claims (its Grant, its mandate) cannot be read now: {code, reason, message, since, until}. It is asked for again by itself; after `until` it is `signing_required` again."
                     }
                   }
                 }
@@ -10353,6 +10362,11 @@
                     },
                     "identity_id": {
                       "type": "string"
+                    },
+                    "waits_for": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "description": "Kernel payment that is not carried out for want of something that you can change, and is not over: {code, message, until}. `insufficient_funds`, `account_suspended`, `kernel_unregistered` (with `leg_index`; `reason` has the figures, for the organisation that pays), whatever `enforcing` of `GET /v1/billing/balance` says; or, with status `queued`, why its write waits ({reason, since})."
                     },
                     "status": {
                       "type": "string",
@@ -10668,7 +10682,7 @@
                     },
                     "reason_code": {
                       "type": "string",
-                      "description": "Why the intent ended where it did, as a stable value rather than prose. `target_reverted` is the one to branch on: CERTEN validated, proved, anchored and submitted, and the DESTINATION CONTRACT rejected the call. That is a business outcome — it is billed, and retrying the identical call reverts again. `validator_refused`: the validators refused the intent itself (it cannot be settled as written, no entitlement, or its governance fell short); nothing executed. `proof_history_unavailable`: the validators could not capture the intent's required proof v2 because the Accumulate node they read no longer serves the block a governing key page had to be read at (an infrastructure limit of that node, not a verdict on the intent); nothing executed and nothing is charged, and `completion_evidence.validator.proof_history_unavailable` names the `partition` and `height`. `validator_unprocessed`, `validator_expired`: a kernel intent none of whose legs can run any more (its window passed unused, the epoch of the kernel moved, its afterTx never ran, or Accumulate executed it after its window); nothing executed and nothing is charged; the reason from the validators names each leg. `proof_not_made`: a payment from a kernel account whose window passed unused because CERTEN could not make its proof; nothing executed and nothing is charged. Until then its leg says so in `delayed` (`reason`, `message`, `since`), and whoever has a proof can still run it. `generation_retired`: a payment that only the validators could settle, signed after they were stopped; nothing executed and nothing is charged. `chain_settlement_failed`, `validator_failed_unclassified`, `post_submission_timeout`, `network_failed`, `pre_submission_error`, `relayer_exhausted`, `expectation_unmet`, `expectation_unverifiable`: CERTEN did not complete. `execution_proof_unavailable` (status `completed_unproven`): the action executed, and its proof can never be produced. Null when the intent has not ended, or ended without a recorded reason. `expired` means the `expires_at` deadline passed before every required authority signed; nothing executed and nothing is charged. A deadline-derived `expired` on a submitted transaction is re-checked for INTENT_EXPIRY_RECHECK_HOURS and reopened if Accumulate reports it delivered after all.",
+                      "description": "Why the intent ended where it did, as a stable value rather than prose. `target_reverted` is the one to branch on: CERTEN validated, proved, anchored and submitted, and the DESTINATION CONTRACT rejected the call. That is a business outcome — it is billed, and retrying the identical call reverts again. `validator_refused`: the validators refused the intent itself (it cannot be settled as written, no entitlement, or its governance fell short); nothing executed. `proof_history_unavailable`: the validators could not capture the intent's required proof v2 because the Accumulate node they read no longer serves the block a governing key page had to be read at (an infrastructure limit of that node, not a verdict on the intent); nothing executed and nothing is charged, and `completion_evidence.validator.proof_history_unavailable` names the `partition` and `height`. `validator_unprocessed`, `validator_expired`: a kernel intent none of whose legs can run any more (its window passed unused, the epoch of the kernel moved, its afterTx never ran, its kernel never existed, or Accumulate executed it after its window); nothing executed and nothing is charged; the `reason` of each leg says which. `policy_denied`: an authority that has to approve the payment voted no, so Accumulate rejected it; nothing executed, and for a payment from a kernel account nothing is charged. `proof_not_made`: a payment from a kernel account whose window passed unused because CERTEN could not make its proof; nothing executed and nothing is charged. Until then its leg says so in `delayed` (`reason`, `message`, `since`), and whoever has a proof can still run it. `not_paid_for`: a payment from a kernel account whose window passed while it waited for its payer (`waits_for`: no money, a billing account that is not active, or a kernel account that nobody pays for); nothing executed and nothing is charged. `generation_retired`: a payment that only the validators could settle, signed after they were stopped; nothing executed and nothing is charged. `chain_settlement_failed`, `validator_failed_unclassified`, `post_submission_timeout`, `network_failed` (Accumulate refused it), `pre_submission_error` (Accumulate never had it), `relayer_exhausted`, `expectation_unmet`, `expectation_unverifiable`: CERTEN did not complete. `execution_proof_unavailable` (status `completed_unproven`): the action executed, and its proof can never be produced. Null when the intent has not ended, or ended without a recorded reason. `expired` means the `expires_at` deadline passed before every required authority signed; nothing executed and nothing is charged. A deadline-derived `expired` on a submitted transaction is re-checked for INTENT_EXPIRY_RECHECK_HOURS and reopened if Accumulate reports it delivered after all.",
                       "nullable": true
                     },
                     "additional_authorities": {
@@ -11316,7 +11330,7 @@
                     "kernel_rules": {
                       "type": "object",
                       "additionalProperties": false,
-                      "description": "A kernel payment only: whether the verifiers that the paying kernel account trusts can prove a payment under the rules that Accumulate runs now. `mismatch`: POST /v1/transaction would refuse it with `code` (KERNEL_RULES_MISMATCH, or KERNEL_GIVEN_UP for an account that CERTEN does not serve any more), and `reason` says what to do; `unknown`: the account, its chain or Accumulate could not be read here.",
+                      "description": "A kernel payment only: whether the verifiers that the paying kernel account trusts can prove a payment under the rules that Accumulate runs now. `mismatch`: POST /v1/transaction would refuse it with `code` (KERNEL_RULES_MISMATCH, KERNEL_GIVEN_UP for an account that CERTEN does not serve any more, or CHAIN_NOT_SERVED, CHAIN_PAUSED, VERIFIER_NOT_SERVED or SERVED_LIST_UNREAD by the served list on Accumulate), and `reason` says what to do; `unknown`: the account, its chain or Accumulate could not be read here.",
                       "required": [
                         "state"
                       ],
@@ -11357,7 +11371,7 @@
                         },
                         "enforcing": {
                           "type": "boolean",
-                          "description": "Whether a shortfall is refused (true) or only recorded (false)."
+                          "description": "Whether the call is refused on a shortfall (true). Where it is not, a payment without money waits: `funds.gate`."
                         },
                         "price": {
                           "type": "object",
@@ -11421,9 +11435,10 @@
                               "enum": [
                                 "passes",
                                 "PAYMENT_REQUIRED",
-                                "COMMITMENT_EXCEEDED"
+                                "COMMITMENT_EXCEEDED",
+                                "WAITS_FOR_FUNDS"
                               ],
-                              "description": "The 402 admission would answer with now, only where that gate enforces; otherwise `passes` (read `covered`)."
+                              "description": "The 402 the call would be answered with now, only where that gate enforces. `WAITS_FOR_FUNDS`: the payment is not refused, but CERTEN does not carry it out before the balance covers `max_total_usd`; it ends with its window."
                             }
                           }
                         }
@@ -14832,7 +14847,7 @@
     "/v1/chains": {
       "get": {
         "summary": "List the chains CERTEN is deployed on, with the contracts of kernel accounts",
-        "description": "The networks enabled on this gateway and, for each, what a kernel account there is made from. PUBLIC — no API key required. `kernel.partitions`, where present, names the Accumulate partitions whose identities can have a kernel account on that chain, and `kernel.required` is always true: a payment there must come from a kernel account. `kernel.new_accounts` names for each of them the release a new account is made from, and the adapter, anchor and light client it trusts, with `control_adapter` where the release has a second adapter that only changes the control of the account when Accumulate has new rules (on Midnight the record of its attestors). `kernel.next_accounts`, where present, names the same for a release that has not begun, with `valid_from` (unix seconds): new accounts are made from it from then on, and an account that exists adds its two adapters with one control entry before then, because nobody can change it after the update of Accumulate that comes with it. Where no kernel account can be made, `kernel_absent` stands in its place and `reason` says why: `network_not_supported`, `chain_not_in_release`, `not_set_up`, `release_unreadable`, `release_outdated` (Accumulate was updated, and the release has no verifier for its new rules yet) or `release_early` (the release is for the rules after an update of Accumulate that is not active yet). A partition where one of the last two is so is not named above either. `contracts` named the anchors and factories of the payments that validators settled and is always empty now; proofs of those payments are checked with `@certen.io/verify`, which has their addresses. Only the networks enabled on this gateway are listed; a chain that is not enabled is not quotable or linkable.",
+        "description": "The networks enabled on this gateway and, for each, what a kernel account there is made from. PUBLIC — no API key required. `kernel.partitions`, where present, names the Accumulate partitions whose identities can have a kernel account on that chain, and `kernel.required` is always true: a payment there must come from a kernel account. `kernel.new_accounts` names for each of them the release a new account is made from, and the adapter, anchor and light client it trusts, with `control_adapter` where the release has a second adapter that only changes the control of the account when Accumulate has new rules (on Midnight the record of its attestors). `kernel.next_accounts`, where present, names the same for a release that has not begun, with `valid_from` (unix seconds): new accounts are made from it from then on, and an account that exists adds its two adapters with one control entry before then, because nobody can change it after the update of Accumulate that comes with it. Where no kernel account can be made, `kernel_absent` stands in its place and `reason` says why: `network_not_supported`, `chain_not_in_release`, `not_set_up`, `release_unreadable`, `release_outdated` (Accumulate was updated, and the release has no verifier for its new rules yet) or `release_early` (the release is for the rules after an update of Accumulate that is not active yet). A partition where one of the last two is so is not named above either. Where CERTEN keeps to a served list on Accumulate, `served_list` beside the chains names its account (who may change it, and how many must sign, is the key page of that account) and the version in force, and the reasons `chain_not_served`, `chain_paused`, `verifier_not_served` and `served_list_unread` (it was not read yet) are of that list; a partition that it does not have is not named above. `contracts` named the anchors and factories of the payments that validators settled and is always empty now; proofs of those payments are checked with `@certen.io/verify`, which has their addresses. Only the networks enabled on this gateway are listed; a chain that is not enabled is not quotable or linkable.",
         "parameters": [
           {
             "schema": {
@@ -17079,7 +17094,7 @@
             }
           },
           "409": {
-            "description": "`CONTROL_VOIDS_UNSEEN`: CERTEN would sign a change of control of a kernel account, and `control_voids_seen` does not name every payment that it voids, or they could not be listed and it is missing. Nothing was signed. `control_voids` lists them or says why not. `KERNEL_RULES_MISMATCH`: the entry is a kernel payment that could never run, because the verifiers of the kernel account can prove nothing under the rules that Accumulate runs now. Nothing was prepared.",
+            "description": "`CONTROL_VOIDS_UNSEEN`: CERTEN would sign a change of control of a kernel account, and `control_voids_seen` does not name every payment that it voids, or they could not be listed and it is missing. Nothing was signed. `control_voids` lists them or says why not. `KERNEL_RULES_MISMATCH`: the entry is a kernel payment that could never run, because the verifiers of the kernel account can prove nothing under the rules that Accumulate runs now. `CHAIN_NOT_SERVED`, `CHAIN_PAUSED`, `VERIFIER_NOT_SERVED`: the served list of CERTEN on Accumulate lets no new payment run there. Nothing was prepared.",
             "headers": {
               "x-ratelimit-limit": {
                 "schema": {
@@ -17100,7 +17115,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "`CONTROL_VOIDS_UNSEEN`: CERTEN would sign a change of control of a kernel account, and `control_voids_seen` does not name every payment that it voids, or they could not be listed and it is missing. Nothing was signed. `control_voids` lists them or says why not. `KERNEL_RULES_MISMATCH`: the entry is a kernel payment that could never run, because the verifiers of the kernel account can prove nothing under the rules that Accumulate runs now. Nothing was prepared.",
+                  "description": "`CONTROL_VOIDS_UNSEEN`: CERTEN would sign a change of control of a kernel account, and `control_voids_seen` does not name every payment that it voids, or they could not be listed and it is missing. Nothing was signed. `control_voids` lists them or says why not. `KERNEL_RULES_MISMATCH`: the entry is a kernel payment that could never run, because the verifiers of the kernel account can prove nothing under the rules that Accumulate runs now. `CHAIN_NOT_SERVED`, `CHAIN_PAUSED`, `VERIFIER_NOT_SERVED`: the served list of CERTEN on Accumulate lets no new payment run there. Nothing was prepared.",
                   "type": "object",
                   "additionalProperties": true
                 }
@@ -17247,7 +17262,7 @@
             }
           },
           "202": {
-            "description": "A data write that waits: writes to one data account go out one at a time. `writes_before` counts those before it. It is sent without another call; follow it at GET /v1/governance/:id.",
+            "description": "A data write that waits: writes to one data account go out one at a time. `writes_before` counts those before it. With `waits_for` ({code, reason, message, since, until}) it is its own turn, and what the payment claims cannot be read now. It is sent without another call; follow it at GET /v1/governance/:id.",
             "headers": {
               "x-ratelimit-limit": {
                 "schema": {
@@ -17268,7 +17283,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "A data write that waits: writes to one data account go out one at a time. `writes_before` counts those before it. It is sent without another call; follow it at GET /v1/governance/:id.",
+                  "description": "A data write that waits: writes to one data account go out one at a time. `writes_before` counts those before it. With `waits_for` ({code, reason, message, since, until}) it is its own turn, and what the payment claims cannot be read now. It is sent without another call; follow it at GET /v1/governance/:id.",
                   "type": "object",
                   "additionalProperties": true
                 }
@@ -17392,7 +17407,7 @@
             }
           },
           "409": {
-            "description": "Governance operation was already completed by a concurrent request, or `KERNEL_RULES_MISMATCH`: Accumulate was updated since the entry was prepared, and the kernel payment in it could never run. Nothing was sent.",
+            "description": "Governance operation was already completed by a concurrent request, or `KERNEL_RULES_MISMATCH`: Accumulate was updated since the entry was prepared, and the kernel payment in it could never run, or `CHAIN_NOT_SERVED`, `CHAIN_PAUSED`, `VERIFIER_NOT_SERVED`: the served list of CERTEN on Accumulate lets no new payment run there. Nothing was sent.",
             "headers": {
               "x-ratelimit-limit": {
                 "schema": {
@@ -17413,7 +17428,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Governance operation was already completed by a concurrent request, or `KERNEL_RULES_MISMATCH`: Accumulate was updated since the entry was prepared, and the kernel payment in it could never run. Nothing was sent.",
+                  "description": "Governance operation was already completed by a concurrent request, or `KERNEL_RULES_MISMATCH`: Accumulate was updated since the entry was prepared, and the kernel payment in it could never run, or `CHAIN_NOT_SERVED`, `CHAIN_PAUSED`, `VERIFIER_NOT_SERVED`: the served list of CERTEN on Accumulate lets no new payment run there. Nothing was sent.",
                   "type": "object",
                   "additionalProperties": true
                 }
@@ -17551,6 +17566,11 @@
                     "completed_at": {
                       "type": "string",
                       "nullable": true
+                    },
+                    "page_funding": {
+                      "type": "object",
+                      "additionalProperties": true,
+                      "description": "Of an operation that makes a key page: the credits that CERTEN buys for it ({funded, page_url, acme, at}). `waiting: true` with `reason` and `next_at`: the page is not there yet, as its creation still lacks signatures, or the purchase failed. CERTEN tries again by itself. `funded: false` without `waiting`: it will not, and `reason` says why."
                     }
                   }
                 }
@@ -21314,6 +21334,11 @@
                   "amount_usd": {
                     "type": "string",
                     "pattern": "^\\d+(\\.\\d{1,6})?$"
+                  },
+                  "token": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "Which token, by its symbol or address, where the chain takes several"
                   }
                 }
               }
@@ -23699,7 +23724,12 @@
                       "nullable": true
                     },
                     "enforcing": {
-                      "type": "boolean"
+                      "type": "boolean",
+                      "description": "Whether a call is refused with 402 when the balance does not cover it. False does not mean that payments go through: see `payments_wait_without_funds`."
+                    },
+                    "payments_wait_without_funds": {
+                      "type": "boolean",
+                      "description": "Always true: whatever `enforcing` says, CERTEN carries out a payment from a kernel account only once the balance covers it. Until then the payment has `waits_for` with code `insufficient_funds` (`GET /v1/transaction/{id}`, webhook `transaction.waiting`), and it ends with its window."
                     },
                     "credit": {
                       "type": "object",
@@ -24628,6 +24658,11 @@
                     "type": "string",
                     "pattern": "^\\d+(\\.\\d{1,6})?$",
                     "description": "Exact amount you will send, for one-off attribution without a registered address."
+                  },
+                  "token": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "Which token you will send, by its symbol or address, where the chain takes several: `accepted_tokens` of the answer names them. Without it: the first of the chain."
                   }
                 }
               }
@@ -28644,7 +28679,7 @@
     "/v1/kernel-accounts/challenge": {
       "post": {
         "summary": "Start paying for a kernel account: get the text to sign",
-        "description": "An organization pays for the proofs and the gas of a kernel account it registers. Registration needs a signature by a key that may write the account's principal on Accumulate: naming an address proves nothing. This returns the text to sign (UTF-8 bytes, ed25519, no hash before). It is valid once and for 30 minutes. A kernel account on a Midnight network is named by its whole address and by its two data accounts, which are compared with the contract. Requires billing:write.",
+        "description": "An organization pays for the proofs and the gas of a kernel account it registers. Registration needs a signature by a key that may write the account's principal on Accumulate: naming an address proves nothing. This returns the text to sign (UTF-8 bytes, ed25519, no hash before). It is valid once and for 30 minutes. A kernel account on a Midnight network is named by its whole address and by its two data accounts, which are compared with the contract. Requires kernel:write (or billing:write).",
         "requestBody": {
           "required": true,
           "content": {
@@ -28699,6 +28734,7 @@
         "x-retry-safety": "unsafe",
         "x-retry-note": "Each call returns a new challenge. An unanswered one only expires; it costs nothing and blocks nothing.",
         "x-required-scopes": [
+          "kernel:write",
           "billing:write"
         ],
         "x-scope-mode": "any",
@@ -28807,7 +28843,7 @@
             }
           },
           "403": {
-            "description": "Lacks billing:write.",
+            "description": "Lacks kernel:write.",
             "headers": {
               "x-ratelimit-limit": {
                 "schema": {
@@ -28828,7 +28864,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Lacks billing:write.",
+                  "description": "Lacks kernel:write.",
                   "type": "object",
                   "additionalProperties": true
                 }
@@ -28999,7 +29035,7 @@
     "/v1/kernel-accounts": {
       "post": {
         "summary": "Register a kernel account this organization pays for",
-        "description": "Answers a challenge. From then on the legs of this kernel are charged to this organization; an organization that paid for it before pays only for what was admitted before. Nothing else about the account changes. One challenge, one attempt. An account that could be lost or taken over as it is set up is refused, with every reason, because nobody can rescue it later. Requires billing:write.",
+        "description": "Answers a challenge. From then on the legs of this kernel are charged to this organization; an organization that paid for it before pays only for what was admitted before. Nothing else about the account changes. One challenge, one attempt. An account that could be lost or taken over as it is set up is refused, with every reason, because nobody can rescue it later. It goes on until DELETE /v1/kernel-accounts/{id} ends it, also after the API key is revoked. Requires kernel:write (or billing:write).",
         "requestBody": {
           "required": true,
           "content": {
@@ -29038,6 +29074,7 @@
         "x-retry-safety": "guarded-by-state",
         "x-retry-note": "A challenge is consumed by the first attempt, whatever its result. After a lost answer, list the accounts before asking for a new one.",
         "x-required-scopes": [
+          "kernel:write",
           "billing:write"
         ],
         "x-scope-mode": "any",
@@ -29481,6 +29518,288 @@
               "application/json": {
                 "schema": {
                   "description": "Missing or invalid authentication credentials.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded. Every response — not only this one — carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, so this is avoidable by watching `x-ratelimit-remaining` reach 0. **`x-ratelimit-reset` is SECONDS REMAINING, not a Unix timestamp** — reading it as an epoch yields an instant in 1970 and silently disables any throttle built on it. On this response, wait `retry-after` seconds and prefer that over any local backoff curve.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "retry-after": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Rate limit exceeded. Every response — not only this one — carries `x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset`, so this is avoidable by watching `x-ratelimit-remaining` reach 0. **`x-ratelimit-reset` is SECONDS REMAINING, not a Unix timestamp** — reading it as an epoch yields an instant in 1970 and silently disables any throttle built on it. On this response, wait `retry-after` seconds and prefer that over any local backoff curve.",
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/kernel-accounts/{id}": {
+      "delete": {
+        "summary": "Stop paying for a kernel account",
+        "description": "From now on this organization is not charged for new payments of this kernel account; what was admitted before is still sent and charged. The account itself stays as it is, and nobody pays for it until somebody registers it again. It needs no signature by a key of the account. Taking away the API key that registered an account does not end the paying: if a key was stolen, revoke it first, then list the accounts, stop those that you do not know, and list them again. Requires kernel:write (or billing:write).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "The `id` that GET /v1/kernel-accounts names."
+          }
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "x-retry-safety": "idempotent",
+        "x-retry-note": "A second call finds the registration ended and gives the same answer.",
+        "x-required-scopes": [
+          "kernel:write",
+          "billing:write"
+        ],
+        "x-scope-mode": "any",
+        "responses": {
+          "200": {
+            "description": "It is ended, now or before.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "It is ended, now or before.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "chain_id",
+                    "kernel",
+                    "principal",
+                    "control",
+                    "created_at",
+                    "stopped_at"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "chain_id": {
+                      "type": "integer"
+                    },
+                    "kernel": {
+                      "type": "string",
+                      "description": "Its name in payments and their legs. On a Midnight network: the last 20 bytes of its address."
+                    },
+                    "address": {
+                      "type": "string",
+                      "description": "On a Midnight network: its whole address, 32 bytes."
+                    },
+                    "deposit": {
+                      "type": "object",
+                      "description": "On a Midnight network, once the contract is there: how the account is filled. CERTEN does not do it.",
+                      "properties": {
+                        "network": {
+                          "type": "string",
+                          "description": "The Midnight network: preview, preprod or mainnet."
+                        },
+                        "address": {
+                          "type": "string"
+                        },
+                        "circuit": {
+                          "type": "string",
+                          "description": "For unshielded tokens, NIGHT included."
+                        },
+                        "shielded_circuit": {
+                          "type": "string"
+                        },
+                        "how": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "principal": {
+                      "type": "string",
+                      "description": "The Accumulate account whose entries the kernel executes."
+                    },
+                    "control": {
+                      "type": "string",
+                      "description": "The Accumulate account whose entries change the kernel's verifiers."
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "stopped_at": {
+                      "type": "string",
+                      "description": "Since when this organization has not paid for it."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid authentication credentials.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Missing or invalid authentication credentials.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Lacks kernel:write.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Lacks kernel:write.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This organization has no such registration.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "This organization has no such registration.",
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "KERNEL_REGISTERED_AGAIN: that registration is over, but this organization pays for the account under a newer one; the text names its id.",
+            "headers": {
+              "x-ratelimit-limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "x-ratelimit-reset": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "KERNEL_REGISTERED_AGAIN: that registration is over, but this organization pays for the account under a newer one; the text names its id.",
                   "type": "object",
                   "additionalProperties": true
                 }

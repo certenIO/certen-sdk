@@ -699,7 +699,8 @@ export function waitableGas(readiness: Readiness): { check: ReadinessCheck; addr
   const gas = readiness.checks.find((c) => c.name === 'gas');
   if (!gas) return undefined;
   if (!readiness.checks.every((c) => c.name === 'gas' || c.status === 'ok' || c.status === 'warn')) return undefined;
-  if (!gasGapIsFundable(gas)) return undefined;
+  // What a kernel account is short of is no gas, and the abstract account beside it is not the place to send it to.
+  if (!gasGapIsFundable(gas) || gas.code === 'KERNEL_ACCOUNT_UNDERFUNDED') return undefined;
   const address = readiness.context.abstract_account ?? (typeof gas.data?.abstract_account === 'string' ? gas.data.abstract_account : undefined);
   return address ? { check: gas, address } : undefined;
 }

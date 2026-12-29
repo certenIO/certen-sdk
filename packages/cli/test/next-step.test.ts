@@ -272,8 +272,12 @@ describe('next-step: the drift gate', () => {
       'KERNEL_CONTROL_BOOK_DIFFERS', 'KERNEL_SPONSOR_KEY', 'KERNEL_SPONSOR_KEYS_UNKNOWN', 'KERNEL_SETUP_WAITING',
       // The SDK's refusal of `kernel own-authority` (kernel/own-authority.ts).
       'KERNEL_AUTHORITY_SIGNERS_MISSING',
+      // The SDK's readiness check of a kernel account's money, which `gas` and `funds` carry on under its code.
+      'KERNEL_ACCOUNT_UNDERFUNDED',
       // The SDK's refusals of `kernel next` (kernel/partition.ts, kernel/context.ts).
-      'KERNEL_NEXT_PAIR', 'KERNEL_TWO_PARTITIONS', 'KERNEL_ACCOUNT_DIFFERS', 'KERNEL_UPDATE_PASSED', 'KERNEL_PARTITION_DIFFERS', 'KERNEL_PARTITION_MOVED', 'KERNEL_NOBODY_SIGNS', 'KERNEL_RELEASE_MALFORMED', 'KERNEL_PARTITION_UNKNOWN', 'KERNEL_ACCOUNT_UNREADABLE',
+      'KERNEL_NEXT_PAIR', 'KERNEL_MOVING_TO', 'KERNEL_TWO_PARTITIONS', 'KERNEL_ACCOUNT_DIFFERS', 'KERNEL_UPDATE_PASSED', 'KERNEL_PARTITION_DIFFERS', 'KERNEL_PARTITION_MOVED', 'KERNEL_NOBODY_SIGNS', 'KERNEL_RELEASE_MALFORMED', 'KERNEL_PARTITION_UNKNOWN', 'KERNEL_ACCOUNT_UNREADABLE',
+      // Who pays for a kernel account (resources/kernel-accounts.ts, kernel/open.ts), the gateway's answer to a stop, and the SDK's refusal of another token (resources/billing.ts).
+      'KERNEL_PAYER_SCOPE_MISSING', 'KERNEL_PAYER_SCOPE_UNKNOWN', 'KERNEL_REGISTERED_AGAIN', 'DEPOSIT_TOKEN_DIFFERS',
       // The SDK's refusal to replace an agent beside what stands on Accumulate (principal-intervention.ts).
       'INTERVENTION_STANDS', 'INTERVENTION_STOPPED',
       // The SDK's refusal to sign what differs from what was shown (kernel/signing-plan.ts), and its refusals about evidence files (payment-evidence.ts).
@@ -295,6 +299,8 @@ describe('next-step: the drift gate', () => {
       'commands/gas.ts err.code',
       // The SDK's refusal of a kernel spec, carried on under its KERNEL_* code (each in the table, so the ladder places it).
       'commands/kernel.ts e.code',
+      // What the review reads of the account: another account than the one named, or two partitions (KERNEL_ACCOUNT_DIFFERS, KERNEL_TWO_PARTITIONS).
+      'commands/kernel.ts e.code!',
       'commands/proof-verify.ts err.code',
       'commands/proof-verify.ts err.code',
       'commands/proof-verify.ts err.code',

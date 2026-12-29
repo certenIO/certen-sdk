@@ -62,7 +62,7 @@ export type {
 export { statedCorrectionsOf, describeStatedCorrection } from './stated-correction.js';
 export type { StatedCorrection, StatedOutcome } from './stated-correction.js';
 export { WEBHOOK_EVENTS, isKnownWebhookEvent, WEBHOOK_DELIVERY_STATUSES, isWebhookDeliveryStatus, webhookEndpointVerified, KERNEL_ACCOUNT_RULES, isKernelAccountRule } from './webhook-events.js';
-export type { WebhookEventName, WebhookEventPayloads, WebhookIntentHeader, WebhookKernelAccount, WebhookKernelPayment, KernelAccountRule, WebhookDeliveryStatus } from './webhook-events.js';
+export type { WebhookEventName, WebhookEventPayloads, WebhookIntentHeader, WebhookKernelAccount, WebhookKernelPayer, WebhookKernelPayment, KernelAccountRule, WebhookDeliveryStatus } from './webhook-events.js';
 // Transaction-header fields (additional authorities, deadline): the validators the SDK runs before
 // sending, exported so the CLI and MCP apply the identical rules. See header-fields.ts.
 export {
@@ -85,7 +85,7 @@ export { askFirst, onWriteLeft, sentInWords, type SendState, type SentWrite } fr
 // Every error code this release knew the gateway to raise (the CLI uses it to tell a code `certen errors <CODE>` explains from one it cannot). See error-codes.ts.
 export { VENDORED_ERROR_CODES } from './error-codes.js';
 // Readiness for one identity on one chain, and the Accumulate key page read behind it. See readiness.ts and key-page.ts.
-export { runReadiness, checkGas, summarizeReadiness, READINESS_CHECKS, CONTEXT_CHECKS } from './readiness.js';
+export { runReadiness, checkGas, checkKernelFunds, payingAccount, summarizeReadiness, READINESS_CHECKS, CONTEXT_CHECKS } from './readiness.js';
 export type {
   Readiness, ReadinessCheck, ReadinessContext, ReadinessFix, ReadinessParams, ReadinessState, ReadinessStatus,
 } from './readiness.js';

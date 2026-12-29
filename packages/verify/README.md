@@ -172,6 +172,9 @@ whether it ran. It is what the owners asked for only when `r.intentProven` is tr
 `r.claims` says what the payer claimed when it signed: `{ state: 'claims', claims, text }` with a Grant, a subject, a mandate or a policy hash, `{ state: 'none' }`, or `{ state: 'unreadable', why }`. It is the
 payer's word: nothing here checks it, and the kernel did not. `checkClaimsOfFile` of `@certen.io/sdk/verify` holds it to the documents that it names.
 
+`r.furtherApprovers` says who had to approve this payment besides the authorities of its account: `{ state: 'named', approvers: [{ approver, approved, page, version }] }`, with `approved` `shown` (and the page) or
+`not_shown` for each, `{ state: 'none' }`, or `{ state: 'unreadable', why }` for names that cannot be read; that one is no payment without further approvers. The verdict does not depend on it. The lines of `summary` say the same.
+
 An outcome can be corrected later. That stands on CERTEN's results account on Accumulate, and `verifyZkevFile` and `certen-verify` do not read it. Bring its entries to `withStanding(answer, read)`:
 a file whose outcome was corrected is then refused as `outcome_corrected`, and `standing` says what holds now and what was written first (`spec/ENTRIES.md`). `certen proof verify --results-account` and
 `readResultsAccount` of `@certen.io/sdk/verify` read the account.

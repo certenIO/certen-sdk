@@ -13,8 +13,11 @@ const ACCOUNTS = ['createKeyBook control-book', 'updateKeyPage control-book/1', 
 const ALL = [...ACCOUNTS, 'order base-sepolia', 'order telcoin-adiri', 'register', 'register'];
 
 describe('openKernelAccounts', () => {
-  it('goes the whole way, and the second time does nothing', async () => {
-    const done = await open();
+  it('goes the whole way, and the second time does nothing; the list of checked accounts may name a new one some minutes late', async () => {
+    world.listedAfter = 3;
+    const steps: string[] = [];
+    const done = await open({ onStep: (t: string) => steps.push(t) });
+    expect(steps.filter((t) => /list/.test(t))).toEqual(['base-sepolia: deployed; waiting until the list of checked accounts names it']);
     expect(done.map((k) => [k.chain_id, k.state, k.address, k.registered])).toEqual([[84532, 'deployed', AT, true], [2017, 'deployed', AT, true]]);
     expect(world.log).toEqual(ALL);
     await open();
@@ -56,6 +59,32 @@ describe('openKernelAccounts', () => {
   it('asks nobody to sign and orders nothing when the control keys are missing', async () => {
     await expect(open({ controlKeys: undefined })).rejects.toMatchObject({ code: 'KERNEL_CONTROL_KEYS_MISSING' });
     expect([world.log, world.signatures]).toEqual([[], 0]);
+  });
+
+  it.each([
+    ['a login key of before kernel:write', ['identity:write', 'governance:write', 'billing:read', 'billing:fund'], /kernel:write.*certen login/s],
+    ['a key that may not read who pays', ['kernel:write'], /billing:read.*certen login/s],
+  ])('%s is told so before anything is signed, ordered or paid (T-422)', async (_n, scopes, says) => {
+    world.scopes = scopes;
+    await expect(open()).rejects.toMatchObject({ code: 'KERNEL_PAYER_SCOPE_MISSING', message: expect.stringMatching(says) });
+    expect([world.log, world.signatures, world.kernels]).toEqual([[], 0, []]);
+    world.scopes = ['*'];
+    expect((await open()).every((k) => k.registered)).toBe(true);
+  });
+
+  it('a gateway that does not say what the key may do: nothing is signed either', async () => {
+    world.scopes = undefined;
+    await expect(open()).rejects.toMatchObject({ code: 'KERNEL_PAYER_SCOPE_UNKNOWN' });
+    expect([world.log, world.signatures]).toEqual([[], 0]);
+  });
+
+  it('asks nothing of the key where nobody has to be registered: --no-register, or all paid already; billing:write does too', async () => {
+    world.scopes = ['billing:read', 'billing:write'];
+    await open();
+    world.scopes = ['billing:read'];
+    expect((await open()).every((k) => k.registered)).toBe(true);
+    world.scopes = [];
+    expect((await open({ register: false })).map((k) => k.state)).toEqual(['deployed', 'deployed']);
   });
 
   it('needs a chain', async () => {

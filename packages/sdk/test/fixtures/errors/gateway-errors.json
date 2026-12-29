@@ -1,7 +1,7 @@
 {
   "source": "api-gateway src/utils/error-codes.ts, ERROR_CODES",
-  "gateway_commit": "7aa0d49",
-  "sha256": "703d253fb5c93983ce6a32b2bfbc0666cc552a9cb8eafff73ad24ccba1bb57b4",
+  "gateway_commit": "21d8901",
+  "sha256": "b3584aef2c79902dc2a49540f17dc33cb14dede3c0420b27dc8c0c2b9c12190f",
   "codes": {
     "ACCOUNT_BUSY": {
       "status": 409,
@@ -67,6 +67,16 @@
       "retryable": true,
       "audience": "platform",
       "nothing_done": true
+    },
+    "CHAIN_NOT_SERVED": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "CHAIN_PAUSED": {
+      "status": 409,
+      "retryable": true,
+      "audience": "caller"
     },
     "CHAIN_SUSPENDED": {
       "status": 503,
@@ -461,6 +471,11 @@
       "retryable": false,
       "audience": "caller"
     },
+    "KERNEL_REGISTERED_AGAIN": {
+      "status": 409,
+      "retryable": false,
+      "audience": "caller"
+    },
     "KERNEL_REGISTRATION_REFUSED": {
       "status": 403,
       "retryable": false,
@@ -732,6 +747,12 @@
       "retryable": false,
       "audience": "platform"
     },
+    "SERVED_LIST_UNREAD": {
+      "status": 503,
+      "retryable": true,
+      "audience": "platform",
+      "nothing_done": true
+    },
     "SERVICE_TOKEN_UNCONFIGURED": {
       "status": 503,
       "retryable": false,
@@ -789,6 +810,11 @@
     },
     "VALIDATION_ERROR": {
       "status": 400,
+      "retryable": false,
+      "audience": "caller"
+    },
+    "VERIFIER_NOT_SERVED": {
+      "status": 409,
       "retryable": false,
       "audience": "caller"
     },

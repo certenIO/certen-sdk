@@ -125,7 +125,11 @@ backoff — a second retry loop wrapped around it is wrong.
 | `KERNEL_ACCOUNT_UNSAFE` | 409 | no | The kernel account could be lost or taken over as it is set up, and nobody can rescue it later. `rules` names every rule it breaks. Do what the text says for each rule, then send the request again. |
 | `KERNEL_ACCOUNTS_INVALID` | 400 | no | The two data accounts named for the kernel cannot be used: they are one account, or no direct accounts of the identity. Name two different data accounts of the identity. |
 | `KERNEL_ACCOUNTS_NOT_READY` | 409 | no | A data account that the kernel would obey is of another type, or its authorities are not its own. The text names it. Set the account up as the text says, then send the request again. |
-| `KERNEL_AUTHORITIES_ON_ACCOUNT` | 422 | no | A kernel payment carries no additional authorities of its own. Add the key book to the data account of the kernel. |
+| `KERNEL_AUTHORITIES_ON_ACCOUNT` | 422 | no | This gateway's proofs cannot carry additional authorities of a single kernel payment yet. To have a further key book approve every payment, add it to the data account of the kernel. |
+| `CHAIN_NOT_SERVED` | 409 | no | The served list of CERTEN on Accumulate does not have this chain, or has it off. Nothing new is taken on there. A change of control that only removes verifiers, or adds one that the list names, still goes through. Choose a chain that GET /v1/chains shows with kernel accounts. |
+| `CHAIN_PAUSED` | 409 | yes | The served list of CERTEN on Accumulate has this chain paused: no new payment and no new account. Changes of control go on. Wait until GET /v1/chains shows kernel accounts on the chain again. |
+| `SERVED_LIST_UNREAD` | 503 | yes | What CERTEN serves is written on Accumulate, and this deployment has not been able to read it yet, so it takes on nothing new. A payment that CERTEN has begun to carry out goes on; one that is signed and not begun waits, and ends with its window if that comes first. Send the same request again in a few minutes. |
+| `VERIFIER_NOT_SERVED` | 409 | no | The served list of CERTEN on Accumulate does not have the verifier that the payment, or the new account, would go through. Add a verifier that GET /v1/chains names to the account with a change of control, which still goes through, or pay from another account. |
 | `KERNEL_CHAIN_UNSUPPORTED` | 422 | no | There are no kernel accounts on this chain. Choose a chain on which `chains.list()` shows kernel accounts. |
 | `KERNEL_CLAIMS_UNSUPPORTED` | 422 | no | intent.subject: the subject of a kernel payment is named beside intent, not in it. |
 | `KERNEL_DEPLOY_LIMIT` | 429 | yes | An organisation that has not been approved yet has ordered its kernel accounts for today. Try again tomorrow, or ask CERTEN to approve the organisation. |
@@ -143,6 +147,7 @@ backoff — a second retry loop wrapped around it is wrong.
 | `KERNEL_ORDER_CHANGED` | 409 | yes | The order for this kernel account ended while it was asked for again. Send the request again. |
 | `KERNEL_ORDERED_ELSEWHERE` | 409 | no | The kernel of these data accounts was ordered by another organisation. Use the organisation that ordered it, or other data accounts. |
 | `KERNEL_PARTITION_UNSUPPORTED` | 422 | no | CERTEN has no verifier on this chain for the part of Accumulate that the identity is on. Choose a chain that GET /v1/chains names for this partition. |
+| `KERNEL_REGISTERED_AGAIN` | 409 | no | The registration that was to be stopped is over, but the account was registered again since, and this organization still pays for it. Stop the registration whose id the message names. If a key was stolen, revoke it first. |
 | `KERNEL_RELEASE_OUTDATED` | 503 | yes | Accumulate was updated, and the release that kernel accounts are made from has no verifier for its new rules yet. Nothing was ordered or held. Wait until GET /v1/chains names the partition of the identity again. |
 | `KERNEL_RELEASE_EARLY` | 503 | yes | The release that kernel accounts are made from is for the rules after Accumulate's next update, which is not active yet. Nothing was ordered or held. Wait until GET /v1/chains names the partition of the identity again. |
 | `KERNEL_RULES_MISMATCH` | 409 | no | The verifiers that the kernel account trusts can prove no payment under the rules that Accumulate runs now, so the payment could never run. Nothing was prepared or sent. Do what the text says: change the verifiers of the account, wait for the update, or pay from another account. |
@@ -244,9 +249,9 @@ HTTP 422
 ```
 
 The request named `additional_authorities` (SDK `additionalAuthorities`, CLI `--authority`) on a
-gateway whose operator has opted out of them (`INTENT_HEADER_AUTHORITIES=reject`). The field is not
-for a payment from a kernel account, which refuses it on every gateway (422 `KERNEL_AUTHORITIES_ON_ACCOUNT`):
-there, add the key book to the payment account (`<adi>/kernel`), and every payment waits for it. The SDK raises
+gateway whose operator has opted out of them (`INTENT_HEADER_AUTHORITIES=reject`). For a payment from a kernel
+account a gateway whose proofs cannot carry the field yet refuses it with 422 `KERNEL_AUTHORITIES_ON_ACCOUNT`.
+A key book that must approve every payment belongs on the payment account (`<adi>/kernel`). The SDK raises
 `CertenHeaderAuthorityNotExecutableError`, whose `guidance` says what to do instead: make the party
 that must co-sign an authority on the account that pays. Retrying the same request is refused again.
 

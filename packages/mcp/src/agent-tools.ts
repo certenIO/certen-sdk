@@ -57,6 +57,56 @@ export function onlyKnown(tool: string, where: string, args: Record<string, unkn
   }
 }
 
+/** What this server calls the types of JSON. */
+const isOf = (type: unknown, v: unknown): boolean => (type === 'array' ? Array.isArray(v) : type === 'object' ? typeof v === 'object' && !Array.isArray(v) : type === 'integer' ? Number.isInteger(v)
+  : type === 'string' || type === 'number' || type === 'boolean' ? typeof v === type : true);
+
+/**
+ * For every tool: an argument that its schema does not have is refused by name, and one of another type too (a deadline given as a number would be dropped, and the
+ * payment opened without it). A client may check the schema, and need not. The tools that name what to do instead have checks of their own.
+ */
+export function checkArguments(tool: { name: string; inputSchema: Record<string, unknown> }, args: Record<string, unknown>): void {
+  if (OWN_CHECKS.has(tool.name)) return;
+  const properties = (tool.inputSchema.properties ?? {}) as Record<string, { type?: unknown }>;
+  onlyKnown(tool.name, 'arguments', args, Object.keys(properties), 'It asks the CERTEN gateway.');
+  for (const [key, v] of Object.entries(args)) {
+    const type = properties[key]!.type;
+    if (given(v) && type !== undefined && ![type].flat().some((t) => isOf(t, v))) {
+      throw refuse(`${tool.name}: "${key}" must be ${[type].flat().join(' or ')}, and not ${Array.isArray(v) ? 'array' : typeof v}. Nothing was sent.`, 'INVALID_ARGUMENT');
+    }
+  }
+}
+
+/** What a payment may be given, and need not: beside the intent, and in it, its legs and their calls. */
+const MAY_BE_NULL = ['subject', 'additionalAuthorities', 'expiresAt', 'idempotencyKey'];
+const LIMITS_IN_INTENT = ['executionMode', 'rollbackPolicy', 'rollback_policy', 'additionalAuthorities', 'expiresAt', 'grantRef', 'mandateRef', 'policyHash', 'exceptionRequested',
+  'dependsOnLegs', 'depends_on_legs', 'afterTx', 'expectedEvents', 'expectedState'];
+/**
+ * A model whose client asks for every field sends `null` for what it does not mean. That is taken out here, at the door and for a payment only: the SDK refuses a
+ * limit without a value, because in code it is one that got lost. Any other name keeps its null, and is refused as before where it is nearly one of these.
+ */
+export function leaveOutNull(tool: string, args: Record<string, unknown>): Record<string, unknown> {
+  if (tool !== 'certen_transaction_open') return args;
+  const out = without(args, MAY_BE_NULL);
+  if (plain(out.subject)) out.subject = without(plain(out.subject)!, ['grantor', 'key_book', 'id']);
+  if (plain(out.intent)) {
+    const intent = without(plain(out.intent)!, LIMITS_IN_INTENT);
+    if (Array.isArray(intent.legs)) {
+      intent.legs = intent.legs.map((l: unknown) => {
+        if (!plain(l)) return l;
+        const leg = without(plain(l)!, LIMITS_IN_INTENT);
+        for (const k of ['contractCall', 'contract_call']) if (plain(leg[k])) leg[k] = without(plain(leg[k])!, LIMITS_IN_INTENT);
+        return leg;
+      });
+    }
+    out.intent = intent;
+  }
+  return out;
+}
+const without = (o: Record<string, unknown>, names: readonly string[]): Record<string, unknown> => Object.fromEntries(Object.entries(o).filter(([k, v]) => v !== null || !names.includes(k)));
+
+const OWN_CHECKS = new Set(['certen_kernel_next', 'certen_kernel_control_open', 'certen_readiness', 'certen_receipt', 'certen_chain_balance', 'certen_identity_readiness', 'certen_intent_quote', 'certen_credits_topup', 'certen_gas_drip']);
+
 /** An optional argument that was given. A model that sends `null` for "not provided" has not provided it; it is not a malformed value. */
 export const given = (value: unknown): boolean => value !== undefined && value !== null;
 
@@ -143,7 +193,7 @@ export function voidsSeenOf(args: Record<string, unknown>): string[] | undefined
  * and never from one that the caller names; the change is built here, so that certen_kernel_control_open can take it as it is.
  */
 export async function runKernelNext(client: CertenClient, args: Record<string, unknown>, env: Env): Promise<Record<string, unknown>> {
-  onlyKnown('certen_kernel_next', 'arguments', args, ['chain', 'kernel', 'control', 'account', 'release', 'anchor', 'paymentsAdapter', 'controlAdapter', 'voidPayments'],
+  onlyKnown('certen_kernel_next', 'arguments', args, ['chain', 'kernel', 'control', 'account', 'release', 'anchor', 'paymentsAdapter', 'controlAdapter', 'voidPayments', 'acceptUnseen'],
     `It reads the nodes of the operator: ${RPC_URL_ENV_PREFIX}<CHAIN> and ${ACCUMULATE_RPC_ENV_VAR}.`);
   const text = (key: string): string | undefined => {
     const v = args[key];
@@ -151,7 +201,7 @@ export async function runKernelNext(client: CertenClient, args: Record<string, u
     if (typeof v !== 'string') throw refuse(`${key} must be a string`, 'INVALID_ARGUMENT');
     return v;
   };
-  if (given(args.voidPayments) && typeof args.voidPayments !== 'boolean') throw refuse('voidPayments must be true or false', 'INVALID_ARGUMENT');
+  for (const key of ['voidPayments', 'acceptUnseen']) if (given(args[key]) && typeof args[key] !== 'boolean') throw refuse(`${key} must be true or false`, 'INVALID_ARGUMENT');
   const release = plain(args.release);
   if (!release || !plain(release.chains)) throw refuse('release must be the release list, as the person trusts it. There is no default: ask for it.', 'KERNEL_RELEASE_LIST_MISSING');
   const chain = await assertChainUsable(client, text('chain') ?? '', env);
@@ -165,18 +215,21 @@ export async function runKernelNext(client: CertenClient, args: Record<string, u
   const next = await kernelNext({
     ...(second ? { secondAccumulateRpc: second } : {}),
     chainId: info.chainId, kernel: text('kernel') ?? '', control: text('control') ?? '', evm, release: release as unknown as KernelReleaseList, accumulateRpc: env[ACCUMULATE_RPC_ENV_VAR]?.trim() || DEFAULT_ACCUMULATE_RPC,
-    ...(account ? { account } : {}), ...(anchor ? { anchor } : {}), ...(paymentsAdapter ? { paymentsAdapter } : {}), ...(controlAdapter ? { controlAdapter } : {}), voidPayments: args.voidPayments === true,
+    ...(account ? { account } : {}), ...(anchor ? { anchor } : {}), ...(paymentsAdapter ? { paymentsAdapter } : {}), ...(controlAdapter ? { controlAdapter } : {}), voidPayments: args.voidPayments === true, acceptUnseen: args.acceptUnseen === true,
   });
+  // A change that gets the account ready for a move is not one to turn down, and that a move is coming is the person's to say.
+  const early = next.differing.find((d) => d.forPartition !== undefined)?.forPartition;
+  const ready = `A change in \`differing\` adds verifiers for partition ${early}: so an account is got ready before Accumulate moves it there. Say that to the person, and keep nobody from signing it: whether the move is coming is theirs to know, and \`certen kernel next --moving-to\` takes it.`;
   const intent = next.spec ? kernelIntentToJson(await buildKernelIntent({ ...next.spec, evm })) : null;
   return {
     state: next.waits.length ? 'not_yet' : next.state === 'done' ? 'done' : next.ready ? next.state : 'not_yet', change: next.state, say: next.say,
     waits: next.waits.map((w) => ({ why: w.why, account: w.account, ...(w.txHash === undefined ? {} : { tx_hash: w.txHash }), ...(w.until === undefined ? {} : { until: w.until }) })),
     not_yours: next.notYours.slice(0, 20).map((x) => ({ tx_hash: x.txHash, account: x.account })), not_yours_count: next.notYours.length, update_level: next.updateLevel, others: next.others, unsigned: next.unsigned,
-    differing: next.differing.map((d) => ({ tx_hash: d.txHash, account: d.account, signed: d.signed, until: d.until, differs: d.differs })),
+    differing: next.differing.map((d) => ({ tx_hash: d.txHash, account: d.account, signed: d.signed, until: d.until, differs: d.differs, ...(d.forPartition === undefined ? {} : { for_partition: d.forPartition }) })),
     pair: next.pair, context: next.context, intent,
-    how: next.state === 'done' && !next.waits.length ? `Nothing is left to do. Say to the person that the account has moved on and the old pair is gone${next.unsigned.length ? `, that it still has ${next.unsigned.join(' and ')}, for which nobody signs any more` : ''}${next.others.length > next.unsigned.length ? `, and that it still trusts ${next.others.filter((x) => !next.unsigned.includes(x)).join(' and ')}` : ''}.`
+    how: next.state === 'done' && !next.waits.length ? early !== undefined ? ready : `Nothing is left to do. Say to the person that the account has moved on and the old pair is gone${next.unsigned.length ? `, that it still has ${next.unsigned.join(' and ')}, for which nobody signs any more` : ''}${next.others.length > next.unsigned.length ? `, and that it still trusts ${next.others.filter((x) => !next.unsigned.includes(x)).join(' and ')}` : ''}.`
       : next.ready ? 'Nothing was sent or signed. Give `intent`, `context` and the same release to certen_kernel_control_open, which shows the change in words for the person to say yes to. Say all of `say` too: it has the deadline, when there is one. After it has run, call this again.'
-        : 'Nothing to sign now. Tell the person what it waits for (`waits`), and call this again later. Make no second change meanwhile. Entries in `not_yours` are not part of this: nobody has to sign them, also when one looks like this change. For one in `differing` say what differs, and ask nobody to sign it. voidPayments: true only when the PERSON says that the payments named may be lost.',
+        : 'Nothing to sign now. Tell the person what it waits for (`waits`), and call this again later. Make no second change meanwhile. Entries in `not_yours` are not part of this: nobody has to sign them, also when one looks like this change. For one in `differing` say what differs' + (early === undefined ? ', and ask nobody to sign it. ' : `. ${ready} `) + 'voidPayments: true only when the PERSON says that the payments named may be lost; acceptUnseen: true only when the PERSON says that the signers have signed nothing else.',
   };
 }
 
@@ -200,7 +253,8 @@ export async function runKernelControlOpen(client: CertenClient, args: Record<st
   // Read here, whatever the context says: an added verifier must read the partition that the account is on, and so must what stays after a removal.
   const changesVerifiers = intent.legs.some((l) => l.ops?.some((o) => o.kind === 1 || o.kind === 2));
   // The clock is this server's: a window that is over stays over, whatever the context says.
-  const { now: _now, ...context } = (plain(args.context) ?? {}) as KernelReviewContext;
+  // And that Accumulate is about to move the account is a person's word. It would let the pair of another partition pass, and the text that the person says yes to does not have it.
+  const { now: _now, movingTo: _word, ...context } = (plain(args.context) ?? {}) as KernelReviewContext;
   // Where the operator has a node of the chain, the kernel itself says which accounts it obeys, which verifiers it has and whether the change can still run.
   const nodes = Object.fromEntries(intent.legs.flatMap((l) => { const url = receiptNodeFor(chainInfo(Number(l.chainId))?.slug, env); return url ? [[l.chainId.toString(), url]] : []; }));
   if (changesVerifiers) {
@@ -218,6 +272,8 @@ export async function runKernelControlOpen(client: CertenClient, args: Record<st
   const changes = describeKernelControl(intent, review.release);
   const text = [
     `You are asked to change who controls a kernel account, by an entry on ${intent.account}`, ...changes.map((l) => `  ${l}`),
+    // Said by the review and not by the agent: a removal that may take away what the account was got ready for a move with.
+    ...findings.filter((f) => f.rule === 'verifier_partition').map((f) => `  Mind: ${f.message}`),
     `The account is held by ${authorities.filter((x) => !x.disabled).map((x) => x.url).join(', ')}, and the change runs only when each has signed.`,
     `Signed with the key ${key} on ${keyPage}`, `Entry ${intent.entryHash}`,
   ];

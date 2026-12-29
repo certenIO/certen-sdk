@@ -559,8 +559,8 @@ describe('the event registry', () => {
     expect(Object.values(WEBHOOK_EVENTS).sort()).toEqual([
       'billing.account_reinstated', 'billing.account_suspended', 'billing.balance_low', 'billing.charged', 'billing.credit_warning',
       'billing.deposit_unattributed', 'billing.payment_received', 'billing.trial_expiring', 'governance.completed', 'inbox.action_pending',
-      'inbox.action_signed', 'kernel_account.at_risk', 'kernel_account.well', 'transaction.approvers_shown', 'transaction.completed', 'transaction.effect_not_shown', 'transaction.evidence_pending',
-      'transaction.executed', 'transaction.failed', 'transaction.proof_unavailable',
+      'inbox.action_signed', 'kernel.payer_registered', 'kernel.payer_stopped', 'kernel_account.at_risk', 'kernel_account.well', 'transaction.approvers_shown', 'transaction.completed', 'transaction.effect_not_shown', 'transaction.evidence_pending',
+      'transaction.executed', 'transaction.failed', 'transaction.proof_unavailable', 'transaction.waiting',
       'webhook.verify',
     ]);
   });
@@ -568,6 +568,14 @@ describe('the event registry', () => {
     const { gateway_commit, events } = JSON.parse(readFileSync(new URL('./fixtures/webhooks/gateway-events.json', import.meta.url), 'utf8')) as { gateway_commit: string; events: Record<string, string> };
     expect(gateway_commit).toMatch(/^[0-9a-f]{7,40}$/);
     expect(WEBHOOK_EVENTS).toEqual(events);
+  });
+  it('types who is told that another organization pays for the account, and the guide says what to do', () => {
+    const stopped: WebhookEventPayloads['kernel.payer_stopped'] = { chain: 'base-sepolia', chain_id: 84532, kernel: '0xk', account: 'acc://a.acme/kernel', control: 'acc://a.acme/control', registration_id: 'r-1', at: '2026-12-28T00:00:00.000Z' };
+    const registered: WebhookEventPayloads['kernel.payer_registered'] = { ...stopped, replaced: true };
+    // The fields that the gateway's database test reads from the queue (payer-events-db.test.ts), and none that names the other one.
+    expect(Object.keys(registered).sort()).toEqual(['account', 'at', 'chain', 'chain_id', 'control', 'kernel', 'registration_id', 'replaced']);
+    const guide = readFileSync(new URL('../../../docs/guides/receive-webhooks.md', import.meta.url), 'utf8');
+    for (const name of ['kernel.payer_registered', 'kernel.payer_stopped']) { expect(isKnownWebhookEvent(name)).toBe(true); expect(guide.split(`\`${name}\``).length).toBeGreaterThan(2); }
   });
   it('types what the three events of a kernel payment say of their leg', () => {
     const leg = { intent_id: 'i', identity_id: null, tx_hash: 't', leg_index: 1, chain_id: 84532, execute_tx: '0x1' };

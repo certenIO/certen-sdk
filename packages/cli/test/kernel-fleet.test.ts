@@ -5,7 +5,7 @@ import { MOVING, Moving, PAIRS, RELEASE, ran } from '../../sdk/test/helpers/kern
 import { certen, envelope, newHome } from './helpers/run-cli.js';
 
 /** `certen kernel fleet`: many accounts, the public list as it is served, and a folder that remembers. */
-const { A, C, A2, C2, V1 } = PAIRS;
+const { A, C, A2, C2, A9, C9, V1 } = PAIRS;
 const KERNELS = ['ab', 'ac', 'ad'].map((x) => `0x${x.repeat(20)}`);
 const entry = (kernel: string, more: object = {}) => ({ chainId: MOVING.chainId, kernel, controlURL: MOVING.control, principalURL: MOVING.account, verdict: 'kernel', ...more });
 let w: Moving, home: string;
@@ -21,7 +21,7 @@ describe('certen kernel fleet', () => {
     expect(first.code, first.stdout + first.stderr).toBe(0);
     expect(envelope(first).data).toMatchObject({ left: 3, changesLeft: 6, count: { sign: 3, done: 0 }, notices: [{ control: MOVING.control }] });
     for (const k of KERNELS) {
-      const built = await certen(['--json', 'kernel', 'build', '--spec', `move/84532-${k}.change.json`, '--context', `move/84532-${k}.context.json`, '--rpc', `84532=${w.url}`, '--release', 'release.json'], { home });
+      const built = await certen(['--json', 'kernel', 'build', '--spec', `move/84532-${k}.change.json`, '--context', `move/84532-${k}.context.json`, '--rpc', `84532=${w.url}`, '--accumulate-rpc', w.url, '--release', 'release.json'], { home });
       expect(built.code, built.stdout + built.stderr).toBe(0);
       expect(envelope(built).data!.intent.legs[0]).toMatchObject({ kernel: k, ops: [{ addr: A2.address }, { addr: C2.address }] });
     }
@@ -74,6 +74,30 @@ describe('certen kernel fleet', () => {
     expect(report()).toMatchObject({ count: { sign: 1, refused: 1, unread: 0 }, notLookedAt: [] });
     expect((await fleet('--json', '--gone', 'nothing')).code).toBe(2);
   }, 60_000);
+
+  it('--moving-to: the accounts of an identity that Accumulate will move are got ready, and without the word the change that undoes it is said with a warning', async () => {
+    ran(w, [A2, C2, A9, C9]);
+    const unaware = await fleet();
+    expect(unaware.stdout).toMatch(/second change: remove[^\n]*\n[^\n]*If Accumulate is about to move the account to partition BVN2[^\n]*do not make this change/);
+    const ready = await fleet('--moving-to', 'acc://Harbor.acme=BVN2');
+    expect(ready.code, ready.stdout + ready.stderr).toBe(0);
+    expect(ready.stdout).toMatch(/waiting [^\n]*after the move to BVN2: remove[^\n]*\n[^\n]*Ready for the move/);
+    expect(ready.stdout).toContain('0 of 3 done, 3 left, 3 changes to go');
+    expect(report()).toMatchObject({ files: [], notices: [] });
+    ran(w, [A2, C2]);
+    expect(envelope(await fleet('--json', '--moving-to', 'harbor.acme=BVN2')).data).toMatchObject({ count: { sign: 3 }, notices: [{ text: expect.stringMatching(/add the adapters for partition BVN2/) }] });
+    expect(JSON.parse(readFileSync(join(home, 'move', `84532-${KERNELS[0]}.context.json`), 'utf8')).movingTo).toBe('BVN2');
+    // The list is public: what it says of a move is not a person's word.
+    put('kernels.json', { kernels: KERNELS.map((k) => entry(k, { movingTo: 'BVN2' })) });
+    // And the word of the look before is not forgotten: without it nobody is asked for anything, until somebody says that no move is coming.
+    const forgot = await fleet();
+    expect(forgot.stdout).toMatch(/waiting [^\n]*\n[^\n]*An earlier look was told that Accumulate will move this account to partition BVN2, and this one was not[^\n]*--not-moving/);
+    expect(report()).toMatchObject({ count: { done: 0, waiting: 3 }, files: [], notices: [], rows: [{ moveUnsaid: 'BVN2' }, { moveUnsaid: 'BVN2' }, { moveUnsaid: 'BVN2' }] });
+    expect(envelope(await fleet('--json', '--not-moving', 'harbor.acme')).data).toMatchObject({ count: { done: 3 } });
+    for (const bad of [['nobody.acme'], ['harbor.acme', '--moving-to', 'harbor.acme=BVN2']]) expect([bad, (await fleet('--json', '--not-moving', ...bad)).code]).toEqual([bad, 2]);
+    expect(envelope(await fleet('--json')).data).toMatchObject({ count: { done: 3 } });
+    for (const bad of [['BVN2'], [''], ['harbor.acme='], ['nobody.acme=BVN2'], ['harbor.acme=BVN2', '--moving-to', 'harbor.acme=BVN3']]) expect([bad, (await fleet('--json', '--moving-to', ...bad)).code]).toEqual([bad, 2]);
+  }, 150_000);
 
   it('leaves a folder of somebody else, and one of another choice of accounts, as it is', async () => {
     mkdirSync(join(home, 'move')); put('move/notes.txt', 'mine');

@@ -223,6 +223,31 @@ describe('a change that waits already', () => {
     world.pending.set('ef'.repeat(32), { ...t, transaction: { ...t.transaction, header } });
     expect((await give({ beforeSign: undefined, moreSigners: [c1] })).plan!.pending).toBe('ef'.repeat(32));
   });
+  it('one of a stranger with something in its header holds nothing up: only a book of the account can', async () => {
+    await two();
+    await give({ othersSignLater: true });
+    const [hash, t] = [...world.pending][0]!;
+    t.transaction.header.memo = 'x';
+    // Nobody of the account has signed this one.
+    t.agreed = t.past = undefined;
+    t.votes = new Map([['acc://stranger.acme/book/1', new Set(['ee'.repeat(32)])]]);
+    const r = await give({ othersSignLater: true });
+    expect([r.state, r.tx!.includes(hash), world.pending.size]).toEqual(['waiting', false, 2]);
+    // The bank holds the identity too: with its name on it, it is one of the account.
+    world.pending.delete([...world.pending.keys()][1]!);
+    const page = 'acc://stranger.acme/book/1', refused = () => expect(give({ othersSignLater: true })).rejects.toMatchObject({ code: 'KERNEL_WAITING_DIFFERS' });
+    t.votes = new Map([[`${BANK}/1`, new Set(['ee'.repeat(32)])]]);
+    await refused();
+    // Or only the word of the bank's book stands on it, or the vote of a book that a page of the account takes as its delegate.
+    t.votes = new Map([[page, new Set(['ee'.repeat(32)])]]);
+    t.agreed = new Map([[BANK, page]]);
+    await refused();
+    t.agreed = undefined;
+    t.votes = new Map([['acc://helper.acme/book/1', new Set(['ee'.repeat(32)])]]);
+    world.book('acc://helper.acme/book', 1, 'dd'.repeat(32));
+    world.accounts[`${ADI}/book/1`].keys.push({ delegate: 'acc://helper.acme/book' });
+    await refused();
+  });
   it('nor when the gateway puts it into a new one, or the node does not show it', async () => {
     await two();
     world.header = { holdUntil: { minorBlock: 99_999_999 } };
@@ -357,7 +382,8 @@ it('stopped at the signature, before and after it arrives: the same call finishe
 });
 it('the set-up of a kernel account names this way out, and goes on after it', async () => {
   await start(); data('kernel');
-  const two = { ...base, control: 'control', controlKeys: [c1, c2, c3].map((k) => k.publicKey), controlThreshold: 2, controlSigners: [c1, c2] };
+  const { account: _other, ...both } = base;           // the set-up has `principal`, and refuses the parameter of another call
+  const two = { ...both, control: 'control', controlKeys: [c1, c2, c3].map((k) => k.publicKey), controlThreshold: 2, controlSigners: [c1, c2] };
   await expect(setupKernelAccounts(client, two)).rejects.toMatchObject({ code: 'KERNEL_AUTHORITY_REFUSED', message: expect.stringContaining('certen kernel own-authority <identity id> --account acc://harbor.acme/kernel --sign-with <key>') });
   expect(world.signatures).toBe(0);
   await unchanged('kernel');

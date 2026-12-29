@@ -2,6 +2,7 @@ import type { CertenClient, Identity, ReadinessCheck, TransactionResponse } from
 import { CertenError, CertenIntentFailedError, CertenWaitTimeoutError, checkGas, describeKernelEnd, describeReasonCode, intentOutcome, kernelEffectsOpen } from '@certen.io/sdk';
 import { CliError, EXIT, type ExitCode } from './errors.js';
 import { uuidArg } from './next-step.js';
+import { printable } from './gateway-text.js';
 import { hint, human, isJsonMode } from './output.js';
 import { parseSpanMs } from './duration.js';
 
@@ -225,13 +226,26 @@ export async function waitForTransaction(
 ): Promise<Record<string, unknown>> {
   const say = progress();
   say(`Waiting for the proof cycle. It takes minutes, not seconds (about half an hour for each proof). Ctrl-C is safe: certen watch ${intentId} picks it up.`);
+  let told = '', deferred = '', delayed = '';
 
   try {
     const result = await client.execute.wait(intentId, {
       timeoutMs: budget.timeoutMs,
       intervalMs: budget.intervalMs,
       ...(hooks.signal ? { signal: hooks.signal } : {}),
-      ...(hooks.onPoll ? { onPoll: hooks.onPoll } : {}),
+      onPoll: (tx) => {
+        hooks.onPoll?.(tx);
+        const waits = printable(tx.waits_for?.message, 400);
+        if (waits && waits !== told) say(waits);
+        told = waits;
+        // Why a payment that is signed and paid for does not run yet (T-412). The time at which its turn comes moves, and that alone is nothing new.
+        const later = tx.deferred === undefined ? deferred : `${tx.deferred.limit} ${tx.deferred.cap}`;
+        if (later !== deferred) say(printable(tx.deferred?.message, 400) || 'CERTEN proves this payment later: its account has as many proofs in work as it may have.');
+        deferred = later;
+        const none = tx.delayed === undefined ? delayed : String(tx.delayed.reason);
+        if (none !== delayed) say(printable(tx.delayed?.message, 600) || `CERTEN has no proof of this payment (${printable(none, 60)}).`);
+        delayed = none;
+      },
       onState: (event) => {
         if (event.class === 'executed' && !intentOutcome(event.transaction).terminal) {
           say('Status: executed. The action ran on its chain; its proof is still being produced.');
@@ -307,7 +321,7 @@ export function exitForEnd(tx: Record<string, unknown>, signed?: string): ExitCo
  * anything, and waiting for it would be waiting for nothing. Used by `setup` and `gas` so they agree on when a wait is worth starting.
  */
 export function gasGapIsFundable(check: ReadinessCheck): boolean {
-  if (check.status === 'fail') return check.code === 'ABSTRACT_ACCOUNT_UNFUNDED' || check.code === 'ABSTRACT_ACCOUNT_UNDERFUNDED';
+  if (check.status === 'fail') return check.code === 'KERNEL_ACCOUNT_UNDERFUNDED' || check.code === 'ABSTRACT_ACCOUNT_UNFUNDED' || check.code === 'ABSTRACT_ACCOUNT_UNDERFUNDED';
   return check.status === 'unknown' && check.data?.reading === 'no-balances';
 }
 
@@ -338,6 +352,8 @@ export async function waitForGas(
     sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
     now?: () => number;
     signal?: AbortSignal;
+    /** The reading, where it is not the gas of an abstract account: what a kernel account holds. */
+    read?: () => Promise<ReadinessCheck>;
   } = {},
 ): Promise<FundsWait> {
   const nap = hooks.sleep ?? sleepUnlessAborted;
@@ -348,7 +364,7 @@ export async function waitForGas(
 
   for (;;) {
     if (hooks.signal?.aborted) return { result: 'interrupted', check: last };
-    const check = await checkGas(client, params);
+    const check = await (hooks.read ? hooks.read() : checkGas(client, params));
     last = check;
     hooks.onCheck?.(check);
 
@@ -358,7 +374,7 @@ export async function waitForGas(
     if (check.status === 'unknown' && http === 401) {
       throw new CliError('The gateway rejected this API key while waiting for gas. Sign in again, then run the command again.', 'CREDENTIAL_REJECTED', EXIT.FAILED);
     }
-    if (check.status === 'unknown' && http === 404) {
+    if (check.status === 'unknown' && http === 404 && !hooks.read) {
       throw new CliError(`The gateway has no identity ${params.identityId} in this organization any more. Nothing to wait for.`, 'IDENTITY_NOT_FOUND', EXIT.FAILED);
     }
 

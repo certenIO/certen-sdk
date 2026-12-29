@@ -13,8 +13,10 @@
 import { CertenError } from './errors.js';
 import { chainInfo, type ChainCatalogueEntry } from './chains.js';
 import { recipientAddress } from './address.js';
+import { normalizeAdditionalAuthorities } from './header-fields.js';
+import { kernelIntentProblem } from './parameters.js';
 import { MIDNIGHT_CONTRACT_RECIPIENT_REASON } from './midnight-address.js';
-import { KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_OP_ADD, KERNEL_OP_SET_HELPER, kernelKeccak } from './kernel/wire.js';
+import { KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_OP_ADD, KERNEL_OP_REMOVE, KERNEL_OP_SET_HELPER, kernelKeccak } from './kernel/wire.js';
 import { hexToBytes as hexBytes } from './bytes.js';
 import { checkKernelSigningData, matchKernelPayment, readKernelEntry, type KernelPaymentChain } from './kernel/signing.js';
 import { needsPartition } from './kernel/partition.js';
@@ -43,6 +45,9 @@ export class CertenSigningDataError extends CertenError {
 type Verifier = typeof import('@certen.io/proof-verify');
 const VERIFIER_MODULE: string = '@certen.io/proof-verify';
 let loaded: Promise<Verifier> | undefined;
+
+/** The verifier, for the other modules of this package that need it before something is signed. */
+export const loadVerifier = (): Promise<Verifier> => verifier();
 
 async function verifier(): Promise<Verifier> {
   // The specifier is not a literal on purpose: a browser bundle must not try to resolve the verifier (it uses node:crypto), and so does not.
@@ -379,9 +384,19 @@ export function kernelClaimsFromIntent(intent: Record<string, unknown>, adiUrl: 
   return claims;
 }
 
+/** The further approvers that the request asks for: beside the intent or in it, where the gateway reads them too. In both they must be the same. */
+function furtherBooks(c: IntentSigningContext): string[] {
+  const read = (v: unknown, where: string) => (v === undefined || v === null ? null : normalizeAdditionalAuthorities(v, where) ?? []);
+  const beside = read(c.additionalAuthorities, 'additionalAuthorities'), inner = read(c.intent.additionalAuthorities, 'intent.additionalAuthorities');
+  if (beside && inner && [...beside].sort().join('\n') !== [...inner].sort().join('\n')) return unavailable('additionalAuthorities and intent.additionalAuthorities differ');
+  return beside ?? inner ?? [];
+}
+
 /** The entry is read from its bytes and matched to the request; then the transaction must be exactly that entry, written by the stated key. */
 async function checkKernelPayment(signingData: unknown, c: IntentSigningContext): Promise<SigningSummary> {
-  if (c.additionalAuthorities?.length) return unavailable('a kernel payment is approved by the authorities of its data account; it takes no additional ones');
+  const wrong = kernelIntentProblem(c.intent, false);
+  if (wrong !== null) return unavailable(wrong);
+  const books = furtherBooks(c);
   const chains = await kernelChainsFromIntent(c.intent);
   // The end the request sets: an entry good for longer is not what was asked for.
   const inner = c.intent.expiresAt;
@@ -403,12 +418,12 @@ async function checkKernelPayment(signingData: unknown, c: IntentSigningContext)
     }
     const intent = matchKernelPayment(signingData, { adiUrl: c.adiUrl, chains, ...(account ? { account } : {}), ...(end ? { expiresAt: end } : {}), ...(order ? { order } : {}), ...(claims ? { claims } : {}) });
     const s = await checkGovernanceSigning(signingData, {
-      adiUrl: c.adiUrl,
+      adiUrl: c.adiUrl, additionalAuthorities: books,
       operations: [{ type: 'write_data', account_url: intent.account, entries: intent.items.map((i) => i.slice(2)) }],
       ...(c.signerPublicKey ? { signerPublicKey: c.signerPublicKey } : {}),
       ...(c.signerKeyPage ? { signerKeyPage: c.signerKeyPage } : {}),
     });
-    checkKernelSigningData(signingData, intent, s.hashes.transaction);
+    checkKernelSigningData(signingData, intent, s.hashes.transaction, books);
     return describeKernelEntry(s, intent, { ...c, what: 'a kernel payment' });
   } catch (e) { return asSigningError(e); }
 }
@@ -445,7 +460,7 @@ function describeMidnightPayment(leg: KernelIntentLeg, account: string, p: Kerne
 
 function describeKernelEntry(s: SigningSummary, intent: KernelIntent, c: { what: string; intentId?: string; intent?: Record<string, unknown>; notes?: string[]; warning?: string; voids?: string[] }): SigningSummary {
   const last = intent.legs.reduce((m, l) => (l.notAfter > m ? l.notAfter : m), 0n);
-  const text = [`You are about to sign: ${c.what}${c.intentId ? ` (intent ${c.intentId})` : ''}`, ...(c.warning ? [c.warning] : []), ...s.text.filter((l) => /^  (written to|signed as) /.test(l))];
+  const text = [`You are about to sign: ${c.what}${c.intentId ? ` (intent ${c.intentId})` : ''}`, ...(c.warning ? [c.warning] : []), ...s.text.filter((l) => /^  (written to|signed as|also requires) /.test(l))];
   const legs = intent.legs.flatMap((leg) => {
     const chain = chainInfo(Number(leg.chainId))?.slug ?? String(leg.chainId);
     if (leg.kind === KERNEL_KIND_CONTROL) {
@@ -514,7 +529,7 @@ async function checkKernelEntry(signingData: unknown, check: (v: Verifier) => Si
     return other('a kernel entry that cannot be read whole', [`  could not be read ${unreadable!.message}`]);
   }
   const notes: string[] = [];
-  try { checkKernelSigningData(signingData, intent, s.hashes.transaction); } catch (e) {
+  try { checkKernelSigningData(signingData, intent, s.hashes.transaction, 'any'); } catch (e) {
     if (yes) return asSigningError(e);
     notes.push(e instanceof Error ? e.message : String(e));
   }
@@ -522,12 +537,18 @@ async function checkKernelEntry(signingData: unknown, check: (v: Verifier) => Si
   const unlisted: string[] = [];
   // Only an added verifier that reads one partition needs it, or a removal, for what stays, and only a yes: a no needs no node.
   let partition = list.partition;
-  if (!partition && yes && list.partitionOf && intent.legs.some((l) => needsPartition(list.release, l.chainId, l.ops ?? []))) {
+  // Whether anything that stays can prove the change hangs on the level of Accumulate on that partition now, so that is asked and not taken from a file. Without the verifiers of now it would say nothing.
+  const byLevel = yes && list.updateLevelOf !== undefined && !!list.release && list.currentVerifiers !== undefined && intent.legs.some((l) => l.ops?.some((o) => o.kind === KERNEL_OP_ADD || o.kind === KERNEL_OP_REMOVE));
+  if (!partition && yes && list.partitionOf && (byLevel || intent.legs.some((l) => needsPartition(list.release, l.chainId, l.ops ?? [])))) {
     try { partition = await list.partitionOf(intent.account); } catch (e) { return asSigningError(e); }
+  }
+  let updateLevel: number | null | undefined;
+  if (byLevel && partition) {
+    try { updateLevel = await list.updateLevelOf!(partition); } catch (e) { return asSigningError(e); }
   }
   let findings: KernelReviewFinding[];
   try {
-    findings = reviewKernelIntent(intent, { release: list.release ?? null, ...(partition ? { partition } : {}), ...(list.paymentPartition ? { paymentPartition: list.paymentPartition } : {}), ...(list.currentVerifiers ? { currentVerifiers: list.currentVerifiers } : {}) });
+    findings = reviewKernelIntent(intent, { release: list.release ?? null, ...(partition ? { partition } : {}), ...(updateLevel !== undefined ? { updateLevel } : {}), ...(list.paymentPartition ? { paymentPartition: list.paymentPartition } : {}), ...(list.movingTo ? { movingTo: list.movingTo } : {}), ...(list.currentVerifiers ? { currentVerifiers: list.currentVerifiers } : {}) });
   } catch (e) {
     // A list of the wrong shape names nobody. It must not keep anybody from a no.
     if (yes) return asSigningError(new CertenError(`refusing to sign: the release list cannot be read: ${e instanceof Error ? e.message : String(e)}. Nothing was signed.`, 0, 'kernel_release_list_missing'));
@@ -573,7 +594,7 @@ export async function checkIntentSigning(signingData: unknown, c: IntentSigningC
     legs,
     ...(c.signerPublicKey ? { signerPublicKey: c.signerPublicKey } : {}),
     ...(c.signerKeyPage ? { signerKeyPage: c.signerKeyPage } : {}),
-    additionalAuthorities: c.additionalAuthorities ?? [],
+    additionalAuthorities: furtherBooks(c),
     ...(c.expiresAt ? { expiresAt: c.expiresAt } : {}),
   }));
 }
@@ -594,8 +615,12 @@ export interface ControlVoteOptions {
   partition?: string;
   /** That of the kernel's account for payments (`kernelContext`): a kernel with its two accounts on two partitions gets no light-client verifier. */
   paymentPartition?: string;
+  /** The partition that Accumulate will move the account to, by your word: a pair for it is then no reason to refuse. */
+  movingTo?: string;
   /** Reads it when it is needed and not given: `(account) => readAccountPartition(account, { rpc })`. */
   partitionOf?: (account: string) => Promise<string>;
+  /** Reads which level of Accumulate runs on that partition, for a yes to a change of verifiers: `(partition) => readUpdateLevel(partition, { rpc })`. Null: it could not be read. Asked only with `release` and `currentVerifiers`; else nothing is judged by the level. */
+  updateLevelOf?: (partition: string) => Promise<number | null>;
   /** The verifiers that each kernel has now, keyed `<chain id>:<kernel>` (`readKernelVerifiers`). Without it a change to one half of a pair is refused. */
   currentVerifiers?: Record<string, string[]>;
   /** You have looked at every verifier the change puts in and know it: sign although no list names it. The text still says that it was not checked. */
@@ -623,6 +648,8 @@ export interface GovernanceSigningContext {
   /** The exact account the change is made to (the key page, or the account whose authorities change), when you know it. Without it, any account of the identity passes. */
   principal?: string;
   operations: ExpectedOperation[];
+  /** For an entry of the identity's own: the key books that must approve this one transaction besides the account's authorities. Without it the header may name none. */
+  additionalAuthorities?: string[];
   signerPublicKey?: string;
   signerKeyPage?: string;
   /**
@@ -643,6 +670,7 @@ export async function checkGovernanceSigning(
     ...(existing ? { transactionHash: existing.transactionHash, vote: existing.vote ?? 'approve' } : {}),
     adiUrl: c.adiUrl,
     governance: c.operations,
+    ...(c.additionalAuthorities?.length ? { additionalAuthorities: c.additionalAuthorities } : {}),
     ...(c.principal ? { principal: c.principal } : {}),
     ...(c.pinnedAuthorities?.length ? { pinnedAuthorities: c.pinnedAuthorities } : {}),
     ...(c.signerPublicKey ? { signerPublicKey: c.signerPublicKey } : {}),

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { CertenClient, KERNEL_MIDNIGHT_ATTESTATION, cancelByRejectVote, checkCosigning, ed25519Signer, inspectSigningData, type ControlVoteOptions } from '../src/index.js';
+import { kernelHeaderAuthoritiesProblem } from '../src/kernel/wire.js';
 import { honestCosign } from './helpers/honest-gateway.js';
 import { ADI, KERNEL } from './helpers/honest-kernel.js';
 import { ACCOUNT, CODE, CONTROL, MIDNIGHT, PAYEE, SECOND, VERIFIER, broken, control, cosignData, midnight, now, payment, pending, toNobody, votes, type Pending } from './helpers/kernel-pending.js';
@@ -91,12 +92,39 @@ describe('a second signature on a kernel payment', () => {
   });
 
   it('with anything in the header that a kernel intent does not have it gets no yes, and can still be turned down', async () => {
-    const tx = withHeader(await payment(), { authorities: ['acc://evil.acme/book'] });
-    expect(await refusal(vote(tx, 'approve'))).toMatch(/^SIGNING_DATA_MISMATCH .*carries authorities/);
-    expect((await vote(tx, 'reject')).text.join('\n')).toMatch(/  note .*carries authorities/);
+    for (const [authorities, why] of [[Array.from({ length: 17 }, (_, i) => `acc://b${i}.acme/book`), '1 to 16 further authorities'], [[`acc://evil.acme/${'b'.repeat(1010)}`], 'no acc:// URL']] as const) {
+      const tx = withHeader(await payment(), { authorities });
+      expect(await refusal(vote(tx, 'approve'))).toMatch(new RegExp(`^SIGNING_DATA_MISMATCH .*${why}`));
+      expect((await vote(tx, 'reject')).text.join('\n')).toMatch(new RegExp(`  note .*${why}`));
+    }
     const order = withHeader(await payment(), { metadata: Buffer.from('certen-order: sideways').toString('hex') });
     expect(await refusal(vote(order, 'approve'))).toMatch(/^SIGNING_DATA_MISMATCH .*no relayer runs it/);
     expect((await vote(order, 'abstain')).text.join('\n')).toMatch(/  note .*no relayer runs it/);
+  });
+  it('a further approver whose name no signer writes as it stands: no yes, by name, and it can still be turned down', async () => {
+    for (const name of [
+      'ACC://bank.acme/book', 'acc://Bank.acme/book', 'acc://bank.acme/Book', 'acc://', 'acc:///book', 'acc://bank.acme', 'acc://bank.acme/', 'acc://bank.acme/book/', 'acc://bank.acme//book',
+      'acc://user@bank.acme/book', 'acc://bank.acme:80/book', 'acc://bank.acme/bo ok', ' acc://bank.acme/book', 'acc://bank.acme/book\n', 'acc://bank.acme/book?x=1', 'acc://bank.acme/book#1', 'acc://bank.acme/b%6fok',
+      `acc://b${String.fromCodePoint(0xe4)}nk.acme/book`, `acc://bank.acme/boo${String.fromCodePoint(0x212a)}`, 'acc://bank.acme/../book', 'acc://bank.acme/./book', 'acc://1.2/book', 'acc://a.0x7f/book', 'bank.acme/book',
+    ]) {
+      expect(kernelHeaderAuthoritiesProblem([name]), JSON.stringify(name)).toContain(JSON.stringify(name));
+      expect(kernelHeaderAuthoritiesProblem(['acc://bank.acme/book', name]), JSON.stringify(name)).not.toBeNull();
+    }
+    for (const name of ['acc://bank.acme/book', 'acc://sub-1.bank.acme/keys/book_2', 'acc://bank.acme/b..k', `acc://bank.acme/${'b'.repeat(1008)}`]) expect(kernelHeaderAuthoritiesProblem([name]), name).toBeNull();
+    const tx = withHeader(await payment(), { authorities: ['acc://user@bank.acme/book'] });
+    expect(await refusal(vote(tx, 'approve'))).toMatch(/^SIGNING_DATA_MISMATCH .*"acc:\/\/user@bank\.acme\/book" as a further authority/);
+    expect((await vote(tx, 'reject')).kind).toBe('kernel payment');
+  });
+  it('further approvers of this one payment are said by name, and a yes passes (T-332)', async () => {
+    const books = ['acc://bank.acme/book', 'acc://auditor.acme/book'];
+    const plain = await payment();
+    const tx = withHeader(plain, { authorities: books });
+    expect(tx.txid).not.toBe(plain.txid);
+    for (const v of ['approve', 'reject'] as const) {
+      const s = await vote(tx, v);
+      expect([s.additionalAuthorities, s.text.filter((l) => /also requires/.test(l))]).toEqual([books, ['  also requires     acc://bank.acme/book, acc://auditor.acme/book']]);
+      expect(s.text.join('\n')).not.toMatch(/  note /);
+    }
   });
   it('an end that is no date keeps nobody from voting, and a window that has not begun is said', async () => {
     const at = now();
@@ -163,7 +191,7 @@ describe('a second signature on other entries of a kernel account', () => {
   });
 
   it('a yes to a control change needs the published list or the word of the signer; a no needs neither', async () => {
-    const tx = await control(), listed = (address: string, codeHash = CODE) => ({ release: { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address, codeHash, name: 'V1' }] } } } });
+    const tx = await control(), listed = (address: string, codeHash = CODE) => ({ release: { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address, codeHash, name: 'V1' }], somebodySigns: [address] } } } });
     const yes = (more?: ControlVoteOptions) => vote(tx, 'approve', undefined, undefined, more);
     expect(await refusal(yes())).toMatch(/^SIGNING_DATA_MISMATCH .*no release list supplied.*Nothing was signed/);
     expect(await refusal(inspectSigningData(cosignData(tx, 'approve'), { existing: true }))).toMatch(/no release list supplied/);
@@ -177,7 +205,7 @@ describe('a second signature on other entries of a kernel account', () => {
 
   it('an unknown helper is treated as an unknown verifier, and a list nobody can read keeps nobody from a no', async () => {
     const HELPER = `0x${'ee'.repeat(20)}`, tx = await control([{ kind: 'set_helper', addr: HELPER, codeHash: CODE }]);
-    const list = (helpers?: object[]) => ({ release: { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address: HELPER, codeHash: CODE, name: 'V1' }], ...(helpers ? { helpers } : {}) } } } }) as ControlVoteOptions;
+    const list = (helpers?: object[]) => ({ release: { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address: HELPER, codeHash: CODE, name: 'V1' }], somebodySigns: [HELPER], ...(helpers ? { helpers } : {}) } } } }) as ControlVoteOptions;
     expect(await refusal(vote(tx, 'approve', undefined, undefined, list()))).toMatch(/^SIGNING_DATA_MISMATCH .*helper 0xeeee.* is not on the release list/);
     expect((await vote(tx, 'approve', undefined, undefined, { ...list(), ...KNOWN })).text[1]).toMatch(/^  WARNING: 0xeeee/);
     expect((await vote(tx, 'approve', undefined, undefined, list([{ address: HELPER, codeHash: CODE, name: 'H1' }]))).text.join('\n')).not.toContain('WARNING');

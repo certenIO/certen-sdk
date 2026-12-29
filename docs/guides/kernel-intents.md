@@ -39,7 +39,8 @@ The builder:
   than 7 days, and every other index rule (1 to 16 legs, one leg per (chain, kernel), a control leg alone);
 - defaults each call to `minGas` 50,000 and `checkReturn` true (a call to the kernel itself, `approveHash`/`revokeHash`, gets 0 and
   false, which the kernel requires), and refuses `checkReturn: false` for a token's `transfer`, `transferFrom`, `approve`, `increaseAllowance` and
-  `decreaseAllowance` (`token_check_return`): a token that answers false would leave the payment spent and nothing moved;
+  `decreaseAllowance`, `increaseApproval` and `decreaseApproval` (`token_check_return`): a token that answers false would leave the payment spent and nothing moved.
+  A token that answers false although it moved the money cannot be paid with through the builder: with the check the kernel undoes the transfer;
 - refuses any header field but the memo and metadata: no `Expire`, `HoldUntil`, extra authorities, hash lock or field above 8 (D-2);
 - signs no transaction whose header has exactly 64 bytes, which no light client can prove; the gateway adds the memo to it, so that it is longer;
 - leaves `WriteToState` off unless asked (half the fee);
@@ -95,12 +96,15 @@ The encoder writes the bytes of the validators' Go code and refuses what that co
 | `control_pair_order` | a new pair is added and verifiers are removed in one change, or every verifier is removed / the old pair is removed and it is not known whether the new one is there | refuse / warn |
 | `verifier_set_full` | the account would have more than four verifiers | refuse |
 | `verifier_there`, `verifier_not_there` | the change adds a verifier that the kernel has, or removes one that it has not (`currentVerifiers`): it can only fail | refuse |
-| `nobody_signs` | nobody signs any more for a verifier that is added, or for any that could prove the payment or change (`nobodySigns` in the release list) | refuse |
+| `nobody_signs` | nobody signs any more for a verifier that is added, or for any that could prove the payment or change (`nobodySigns` in the release list, and every verifier of the validators, such as `V1`, that the list does not name in `somebodySigns`) | refuse |
 | `epoch_passed` | another change of the kernel has run since this one was made (`currentEpochs`), so it can never run | refuse |
 | `control_after_payment` | a change of verifiers that runs only after a payment (`afterTx`): it may never run, and holds up the one that is needed | refuse |
 | `update_level` | at the level of Accumulate on the partition no verifier that stays can prove the change (`updateLevel`, read by `readKernelChangeFacts`) | refuse |
 | `update_level_unknown` | that level was asked for and could not be read | refuse, or warn when the verifiers are not known |
-| `release_list_missing` | no release list supplied | refuse for CONTROL, warn for EXECUTE |
+| `update_coming` | the release list names adapters for the next rules of Accumulate, and after this change the account has no whole pair of them (one for payments and one for changes of control, over one anchor): it goes back to version 4 alone, stays with it, or keeps half a pair. From the update on it could not pay, or could never be changed again. The verifier of the validators counts only when the list names it in `somebodySigns`. Judged at every level, also when nobody gave one | refuse, or warn when the change only makes room |
+| `update_coming_elsewhere` | the release list names adapters for the next rules only for other partitions than the account's, so nothing was compared | warn |
+| `update_coming_unknown` | whether that is so hangs on what the account has now (`currentVerifiers`), or on its partition, and that was not given | refuse |
+| `release_list_missing` | no release list supplied, or a change of verifiers on a chain for which the list names none | refuse for CONTROL, warn for EXECUTE |
 | `call_defaults` | a call with `minGas` 0 or `checkReturn` false that the building tool did not set explicitly | warn |
 | `control_pending` | another CONTROL intent for the same kernel is pending | warn |
 | `account_busy` | another write to the same data account is open, or its authorities are being changed (the validators refuse a write that shares its block with another, or whose account's authorities change before they read it) | warn |
@@ -115,6 +119,9 @@ The encoder writes the bytes of the validators' Go code and refuses what that co
 | `claims` | the header says under which Grant, for whom, by which mandate or after which policy the payment is made: shown in words / it begins like that and cannot be read | warn / refuse |
 
 The review re-derives everything from the intent's items before judging, so it reviews the bytes that will be signed.
+
+For a change of verifiers `certen kernel build` and `certen kernel review` read the partition of the account and the level of Accumulate there themselves (`--accumulate-rpc`), and with `--rpc <chainId>=<url>` also which verifiers
+the account has. What cannot be read is said (`update_level_unknown`, `update_coming_unknown`). In your own code call `readKernelChangeFacts` and hand its answer to `reviewKernelIntent`.
 
 ## What a payment claims: Grant, subject, mandate, policy
 
@@ -160,7 +167,7 @@ The next pair takes two changes, never one, because a verifier cannot prove its 
 1. Let the payments that are signed and have not run finish: every change of control voids them. Then add the new A and the new C, together. The verifiers of today prove this.
 2. When it has run, let payments finish again, and remove the old ones, together. The new A proves this; C does not take it. If the account trusts another verifier besides (one that is not on the
    list, for example), that one can prove it as well: then let one payment run through the new A first, or nobody has seen it work.
-   `V1` proves nothing: nobody signs for it since 2026-12-26 (`nobodySigns` in the release list). An account that has only `V1` cannot be moved by anybody
+   `V1` proves nothing: nobody signs for it since 2026-12-26, whether the release list says so (`nobodySigns`) or is silent; only a list that names it in `somebodySigns` says otherwise. An account that has only `V1` cannot be moved by anybody
    (`KERNEL_NOBODY_SIGNS`): send nothing to it, and make a new kernel account.
 
 **Coming from statement version 4, there is a deadline.** Accumulate has two levels at which the verifiers change over. It records them for each partition, and `kernel next` reads them there:
@@ -208,7 +215,8 @@ certen pending sign <hash> --identity acc://harbor.acme --signer-url acc://harbo
   --sign-with <their key> --vote approve --context context.json --release release.json
 ```
 
-A payment that has not run and would be void is also a "not yet", `payment`; `--void-payments` goes on all the same. "Not yet" exits 1 with `KERNEL_NEXT_NOT_YET` and writes no spec. With `--wait`, a node that does not
+A payment that has not run and would be void is also a "not yet", `payment`; `--void-payments` goes on all the same.
+So are more than 1000 entries that wait on an account, `unseen`: anybody can put them there, and one that your signers have signed may be among those not looked at. Ask them, then `--accept-unseen`. "Not yet" exits 1 with `KERNEL_NEXT_NOT_YET` and writes no spec. With `--wait`, a node that does not
 answer once ends nothing.
 
 **Entries of strangers.** Anybody with a key page can put a transaction on the list of what waits on your account, also one that looks like this change. `kernel next` waits only for what a page of your account has
@@ -229,6 +237,28 @@ The payment account is taken to be `kernel` under the same identity; name anothe
 For an agent, `certen_kernel_next` says the same and gives the `intent` and the `context` that `certen_kernel_control_open` takes. Two adapters of one role on one anchor are allowed: name the one to use with `--payments-adapter` or `--control-adapter`. In code: `kernelNext`, `kernelContext`, `readKernelChangeFacts`. A further signer without
 the context is refused a change to one half of a pair.
 
+### When Accumulate moves your account to another partition
+
+A pair of adapters reads the blocks of one partition of Accumulate. If the operators of Accumulate move your identity to another one, the pair that you have proves nothing there: the account can neither pay nor be changed.
+So get it ready **before** the move, as soon as they tell you the partition:
+
+```bash
+certen kernel next 0x<kernel> --control acc://harbor.acme/control --chain-id 84532 --rpc <your node> --release release.json \
+  --moving-to BVN2 --spec-out change.json --context-out context.json
+```
+
+It adds the pair for the new partition beside the one that works, and that change has to have run before the move. Whoever signs it with `--context context.json` is told that it rests on your word: no chain says that a move is coming.
+Asked again, it says that the account is ready. It says so only when the new partition runs a level of Accumulate at which the new pair works (`move.ready`), and it says when what the account has pays nothing until the move. An account
+that has only a verifier of statement version 4 has a second end, KourouPatch1 on the partition where it is now: from there until the move it can neither pay nor be changed. An account in the middle of a change of pairs has no room
+for a third: the older pair goes first, both halves in one change, and both changes have to have run before the move. The older one is the one that the release list names first; `--keep-anchor` names the pair to keep instead. A pair for a third partition goes before that. Until the move the old pair pays, after it the new one does, and nothing stands still but the payments that were signed and not proven when the account was moved. Then ask without
+`--moving-to`: the next change removes the old pair. Do not make that one before the move: the review
+says so to everybody who signs a removal of verifiers that read another partition. Whoever else asks `kernel next` while some have signed the preparation needs `--moving-to` too; without it the answer says that a
+preparation is there, and not to keep anybody from signing it.
+A partition that is empty, where the account is already, or that Accumulate does not have is refused with `KERNEL_MOVING_TO`; when your node does not list its partitions, the answer says that nobody checked.
+
+An account that was moved without this is refused with `KERNEL_PARTITION_MOVED`. Only Accumulate can help it, by moving it back; then get it ready as above. In code: `kernelNext({ ..., movingTo })`. The tools for agents do not take it:
+whether a move is coming is for a person to say, so `certen_kernel_control_open` drops the word from a `context` that has it and refuses the pair.
+
 ### Many accounts at once
 
 `certen kernel fleet` asks the same for a whole list and says who is left. It signs nothing: each change needs the keys of its owner.
@@ -244,7 +274,7 @@ account is in exactly one state:
 |---|---|
 | `sign` | the change can be made now, nobody has begun; `move/<chain>-<kernel>.change.json` and `.context.json` go to `kernel build` and `kernel send` as above |
 | `signing`, `running` | it waits for more signatures; it is signed and has not run |
-| `waiting` | something else has to end first, for example Accumulate's update |
+| `waiting` | something else has to end first, for example Accumulate's update, or the move that the account is ready for; or an earlier look was told of a move and this one was not |
 | `refused` | this account cannot be moved as it is, and why; `KERNEL_UPDATE_PASSED` means that nobody can move it any more, `KERNEL_NOBODY_SIGNS` the same, because nobody signs any more for the verifiers that it has (make a new account), `KERNEL_PARTITION_MOVED` that Accumulate has it on a partition which none of its verifiers reads, `KERNEL_FLEET_LIST` that the list is wrong about it. Exit 1, `KERNEL_FLEET_REFUSED`, except for an account on Midnight, which is moved with `change` |
 | `unread` | it could not be looked at, has no `--rpc`, or was there at the last look and is gone from the list (`--gone 84532:0x...` when that is right). Exit 1, `KERNEL_FLEET_UNREAD` |
 | `done` | nothing is left |
@@ -252,6 +282,11 @@ account is in exactly one state:
 With more than one pair for a partition name the anchor to move to, `--anchor`, once for each partition and chain: each is used where it fits. No account is left out, whatever happens to it. Run it again with the same `--dir`: it reads everything anew, replaces its files, and says since when each change is due, so an owner who does not sign is seen. Accounts that CERTEN has given up are
 named with the reason and what they were in the middle of, and are not counted. With `--second-accumulate-rpc` the last line says how many rows rest on the word of one node alone. `notices` in
 `move/fleet.json` has the words to send to each owner. In code: `kernelFleet`.
+
+When Accumulate is to move some of the owners, name them, `--moving-to harbor.acme=BVN2`, once for each identity: their accounts are got ready, and an account that is ready is `waiting` until the move. Without that, the fleet asks an
+account that was got ready to remove the new pair again; the row (`elsewhere`), the command and the notice to its owner then say which partition that pair reads, and not to do it if a move is coming. The word is never read from the list.
+Give it in every look until the move: a look without it asks nobody for anything and says so in the row (`moveUnsaid`). When no move is coming after all, `--not-moving harbor.acme`. When the account has been moved, the word does no harm: the
+row says to leave it out, and the change after the move is asked for. In code: `movingTo` of an account, null for `--not-moving`.
 
 ## Verifier A, the ZK light client
 
@@ -472,6 +507,21 @@ kernel account where it is the only one that can pay, or with `--execution kerne
 ask for no gas: CERTEN pays it. In the SDK this is `client.readiness({ identityId, chain, execution: 'auto' })`.
 
 ## Paying through `POST /v1/transaction`
+
+Registering needs an API key with the scope `kernel:write` (or `billing:write`). The key that `certen login` or the portal gave you before that scope existed does not have it: run `certen login` again. `openKernelAccounts` and `certen kernel create` look
+at the key first (`GET /v1/me`) and say so (`KERNEL_PAYER_SCOPE_MISSING`) before anything is signed, ordered or paid.
+
+To stop paying for an account, list the accounts and end the registration by its id. What was admitted before is still sent and charged; new payments wait until somebody registers the account again. Revoking the API key does not end the paying.
+
+```ts
+const { data } = await client.kernelAccounts.list();
+await client.kernelAccounts.stop(data[0].id);
+```
+
+```bash
+certen kernel accounts
+certen kernel stop <id>
+```
 
 The short way: the gateway builds the entry, the SDK reads it back from its bytes, compares every call with your request, and only then signs.
 

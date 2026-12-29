@@ -1,5 +1,5 @@
-/** The binary Accumulate transaction, read strictly (ZKEV1 7.1 and annex A.2). Header fields 3 and 5 to 8 are hashed and never read; field 4, the metadata, is handed on and
- * judged by nothing here (it says what a payment claims: ../../claims.ts). */
+/** The binary Accumulate transaction, read strictly (ZKEV1 7.1 and annex A.2). Header fields 3, 5, 6 and 8 are hashed and never read. Field 4, the metadata, and field 7, the
+ * further approvers, are handed on and judged by nothing here (../../claims.ts, ../further.ts). */
 import { asText, concat, equal, hex, sha256, unhex, type Hex } from '../bytes.js';
 import { form } from '../refusal.js';
 
@@ -58,6 +58,8 @@ export interface Transaction {
   principal: string;
   /** field 4 of the header; null when it has none */
   metadata: Hex | null;
+  /** field 7 of the header, each entry as it stands; empty when it has none */
+  approvers: Uint8Array[];
   /** item 0 is the index, the others are the payloads */
   items: Uint8Array[];
   entryHash: Hex;
@@ -76,6 +78,7 @@ export function decodeTransaction(raw: Uint8Array): Transaction {
   let last = 0;
   let principal: string | null = null;
   let metadata: Hex | null = null;
+  const approvers: Uint8Array[] = [];
   while (!h.done) {
     const f = h.number();
     form(f <= 8 && (f > last || (f === last && f === 7)), 'the fields of the header');
@@ -86,6 +89,7 @@ export function decodeTransaction(raw: Uint8Array): Transaction {
       form(v.length > 0, 'an empty field is written');
       if (f === 1) principal = asText(v);
       if (f === 4) metadata = hex(v);
+      if (f === 7) approvers.push(v);
     }
   }
   form(principal !== null, 'no principal, or not in ASCII');
@@ -103,5 +107,5 @@ export function decodeTransaction(raw: Uint8Array): Transaction {
   form(items.length > 0, 'an entry without items');
   const entryHash = sha256(unhex(merkleRoot(items.map(sha256))));
   const bodyHash = sha256(concat(unhex(sha256(concat(Uint8Array.of(1, 5), rest))), unhex(entryHash)));
-  return { hash: sha256(concat(unhex(sha256(header)), unhex(bodyHash))), principal, metadata, items, entryHash };
+  return { hash: sha256(concat(unhex(sha256(header)), unhex(bodyHash))), principal, metadata, approvers, items, entryHash };
 }

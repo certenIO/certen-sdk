@@ -11,6 +11,7 @@ import { commandPrompter } from '../prompt.js';
 import { resolveSigner } from '../signer.js';
 import { assertChain } from '../chains.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
+import { given } from '../given.js';
 import { resolveWait, parseWaitBudget, waitForTransaction, exitForEnd, TX_WAIT } from '../wait.js';
 import { assertFundedForValue } from '../funding-guard.js';
 import { resolveContext, requireIdentity, requireChain, echoFromContext, sourceLabel } from '../context.js';
@@ -279,16 +280,12 @@ export function registerTransactionCommands(program: Command): void {
         identityId: who.id!,
         execution: opts.execution,
         intent,
-        subject,
         contractAddresses: opts.contractAddress,
         signerKeyPage: opts.signerKeyPage,
         proofClass: opts.proofClass,
         signerPublicKey: opts.signerPublicKey ?? signer?.publicKey,
-        additionalAuthorities,
-        // Computed here, after the signer prompt and the funding check, so none of that time comes
-        // out of the deadline.
-        expiresAt,
-        idempotencyKey: opts.idempotencyKey,
+        // The deadline is computed after the signer prompt and the funding check, so none of that time comes out of it.
+        ...given({ subject, additionalAuthorities, expiresAt, idempotencyKey: opts.idempotencyKey }),
       });
 
       if (!signer) {

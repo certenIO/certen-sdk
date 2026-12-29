@@ -395,6 +395,7 @@
               "remaining_usd",
               "spendable_usd",
               "enforcing",
+              "payments_wait_without_funds",
               "status",
               "scope"
             ]
@@ -1065,7 +1066,8 @@
             "intent_id",
             "status",
             "tx_hash",
-            "writes_before"
+            "writes_before",
+            "waits_for"
           ]
         },
         "responseShapes": {}
@@ -1081,6 +1083,7 @@
           "200": [
             "intent_id",
             "identity_id",
+            "waits_for",
             "status",
             "intent_type",
             "completion_basis",
@@ -1780,7 +1783,8 @@
             "signing_data",
             "accum_tx_hash",
             "created_at",
-            "completed_at"
+            "completed_at",
+            "page_funding"
           ]
         },
         "responseShapes": {}
@@ -2277,11 +2281,13 @@
         ],
         "properties": [
           "chain",
-          "amount_usd"
+          "amount_usd",
+          "token"
         ],
         "propertyTypes": {
           "chain": "string",
-          "amount_usd": "string"
+          "amount_usd": "string",
+          "token": "string"
         },
         "query": [],
         "responses": {
@@ -2515,6 +2521,7 @@
             "status",
             "suspended_reason",
             "enforcing",
+            "payments_wait_without_funds",
             "credit"
           ]
         },
@@ -2667,11 +2674,13 @@
         ],
         "properties": [
           "chain",
-          "amount_usd"
+          "amount_usd",
+          "token"
         ],
         "propertyTypes": {
           "chain": "string",
-          "amount_usd": "string"
+          "amount_usd": "string",
+          "token": "string"
         },
         "query": [],
         "responses": {},
@@ -3250,6 +3259,38 @@
               "principal",
               "control",
               "created_at"
+            ]
+          }
+        }
+      }
+    },
+    "/v1/kernel-accounts/{id}": {
+      "delete": {
+        "required": [],
+        "properties": [],
+        "propertyTypes": {},
+        "query": [],
+        "responses": {
+          "200": [
+            "id",
+            "chain_id",
+            "kernel",
+            "address",
+            "deposit",
+            "principal",
+            "control",
+            "created_at",
+            "stopped_at"
+          ]
+        },
+        "responseShapes": {
+          "200": {
+            "deposit": [
+              "network",
+              "address",
+              "circuit",
+              "shielded_circuit",
+              "how"
             ]
           }
         }

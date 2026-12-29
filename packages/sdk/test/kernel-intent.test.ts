@@ -44,7 +44,7 @@ const pay = (over: Record<string, unknown> = {}) => buildKernelIntent({
 });
 const release: KernelReleaseList = {
   kernelCreationHash: '0x' + 'aa'.repeat(32),
-  chains: { [SEPOLIA.toString()]: { verifiers: [{ address: VERIFIER_V, codeHash: VERIFIER_V_CODE, name: 'V1' }, { address: VERIFIER_A, codeHash: VERIFIER_A_CODE, name: 'A', partition: 'BVN1' }] } },
+  chains: { [SEPOLIA.toString()]: { verifiers: [{ address: VERIFIER_V, codeHash: VERIFIER_V_CODE, name: 'V1' }, { address: VERIFIER_A, codeHash: VERIFIER_A_CODE, name: 'A', partition: 'BVN1' }], somebodySigns: [VERIFIER_V] } },
 };
 const rules = (f: KernelReviewFinding[]) => f.map((x) => `${x.rule}:${x.level}`);
 
@@ -134,7 +134,7 @@ describe('buildKernelIntent', () => {
   it('a token transfer or approval cannot be built without checkReturn; any other call can (VR C04-A4, KERNEL_SPEC 1.5)', async () => {
     const sel = (s: string) => kernelKeccak(new TextEncoder().encode(s)).slice(0, 10);
     const build = (data: string, checkReturn?: boolean) => pay({ legs: [{ chainId: SEPOLIA, kernel: K1, calls: [{ target: RECIPIENT, value: 1n }, { target: RECIPIENT, data, ...(checkReturn === undefined ? {} : { checkReturn }) }] }] });
-    for (const signature of ['transfer(address,uint256)', 'transferFrom(address,address,uint256)', 'approve(address,uint256)', 'increaseAllowance(address,uint256)', 'decreaseAllowance(address,uint256)']) {
+    for (const signature of ['transfer(address,uint256)', 'transferFrom(address,address,uint256)', 'approve(address,uint256)', 'increaseAllowance(address,uint256)', 'decreaseAllowance(address,uint256)', 'increaseApproval(address,uint256)', 'decreaseApproval(address,uint256)']) {
       const data = sel(signature) + '00'.repeat(96);
       for (const written of [data, '0x' + data.slice(2).toUpperCase()]) {
         await expect(build(written, false), signature).rejects.toMatchObject({ code: 'KERNEL_BUILD_INVALID', message: expect.stringContaining(`legs[0].calls[1].checkReturn must not be false for ${signature}`), details: { rule: 'token_check_return' } });
@@ -242,11 +242,12 @@ describe('reviewKernelIntent: every rule fires, and does not fire', () => {
     expect(rules(reviewKernelIntent(intent, { now: end - 3599, release }))).toEqual(['window:warn']);
     expect(rules(reviewKernelIntent(intent, { now: end, release }))).toEqual(['window:refuse']);
   });
-  it('header_forbidden: a header carrying expire, holdUntil or authorities refuses', async () => {
+  it('header_forbidden: a header carrying expire, holdUntil or further authorities that no proof reads refuses; well-formed ones pass', async () => {
     const intent = await pay();
-    for (const extra of [{ expire: { atTime: 'x' } }, { holdUntil: { minorBlock: 5 } }, { authorities: ['acc://x.acme/book'] }]) {
+    for (const extra of [{ expire: { atTime: 'x' } }, { holdUntil: { minorBlock: 5 } }, { authorities: ['x.acme/book'] }, { authorities: 'acc://x.acme/book' }, { authorities: Array(17).fill('acc://x.acme/book') }]) {
       expect(rules(reviewKernelIntent({ ...intent, header: { ...intent.header, ...extra } } as KernelIntent, { now: NOW, release }))).toEqual(['header_forbidden:refuse']);
     }
+    expect(rules(reviewKernelIntent({ ...intent, header: { ...intent.header, authorities: ['acc://x.acme/book'] } } as KernelIntent, { now: NOW, release }))).toEqual([]);
   });
   it('index_rules: a broken index, a payload not matching its hash, a missing item, a payload that is not the leg\'s', async () => {
     const intent = await pay();

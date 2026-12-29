@@ -9,6 +9,7 @@ import { EXPECT_EVENT_HELP, effectRequired, parseExpectEvent, parseExpectedEvent
 import { renderReceipt } from '../receipt-render.js';
 import { printTransaction } from '../destination.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
+import { given } from '../given.js';
 import { resolveSigner } from '../signer.js';
 import { assertChain, chainIdFor, enabledChains, normalizeChain } from '../chains.js';
 import { parseSignature, checkArgs } from '../solidity-args.js';
@@ -291,10 +292,8 @@ export function registerCallCommands(program: Command): void {
         publicKey: signer.publicKey,
         signerKeyPage: opts.signerKeyPage,
         proofClass: opts.proofClass,
-        idempotencyKey: opts.idempotencyKey,
-        additionalAuthorities,
         // After the prompt and the funding check, so the deadline is now + duration at submission.
-        expiresAt: parseExpiresIn(opts.expiresIn),
+        ...given({ idempotencyKey: opts.idempotencyKey, additionalAuthorities, expiresAt: parseExpiresIn(opts.expiresIn) }),
         // The SDK has rebuilt the transaction and matched it to this request by the time this runs; a person reads it, and says yes, before the
         // signature. Piped, or with --yes or --json, the card is shown and the call goes on, as it always has.
         beforeSign: (summary) => { seen = summary; return confirmBeforeSigning({

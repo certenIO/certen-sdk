@@ -410,6 +410,8 @@ export function gasFundingPlan(p: {
   amount?: string;
   /** Override the catalogue's gas reserve (whole native units); `null` for none. */
   reserve?: string | null;
+  /** The account is a kernel account: CERTEN pays the gas of its payments, so nothing is held back for it and only `amount` counts. */
+  kernel?: boolean;
 }): GasFundingPlan | undefined {
   const info = chainInfo(p.chain);
   if (!info) return undefined;
@@ -418,7 +420,7 @@ export function gasFundingPlan(p: {
   const slug = info.slug;
 
   const held = p.balance === undefined || p.balance === null ? undefined : parseUnits(p.balance, decimals);
-  const reserveText = p.reserve === undefined ? gasReserveFor(slug) : p.reserve ?? undefined;
+  const reserveText = p.kernel ? undefined : p.reserve === undefined ? gasReserveFor(slug) : p.reserve ?? undefined;
   const reserve = reserveText === undefined ? undefined : parseUnits(reserveText, decimals);
   const amount = p.amount === undefined ? 0n : parseUnits(p.amount, decimals) ?? 0n;
 
@@ -446,17 +448,19 @@ export function gasFundingPlan(p: {
     steps.push(split
       ? `Send ${send} ${symbol} to ${where} (${fmt(leastWei)} ${symbol}${held !== undefined && held > 0n ? ' more' : ''} is the least that works; the rest saves a second trip).`
       : `Send at least ${send} ${symbol} to ${where}.`);
+  } else if (send === null && p.kernel) {
+    steps.push(`Send the ${symbol} that it is to pay with to ${where}. CERTEN pays the gas of its payments.`);
   } else if (send === null) {
     steps.push(`Send some ${symbol} to ${where}. There is no estimate of what one execution costs on ${slug}, so there is no figure to give: any positive amount lets the account act, and an amount too small will fail at execution.`);
   } else {
     steps.push(`${where} already holds ${fmt(held)} ${symbol}.`);
   }
-  if (faucet) steps.push(`Testnet gas is free from the faucet: ${faucet}`);
+  if (faucet) steps.push(`Testnet ${p.kernel ? symbol : 'gas'} is free from the faucet: ${faucet}`);
   if (paymentUri) steps.push(`A wallet link with the network, the address${send && sendWei !== 0n ? ' and the amount' : ''} already set: ${paymentUri}`);
   if (estimated) steps.push(`The amounts are planning figures, not a quote: the gas share of ${fmt(reserve)} ${symbol} is an estimate.`);
 
   const twoStep = [
-    'Some faucets refuse a contract address, and this account is one. If yours does, send the gas to a wallet you control first.',
+    'Some faucets refuse a contract address, and this account is one. If yours does, send the ' + (p.kernel ? symbol : 'gas') + ' to a wallet you control first.',
     `Then, from that wallet, send ${send && sendWei !== 0n ? `${send} ${symbol}` : symbol} to ${p.address} on ${slug}${paymentUri ? ' (the wallet link opens that transfer pre-filled)' : ''}.`,
   ];
   steps.push(...twoStep);

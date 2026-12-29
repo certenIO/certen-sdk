@@ -8,6 +8,7 @@ import { RISC0_KEY_DIGEST, SP1_VERIFIER_HASH } from './groth16/index.js';
 import { builtInFinality } from './finality.js';
 import { canonical } from './json.js';
 import { claimsWords, readClaims, type ClaimsReading } from '../claims.js';
+import { furtherApprovers, furtherLineOpen, furtherLines, type FurtherApprovers } from './further.js';
 import { ASKED, chainWords, SAID, instructionLines, instructionOf, type Instruction } from './instruction.js';
 import { checkReleaseList } from './release.js';
 import { RELEASE_LIST_TEXT } from './release-list.js';
@@ -17,6 +18,7 @@ import { slotLines } from './slots.js';
 import { decodeTransaction } from './statement/transaction.js';
 
 export type { Approvers, Signer } from './authority/index.js';
+export { furtherNotShown, type FurtherApprover, type FurtherApprovers } from './further.js';
 export type { AskedCall, Instruction } from './instruction.js';
 export { slotLines, slotsMet, slotsNotShown, withoutSlots, type ExpectedSlot, type SlotAnswer } from './slots.js';
 
@@ -50,6 +52,11 @@ export interface ZkevAnswer extends Verdict {
    * and is none. It is signed with the payment, and nothing here says that it is true. The verdict does not depend on it. Null when the answer names no leg.
    */
   claims: ClaimsReading | null;
+  /**
+   * Who had to approve this payment besides the authorities of its account, as its header names them (field 7), and for each whether the evidence shows the approval.
+   * `unreadable`: it names some, and nobody can say here whom. The verdict does not depend on it. Null when the answer names no leg.
+   */
+  furtherApprovers: FurtherApprovers | null;
   /** The Accumulate account that signed the payment (the principal of its transaction), as it is written there. Null when the answer names no leg. */
   account: string | null;
   /** Sentences for people. The first says what is proven, and no more. */
@@ -89,7 +96,7 @@ const signers = (d: Decided): string =>
 export const approvedBy = (a: Approvers): string[] => a.authorities.map((x) => `${APPROVED}${x.authority}: ${signers(x)}.`);
 const APPROVED = 'Approved by ';
 /** The lines of an answer that turned out to be no more than partly established: who approved is said of a verified one only, and so is that what was asked for ran. */
-export const withoutApproval = (summary: readonly string[]): string[] => summary.filter((x) => !x.startsWith(APPROVED)).map((x) => x.replace(ASKED_AND, 'The file asks for'));
+export const withoutApproval = (summary: readonly string[]): string[] => summary.filter((x) => !x.startsWith(APPROVED)).map((x) => furtherLineOpen(x).replace(ASKED_AND, 'The file asks for'));
 const ASKED_AND = new RegExp(`^(${ASKED}(run|not done)|${SAID}(not )?run)(?=:)`);
 /** Seconds since 1970, with the date that a person can read. */
 const when = (s: string): string => (/^\d{1,11}$/.test(s) ? `${s} (${new Date(Number(s) * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC)` : s);
@@ -114,8 +121,8 @@ const claimLines = (c: ClaimsReading | null): string[] => (c?.state === 'claims'
   : c?.state === 'unreadable' ? [`The payment carries claims that cannot be read: ${c.why}. Do not take it for one without claims.`] : []);
 
 /** Every line is one line of printable ASCII, whatever the file holds. */
-export const summaryOf = (v: Verdict, own: boolean, list: ZkevAnswer['releaseList'], asked: Instruction | null = null, claimed: ClaimsReading | null = null): string[] => linesOf(v, own, list, asked, claimed).map(oneLine);
-function linesOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseList'], asked: Instruction | null, claimed: ClaimsReading | null): string[] {
+export const summaryOf = (v: Verdict, own: boolean, list: ZkevAnswer['releaseList'], asked: Instruction | null = null, claimed: ClaimsReading | null = null, further: FurtherApprovers | null = null): string[] => linesOf(v, own, list, asked, claimed, further).map(oneLine);
+function linesOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseList'], asked: Instruction | null, claimed: ClaimsReading | null, further: FurtherApprovers | null): string[] {
   if (v.verdict === 'refused') return [`Refused: ${v.reason}. ${v.detail === '' ? 'The parts of the file do not fit together.' : v.detail}`, failed(v.reason!), ...slotLines(v.expectedState)];
   const notShown: Record<string, string> = {
     authority_not_given: 'who approved. The file carries no signature of a key holder.',
@@ -149,6 +156,7 @@ function linesOf(v: Verdict, own: boolean, list: ZkevAnswer['releaseList'], aske
   return [
     ...said, ...claimLines(claimed),
     ...(v.verdict !== 'verified' || v.approvers === 'not_shown' ? [] : approvedBy(v.approvers)),
+    ...furtherLines(further, v.verdict === 'verified' && v.intentProven === true),
     ...slotLines(v.expectedState, v.outcome?.block.number),
     ...v.notShown.map((x) => `Not shown: ${notShown[x]}`),
     ...v.trust.map((x) => `Trusted: ${trust[x]}`),
@@ -176,12 +184,19 @@ export async function verifyZkevFile(raw: Uint8Array, options: ZkevOptions = {})
   const list = checkReleaseList(own ? JSON.parse(RELEASE_LIST_TEXT) : options.releaseList);
   const { trustedBlocks, require, expectedState, segments = [] } = options;
   const v = verifyZkev(raw, list, { trustedBlocks, require, expectedState, segments: new Map(segments.map((b) => [sha256(b), b])), finality: await builtInFinality() });
+  return told(v, raw, own, list);
+}
+
+/** What the answer says beside the verdict. */
+export function told(v: Verdict, raw: Uint8Array, own: boolean, list: ReturnType<typeof checkReleaseList>): ZkevAnswer {
   const instruction = v.actionKey === null ? null : instructionOf(intentOf(raw), v.actionKey.legIndex);
   const tx = v.actionKey === null ? null : decodeTransaction(unhex(intentOf(raw)));
   const claims = tx && readClaims(tx.metadata);
+  // As with the other approvers, only a verified answer says that somebody approved.
+  const further = tx && furtherApprovers(tx.approvers, v.verdict === 'verified' && v.approvers !== 'not_shown' ? v.approvers : null);
   const releaseList = { readAt: list.readAt, sha256: sha256(canonical(list)) };
   return {
-    ...v, release: v.release && { ...v.release, source: own ? 'embedded' : 'caller' }, releaseList, verifyingKeys: KEYS, instruction, claims, account: tx && tx.principal,
-    summary: summaryOf(v, own, releaseList, instruction, claims),
+    ...v, release: v.release && { ...v.release, source: own ? 'embedded' : 'caller' }, releaseList, verifyingKeys: KEYS, instruction, claims, furtherApprovers: further, account: tx && tx.principal,
+    summary: summaryOf(v, own, releaseList, instruction, claims, further),
   };
 }

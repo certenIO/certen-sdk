@@ -1,5 +1,18 @@
 # Changelog — @certen.io/mcp
 
+## 0.17.0 — an argument that a tool does not have is refused (unreleased; tag mcp-v0.17.0 publishes it)
+
+Requires `@certen.io/sdk` `^0.22.0` and `@certen.io/proof-verify` `^0.9.0`.
+
+- **`certen_kernel_accounts`** lists the kernel accounts that the organization pays for, and **`certen_kernel_account_stop`** (a write tool) ends the paying for one of them. It takes the account's address (`kernel`) and `chain_id` beside the `id` and refuses when they do not belong together (`KERNEL_REGISTRATION_DIFFERS`) or the id is not in the list (`KERNEL_REGISTRATION_NOT_LISTED`); without `confirm` it shows the account.
+- `certen_kernel_account_stop` says why the list of accounts was refused: it answered every 403, that of a suspended organization too, with "lacks the scope billing:read".
+- `V1` counts as a verifier for which nobody signs, also when the release list is silent about it.
+- **Every tool refuses an argument that its schema does not have** (`UNKNOWN_ARGUMENT`), and one of another type (`INVALID_ARGUMENT`), before anything is sent. `additional_authorities` or `expiresAt: 1800000000` on `certen_transaction_open` was
+  dropped, and the payment opened without its approver or its deadline. There, `null` for `subject`, `additionalAuthorities`, `expiresAt` or `idempotencyKey`, or for a limit inside `intent`, means that it is not given, for clients that fill every field.
+- `certen_kernel_next` waits (`unseen`) when more entries wait on an account than are looked at; `acceptUnseen` goes on, when the person said so. `certen_sign_create` refuses a yes to a change of verifiers that nothing left can prove at the level of Accumulate now (with `releaseList` and `context`).
+- `certen_kernel_control_open` and `certen_sign_create` refuse a change of verifiers that leaves the account with nothing for Accumulate's next update (`update_coming`), or that may do so (`update_coming_unknown`, without `currentVerifiers`).
+- `certen_kernel_control_open` drops `movingTo` from the `context` that an agent gives. That Accumulate is about to move an account is a person's word; with it the pair of another partition would pass, and the text to say yes to did not name it.
+
 ## 0.16.0 — payments under a Grant (unreleased; tag mcp-v0.16.0 publishes it)
 
 Requires `@certen.io/sdk` `^0.21.0` and `@certen.io/proof-verify` `^0.8.2`.

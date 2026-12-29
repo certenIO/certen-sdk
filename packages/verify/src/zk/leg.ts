@@ -8,10 +8,11 @@ import { directProof, directProofFor, PROVE } from './kernel/abi.js';
 import { accountId, kernelAddress, kernelUrlOk } from './kernel/address.js';
 import { decodeIndex, leafOf, WEEK, type Leg } from './kernel/derivation.js';
 import { Malformed, need, quoted, Refusal } from './refusal.js';
-import { isV5, releaseHash, type KernelBuild, type Release, type ReleaseList, type Row } from './release.js';
+import { isV5, releaseHash, type KernelBuild, type Release, type ReleaseList, type Row, type RowV5 } from './release.js';
 import type { Session } from './session.js';
 import { checkAdapter, checkStatement, eventsAgree, headersOf, INTENT_BYTES, INTENT_BYTES_V5, mergeAgrees, recordOf, statementOfEvents, versionOf, type Record, type Statement } from './statement/statement.js';
-import { bothProofs, followSteps, type HeaderFiles, type Head, type Prove } from './statement/steps.js';
+import { openBatch, type BatchFacts } from './statement/batch.js';
+import { bothProofs, followSteps, sameHead, type HeaderFiles, type Head, type Prove } from './statement/steps.js';
 import { decodeTransaction, type Transaction as Intent } from './statement/transaction.js';
 import { firstProof, isBy, type Header } from './target/block.js';
 
@@ -77,7 +78,7 @@ export function checkLeg(core: Core, list: ReleaseList, S: Session): LegFacts {
 export function claimedRow(core: Core, f: LegFacts): Row | null {
   const a = core.authorization;
   if (a.status !== 'proven_on_chain') {
-    need([a.adapter, a.anchor, a.lightClient, a.event, a.steps].every((x) => x === null) && a.accumulateReceipt !== null, 'authorization_form');
+    need([a.adapter, a.anchor, a.lightClient, a.event, a.steps].every((x) => x === null) && a.accumulateReceipt !== null && !('batch' in a), 'authorization_form');
     return null;
   }
   need([a.adapter, a.anchor, a.lightClient, a.event, a.steps].every((x) => x !== null) && a.accumulateReceipt === null, 'authorization_form');
@@ -101,6 +102,9 @@ export function checkProof(core: Core, f: LegFacts, row: Row, D: Header, run: { 
   }
   // A record that a leg ran under can be the work of several proofs. For one that did not run the first is named, as in version 4.
   need(run !== null || p.first, 'intent_proven_log', 'not the first proof');
+  const auth = core.authorization;
+  need((p.batch !== null) === 'batch' in auth, 'authorization_form', p.batch === null ? '`batch` for a payment that was proven alone' : 'the section of the batch is not shown');
+  if (isV5(row) && 'batch' in auth) return checkInBatch(core, f, row, run !== null, openBatch(auth.batch, event!, p, row, f.intent.hash, f.chain, S, prove), recordOf(p.proven), files, S, prove);
   const v5 = isV5(row);
   const listed = v5 ? directProofFor(p.transaction, row.anchor, INTENT_BYTES_V5) : null;
   const call = v5 ? listed : directProof(p.transaction, row.anchor, [PROVE], INTENT_BYTES);
@@ -129,12 +133,32 @@ export function checkProof(core: Core, f: LegFacts, row: Row, D: Header, run: { 
   const heights = headersOf(row, pv);
   const reached = new Map<bigint, Head>();
   const heads = followSteps(steps!, row, heights, files, S, prove, undefined, reached);
-  if (heads === null) return { pv, record, heights, heads, reached };
-  const base = heads.get(heights[0]![0])!;
-  need(base.seconds === BigInt(core.leg.time), 'leg_time', `the header of the statement has the time ${base.seconds}`);
-  need(run === null || f.leg.notAfter <= base.seconds + WEEK, 'time_rule');
-  S.ok('headers', 'from the checkpoint');
+  if (heads !== null) checkTime(core, f, run !== null, heads.get(heights[0]![0])!.seconds, S);
   return { pv, record, heights, heads, reached };
+}
+
+/** The time of the header under which the intent was proven. */
+function checkTime(core: Core, f: LegFacts, ran: boolean, seconds: bigint, S: Session): void {
+  need(seconds === BigInt(core.leg.time), 'leg_time', `the header of the statement has the time ${seconds}`);
+  need(!ran || f.leg.notAfter <= seconds + WEEK, 'time_rule');
+  S.ok('headers', 'from the checkpoint');
+}
+
+/** 6.1b: the rest of it for a payment of a batch. The steps lead to the header that the batch starts from, and to no other. */
+function checkInBatch(core: Core, f: LegFacts, row: RowV5, ran: boolean, b: BatchFacts, record: Record, files: HeaderFiles, S: Session, prove: Prove): ProofFacts {
+  checkStatement(b.pv, { row, principal: f.intent.principal, accountId: f.accountId, txHash: f.intent.hash, entryHash: f.intent.entryHash, ran, chains: null, batch: true });
+  checkAdapter(row, record, f.leg.kind, ran, S);
+  S.trust.add('checked_by_contract'); // that no other header stands at the height of the payment
+  S.ok('statement', `${versionOf(row)}, proven in a batch`);
+  const { height, head } = b.start;
+  const heights = [[height, head.hash]] as const;
+  const reached = new Map<bigint, Head>();
+  const heads = followSteps(core.authorization.steps!, row, heights, files, S, prove, undefined, reached);
+  if (heads !== null) {
+    need(sameHead(heads.get(height)!, head), 'header_hash', `the batch starts from another header at height ${height}`);
+    checkTime(core, f, ran, b.seconds, S);
+  }
+  return { pv: b.pv, record, heights, heads, reached };
 }
 
 /** The statement, the headers that it names, and those that the steps lead to; null when a segment file is missing. */

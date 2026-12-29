@@ -1,5 +1,5 @@
 {
-  "commit": "a166317a4f0524442348b87de2b5d7672bd86004",
+  "commit": "3070dd3fd4afca557142663a0b35a7437f3c4aaf",
   "statuses": [
     "created",
     "signing_required",
@@ -55,13 +55,14 @@
     "proof_history_unavailable",
     "validator_expired",
     "proof_not_made",
+    "not_paid_for",
     "chain_settlement_failed",
     "validator_failed_unclassified",
     "execution_proof_unavailable"
   ],
   "source": {
-    "src/services/kernel/intents.service.ts": "dda24ad491332116038f69a5ce6c8d3ecb3edf81f0bb54b9fb8c14e1ba770bd7",
+    "src/services/kernel/intents.service.ts": "86dc3c96c9b2ce4a7f7bfabc8e503f7ccf6f699b39414e87d1a08b4fcf5ac158",
     "src/scripts/migrate-preflight.ts": "7d0ac345154d5b5a102798979b0ab837336ac73a8c9f3c8227e20579078af605",
-    "src/services/billing/settlement.service.ts": "503c9d95c864599a435a6081d13dac60d0a53f11c9100a14343dbed53160fa64"
+    "src/services/billing/settlement.service.ts": "5652b1a8786b8dfcc3353e41b5108ba1b9cfb6eef71451ef27761be31dafd651"
   }
 }

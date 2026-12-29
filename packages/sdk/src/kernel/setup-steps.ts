@@ -80,10 +80,10 @@ function lineFor(o: ExpectedOperation): string {
 }
 
 /** Of what waits on an account, the transaction that does exactly this step. The authorities that the gateway may name again, so that they stay, may come before it. */
-export function waitingAs(all: readonly PendingTransaction[], s: Pick<Step, 'principal' | 'expected' | 'kept'>): PendingTransaction | undefined {
+export async function waitingAs(node: AccumulateNode, all: readonly PendingTransaction[], s: Pick<Step, 'principal' | 'expected' | 'kept'>): Promise<PendingTransaction | undefined> {
   const want = s.expected.map(lineFor);
   const kept = (s.kept ?? []).map((b) => `addAuthority ${plain(b)}`);
-  return furthest(all.filter((t) => {
+  return furthest(node, all.filter((t) => {
     const has = t.principal === plain(s.principal) ? linesOf(t.body) : null;
     if (!has || has.length < want.length) return false;
     const ahead = has.length - want.length;
@@ -120,7 +120,7 @@ export interface ShownParty { page: string; signers?: readonly KernelSigner[]; k
 
 /** How a step will go: what waits already, which pages and keys sign here, and which of the books that Accumulate asks (`needs`) have to sign elsewhere. */
 export async function showStep(node: AccumulateNode, s: Pick<Step, 'principal' | 'operations' | 'expected' | 'kept'>, by: readonly ShownParty[], needs: readonly string[]): Promise<{ shown: ShownStep; keys: Party[] }> {
-  const open = waitingAs(await node.pending(s.principal), s);
+  const open = await waitingAs(node, await node.pending(s.principal), s);
   const waits = new Set(needs.filter((b) => !open?.voted.has(b) && !by.some((p) => bookOf(p.page) === b)));
   const signedBy: string[] = [];
   const keys: Party[] = [];
@@ -146,7 +146,7 @@ export async function showStep(node: AccumulateNode, s: Pick<Step, 'principal' |
  * beside it, and fail when the first has run.
  */
 export async function act(r: Run, s: Step): Promise<Signed> {
-  const open = r.node && waitingAs(await r.node.pending(s.principal), s);
+  const open = r.node && await waitingAs(r.node, await r.node.pending(s.principal), s);
   if (r.node && open) {
     const left = await lacks(r.node, open, [s.by, ...[s.also ?? []].flat()]);
     const o = s.expected[0] as { account_url?: string; book_url?: string };

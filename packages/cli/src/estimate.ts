@@ -123,9 +123,9 @@ function priceLines(q: TransactionQuoteResponse): string[] {
   if (f.state === 'unreadable') {
     out.push('your gateway balance could not be read, so whether it covers this is not known');
   } else if (f.covered === true) {
-    out.push(`your gateway balance covers it (remaining ${dollars(f.remaining_usd)})`);
+    out.push(`your gateway balance covers it (remaining ${dollars(f.remaining_usd)})${f.gate === 'WAITS_FOR_FUNDS' ? `, but not the cap of ${dollars(p.max_total_usd)} that CERTEN holds for it: until it does, the payment waits, and it ends with its window` : ''}`);
   } else if (f.covered === false) {
-    const refused = f.gate && f.gate !== 'passes' ? ` and admission would answer ${printable(f.gate, 40)} now` : b.enforcing === false ? ' (this gateway records a shortfall without refusing it)' : '';
+    const refused = f.gate === 'WAITS_FOR_FUNDS' ? '. The payment is accepted, but CERTEN does not carry it out before the balance covers it, and it ends with its window' : f.gate && f.gate !== 'passes' ? ` and admission would answer ${printable(f.gate, 40)} now` : b.enforcing === false ? ' (this gateway records a shortfall without refusing it)' : '';
     out.push(`your gateway balance does NOT cover it: short by ${dollars(f.shortfall_usd)}${refused}`);
   }
   return out;

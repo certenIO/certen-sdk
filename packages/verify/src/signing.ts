@@ -293,7 +293,7 @@ export function verifySigningData(signingData: unknown, expect: Expectation = {}
   const authorities = optList(header.authorities, 'transaction.header.authorities').map((a) => lc(String(a).replace(/\/+$/, '')));
   if (expect.additionalAuthorities !== undefined) {
     const want = expect.additionalAuthorities.map((a) => lc(a.replace(/\/+$/, ''))).sort();
-    if (JSON.stringify([...authorities].sort()) !== JSON.stringify(want)) throw new SigningDataMismatch('transaction.header.authorities', want, authorities, 'the transaction would add authorities that were not asked for');
+    if (JSON.stringify([...authorities].sort()) !== JSON.stringify(want)) throw new SigningDataMismatch('transaction.header.authorities', want, authorities, want.some((w) => !authorities.includes(w)) ? 'the transaction does not name every authority that was asked for, and would run without its approval' : 'the transaction would add authorities that were not asked for');
   }
   const expire = header.expire && typeof header.expire === 'object' ? (header.expire as Rec).atTime : undefined;
   const expiresAt = typeof expire === 'string' ? expire : undefined;
@@ -320,7 +320,7 @@ export function verifySigningData(signingData: unknown, expect: Expectation = {}
     summary = { kind: 'key book creation', ...base, intentId: undefined, legs: [], ...checkKeyBookCreation(principal, header, body, bookOp as KeyBookOperation), pinnedAuthorities: [] };
   } else if (dataOp !== undefined) {
     if (expect.governance!.length !== 1) throw new SigningDataMismatch('governance', 'one data operation', `${expect.governance!.length} operations`);
-    summary = { kind: dataOp.type === 'create_data_account' ? 'data account creation' : 'data entry', ...base, intentId: undefined, legs: [], ...checkDataOperation(principal, header, body, dataOp as DataOperation), pinnedAuthorities: [] };
+    summary = { kind: dataOp.type === 'create_data_account' ? 'data account creation' : 'data entry', ...base, intentId: undefined, legs: [], ...checkDataOperation(principal, header, body, dataOp as DataOperation, expect.additionalAuthorities), pinnedAuthorities: [] };
   } else if (opts.dataEntry === true && body.type === 'writeData') {
     const data = optList(rec(body.entry, 'transaction.body.entry').data, 'transaction.body.entry.data').map((h) => norm(h).length / 2);
     summary = { kind: 'data entry', ...base, intentId: undefined, legs: [], operations: [{ type: 'writeData', account: lc(principal), elements: data.length, bytes: data.reduce((a, b) => a + b, 0) }], pinnedAuthorities: [] };
@@ -339,11 +339,12 @@ type DataOperation = Extract<ExpectedOperation, { type: 'create_data_account' | 
 /**
  * A createDataAccount must create exactly the account asked for, principal its ADI, with EXACTLY the authorities asked for (nothing
  * added, nothing missing, in order) and no additional header authorities; a writeData must write exactly the bytes asked for, as ONE
- * doubleHash entry, to the account asked for. Anything else is refused before a signature exists.
+ * doubleHash entry, to the account asked for, and its header names further key books only when the caller asked for them (they were compared before).
+ * Anything else is refused before a signature exists.
  */
-function checkDataOperation(principal: string, header: Rec, body: Rec, op: DataOperation): { operations: unknown[] } {
+function checkDataOperation(principal: string, header: Rec, body: Rec, op: DataOperation, asked: string[] = []): { operations: unknown[] } {
   const account = lc(op.account_url.replace(/\/+$/, ''));
-  if (optList(header.authorities, 'transaction.header.authorities').length !== 0) throw new SigningDataMismatch('transaction.header.authorities', [], header.authorities, 'a data operation adds no authority to the transaction');
+  if (!(op.type === 'write_data' && asked.length > 0) && optList(header.authorities, 'transaction.header.authorities').length !== 0) throw new SigningDataMismatch('transaction.header.authorities', [], header.authorities, 'a data operation adds no authority to the transaction');
   if (op.type === 'create_data_account') {
     mustEqual('transaction.body.type', 'createDataAccount', body.type);
     if (!sameUrl(principal, adiOf(account))) throw new SigningDataMismatch('transaction.header.principal', adiOf(account), principal, 'a data account is created by its own ADI');

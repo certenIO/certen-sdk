@@ -1,10 +1,11 @@
-import { Command } from 'commander';
+import { Command, Option } from 'commander';
 import { CertenClient, CertenError, type DepositIntentStatus, type QuoteResponse } from '@certen.io/sdk';
 import { getApiKey, getApiUrl, getPortalUrl, getOutputFormat } from '../config.js';
 import { printOutput, human, hint, isJsonMode, usd } from '../output.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
 import { runAddressBalance } from '../address-balance.js';
 import { runIntentQuote } from '../quote-intent.js';
+import { EXECUTION_HELP } from '../command-context.js';
 import { assertChain } from '../chains.js';
 import { resolveContext, echoFromContext, sourceLabel } from '../context.js';
 import { buildPaymentUri, estimateWait, preciseDuration } from '../payment-uri.js';
@@ -316,17 +317,18 @@ export function registerBillingCommands(program: Command): void {
     .option('--to <address>', 'An estimate for a send: the recipient, as for `certen send`')
     .option('--identity <ref>', 'An estimate for a send: the identity that would send (default: your context)')
     .option('--chain <chain>', 'Chain the work executes on, e.g. base-sepolia (an estimate for a send: default your context)')
+    .addOption(new Option('--execution <how>', `An estimate for a send, from which account: ${EXECUTION_HELP}`).choices(['kernel']))
     .option('--id <quote-id>', 'Read back a quote you already have, instead of asking for a new one')
     .option('--sku <sku>', 'Operation to price, e.g. identity.provision. See: certen pricing')
     .option('--proof-class <class>', 'on_cadence (batched, cheaper) or on_demand (immediate). An estimate for a send: only when you give it', 'on_cadence')
     .option('--legs <n>', 'Number of legs in the intent', '1')
     .action(async (amount: string | undefined, asset: string | undefined, opts: {
-      to?: string; identity?: string; chain?: string; id?: string; sku?: string; proofClass: string; legs: string;
+      to?: string; identity?: string; chain?: string; id?: string; sku?: string; proofClass: string; legs: string; execution?: 'kernel';
     }, command: Command) => {
       const given = (name: string): boolean => command.getOptionValueSource(name) !== 'default' && command.getOptionValueSource(name) !== undefined;
 
       // An estimate for a send is asked for by giving it a send: an amount, an asset, a recipient or an identity.
-      if (amount !== undefined || asset !== undefined || opts.to !== undefined || opts.identity !== undefined) {
+      if (amount !== undefined || asset !== undefined || opts.to !== undefined || opts.identity !== undefined || opts.execution !== undefined) {
         if (opts.id !== undefined || opts.sku !== undefined || given('legs')) {
           throw new CliError(
             '--id, --sku and --legs price an operation by name; an amount, an asset and --to ask for an estimate of a send. Pass one kind or the other.',
@@ -337,7 +339,7 @@ export function registerBillingCommands(program: Command): void {
           throw new CliError(`"${opts.proofClass}" is not a proof class. Use on_cadence or on_demand.`, 'INVALID_PROOF_CLASS', EXIT.USAGE);
         }
         await runIntentQuote(amount, asset, {
-          to: opts.to, chain: opts.chain, identity: opts.identity,
+          to: opts.to, chain: opts.chain, identity: opts.identity, execution: opts.execution,
           ...(given('proofClass') ? { proofClass: opts.proofClass as 'on_demand' | 'on_cadence' } : {}),
         });
         return;
@@ -688,6 +690,7 @@ export function registerBillingCommands(program: Command): void {
       '--payer <address>',
       'Register the wallet you are sending from, so future deposits credit on sight',
     )
+    .option('--token <token>', 'Which stablecoin you will send, by symbol or address, where the chain takes more than one')
     .option('--uri', 'Print an EIP-681 payment URI a wallet can open')
     .option('--wait', 'Wait for the deposit to be credited (the default)')
     .option('--no-wait', 'Print the payment details and exit instead of waiting')
@@ -699,7 +702,7 @@ export function registerBillingCommands(program: Command): void {
     .action(async (
       amount: string,
       opts: {
-        chain?: string; payer?: string; uri?: boolean;
+        chain?: string; payer?: string; token?: string; uri?: boolean;
         wait: boolean; timeout: string; pollInterval: string;
       },
     ) => {
@@ -747,7 +750,7 @@ export function registerBillingCommands(program: Command): void {
       }
 
       const client = await getClient();
-      const target = await client.billing.openPayment({ chain, amountUsd: amount });
+      const target = await client.billing.openPayment({ chain, amountUsd: amount, ...(opts.token !== undefined ? { token: opts.token } : {}) });
       const intent = target.deposit_intent;
       if (!intent) {
         // Defensive: an amount was supplied, so the gateway should have opened one.
@@ -813,6 +816,7 @@ export function registerBillingCommands(program: Command): void {
         token_address: target.token_address,
         token_decimals: target.token_decimals,
         deposit_address: target.deposit_address,
+        ...(target.accepted_tokens ? { accepted_tokens: target.accepted_tokens } : {}),
         min_confirmations: target.min_confirmations,
         // Both new fields are in the machine payload unconditionally. A script assembling a wallet
         // deep link should not have to re-derive the smallest-unit amount — that arithmetic is
@@ -827,6 +831,11 @@ export function registerBillingCommands(program: Command): void {
         human('');
         human(`      ${target.deposit_address}`);
         human('');
+        const others = (target.accepted_tokens ?? []).filter((t) => t.token_address !== target.token_address);
+        if (others.length > 0) {
+          human(`  Send ${target.token_symbol} (${target.token_address}) and no other token to this address.`);
+          human(`  This chain also takes ${others.map((t) => t.token_symbol).join(', ')}, each with its own payment: certen fund ${amount} --chain ${chain} --token ${others[0]!.token_symbol}`);
+        }
         human(`  Reference ${intent.reference} · expires in ${minutesUntil(intent.expires_at)} min`);
         human('  The exact amount is how we know the payment is yours, so send it to the cent.');
         human(wait

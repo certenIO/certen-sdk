@@ -8,7 +8,7 @@ const CONTROL = `${ADI}/control`;
 const evm = { getCode: async () => '0x6080', call: async () => `0x${'07'.repeat(32)}` };
 const V = `0x${'5a'.repeat(20)}`;
 const CODE = `0x${'5b'.repeat(32)}`;
-const RELEASE = { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address: V, codeHash: CODE, name: 'V1' }] } } } as never;
+const RELEASE = { kernelCreationHash: CODE, chains: { 84532: { verifiers: [{ address: V, codeHash: CODE, name: 'V1' }], somebodySigns: [V] } } } as never;
 const [b1, b2] = [seed(0x61), seed(0x62)];
 let client: CertenClient;
 let world: World;

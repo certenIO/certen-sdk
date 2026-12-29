@@ -47,6 +47,10 @@ export class World {
   stopAt?: string;
   fail = false;
   never = false;
+  /** So many times the list of checked accounts does not name a new account yet. */
+  listedAfter = 0;
+  /** What the API key may do. */
+  scopes: unknown = ['identity:write', 'governance:write', 'billing:read', 'billing:fund', 'kernel:write'];
   noCredits = 0;
   otherPrincipal?: string;
   /** A gateway that changes what it was asked for. */
@@ -300,8 +304,10 @@ export class World {
       }
       return { status: 202, body: k };
     }
+    if (path === '/v1/me') return { status: 200, body: { auth_method: 'api_key', org: { id: '1'.repeat(36), name: null }, scopes: this.scopes } };
     if (path === '/v1/kernel-accounts' && method === 'GET') return { status: 200, body: { data: this.paid } };
     if (path === '/v1/kernel-accounts/challenge') {
+      if (this.listedAfter-- > 0) return no(404, 'KERNEL_NOT_LISTED');
       const message = ['CERTEN: pay for this kernel account', `organisation: ${'1'.repeat(36)}`, `chain: ${q.chain_id}`, `kernel: ${q.kernel}`, `principal: ${this.otherPrincipal ?? `${this.adi}/kernel`}`,
         `key page: ${q.key_page}`, 'challenge: c1', 'valid until: 2026-12-20T10:00:00.000Z'].join('\n');
       return { status: 200, body: { id: 'c1', message, chain: q.chain_id } };

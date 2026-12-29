@@ -331,6 +331,7 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
         }
         return send(202, kernels.find((k) => k.chain === b.chain));
       }
+      if (method === 'GET' && path === '/v1/me') return send(200, { auth_method: 'api_key', org: { id: 'o', name: null }, scopes: ['billing:read', 'kernel:write'] });
       if (method === 'GET' && path === '/v1/kernel-accounts') return send(200, { data: payers });
       if (method === 'POST' && path === '/v1/kernel-accounts/challenge') {
         const b = body as { chain_id: number; kernel: string; key_page: string };
@@ -349,12 +350,18 @@ export async function startSetupGateway(options: SetupGatewayOptions = {}): Prom
       if (method === 'GET' && path === `/v1/chains/${FAKE.chain}/addresses/${FAKE.kernel}/balance`) {
         return send(200, { chain: FAKE.chain, chain_id: FAKE.chainId, address: FAKE.kernel, balance: state.funded ? o.fundedBalance : '0', symbol: 'ETH', read_at: 'x' });
       }
+      if (method === 'POST' && path === '/v1/transaction/quote') {
+        const q = body as any;
+        if (q.execution !== 'kernel') return send(422, { message: 'closed', code: 'LEGACY_INTAKE_CLOSED' });
+        return send(200, { estimate: true, evaluated_at: 'x', request: { chain: q.intent.legs[0].chain, from: q.intent.legs[0].fromAddress }, checked: [], not_checked: [], billing: { state: 'disabled' } });
+      }
       if (method === 'POST' && path === '/v1/transaction') {
         if ((body as any).execution !== 'kernel') return send(410, { message: 'closed', code: 'LEGACY_INTAKE_CLOSED' });
         const r = await honestKernel(body, { adi: who.adi, publicKey });
         return send(r.status, r.body);
       }
       if (method === 'POST' && path === '/v1/transaction/intent-1/signature') return send(200, { intent_id: 'intent-1', status: 'submitted', tx_hash: 'cd'.repeat(32) });
+      if (method === 'GET' && path === '/v1/transaction/intent-1' && calls.some((c) => c.path === '/v1/transaction/intent-1/signature')) return send(200, { id: 'intent-1', intent_id: 'intent-1', status: 'submitted', execution_mode: 'kernel', legs: [] });
     }
     if (method === 'GET' && path === '/v1/portfolio') {
       return send(200, { identities: [], total_chains: 0 });

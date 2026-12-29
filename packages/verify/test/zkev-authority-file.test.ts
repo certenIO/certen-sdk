@@ -12,6 +12,7 @@ import { verifyZkev, type Options } from '../src/zk/run.js';
 import { readHeader } from '../src/zk/target/block.js';
 import { page, Scene } from './helpers/authority-scene.js';
 import { headerOf, hx, KEY_TYPES, sha, stateOf, un } from './helpers/authority-world.js';
+import { maker } from './helpers/zkev-v5-cases.js';
 
 const load = (p: string): any => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
 const list = checkReleaseList(load('../spec/release-list.json'));
@@ -46,6 +47,36 @@ const authority = (more: any = {}): any => ({ accounts: s.accounts, core: sha256
 const names = { authorities: [{ authority: S.url('book'), page: P, version: 2, threshold: 2, signers: [{ key: hx(ka.hash), type: 'ed25519' }, { key: hx(kb.hash), type: 'eth' }] }] };
 const plus = (x: string[], ...more: string[]): string[] => [...x, ...more].sort();
 const check = (r: any): any => r.checks.find((c: any) => c.id === 'authority');
+
+describe('a payment proven in a batch, and the header of the block after it', () => {
+  const m = maker((p) => load('../' + p));
+  /** The payment stands some blocks before the header that the batch starts from, and no path of the core reaches the one after it. */
+  const NEXT = BigInt(last.to) - 5n;
+  const B = new Scene({ source: core.kernel.principalUrl, hash: core.leg.txHash, transaction: un(core.intent.transaction), N: NEXT - 1n, entry: Number(at(10)) });
+  const both = [ka, kb].map((key) => B.sign({ key, signer: P, version: 2 }));
+  const state = stateOf([B.principal([B.vote(S.url('book'), P, both[1]!)]), page(B.page(P, [ka, kb], both, { threshold: 2 }))]);
+  const h = headerOf(state.root);
+  /** The batch names `named` as the header after the block of the payment. */
+  const judge = (named: string, header: any = {}): any => {
+    const f = m.make('executed-7c69d584', { batch: {}, words: { 3: NEXT, 4: named as never } });
+    const a = { ...authority({ accounts: state.accounts, core: sha256(canonical(f.core)) }), header: { appHash: hx(state.root), aunts: h.aunts, height: String(NEXT), steps: [], ...header } };
+    return m.judge({ ...f, raw: canonical({ additions: [a], core: f.core, format: 'zkev-file/1', segments: [] } as never) });
+  };
+  it('shows who approved, with no step to it', () => {
+    const r = judge(h.hash);
+    expect([r.verdict, r.reason, r.detail]).toEqual(['verified', null, null]);
+    expect(r.approvers).toEqual(names);
+  }, 60_000);
+  it.each<[string, () => any, string]>([
+    ['the batch names another header there', () => judge('0x' + '77'.repeat(32)), 'authority_header'],
+    ['the state root is another', () => judge(h.hash, { appHash: '0x' + '77'.repeat(32) }), 'authority_header'],
+    ['the header of the next height', () => judge(h.hash, { height: String(NEXT + 1n) }), 'authority_header'],
+    ['steps that begin at it, where nothing says who signs next', () => judge(h.hash, { height: String(TO), steps: [{ ...step, from: String(NEXT) }] }), 'step_chain_gap'],
+  ])('refused: %s', (_what, run, reason) => {
+    const r = run();
+    expect([r.verdict, r.reason, r.approvers]).toEqual(['refused', reason, 'not_shown']);
+  }, 60_000);
+});
 
 describe('a file with an authority addition', () => {
   it('names who approved', () => {

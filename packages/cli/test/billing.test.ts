@@ -273,6 +273,27 @@ describe('certen fund: payment details', () => {
     } finally { await stub.close(); }
   });
 
+  it('says which token where the chain takes more than one, and sends the one that --token names', async () => {
+    const bodies: string[] = [];
+    const all = [{ token_symbol: 'USDC', token_address: '0xT', deposit_address: '0xTreasury' }, { token_symbol: 'USDT', token_address: '0xU', deposit_address: '0xOther' }];
+    const stub = await stubGateway((req, res) => {
+      let body = '';
+      req.on('data', (c) => { body += c; }).on('end', () => {
+        bodies.push(body);
+        const second = JSON.parse(body).token === 'USDT';
+        json(res, 200, { ...TARGET(), ...(second ? all[1] : all[0]), accepted_tokens: second ? [all[1], all[0]] : all });
+      });
+    });
+    try {
+      const plain = await certen(['fund', '25', '--chain', 'base-sepolia', '--no-wait'], stub.url);
+      expect(plain.stdout).toMatch(/25\.000000 USDC/);
+      expect(plain.stdout).toMatch(/This chain also takes USDT.*--token USDT/s);
+      const named = await certen(['--json', 'fund', '25', '--chain', 'base-sepolia', '--token', 'USDT', '--no-wait'], stub.url);
+      expect(soleJson(named.stdout).data).toMatchObject({ token_symbol: 'USDT', deposit_address: '0xOther', accepted_tokens: [all[1], all[0]] });
+      expect(bodies.map((b) => JSON.parse(b).token)).toEqual([undefined, 'USDT']);
+    } finally { await stub.close(); }
+  });
+
   it('shows the human the exact amount and the address', async () => {
     const stub = await stubGateway((_req, res) => json(res, 200, TARGET()));
     try {

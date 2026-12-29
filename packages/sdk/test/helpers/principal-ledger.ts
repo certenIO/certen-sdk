@@ -10,6 +10,8 @@ export class PrincipalLedger {
   age = 5;
   /** It does not answer. */
   silent = false;
+  /** Accounts that are no data account of the principal: key books, key pages, ADIs. One given here goes before what was written. */
+  accounts: Record<string, object> = {};
   asked = 0;
   /** Called at each question: the world goes on while somebody waits. */
   onAsk?: () => void;
@@ -44,6 +46,7 @@ export class PrincipalLedger {
   stop(): void { this.server?.close(); }
 
   private answer(scope: string, query?: { queryType: string; range: { start: number; count: number } }): object | undefined {
+    if (!query && this.accounts[scope]) return { account: { url: scope, ...this.accounts[scope] } };
     const [done, waits] = [this.written[scope], this.waiting[scope]];
     if (!done && !waits) return undefined;
     if (!query) return { account: { type: 'dataAccount', url: scope, authorities: [] } };

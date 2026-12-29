@@ -44,11 +44,14 @@ jobs:
     # and the step tests that instead.
     env:
       HAS_SIGNING_KEY: ${{ secrets.E2E_SIGNING_KEY != '' }}
+      # All four or none: with one of them missing the payment is made against the stand-in.
+      CAN_PAY: ${{ secrets.E2E_PROOF_IDENTITY != '' && secrets.E2E_PROOF_API_KEY != '' && secrets.E2E_SIGNING_KEY != '' && secrets.E2E_SIGNING_KEY_NAME != '' }}
     runs-on: ubuntu-latest
     # Generous: the run waits on real identity provisioning, which is a chain of Accumulate
     # transactions each waiting for the previous to anchor. Bounded so a hung downstream cannot hold
     # a runner all night.
-    timeout-minutes: 25
+    # The payment waits for the chain to finalize its block, about half an hour on Base Sepolia.
+    timeout-minutes: 80
 
     steps:
       - uses: actions/checkout@v4
@@ -65,6 +68,13 @@ jobs:
       - name: Build
         run: npm run build
 
+      # Without the secrets no payment is made on the live gateway. The same script then pays from a kernel
+      # account against the stand-in gateway of the tests, so the way a customer pays is walked every week.
+      - name: Pay from a kernel account against the stand-in (no secrets here)
+        if: env.CAN_PAY != 'true'
+        working-directory: packages/cli
+        run: npx vitest run test/e2e-script.test.ts
+
       # Fails the job before the e2e runs if the deployment cannot serve this build. Without it a
       # 404 on a moved path would surface as a mysterious step failure rather than as version skew,
       # which is the exact confusion `ENDPOINT_NOT_ON_GATEWAY` exists to remove.
@@ -75,13 +85,13 @@ jobs:
 
       # Place the signing key the proof cycle needs, if one is configured.
       #
-      # The proof cycle cannot run on the organization this workflow just created: a brand-new
-      # abstract account holds no gas, so its execution leg parks at `anchoring` forever. It runs
-      # instead against a maintained, funded identity — which means the runner needs the key that
-      # authorizes it.
+      # The payment cannot come from the organization this workflow just created: it has no kernel
+      # account and no money. It comes from the kernel account of a maintained, funded identity,
+      # which means the runner needs the key that authorizes it.
       #
       # That is a real private key in CI, so it must be a DEDICATED one: used for nothing else,
-      # controlling one testnet identity whose account holds a trivial balance. It authorizes
+      # signing for the payments of one testnet identity whose account holds a trivial balance, and
+      # never a key of its control key book, which decides who can move the account. It authorizes
       # transfers from that account and nothing more. Never reuse an operator key here.
       #
       # Written to the runner's home because the script copies the named key from there into its own
@@ -100,18 +110,21 @@ jobs:
       - name: Onboard from nothing
         env:
           CERTEN_API_URL: ${{ github.event.inputs.gateway_url || 'https://gateway.kompendium.co' }}
-          # All three are needed together, or the proof cycle is skipped rather than half-run. The
+          # All are needed together, or the payment is skipped rather than half-run. The
           # script reports a skip as a skip and never as a pass, so an unconfigured repository gets
           # an honest partial result instead of a green tick over work that never happened.
           PROOF_IDENTITY: ${{ secrets.E2E_PROOF_IDENTITY }}
-          PROOF_FROM: ${{ secrets.E2E_PROOF_FROM }}
+          # The API key of the organization that has the identity: no other one sees it.
+          CERTEN_E2E_API_KEY: ${{ secrets.E2E_PROOF_API_KEY }}
+          # A node of the chain that is not CERTEN's.
+          PROOF_RPC: ${{ vars.E2E_PROOF_RPC || 'https://sepolia.base.org' }}
           PROOF_KEY: ${{ secrets.E2E_SIGNING_KEY_NAME }}
         run: |
           ARGS="--url $CERTEN_API_URL"
-          if [ -n "$PROOF_IDENTITY" ] && [ -n "$PROOF_FROM" ] && [ -n "$PROOF_KEY" ]; then
-            ARGS="$ARGS --proof-identity $PROOF_IDENTITY --sign-with $PROOF_KEY --proof-from $PROOF_FROM"
+          if [ "$CAN_PAY" = "true" ]; then
+            ARGS="$ARGS --proof-identity $PROOF_IDENTITY --sign-with $PROOF_KEY --proof-rpc $PROOF_RPC"
           else
-            echo "Proof cycle not configured — set E2E_PROOF_IDENTITY, E2E_PROOF_FROM,"
+            echo "No payment on this gateway (it was made against the stand-in, above): set E2E_PROOF_IDENTITY, E2E_PROOF_API_KEY,"
             echo "E2E_SIGNING_KEY and E2E_SIGNING_KEY_NAME to exercise it."
           fi
           node scripts/e2e-onboarding.mjs $ARGS

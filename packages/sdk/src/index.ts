@@ -21,7 +21,7 @@ export type { SigningSummary, ExpectedLeg, ExpectedOperation, Expectation, Contr
 export type { BeforeSign } from './resources/execute.js';
 // Kernel intents: review, then sign and submit through the governance write_data route (Node: the signing check needs proof-verify). See kernel/write.ts.
 export { writeKernelIntent, openKernelIntent, sendWithVoidsSeen, checkKernelSigningData } from './kernel/write.js';
-export type { KernelAccount, RegisterKernelAccountParams } from './resources/kernel-accounts.js';
+export { isScopeRefusal, KERNEL_PAYER_SCOPE_MISSING, type KernelAccount, type RegisterKernelAccountParams, type StoppedKernelAccount } from './resources/kernel-accounts.js';
 export { matchKernelPayment } from './kernel/signing.js';
 // The order of the legs on several chains (C06-A8): the header's metadata, kept by CERTEN's relayer (serviced, not enforced).
 export {
@@ -47,7 +47,9 @@ export {
 } from './kernel/control.js';
 export { KERNEL_WAITING_DIFFERS } from './kernel/node.js';
 export { agentEnrollmentState, agentAuthorityOperation, agentBookDisableOperation, isUnderAdi } from './agent-enrollment.js';
-export { buildPrincipalEntry, canonicalJson, coreVerdict, PRINCIPAL_ENTRY_REFUSED_BY_CORE, entryHash, entryTag, envelopeDigestHex, issueGrant, issueMandate, registerAgent, taggedPreimage, writePrincipalEntry, ENTRY_TAGS, PRINCIPAL_ACCOUNTS, PRINCIPAL_ENTRY_MALFORMED, PRINCIPAL_ENTRY_NOT_PRINCIPALS, PRINCIPAL_PAGE_INVALID, PRINCIPAL_WRITE_UNSIGNED } from './principal-entries.js';
+export { countEntrySigners, delegatedEnvelopeDigestHex, signEntryAsOfficer, DELEGATION_STATEMENT, PRINCIPAL_DELEGATION_UNCONFIRMED, PRINCIPAL_OFFICERS_REFUSED, PRINCIPAL_PAGES_UNREADABLE } from './principal-officers.js';
+export type { EntryOfficers, EntrySignature, EntrySigner, OfficerCount, PagesFrom } from './principal-officers.js';
+export { buildOfficersEntry, buildPrincipalEntry, canonicalJson, coreVerdict, PRINCIPAL_ENTRY_REFUSED_BY_CORE, entryHash, entryTag, envelopeDigestHex, issueGrant, issueMandate, registerAgent, taggedPreimage, writePrincipalEntry, ENTRY_TAGS, PRINCIPAL_ACCOUNTS, PRINCIPAL_ENTRY_MALFORMED, PRINCIPAL_ENTRY_NOT_PRINCIPALS, PRINCIPAL_PAGE_INVALID, PRINCIPAL_WRITE_UNSIGNED } from './principal-entries.js';
 export type { PrincipalEntry, PrincipalEntryKind, PrincipalSigner, PrincipalWriteResult } from './principal-entries.js';
 export { agentKeyRemoval, cancelByRejectVote, openRejectVote, planReplacement, replaceAgent, reviewReplacement, reviewRevocation, revocationOf, revokeAgentKey, revokeGrant, revokeSeatRecord, EXPOSURE_WINDOW_STATEMENT, INTERVENTION_MALFORMED, INTERVENTION_STANDS, INTERVENTION_STOPPED, SEAT_RECORD_ROUTE, SEAT_RECORD_STATEMENT } from './principal-intervention.js';
 export type { CancelResult, InterventionAct, PlannedWrite, RejectVoteOpened, ReplaceDocuments, ReplacementPlan, ReplaceResult, ReplaceWrite, RevokeGrantResult, RevokeKeyResult, SeatRecord, SeatRecordAbsence, SeatRecordAbsenceCode, SeatRecordPart } from './principal-intervention.js';

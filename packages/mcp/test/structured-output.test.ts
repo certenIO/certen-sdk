@@ -11,7 +11,7 @@ import { CUSTOM_OUTPUT_SCHEMAS, outputSchemaFor } from '../src/output-schemas.js
 import { GENERATED_OUTPUT_SCHEMAS } from '../src/output-schemas.generated.js';
 // @ts-expect-error - plain .mjs generator module, shared so the test and the generator cannot disagree about what is custom
 import { CUSTOM_TOOLS, INTENT_OUTCOME_SCHEMA, toolEndpoints } from '../../../tools/agentgen/emit/mcp-output-schemas.mjs';
-import { startSpecGateway, type SpecGateway } from './spec-gateway.js';
+import { PAID_KERNEL_ACCOUNT, startSpecGateway, type SpecGateway } from './spec-gateway.js';
 import { World } from '../../sdk/test/helpers/kernel-world.js';
 import { MOVING, Moving, PAIRS, RELEASE } from '../../sdk/test/helpers/kernel-moving.js';
 
@@ -44,7 +44,7 @@ const controlArgs = async () => ({
     principalOrControlUrl: STEER, evm: { getCode: async () => '0x6080', call: async () => `0x${'07'.repeat(32)}` },
     legs: [{ chainId: 11155111, kernel: `0x${'1a'.repeat(20)}`, ops: [{ kind: 'remove', addr: `0x${'5a'.repeat(20)}` }] }],
   } as never)),
-  release: { kernelCreationHash: `0x${'aa'.repeat(32)}`, chains: { 11155111: { verifiers: [] } } },
+  release: { kernelCreationHash: `0x${'aa'.repeat(32)}`, chains: { 11155111: { verifiers: [{ address: `0x${'ee'.repeat(20)}`, codeHash: `0x${'ef'.repeat(32)}`, name: 'another' }] } } },
 });
 beforeAll(async () => { gateway = await startSpecGateway(); baseUrl = gateway.url; await world.start(); await moving.start(); world.accounts[STEER] = { type: 'dataAccount', url: STEER, authorities: [{ url: 'acc://harbor.acme/book' }] }; control = await controlArgs(); });
 afterAll(async () => { world.stop(); moving.stop(); await gateway.close(); });
@@ -58,6 +58,7 @@ function argsFor(tool: ToolDef): Record<string, unknown> {
   if (tool.name === 'certen_kernel_setup_plan') return { identity: 'acc://harbor.acme', keyPage: 'acc://harbor.acme/book/1', controlKeys: ['21'.repeat(32), '22'.repeat(32)] };
   if (tool.name === 'certen_kernel_next') return { chain: 'base-sepolia', kernel: MOVING.kernel, control: MOVING.control, release: RELEASE, anchor: PAIRS.A2.anchor };
   if (tool.name === 'certen_kernel_control_open') return { ...control, keyPage: 'acc://harbor.acme/book/1', signerPublicKey: HEX64, confirm: true };
+  if (tool.name === 'certen_kernel_account_stop') return { id: PAID_KERNEL_ACCOUNT.id, kernel: PAID_KERNEL_ACCOUNT.kernel, chain_id: PAID_KERNEL_ACCOUNT.chain_id, confirm: true };
   if (tool.name === 'certen_payment_evidence_verify') return { target: HEX64 };
   for (const name of (tool.inputSchema.required ?? []) as string[]) {
     const p = props[name] ?? {};
@@ -91,7 +92,7 @@ const handlersFor = (tool = '') => createHandlers({ env: { CERTEN_API_KEY: 'k', 
 
 describe('every tool declares an outputSchema', () => {
   it('has one for each of the tools, generated for most and written for the rest', () => {
-    expect(ALL_TOOLS.length).toBe(60);
+    expect(ALL_TOOLS.length).toBe(62);
     for (const t of ALL_TOOLS) expect(outputSchemaFor(t.name), t.name).toBeDefined();
     expect(Object.keys(GENERATED_OUTPUT_SCHEMAS).length + Object.keys(CUSTOM_OUTPUT_SCHEMAS).length).toBe(ALL_TOOLS.length);
     expect(Object.keys(CUSTOM_OUTPUT_SCHEMAS).sort()).toEqual([...CUSTOM_TOOLS].sort());

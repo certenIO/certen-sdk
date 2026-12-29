@@ -28,6 +28,7 @@ import {
 import { keccak256 } from '../execution-proof.js';
 import { bytesToHex, utf8 } from '../bytes.js';
 import { chainInfo } from '../chains.js';
+import { parameterProblem, type ParameterTable } from '../parameters.js';
 import { normalizeMidnightAddress } from '../midnight-address.js';
 import {
   KERNEL_MIDNIGHT_MAX_SHIELDED, decodeKernelMidnightPayload, encodeKernelMidnightPayload, isKernelMidnightChain, midnightKernelWord, midnightRecordId,
@@ -186,6 +187,32 @@ export function checkKernelItemLengths(items: (Hex | Uint8Array)[]): void {
 }
 
 const OP_KINDS: Record<string, 1 | 2 | 3> = { add: 1, remove: 2, set_helper: 3, '1': 1, '2': 2, '3': 3 };
+// Every member of a spec (parameters.ts): 1 marks what holds the payment back.
+const BUILD: ParameterTable<BuildKernelIntentParams> = {
+  principalOrControlUrl: 0, legs: 0, evm: 0, midnight: 0, writeToState: 0, metadata: 0, order: 1, claims: 1, orderLegSeconds: 0, header: 0, now: 0, notBefore: 1, notAfter: 1,
+};
+const LEG: ParameterTable<KernelLegInput> = { chainId: 0, kernel: 0, calls: 0, ops: 0, salt: 0, payment: 0, change: 0, afterTx: 1, notBefore: 1, notAfter: 1 };
+const CALL: ParameterTable<KernelCallInput> = { target: 0, value: 0, data: 0, minGas: 1, checkReturn: 1 };
+const OP: ParameterTable<KernelOpInput> = { kind: 0, addr: 0, codeHash: 0 };
+const PAYMENT: ParameterTable<KernelMidnightPaymentInput> = { to: 0, toKind: 0, amount: 0, token: 0 };
+/** Refuse a member that the builder does not read: it would be dropped, and the payment signed without what it says. */
+function checkSpec(p: BuildKernelIntentParams): void {
+  const check = (what: string, given: unknown, table: Readonly<Record<string, 0 | 1 | 2>>) => {
+    const why = parameterProblem(what, given, table);
+    if (why !== null) fail(KERNEL_ERROR_CODES.build, why, { rule: 'unknown_member' });
+  };
+  if (Object.hasOwn(p, 'additionalAuthorities')) {
+    fail(KERNEL_ERROR_CODES.build, 'a kernel intent that is built here names no further approvers (additionalAuthorities): the way it is written has no place for them. Pay with execute.send or transaction.create, which take them', { rule: 'D-2', fields: ['additionalAuthorities'] });
+  }
+  check('a kernel intent', p, BUILD);
+  for (const [i, leg] of (Array.isArray(p.legs) ? p.legs : []).entries()) {
+    check(`legs[${i}]`, leg, LEG);
+    for (const [j, c] of (Array.isArray(leg.calls) ? leg.calls : []).entries()) check(`legs[${i}].calls[${j}]`, c, CALL);
+    for (const [j, o] of (Array.isArray(leg.ops) ? leg.ops : []).entries()) check(`legs[${i}].ops[${j}]`, o, OP);
+    if (leg.payment !== undefined) check(`legs[${i}].payment`, leg.payment, PAYMENT);
+    if (leg.change !== undefined) check(`legs[${i}].change`, leg.change, { add: 0, remove: 0 });
+  }
+}
 const ALLOWED_HEADER = new Set(['principal', 'memo', 'metadata']);
 const fail = kernelFail;
 
@@ -203,7 +230,8 @@ export function checkKernelHeaderFields(header: Record<string, unknown> | undefi
 
 /** Token calls that answer with a bool, or with nothing: a refusal can be an answer of false. ERC-721 shares two of them and answers with nothing. */
 const TOKEN_CALLS: ReadonlyMap<string, string> = new Map(
-  ['transfer(address,uint256)', 'transferFrom(address,address,uint256)', 'approve(address,uint256)', 'increaseAllowance(address,uint256)', 'decreaseAllowance(address,uint256)']
+  ['transfer(address,uint256)', 'transferFrom(address,address,uint256)', 'approve(address,uint256)', 'increaseAllowance(address,uint256)', 'decreaseAllowance(address,uint256)',
+    'increaseApproval(address,uint256)', 'decreaseApproval(address,uint256)'] // the older names of the two before
     .map((s) => [`0x${bytesToHex(keccak256(utf8(s)).slice(0, 4))}`, s]),
 );
 
@@ -292,6 +320,7 @@ function windowOf(leg: KernelLegInput, p: BuildKernelIntentParams, now: number, 
 
 /** Build a kernel intent. See the file comment for everything it refuses. */
 export async function buildKernelIntent(params: BuildKernelIntentParams): Promise<KernelIntent> {
+  checkSpec(params);
   let p = params;
   const account = checkKernelUrl(p.principalOrControlUrl);
   checkKernelHeaderFields(p.header, account);

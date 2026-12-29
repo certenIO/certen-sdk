@@ -12,6 +12,7 @@ import {
 } from './protocol.js';
 import { features, finishModern, resolveEra, type Era, type EraState, type LegacyVersion } from './era.js';
 import { activeTools, annotationsFor, writesAllowed, type ToolDef } from './tools.js';
+import { checkArguments, leaveOutNull } from './agent-tools.js';
 import { outputSchemaFor } from './output-schemas.js';
 import { availableResources, readResource } from './resources.js';
 
@@ -128,7 +129,7 @@ export function createHandlers(opts: ServerOptions = {}): Record<string, Handler
 
     'tools/call': async (params, era) => {
       const name = typeof params.name === 'string' ? params.name : '';
-      const args = (params.arguments ?? {}) as Record<string, unknown>;
+      const args = leaveOutNull(name, (params.arguments ?? {}) as Record<string, unknown>);
       const tool = byName.get(name);
 
       if (!tool) {
@@ -144,10 +145,24 @@ export function createHandlers(opts: ServerOptions = {}): Record<string, Handler
         );
       }
 
+      // Before the stop: an argument that is dropped without a word makes the confirmed call another one than was meant.
+      try {
+        checkArguments(tool, args);
+      } catch (err) {
+        return textResult(JSON.stringify(describeError(err, []), null, 2), true);
+      }
+
       // The confirmation stop. A mutating tool called without confirm:true describes itself and
       // does nothing — so the first call can never be the destructive one. Keyed on `mutates`, not
       // on the tier: the admin read tools are gated for visibility but have nothing to confirm.
       if (tool.mutates && args.confirm !== true) {
+        let shown: Record<string, unknown> = {};
+        try {
+          if (tool.preview) shown = await tool.preview(getClient(), args);
+        } catch (err) {
+          if (err instanceof RpcError) throw err;
+          return textResult(JSON.stringify(describeError(err, []), null, 2), true);
+        }
         // Not the tool's result, so not shaped like it: flagged isError so a client does not validate it against the tool's
         // outputSchema, and a model reads it as "the action was not taken". The text names the next step.
         return textResult(
@@ -158,6 +173,7 @@ export function createHandlers(opts: ServerOptions = {}): Record<string, Handler
               endpoint: tool.endpoint,
               would_do: tool.description,
               arguments_received: redact(args),
+              ...shown,
               next_step: `Call ${tool.name} again with confirm:true to proceed.`,
             },
             null,

@@ -6,6 +6,7 @@ import {
 import { getApiKey, getApiUrl, getPortalUrl } from '../config.js';
 import { printOutput, hint, human } from '../output.js';
 import { CliError, UsageError, EXIT } from '../errors.js';
+import { given } from '../given.js';
 import { assertChain, enabledChains } from '../chains.js';
 import { resolveSigner } from '../signer.js';
 import { resolveWait, parseWaitBudget, TX_WAIT } from '../wait.js';
@@ -214,9 +215,8 @@ export function registerSendCommands(program: Command): void {
           publicKey: signer.publicKey,
           sign: (hashHex) => { const signature = signer.sign(hashHex); keep('signing_required'); return signature; },
           proofClass: opts.proofClass,
-          idempotencyKey: opts.idempotencyKey,
           // After the passphrase and the checks, so none of that time comes out of the deadline.
-          expiresAt: parseExpiresIn(opts.expiresIn),
+          ...given({ idempotencyKey: opts.idempotencyKey, expiresAt: parseExpiresIn(opts.expiresIn) }),
           // Readiness above already judged the gas for this amount; a second portfolio read would only repeat it.
           skipFundingCheck: true,
           beforeSign: (summary) => {

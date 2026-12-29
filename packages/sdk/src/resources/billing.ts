@@ -1,4 +1,5 @@
 import { AxiosInstance } from 'axios';
+import { CertenError } from '../errors.js';
 import { paginate, type CertenClient } from '../client.js';
 import { verifyReceipt } from '../verify-receipt.js';
 import type {
@@ -312,12 +313,23 @@ export class BillingResource {
    * Omit `amountUsd` to read the deposit address without opening anything — an
    * intent for an unspecified amount could never be matched. Requires
    * `billing:fund` (or `billing:write`).
+   *
+   * A chain can take several tokens (`accepted_tokens`); `token` names one, by its symbol or address, and without it the gateway chooses. An answer for another token is refused.
    */
-  async openPayment(params: { chain: string; amountUsd?: string }): Promise<DepositTarget> {
+  async openPayment(params: { chain: string; amountUsd?: string; token?: string }): Promise<DepositTarget> {
+    const { token } = params;
+    if (token !== undefined && (typeof token !== 'string' || !token.trim())) throw new CertenError('certen: token is the symbol or the address of a token, or is left out. Nothing was opened.', 0, 'INVALID_ARGUMENT');
     const { data } = await this.http.post('/v1/billing/deposits', {
       chain: params.chain,
       ...(params.amountUsd ? { amount_usd: params.amountUsd } : {}),
+      ...(token ? { token } : {}),
     });
+    // A gateway that does not know `token` drops it and names its first one: another token sent to that address would be credited to nobody.
+    if (token && ![data?.token_symbol, data?.token_address].some((x) => String(x).toLowerCase() === token.toLowerCase())) {
+      const opened = data?.deposit_intent;
+      const left = opened ? `The gateway opened payment ${opened.reference} for it, which stays open until ${opened.expires_at} and then ends by itself: send nothing for it.` : 'No payment was opened.';
+      throw new CertenError(`certen: ${token} was asked for and the gateway answered with ${data?.token_symbol} on ${data?.chain}. Send nothing to the address of that answer in ${token}. Either this gateway does not know the choice of a token yet, or take ${data?.token_symbol}. ${left}`, 0, 'DEPOSIT_TOKEN_DIFFERS');
+    }
     return data;
   }
 

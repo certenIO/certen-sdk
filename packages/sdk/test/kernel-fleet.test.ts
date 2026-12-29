@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { kernelEvmReaderFromRpc, kernelFleet, kernelKeccak, type KernelFleetParams, type KernelFleetRow } from '../src/index.js';
-import { MOVING, Moving, PAIRS, RELEASE, ran } from './helpers/kernel-moving.js';
+import { MOVING, Moving, PAIRS, RELEASE, STRANGER, ran } from './helpers/kernel-moving.js';
 
 /** C03 WP4: many accounts to the next pair of adapters. None is ever left out, whatever happens to it. */
 const { A, C, A2, C2, A9, C9, OLD, V1 } = PAIRS;
@@ -45,6 +45,13 @@ describe('kernelFleet', () => {
     expect(f.notices.map((n) => n.control).sort()).toEqual([MOVING.control, of(1).control, of(2).control, of(4).control].sort());
     expect(f.notices.find((n) => n.control === of(2).control)!.text).toMatch(/remove the old adapters[^]*not a reason to sign/);
   });
+
+  it('takes no word for all accounts that what was not looked at does not matter', async () => {
+    const w = byKernel(MOVING.kernel), payment = w.signed(await w.payment(), STRANGER);
+    w.waiting = Array.from({ length: 1001 }, () => payment);
+    const f = await fleet({ accounts: [{ chainId: CHAIN, kernel: MOVING.kernel, control: MOVING.control, account: MOVING.account }], acceptUnseen: true } as never);
+    expect(f.rows[0]).toMatchObject({ state: 'waiting', waits: [{ why: 'unseen' }] });
+  }, 60_000);
 
   it('an owner who does not sign is said at each look, with the day since when', async () => {
     const day0 = Math.floor(Date.now() / 1000), first = await fleet({ now: day0 });

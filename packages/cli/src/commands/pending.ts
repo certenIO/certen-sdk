@@ -96,7 +96,7 @@ export function registerPendingCommands(program: Command): void {
     .option(...ACCEPT_UNLISTED_OPTION)
     .option(...PARTITION_OPTION)
     .option(...CONTEXT_OPTION)
-    .option('--accumulate-rpc <url>', 'The Accumulate node that says which partition a kernel account is on, when --partition does not. Default: the public Kermit node')
+    .option('--accumulate-rpc <url>', 'The Accumulate node that says which partition a kernel account is on, when --partition does not, and which level of Accumulate runs there. Default: the public Kermit node')
     .option(...ACCEPT_VOIDS_OPTION)
     .option('--yes', 'Say yes to the confirmation in advance (it is only asked at a terminal, with --sign-with). The check of what is signed is never skipped')
     .action(async (rawTarget: string, opts) => {

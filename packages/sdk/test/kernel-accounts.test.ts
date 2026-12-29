@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createPublicKey, verify } from 'node:crypto';
 import { KernelAccountsResource } from '../src/resources/kernel-accounts.js';
-import { ed25519Signer } from '../src/index.js';
+import { CertenClient, ed25519Signer } from '../src/index.js';
 
 /** The text is signed without a hash, so only the known text, word for word, may be signed. */
 const ID = '6f1c1c5e-7a1b-4a55-9d1e-0b1c2d3e4f50';
@@ -44,5 +44,48 @@ describe('kernelAccounts.register', () => {
     const t = setup(TEXT.join('\n'));
     await expect(t.run({ beforeSign: () => false })).rejects.toMatchObject({ code: 'SIGNING_DECLINED' });
     expect(t.signed()).toBe(0);
+  });
+});
+
+describe('kernelAccounts.stop, and a key that may not say who pays (T-422)', () => {
+  const answer = (status: number, body: unknown) => {
+    const seen: string[] = [];
+    const client = new CertenClient({ apiKey: 'ck_test', baseUrl: 'http://127.0.0.1:9', maxRetries: 0 });
+    (client as any).http.defaults.adapter = async (config: any) => {
+      seen.push(`${config.method.toUpperCase()} ${config.url}`);
+      const response = { status, statusText: '', data: body, headers: {}, config };
+      if (status < 400) return response;
+      throw Object.assign(new Error('x'), { isAxiosError: true, config, response });
+    };
+    return { seen, client };
+  };
+  const refusal = { code: 'FORBIDDEN', error: 'Insufficient scope. Required: kernel:write or billing:write.' };
+
+  it('stops one, and says since when', async () => {
+    const t = answer(200, { id: ID, chain_id: 84532, stopped_at: '2026-12-28T00:00:00.000Z' });
+    await expect(t.client.kernelAccounts.stop(ID)).resolves.toMatchObject({ stopped_at: '2026-12-28T00:00:00.000Z' });
+    expect(t.seen).toEqual([`DELETE /v1/kernel-accounts/${ID}`]);
+  });
+
+  it('takes an id and nothing else: an address would be another question', async () => {
+    const t = answer(200, {});
+    for (const id of [KERNEL, '', `${ID}/../x`, undefined]) await expect(t.client.kernelAccounts.stop(id as string)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    expect(t.seen).toEqual([]);
+  });
+
+  it('names the registration that still pays', async () => {
+    const t = answer(409, { code: 'KERNEL_REGISTERED_AGAIN', error: `That registration is over, but the account was registered again, as ${ID}. Stop that one.` });
+    await expect(t.client.kernelAccounts.stop(ID)).rejects.toMatchObject({ status: 409, code: 'KERNEL_REGISTERED_AGAIN', message: expect.stringContaining(ID) });
+  });
+
+  it('a key without the scope is told to log in again, by both calls; another refusal stays what it is', async () => {
+    const key = ed25519Signer('07'.repeat(32));
+    const register = (c: CertenClient) => c.kernelAccounts.register({ chainId: 84532, kernel: KERNEL, keyPage: PAGE, publicKey: key.publicKey, sign: (h) => key.sign(h) });
+    const t = answer(403, refusal);
+    for (const call of [() => t.client.kernelAccounts.stop(ID), () => register(t.client)]) {
+      await expect(call()).rejects.toMatchObject({ status: 403, code: 'KERNEL_PAYER_SCOPE_MISSING', message: expect.stringMatching(/kernel:write.*certen login/s) });
+    }
+    const other = answer(403, { code: 'ORG_SUSPENDED', error: 'suspended' });
+    await expect(register(other.client)).rejects.toMatchObject({ code: 'ORG_SUSPENDED' });
   });
 });

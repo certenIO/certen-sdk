@@ -205,7 +205,7 @@ export function checkRecords(v: View, adapter: Hex | null, rows: readonly Row[],
 }
 
 /** 6.4 and 6.5 at W: the anchor's record is the statement, and the light client holds the headers that the steps lead to. */
-export function checkAnchored(v: View, p: ProofFacts, row: Row, f: LegFacts, S: Session): void {
+export function checkAnchored(v: View, p: ProofFacts, time: string, row: Row, f: LegFacts, S: Session): void {
   const base = recordBase(f.intent.hash);
   const rec = recordHead(v, row, f.intent.hash, S);
   const code = look(v, S, 'anchor_state', (st) => codeOf(st, row.anchor));
@@ -218,6 +218,7 @@ export function checkAnchored(v: View, p: ProofFacts, row: Row, f: LegFacts, S: 
     const n = (i: number): bigint => BigInt(pv[i]!);
     need(rec.height === n(3) && rec.index === n(10) && (isV5(row) || rec.executor === n(11)), 'anchor_record', 'height, index or executor');
     if (isV5(row)) need(mayBecome(p.record, { flags: rec.flags, rules: rec.executor }), 'anchor_record', 'flags or rules');
+    if (isV5(row)) need(fits(look(v, S, 'anchor_state', (st) => st.slot(row.anchor, plus(base, 4n))), word(BigInt(time))), 'anchor_record', 'the time of its header');
     else need((rec.flags & n(12)) === n(12) && ((rec.flags ^ n(12)) & ~17n) === 0n, 'anchor_record', 'flags');
   }
 

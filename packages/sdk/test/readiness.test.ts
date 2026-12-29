@@ -302,6 +302,17 @@ describe('client.readiness(): the key page, read twice', () => {
     const { r } = await readiness({ accumulate: (res) => keyPageReply(res, { keys: [{ publicKeyHash: KEY }, { publicKeyHash: OTHER_KEY }], acceptThreshold: 2 }) });
     expect(byName(r, 'key page').status).toBe('ok');
     expect(byName(r, 'key page').detail).toMatch(/2 signatures are needed/);
+    expect(byName(r, 'key page').data).not.toHaveProperty('response_threshold');
+  });
+
+  it('a page that asks for more answers than its accept threshold needs as many signatures (T-460)', async () => {
+    const keys = [KEY, OTHER_KEY, 'cd'.repeat(32)].map((publicKeyHash) => ({ publicKeyHash }));
+    const of = async (acceptThreshold: number, responseThreshold: number) => byName((await readiness({ accumulate: (res) => keyPageReply(res, { keys, acceptThreshold, responseThreshold }) })).r, 'key page');
+    const c = await of(1, 3);
+    expect(c.detail).toMatch(/3 signatures are needed/);
+    expect(c.data).toMatchObject({ accept_threshold: 1, response_threshold: 3 });
+    expect((await of(2, 1)).detail).toMatch(/2 signatures are needed/);
+    expect((await of(1, 1)).detail).not.toMatch(/signatures are needed/);
   });
 
   it('fails an identity with no key page on record', async () => {

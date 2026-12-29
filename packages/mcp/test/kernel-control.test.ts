@@ -124,7 +124,7 @@ describe('certen_kernel_control_open', () => {
     const intent = await build();
     const code = async (args: object, o = {}) => { const r = await run([args as any], o); expect(r.asked).toEqual([]); return [r.out[0].error?.code, /verifier_not_released|own_authority/.exec(r.out[0].error?.message ?? '')?.[0]]; };
     expect(await code({ intent })).toEqual(['KERNEL_RELEASE_LIST_MISSING', undefined]);
-    expect(await code({ intent, release: { ...release, chains: { 84532: { verifiers: [] } } } })).toEqual(['KERNEL_REVIEW_REFUSED', 'verifier_not_released']);
+    expect(await code({ intent, release: { ...release, chains: { 84532: { verifiers: [{ address: `0x${'ee'.repeat(20)}`, codeHash: `0x${'ef'.repeat(32)}`, name: 'another' }] } } } })).toEqual(['KERNEL_REVIEW_REFUSED', 'verifier_not_released']);
     expect(await code({ intent, release }, { authorities: [] })).toEqual(['KERNEL_REVIEW_REFUSED', 'own_authority']);
     expect((await code({ intent: await build({ principalOrControlUrl: `${ADI}/kernel`, legs: [{ chainId: 84532, kernel: KERNEL, calls: [{ target: VERIFIER, value: 1n }] }] }), release }))[0]).toBe('INVALID_ARGUMENT');
   });
