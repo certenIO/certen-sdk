@@ -28,6 +28,7 @@ interface KeyPageRecord {
   creditBalance?: unknown;
   version?: unknown;
   acceptThreshold?: unknown;
+  responseThreshold?: unknown;
 }
 
 export interface KeyPageReading {
@@ -43,8 +44,10 @@ export interface KeyPageReading {
    */
   creditBalance: number | null;
   version: number | null;
-  /** How many of the page's keys must sign for a transaction to execute. */
+  /** How many of the page's keys must say yes for a transaction to execute. */
   acceptThreshold: number | null;
+  /** How many must have answered at all before anything is decided. Null: the page does not set it. With yes votes alone, the larger of the two is what is needed. */
+  responseThreshold: number | null;
 }
 
 export type KeyPageHold =
@@ -191,6 +194,7 @@ export async function readKeyPage(keyPageUrl: string, options: KeyPageReadOption
     creditBalance: asNumber(account.creditBalance),
     version: asNumber(account.version),
     acceptThreshold: asNumber(account.acceptThreshold),
+    responseThreshold: asNumber(account.responseThreshold),
   };
 }
 

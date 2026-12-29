@@ -583,7 +583,7 @@ function keyPageCheck(
 
   if (hold.state === 'holds' || hold.state === 'absent') {
     const r = hold.reading;
-    Object.assign(data, { accumulate_rpc: r.rpc, keys_on_page: r.keyHashes.length, accept_threshold: r.acceptThreshold, version: r.version });
+    Object.assign(data, { accumulate_rpc: r.rpc, keys_on_page: r.keyHashes.length, accept_threshold: r.acceptThreshold, ...(r.responseThreshold ? { response_threshold: r.responseThreshold } : {}), version: r.version });
     const where = `read from Accumulate (${hostOf(r.rpc)}), not the gateway`;
     if (hold.state === 'holds') {
       if (gateway === 'no') {
@@ -592,7 +592,9 @@ function keyPageCheck(
           fix: { text: 'Do not sign yet. Check the identity with the gateway operator: one of the two reads is wrong, and this check will not choose between them.' }, data,
         });
       }
-      const threshold = r.acceptThreshold && r.acceptThreshold > 1 ? `; ${r.acceptThreshold} signatures are needed, so your key alone will not execute` : '';
+      // The page decides once it has its yes votes AND the answers that it asks for.
+      const needed = Math.max(r.acceptThreshold ?? 0, r.responseThreshold ?? 0);
+      const threshold = needed > 1 ? `; ${needed} signatures are needed, so your key alone will not execute` : '';
       return check(NAMES.keyPage, 'ok',
         `${ident.key_page_url} holds your key (${short(keyHash!)}), ${where}${gateway === 'unknown' ? ' (the gateway could not say)' : ''}${threshold}`, { data });
     }

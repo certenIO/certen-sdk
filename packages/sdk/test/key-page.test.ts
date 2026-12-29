@@ -70,8 +70,15 @@ describe('readKeyPage', () => {
     const stub = await node((body, res) => reply(res, { keys: [{ publicKeyHash: HASH_A }], creditBalance: 1240, version: 2, acceptThreshold: 1 }));
     try {
       const r = await readKeyPage(PAGE, { rpc: stub.url });
-      expect(r).toMatchObject({ url: PAGE, keyHashes: [HASH_A], creditBalance: 1240, version: 2, acceptThreshold: 1 });
+      expect(r).toMatchObject({ url: PAGE, keyHashes: [HASH_A], creditBalance: 1240, version: 2, acceptThreshold: 1, responseThreshold: null });
       expect(JSON.parse(stub.requests[0].body)).toMatchObject({ jsonrpc: '2.0', method: 'query', params: { scope: PAGE } });
+    } finally { await stub.close(); }
+  });
+
+  it('returns the response threshold of a page that sets one (T-460)', async () => {
+    const stub = await node((_b, res) => reply(res, { keys: [], acceptThreshold: 1, responseThreshold: 2 }));
+    try {
+      expect(await readKeyPage(PAGE, { rpc: stub.url })).toMatchObject({ acceptThreshold: 1, responseThreshold: 2 });
     } finally { await stub.close(); }
   });
 

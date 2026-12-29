@@ -10,7 +10,10 @@ Requires `@certen.io/proof-verify` `^0.9.0` for `@certen.io/sdk/verify`.
   An officer who is a delegate of the page needs `acceptDelegated: true` each time (`PRINCIPAL_DELEGATION_UNCONFIRMED`): **a gateway, signer, Console or verifier of before this release refuses the whole account, with every Grant in it.**
   The transaction itself is still signed by a key of the organisation's own page.
   **An enrolled agent's Grant is judged by the agent's own books**, those of its ADI or one below it, as every reader does. The book of the organisation, which stands on the agent's ADI as overseer, counted as the
-  agent's, so officers could not sign a Grant for any enrolled agent.
+  agent's, so officers could not sign a Grant for any enrolled agent. A disabled book counts for nothing, as for every reader. A Grant for an account whose own book the node spells with a capital is refused
+  (`chain_snapshot_malformed`): it was written, and no reader took it.
+- The readiness check says how many signatures a key page needs by both of its thresholds: Accumulate decides nothing before the page has the answers that it asks for (`responseThreshold`, new in
+  `KeyPageReading`; `response_threshold` in the check's data where the page sets one).
 - `isScopeRefusal(error)` tells the gateway's 403 for a scope that the key lacks from its other 403s, such as `ORG_SUSPENDED`.
 - **`kernelAccounts.stop(id)`** ends that your organization pays for a kernel account. What was admitted before is still sent and charged. `KERNEL_REGISTERED_AGAIN` names the id that still pays.
 - **Paying for kernel accounts needs the scope `kernel:write` (or `billing:write`).** A key of before it is told to run `certen login` again (`KERNEL_PAYER_SCOPE_MISSING`) in place of a bare 403, and `openKernelAccounts` looks (`GET /v1/me`)

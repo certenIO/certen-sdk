@@ -9,7 +9,7 @@
 import { CertenError } from './errors.js';
 import { bytesToHex, hexToBytes, utf8 } from './bytes.js';
 import { sha256 } from './sha256.js';
-import { accumulateNode, pageOf, type AccumulateNode } from './kernel/node.js';
+import { accumulateNode, pageOf, type AccumulateAccount, type AccumulateNode } from './kernel/node.js';
 import { DEFAULT_ACCUMULATE_RPC } from './defaults.js';
 import { entriesOf } from './kernel/control.js';
 import { loadVerifier } from './signing-check.js';
@@ -69,12 +69,18 @@ const hostOf = (url: string): string => url.slice('acc://'.length).split('/')[0]
  */
 const isBookOf = (book: string, adi: string): boolean => hostOf(book) === hostOf(adi) || hostOf(book).endsWith(`.${hostOf(adi)}`);
 
+/**
+ * The authorities of an account that count: a disabled one does for no reader (transaction-controls provision/src/dax4/world-read.ts, the signer's node-source.ts). Where the authority of the whole account
+ * is switched off, the node client marks every one, and they stay, as those readers take them.
+ */
+const enabled = (a: AccumulateAccount): string[] => a.authorities!.filter((x) => a.authDisabled === true || x.disabled !== true).map((x) => String(x.url ?? ''));
+
 /** The key pages that these signers name and those of the subject, as the node gives them now, and who holds the account that is written to. */
 async function pagesNow(node: AccumulateNode, signers: readonly EntrySigner[], book: string, subject: string, account: string) {
   const unread = (what: string): never => refuse(PRINCIPAL_PAGES_UNREADABLE, `The Accumulate node ${node.host} does not show ${what}, so it is not known whether these signatures are enough. Nothing was signed or sent.`);
   const who = await node.account(subject);
   if (who === null || !Array.isArray(who.authorities) || who.authorities.length === 0) return unread(`who holds ${subject}`);
-  const subjectBooks = [...new Set(who.authorities.map((x) => String(x.url ?? '').toLowerCase()))].filter((b) => isBookOf(b, subject));
+  const subjectBooks = [...new Set(enabled(who).map((u) => u.toLowerCase()))].filter((b) => isBookOf(b, subject));
   const wanted = new Set(signers.flatMap((s) => [s.page, ...(s.delegators ?? [])]));
   for (const b of subjectBooks) {
     const n = (await node.account(b))?.pageCount;
@@ -91,8 +97,8 @@ async function pagesNow(node: AccumulateNode, signers: readonly EntrySigner[], b
   }
   const there = await node.account(account);
   if (there !== null && !Array.isArray(there.authorities)) return unread(`who holds ${account}`);
-  // An account that is not there is made with the organisation's book as its only authority.
-  return { chain: { pages, dataAccountAuthorities: there === null ? [book] : there.authorities!.map((x) => String(x.url ?? '').toLowerCase()), keyHashConvention: 'accumulate' as const }, subjectBooks };
+  // An account that is not there is made with the organisation's book as its only authority. The names are passed on as the node gives them: readers refuse an account whose book is spelt with a capital.
+  return { chain: { pages, dataAccountAuthorities: there === null ? [book] : enabled(there), keyHashConvention: 'accumulate' as const }, subjectBooks };
 }
 
 const subjectOf = (kind: PrincipalEntryKind, d: Record<string, unknown>): string => String(kind === 'registration' ? d.adi : (d[kind === 'grant' ? 'subject' : 'agent'] as { adi?: unknown }).adi);

@@ -163,6 +163,20 @@ describe('the books of the subject are those of its own ADI, as every reader tak
     const alike = `${own.replace('acc://', 'acc://x').replace(/\/book$/, '')}/book`;
     expect(await issueWith([own, alike])).toBe('ok');
   });
+  // T-460: what every reader of the account does with it (transaction-controls provision/src/dax4/world-read.ts, the signer's node-source.ts): a disabled authority counts for nothing.
+  it('a book of the subject that is disabled is none: its pages are not asked for', async () => {
+    const adi = own.replace(/\/book$/, '');
+    const disabled = (node: PrincipalLedger) => { node.accounts[adi].authorities = [{ url: own, disabled: true }, { url: `${PRINCIPAL}/book` }]; delete node.accounts[`${own}/1`]; };
+    expect(await issueWith([own], disabled)).toBe('ok');
+    // where the whole account is open to everybody, its books are still its books
+    expect(await issueWith([own], (node) => { node.accounts[adi].authDisabled = true; delete node.accounts[`${own}/1`]; })).toBe('PRINCIPAL_PAGES_UNREADABLE');
+  });
+  it('an account of Grants whose book is disabled, or is spelt with a capital, is one that no reader takes: nothing is written', async () => {
+    const grants = (authorities: object[]) => (node: PrincipalLedger) => { node.accounts[`${PRINCIPAL}/certen-grants`] = { type: 'dataAccount', authorities }; };
+    expect(await issueWith([own], grants([{ url: `${PRINCIPAL}/book` }]))).toBe('ok');
+    expect(await issueWith([own], grants([{ url: `${PRINCIPAL}/book`, disabled: true }]))).toBe('grantor_not_authority');
+    expect(await issueWith([own], grants([{ url: `${PRINCIPAL}/book`.replace('fic-grantor', 'FIC-Grantor') }]))).toBe('chain_snapshot_malformed');
+  });
 });
 
 describe('officers with keys of their own', () => {
