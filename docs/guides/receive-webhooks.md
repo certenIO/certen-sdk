@@ -244,9 +244,9 @@ has changed. At `until` its window ends, and the payment with it (`transaction.f
 **A payment from a kernel account can be told again.** When the outcome of a leg is corrected after the payment has ended, because its chain replaced a block or a person ruled, you get its event once more, with
 `corrected_from`: the status that was told before. It can be the same status, with another transaction. `legs[].corrections` says what held before. Act on the new outcome, and undo what you did on the old one.
 
-`kernel.payer_registered` says that another organization now pays for a kernel account that yours registered before (`replaced`: yours paid for it until now), and `kernel.payer_stopped` that this has ended, so new payments
+`kernel.payer_registered` says that another organization now pays for a kernel account that yours registered before, or had CERTEN deploy (`replaced`: yours paid for it until now), and `kernel.payer_stopped` that this has ended, so new payments
 of the account wait until somebody registers it. Whoever registers signs with a key that may write to the payment account (`account`): **if you know nothing of it, look at that account's key book at once.** To go on paying
-for the account, register it again (`certen kernel register`). The event does not say who the other organization is. `registration_id` is your own last registration.
+for the account, register it again (`certen kernel register`). The event does not say who the other organization is. `registration_id` is your own last registration, and null when you never registered the account.
 
 `kernel_account.at_risk` says that a kernel account broke a rule that keeps it from being frozen or lost: its `problems` name each rule and what to
 do. Nobody can rescue a frozen account, so act on it the same day. `kernel_account.well` follows when every rule is kept again.

@@ -112,8 +112,8 @@ export interface WebhookKernelPayer {
   /** The payment account and the control account on Accumulate. */
   account: string;
   control: string;
-  /** Your own last registration of the account, which is over. */
-  registration_id: string;
+  /** Your own last registration of the account, which is over. null: CERTEN deployed the account for you, and you never registered it. */
+  registration_id: string | null;
   at: string;
 }
 
