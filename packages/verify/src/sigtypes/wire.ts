@@ -110,6 +110,12 @@ function ctorOf(cls: string): Ctor {
   return c as Ctor;
 }
 
+/**
+ * The name under which the SDK exports each class. A class's own `name` is not it: a program that packs this package into one file
+ * renames a class whose name is taken there (`KeyPage$1`).
+ */
+const exportedAs = new Map<unknown, string>(Object.entries(classes).flatMap(([name, c]) => (typeof c === 'function' ? [[c, name] as const] : [])));
+
 export const hasClass = (cls: string): boolean => cls === FACTOM || Object.prototype.hasOwnProperty.call(EXTRA_CLASSES, cls) || typeof classes[cls] === 'function';
 
 /**
@@ -285,8 +291,9 @@ export function registryType(cls: string, field: string): string | undefined {
 export function unionMember(union: string, tag: bigint): string {
   const u = classes[union] as { fromObject?: (o: unknown) => object } | undefined;
   if (!u || typeof u.fromObject !== 'function') bad(`${union} is not a union of accumulate-sdk-opendlt`);
+  let member: unknown;
   try {
-    return u.fromObject({ type: Number(tag) }).constructor.name;
+    member = u.fromObject({ type: Number(tag) }).constructor;
   } catch {
     // A transaction body the SDK predates: Accumulate's own tables name it, and EXTRA_CLASSES describes it.
     if (union === 'TransactionBody') {
@@ -296,6 +303,7 @@ export function unionMember(union: string, tag: bigint): string {
     }
     return bad(`${union}: type ${tag} is not a member`);
   }
+  return exportedAs.get(member) ?? bad(`${union}: the class of type ${tag} is not exported by accumulate-sdk-opendlt`);
 }
 
 class Reader {
