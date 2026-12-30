@@ -9,8 +9,15 @@
   through that was refused before.
 - **The deadline is told as it is**: the change has to be written, with its last signature, two blocks or more before the update (`KERNEL_V4_BLOCKS_BEFORE`). It said that it had to have run.
 - **A window of just under seven days for a change to the next adapters**: the `spec` of `kernelNext` asks for it (`windowSeconds`, new in `buildKernelIntent`; `KERNEL_RELEASE_WINDOW_AHEAD_S`). The default for all else stays 24
-  hours. `short` marks a waiting change with less than a day left.
-- **`kernelFleet` tells who has the new pair apart from who is done**: `pair` in each row (`seated`, `coming`, `missing`, `lost`, `unknown`, `none`) and `pairs` for all; `toRemove` has the older adapters that such an account still has.
+  hours. `short` marks a waiting change with less than 72 hours left; `shortSeconds` of the call sets another limit (`KERNEL_SHORT_WINDOW_S`).
+- **`kernelFleet` tells who has the new pair apart from who is done**: `pair` in each row (`seated`, `coming`, `contested`, `missing`, `lost`, `unknown`, `none`) and `pairs` for all; `toRemove` has the older adapters that such an account still has, `short` how many of the
+  `coming` have little time left. `coming` is said only when the change is shown to be written in time for a verifier that stays and no other change can run first (`provable` of the wait). **It is no permission to raise the level of Accumulate**: whether the prover has kept the block is not seen.
+- **Another change of the same epoch that can still run is named**: `newPair` and `rivals` of `kernelNext`, with what each leaves the account; one that would lock it is said in plain words. `rivals` and `short` in the rows of `kernelFleet`.
+- **A verifier that the release list does not name counts as one of which nobody knows whether it proves.** It counted as proving, so version 4 was offered for removal although it was the only one known to prove, and a change was called ready after the update. Where nothing known proves,
+  the answer is `KERNEL_VERIFIERS_UNKNOWN` (new), and `reviewKernelIntent` refuses the signature (`update_level`).
+- **A change that makes room and is under way is waited for**: a full account got `KERNEL_NEXT_PAIR` and the advice to sign a removal, also when one was signed. Now `state` is `clear` with that change in `waits`.
+- Before KourouPatch1 a signed change in a form that this SDK does not write holds up the next one. A listed change of the rules without a KourouPatch ends version 4 as KourouPatch1 does, and counts as level 1.
+- New required fields of what the SDK returns, for programs that build such an object themselves: `KernelNext.newPair` and `rivals`; `KernelFleet.pairs`, `toRemove` and `short`; `KernelFleetRow.pair`; `spec.windowSeconds`. New and optional: `NextAdapterStep.pairAddresses`.
 
 ## 0.22.0 — further approvers of one payment, an account that Accumulate is about to move, and nothing dropped without a word (unreleased; tag sdk-v0.22.0 publishes it)
 

@@ -2,7 +2,8 @@
 
 ## Unreleased — a change that was written before Accumulate's update still counts
 
-- **`certen_kernel_next` does not call an account of version 4 lost while a change that saves it can still run.** `waits` has `block`, `rules_from` and `short` (new). The `intent` that it gives has a window of just under seven days
+- **`certen_kernel_next` does not call an account of version 4 lost while a change that saves it can still run.** `waits` has `block`, `rules_from`, `provable` and `short` (new), `new_pair` says whether
+  the account has the new pair or is shown to get it, and `rivals` which other changes can run first (both new and always there). `change` can be `clear`: the change that makes room is under way. The `intent` that it gives has a window of just under seven days
   in place of 24 hours.
 
 ## 0.17.0 — an argument that a tool does not have is refused (unreleased; tag mcp-v0.17.0 publishes it)
