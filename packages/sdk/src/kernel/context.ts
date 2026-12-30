@@ -472,7 +472,7 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
     const two = await read(second);
     if (!two.known) return one.value.inTime || (one.value.fifth !== null && one.value.block >= one.value.fifth) ? one : two;
     // The rules can have begun between the two questions; asked again they say the same.
-    if (two.value.block !== one.value.block || two.value.from !== one.value.from || two.value.fifth !== one.value.fifth) return { known: false, why: `${node.host} says block ${one.value.block}, and new rules from block ${one.value.from ?? 'none'} on; ${second.host} says block ${two.value.block}, and new rules from block ${two.value.from ?? 'none'} on` };
+    if (two.value.block !== one.value.block || two.value.from !== one.value.from || two.value.fifth !== one.value.fifth) return { known: false, why: `${node.host} says block ${one.value.block}, and new rules from block ${one.value.from ?? 'none'} on; ${second.host} says block ${two.value.block}, and new rules from block ${two.value.from ?? 'none'} on${two.value.fifth === one.value.fifth ? '' : `; and ${patchName(KERNEL_V5_BEGINS_AT_LEVEL)} from block ${one.value.fifth ?? 'none'} on by the first, ${two.value.fifth ?? 'none'} by the second`}` };
     return { known: true, value: { ...one.value, by: [node.host, second.host] } };
   }
 

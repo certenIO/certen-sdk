@@ -47,7 +47,9 @@ describe('coming only when the change is shown to be in time', () => {
     try {
       w.level = 1; const e = await write(B - 1);
       Object.assign(other, { has: [OLD], level: 2, turned: B, written: [e], blocks: { [e.hash]: B - 1 } });
-      expect((await row(twoNodes(other))).pair).toBe('unknown');
+      const r = await row(twoNodes(other));
+      expect(r.pair).toBe('unknown');
+      expect(r.notes!.join(' ')).toMatch(/KourouPatch2 from block none on by the first, 2001 by the second/);
     } finally { other.stop(); }
   });
   it('the level comes while it is read: everything is read again, and the change that is too late is lost', async () => {
