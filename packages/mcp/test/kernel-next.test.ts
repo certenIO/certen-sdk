@@ -70,6 +70,10 @@ describe('certen_kernel_next', () => {
     w.written = [await w.change([{ kind: 'remove', addr: `0x${'ca'.repeat(20)}` }], 100 * 3600)];
     expect(await next()).toMatchObject({ state: 'not_yet', change: 'clear', intent: null, new_pair: 'missing', waits: [{ why: 'execution' }] });
   });
+  it('gives the change that makes room as one to make now', async () => {
+    w.has = [PAIRS.OLD, PAIRS.A9, PAIRS.C9]; w.level = 0;
+    expect(await next()).toMatchObject({ state: 'clear', change: 'clear', intent: { legs: [{ ops: [{ addr: PAIRS.A9.address }, { addr: PAIRS.C9.address }] }] } });
+  });
   it('says that more wait than are looked at, and goes on when the person has said so', async () => {
     const e = w.signed(await w.payment(), STRANGER);
     w.waiting = Array.from({ length: 1001 }, () => e);

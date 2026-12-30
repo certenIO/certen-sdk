@@ -331,7 +331,7 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
   certen_kernel_next: {
     type: 'object',
     properties: {
-      state: { type: 'string', enum: ['add', 'remove', 'not_yet', 'done'] }, change: { type: 'string', enum: ['clear', 'add', 'remove', 'done'] }, how: str, say: { type: 'array', items: str },
+      state: { type: 'string', enum: ['clear', 'add', 'remove', 'not_yet', 'done'] }, change: { type: 'string', enum: ['clear', 'add', 'remove', 'done'] }, how: str, say: { type: 'array', items: str },
       waits: {
         type: 'array',
         items: {
