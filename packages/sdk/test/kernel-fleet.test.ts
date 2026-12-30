@@ -126,7 +126,7 @@ describe('kernelFleet', () => {
     Object.values(worlds).forEach((w) => { w.level = 0; });
     ran(byKernel(of(1).kernel), [OLD]);
     const { text } = (await fleet()).notices.find((n) => n.control === of(1).control)!;
-    expect(text).toMatch(/It has to have RUN before KourouPatch1 comes[^]*voids the payments/);
+    expect(text).toMatch(/Have it RUN before KourouPatch1 comes[^]*2 blocks or more before that[^]*voids the payments/);
   });
 
   it('a verifier that nobody knows is said also when all is done, and something that waits keeps an account from being done', async () => {

@@ -331,11 +331,13 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
   certen_kernel_next: {
     type: 'object',
     properties: {
-      state: { type: 'string', enum: ['add', 'remove', 'not_yet', 'done'] }, change: { type: 'string', enum: ['add', 'remove', 'done'] }, how: str, say: { type: 'array', items: str },
+      state: { type: 'string', enum: ['clear', 'add', 'remove', 'not_yet', 'done'] }, change: { type: 'string', enum: ['clear', 'add', 'remove', 'done'] }, how: str, say: { type: 'array', items: str },
       waits: {
         type: 'array',
         items: {
-          type: 'object', properties: { why: { type: 'string', enum: ['signatures', 'execution', 'different', 'payment', 'unseen', 'update', 'update_unknown', 'special_proof'] }, tx_hash: str, account: str, until: { type: 'integer' } },
+          type: 'object', properties: { why: { type: 'string', enum: ['signatures', 'execution', 'different', 'payment', 'unseen', 'update', 'update_unknown', 'special_proof'] }, tx_hash: str, account: str, until: { type: 'integer' },
+            // The block in which a change was written, that with which the new rules began, whether a verifier that stays can prove it from that block (not there: not known), and whether less than 72 hours of its window are left.
+            block: { type: 'integer' }, rules_from: { type: 'integer' }, provable: { type: 'boolean' }, short: { type: 'boolean' } },
           required: ['why', 'account'], additionalProperties: false,
         },
       },
@@ -353,6 +355,12 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
       update_level: { type: ['integer', 'null'] }, others: { type: 'array', items: str },
       // Of `others`: nobody signs for them any more, so they prove nothing.
       unsigned: { type: 'array', items: str },
+      // Whether the account has the new pair, or is shown to get it; with `contested` the other changes that can run first, and what each leaves the account with.
+      new_pair: { type: 'string', enum: ['seated', 'coming', 'contested', 'missing', 'unknown'] },
+      rivals: {
+        type: 'array',
+        items: { type: 'object', properties: { tx_hash: str, signed: { type: 'boolean' }, until: { type: 'integer' }, leaves: { type: 'string', enum: ['pair', 'other', 'locked', 'unknown'] } }, required: ['tx_hash', 'signed', 'leaves'], additionalProperties: false },
+      },
       pair: { type: 'object', additionalProperties: true },
       context: {
         type: 'object', properties: { currentVerifiers: { type: 'object', additionalProperties: { type: 'array', items: str } }, partition: str, paymentPartition: str, controlAccount: str, paymentAccount: str },
@@ -360,7 +368,7 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
       },
       intent: { type: ['object', 'null'], additionalProperties: true },
     },
-    required: ['state', 'change', 'how', 'say', 'waits', 'not_yours', 'not_yours_count', 'differing', 'update_level', 'others', 'unsigned', 'pair', 'context', 'intent'],
+    required: ['state', 'change', 'how', 'say', 'waits', 'not_yours', 'not_yours_count', 'differing', 'update_level', 'others', 'unsigned', 'new_pair', 'rivals', 'pair', 'context', 'intent'],
     additionalProperties: false,
   },
   // runKernelSetupPlan() in agent-tools.ts, over the SDK's kernelSetupSteps().

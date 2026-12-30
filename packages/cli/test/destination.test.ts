@@ -157,6 +157,8 @@ describe('certen tx status', () => {
 
 /** A case that runs several commands in turn (a send, then what reads it back) pays a process start for each; the suite default is sized for one. */
 const SEVERAL = 90_000;
+/** Six commands one after the other: on a busy machine this took more than 90 seconds. */
+const SIX = 180_000;
 
 describe('certen send, receipt and watch', () => {
   /** The fake gateway, behind a front that adds the `destination` the fake does not model to every read of the intent. */
@@ -220,7 +222,7 @@ describe('certen send, receipt and watch', () => {
     const data = envelope(offline).data!;
     expect('destination' in data).toBe(false);
     expect(offline.stdout + offline.stderr).not.toContain(HASH);
-  }, SEVERAL);
+  }, SIX);
 
   it('never prints the API key', async () => {
     const { run } = await withDestination(DEST);

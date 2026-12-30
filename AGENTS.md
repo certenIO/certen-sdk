@@ -2,7 +2,7 @@
 
 TypeScript client libraries for the [CERTEN Gateway](https://gateway.kompendium.co/reference) —
 proof-gated cross-chain execution on Accumulate. An npm workspaces monorepo publishing
-`@certen.io/sdk` (v0.22.0), `@certen.io/cli` (v0.23.0), `@certen.io/mcp` (v0.17.0) and
+`@certen.io/sdk` (v0.23.0), `@certen.io/cli` (v0.24.0), `@certen.io/mcp` (v0.18.0) and
 `@certen.io/proof-verify` (v0.9.0). A release that bumps one of these edits this line;
 `packages/cli/test/agents-md.test.ts` fails until it does.
 
@@ -31,7 +31,7 @@ has been built once. If you see the CLI failing to resolve SDK types, you skippe
 
 | Command | Covers | Needs network |
 |---|---|:--:|
-| `node scripts/test-all.mjs` | every package, one vitest process — <!-- test-counts:start -->50941 tests in 580 files (sdk 2542, cli 1768, mcp 515, verify 46116), 0 skipped<!-- test-counts:end --> | no |
+| `node scripts/test-all.mjs` | every package, one vitest process — <!-- test-counts:start -->51044 tests in 582 files (sdk 2636, cli 1773, mcp 519, verify 46116), 0 skipped<!-- test-counts:end --> | no |
 | `node scripts/typecheck-all.mjs` | `tsc --noEmit` in every package | no |
 | `node scripts/build-all.mjs` | compiles every package, sdk first | no |
 | `npm test` / `npm run typecheck` / `npm run build` | delegate to the three above | no |

@@ -49,7 +49,7 @@ describe('a moved account with somebody who can still prove', () => {
   });
   it('with no room and nothing that reads elsewhere: names what may go, which is never the last that can prove', () => {
     const X = { address: `0x${'5e'.repeat(20)}` };
-    expect(why([OLD, V1, X], { partition: 'BVN1', anchor: A2.anchor, updateLevel: 2 })!.message).toMatch(new RegExp(`Remove one of these in a change of its own first, and nothing else: A4 \\(${OLD.address}\\) and V1 \\(${V1.address}\\) and ${X.address}\\.`));
+    expect(why([OLD, V1, X], { partition: 'BVN1', anchor: A2.anchor, updateLevel: 2 })!.message).toMatch(new RegExp(`Remove one of these in a change of its own first, and nothing else: A4 \\(${OLD.address}\\) and ${X.address}\\.`));
     expect(why([A, C, OLD], { partition: 'BVN1', anchor: A2.anchor, updateLevel: 0 })!.message).toMatch(/None of them can go now/);
   });
   it('judges the level by those that read this partition alone', async () => {
@@ -250,10 +250,10 @@ describe('before Accumulate moves an account (movingTo)', () => {
     expect(no([OLD, A, C], { updateLevel: null }).message).toMatch(/Which can go hangs on the level[^]*could not be read/);
     // The validators' verifier alone pays here: what can go is what neither pays nor proves in its place.
     expect(no([OLD, V1, C]).message).toMatch(new RegExp(`nothing else: A4 \\(${OLD.address}\\) and C \\(${C.address}\\)\\.`));
-    // A stranger may prove a change, and is not known to pay; without him nobody proves one.
+    // Of a stranger nobody knows that he proves a change, so nothing goes on his account.
     const X = { address: `0x${'5e'.repeat(20)}` };
     expect(no([V1, C, X]).message).toMatch(new RegExp(`nothing else: C \\(${C.address}\\) and ${X.address}\\.`));
-    expect(no([OLD, C, X]).message).toMatch(new RegExp(`nothing else: A4 \\(${OLD.address}\\) and C \\(${C.address}\\)\\.`));
+    expect(no([OLD, C, X]).message).toMatch(/None of them can go now/);
   });
   it('is refused for an account that has moved already, and for a partition that the list has no pair for', () => {
     expect(why([A, C], { partition: 'BVN2', movingTo: 'BVN2' })!.code).toBe(KERNEL_PARTITION_MOVED);
@@ -297,7 +297,7 @@ describe('before Accumulate moves an account (movingTo)', () => {
   });
   it('an account that has only version 4 has a second end: KourouPatch1 where it is now', () => {
     const s = at1([OLD], { updateLevel: 0 });
-    expect(s.deadline).toMatch(/before Accumulate moves the account[^]*has to have RUN before KourouPatch1 comes on partition BVN1 too: A4 .* proves nothing from KourouPatch1 on, and from there until the move the account can neither pay nor be changed[^]*ask again without a partition to move to: the pair for BVN1 keeps the account going/);
+    expect(s.deadline).toMatch(/before Accumulate moves the account[^]*has to be written on Accumulate 2 blocks or more before KourouPatch1 comes on partition BVN1 too: A4 .* proves nothing from KourouPatch1 on, and from there until the move the account can neither pay nor be changed[^]*ask again without a partition to move to: the pair for BVN1 keeps the account going/);
     expect(s.say).toContain(s.deadline);
     expect(said([OLD, A9, C9], { updateLevel: 0 })).toMatch(/pays as before[^]*ends with KourouPatch1 on partition BVN1[^]*neither pay nor be changed/);
     expect(at1([OLD, C], { updateLevel: 0 }).deadline).toMatch(/cannot pay; it can still be changed, by C /);

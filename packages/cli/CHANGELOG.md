@@ -1,5 +1,17 @@
 # Changelog — @certen.io/cli
 
+## 0.24.0 — a change that was written before Accumulate's update still counts (unreleased; tag cli-v0.24.0 publishes it)
+
+Requires `@certen.io/sdk` `^0.23.0` and `@certen.io/proof-verify` `^0.9.0`.
+
+- **`certen kernel next` does not call an account of version 4 lost while a change that saves it can still run**: it is `KERNEL_NEXT_NOT_YET` with the block of the change, and `KERNEL_UPDATE_PASSED` says what was found
+  (`details.changes`). See the sdk's notes.
+- **`certen kernel build --window 7d`** gives an intent an hour under seven days; the spec of `kernel next` has that already. Without it the window stays 24 hours, and the command says so for a change that adds a verifier and has less than 72 hours.
+- **`certen kernel fleet` says how many accounts have the new pair**, apart from how many are done: a line on the screen, `pair` and `toRemove` in each row, `pairs`, `short` and `toRemove` for all, also in `fleet.json`. `contested` with `rivals`: another change
+  of the account can run first.
+- **`--short <time>`** of `kernel next` and `kernel fleet`: with less than this left a waiting change is called short; 72 hours without it.
+- `kernel next` has `newPair` and `rivals`, also in the details of `KERNEL_NEXT_NOT_YET`, and a new refusal: `KERNEL_VERIFIERS_UNKNOWN`.
+
 ## 0.23.0 — `certen gas` and `certen quote` for kernel accounts, and an account that Accumulate is about to move (unreleased; tag cli-v0.23.0 publishes it)
 
 Requires `@certen.io/sdk` `^0.22.0` and `@certen.io/proof-verify` `^0.9.0`.

@@ -76,7 +76,7 @@ const setBlobs = (tx: any, b: unknown[]) => { tx.body.entry.data = b.map((x) => 
 const CREATE = ['--json', 'tx', 'create', '--identity', ID, '--to-chain', 'ethereum-sepolia', '--from', ABSTRACT, '--to', TO, '--amount', '0.001', '--sign-with', 'dev', '--no-wait', '--force'];
 /** The ledger of a partition at this level of Accumulate; null: one that cannot be read. */
 const ledger = (e: Req, level: number | null) => ({ jsonrpc: '2.0', id: (e.body as any).id, result: { lastBlockTime: new Date().toISOString(), account: { type: 'systemLedger', url: (e.body as any).params.scope,
-  activations: level === null ? 'x' : [{ block: 3, version: 'v2-jiuquan' }, ...Array.from({ length: level }, (_, i) => ({ block: 5 + i, version: 'v2-kourou', kourouPatch: i + 1 }))] } } });
+  activations: level === null ? 'x' : [...Array.from({ length: level }, (_, i) => ({ blockIndex: 5 + i, version: 'v2-kourou', kourouPatch: i + 1 }))] } } });
 const isOpen = (e: Req) => e.path === '/v1/transaction' && e.method === 'POST';
 const sigPosts = (g: { seen: Req[] }) => g.seen.filter((e) => e.path.endsWith('/signature') && e.method === 'POST');
 

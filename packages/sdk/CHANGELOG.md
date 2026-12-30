@@ -1,5 +1,28 @@
 # Changelog — @certen.io/sdk
 
+## 0.23.0 — a change that was written before Accumulate's update still counts (unreleased; tag sdk-v0.23.0 publishes it)
+
+Requires `@certen.io/proof-verify` `^0.9.0` for `@certen.io/sdk/verify`.
+
+- **An account of statement version 4 is not called lost while a change that saves it can still run.** After KourouPatch1 `kernelNext` answered `KERNEL_UPDATE_PASSED` and advised a new account, also when the change to the
+  new pair was signed, written two blocks or more before the update, and waited to be run. A verifier of version 4 still proves such a change, until its window ends. Now `kernelNext` looks for it on the control account and compares the block in
+  which it was written with the block with which the new rules began: `waits` has it as `execution` with `block` and `rulesFrom` (new), and `say` tells what to do and what cannot be seen from here. `KERNEL_UPDATE_PASSED` now
+  comes only when there is no such change, and `details.changes` says what was found: `ran_out`, `too_late`, `window`, `unsigned`, `cannot_run`, `other`. When a block or the entries cannot be read it is `KERNEL_ACCOUNT_UNREADABLE`. No payment is let
+  through that was refused before.
+- **The deadline is told as it is**: the change has to be written, with its last signature, two blocks or more before the update (`KERNEL_V4_BLOCKS_BEFORE`). It said that it had to have run.
+- **A window of just under seven days for a change to the next adapters**: the `spec` of `kernelNext` asks for it (`windowSeconds`, new in `buildKernelIntent`; `KERNEL_RELEASE_WINDOW_AHEAD_S`). The default for all else stays 24
+  hours. `short` marks a waiting change with less than 72 hours left; `shortSeconds` of the call sets another limit (`KERNEL_SHORT_WINDOW_S`).
+- **`kernelFleet` tells who has the new pair apart from who is done**: `pair` in each row (`seated`, `coming`, `contested`, `missing`, `lost`, `unknown`, `none`) and `pairs` for all; `toRemove` has the older adapters that such an account still has, `short` how many of the
+  `coming` have little time left. `coming` is said only when the change is shown to be written in time for a verifier that stays, with a window that ends at most seven days after its block (up to an hour more is not known, and so is a time that only one of two nodes says), and no other change that leaves the account without the pair can run first (`provable` of the wait). Before a move (`movingTo`) only a pair for the partition
+  where the account is now counts. **It is no permission to raise the level of Accumulate**: whether the prover has kept the block is not seen.
+- **Another change of the same epoch that can still run is named**: `newPair` and `rivals` of `kernelNext`, with what each leaves the account; one that would lock it is said in plain words. `rivals` and `short` in the rows of `kernelFleet`.
+- **A verifier that the release list does not name counts as one of which nobody knows whether it proves.** It counted as proving, so version 4 was offered for removal although it was the only one known to prove, and a change was called ready after the update. Where nothing known proves,
+  the answer is `KERNEL_VERIFIERS_UNKNOWN` (new), and `reviewKernelIntent` refuses the signature (`update_level`).
+- **A change that makes room and is under way is waited for**: a full account got `KERNEL_NEXT_PAIR` and the advice to sign a removal, also when one was signed. Now `state` is `clear` with that change in `waits`. One that makes no room is named with what it leaves, and nobody is sent to sign it.
+- Before KourouPatch1 a signed change in a form that this SDK does not write holds up the next one. A listed change of the rules without a KourouPatch ends version 4 as KourouPatch1 does, and counts as level 1.
+- New required fields of what the SDK returns, for programs that build such an object themselves: `KernelNext.newPair` and `rivals`; `KernelFleet.pairs`, `toRemove` and `short`; `KernelFleetRow.pair`; `spec.windowSeconds`. New and optional: `NextAdapterStep.pairAddresses`.
+  A `switch` over codes or states that has no default meets `KERNEL_VERIFIERS_UNKNOWN`, and `clear` where `KERNEL_NEXT_PAIR` was thrown.
+
 ## 0.22.0 — further approvers of one payment, an account that Accumulate is about to move, and nothing dropped without a word (unreleased; tag sdk-v0.22.0 publishes it)
 
 Requires `@certen.io/proof-verify` `^0.9.0` for `@certen.io/sdk/verify`.

@@ -47,6 +47,12 @@ export class Moving {
   levels: Record<string, number | null> = {};
   /** The partitions that the node lists beside the directory; null: it gives no list. */
   all: string[] | null = ['BVN1', 'BVN2', 'BVN3'];
+  /** The block with which the first level began, and the block in which each written entry stands (by hash; else `block`, else one long after that first block, or long before it while the level is 0). As on the network of T-498 the ledger lists nothing before the first level. */
+  turned = 2000;
+  block?: number;
+  blocks: Record<string, number> = {};
+  /** The time of that block, in Unix seconds; null: the receipt does not say it. Else it is now. */
+  times: Record<string, number | null> = {};
   /** That list as it is, in the place of `level`. */
   activations?: unknown;
   has: { address: string }[] = [PAIRS.A, PAIRS.C];
@@ -137,6 +143,12 @@ export class Moving {
     const message = (t: Entry) => ({ ...(t.signatures ? { signatures: t.signatures } : {}), recordType: 'message', id: `acc://${t.hash}@${String(params.scope).slice(6)}`, message: { type: 'transaction', transaction: t.transaction } });
     const { queryType, range } = params.query ?? {};
     if (queryType === 'pending') { const all = at(this.waiting); return { recordType: 'range', start: range.start, total: all.length, records: all.slice(range.start, range.start + range.count).map(message) }; }
+    if (queryType === 'chain' && params.query.entry !== undefined) {
+      const index = at(this.written).findIndex((t) => t.hash === params.query.entry), t = at(this.written)[index];
+      if (!t) return undefined;
+      // `received` is the block in which it was first seen, long before its last signature.
+      return { recordType: 'chainEntry', name: 'main', index: index + 1, entry: t.hash, value: { ...message(t), received: 7 }, ...(params.query.includeReceipt ? { receipt: { start: t.hash, end: t.hash, anchor: 'ee'.repeat(32), entries: [], localBlock: this.blocks[t.hash] ?? this.block ?? (this.level === 0 ? 1000 : this.turned + 500), ...(this.times[t.hash] === null ? {} : { localBlockTime: new Date((this.times[t.hash] ?? Math.floor(Date.now() / 1000)) * 1000).toISOString().replace('.000Z', 'Z') }), majorBlock: 3 } } : {}) };
+    }
     if (queryType === 'chain') {
       // First of all stands the transaction that made the account, and its principal is the identity, not the account.
       const made = { hash: createHash('sha256').update(`made ${params.scope}`).digest('hex'), transaction: { header: { principal: /^acc:\/\/[^/]+/.exec(params.scope)![0] }, body: { type: 'createDataAccount', url: params.scope } }, signatures: undefined };
@@ -147,7 +159,7 @@ export class Moving {
     const url = String(params.scope);
     if (/^acc:\/\/[0-9a-f]{64}@/.test(url)) return this.there[url];
     const at_ = /^acc:\/\/bvn-(.+)\.acme\/ledger$/i.exec(url)?.[1], level = at_ !== undefined && at_ in this.levels ? this.levels[at_]! : this.level;
-    if (url.endsWith('/ledger')) return { account: level === null ? { type: 'unknown', url } : { type: 'systemLedger', url, activations: this.activations ?? [{ block: 3, version: 'v2-jiuquan' }, ...Array.from({ length: level }, (_, i) => ({ block: 5 + i, version: 'v2-kourou', kourouPatch: i + 1 }))] } };
+    if (url.endsWith('/ledger')) return { account: level === null ? { type: 'unknown', url } : { type: 'systemLedger', url, activations: this.activations ?? Array.from({ length: level }, (_, i) => ({ blockIndex: this.turned + i, version: 'v2-kourou', kourouPatch: i + 1 })) } };
     if (url.endsWith('-book')) return { account: { type: 'keyBook', url, pageCount: 1, authorities: [{ url }, ...(url.endsWith('/control-book') ? this.governs.map((x) => ({ url: x })) : [])] } };
     if (url.endsWith('-book/1')) return { account: { type: 'keyPage', url, version: 3, acceptThreshold: 2, creditBalance: 1000, keys: [{ publicKeyHash: createHash('sha256').update(Buffer.from(OURS.publicKey, 'hex')).digest('hex') }, ...this.delegates.map((delegate) => ({ delegate }))] } };
     return { account: { type: 'dataAccount', url, authorities: this.noBooks ? [] : this.books.map((x) => ({ url: x })) } };

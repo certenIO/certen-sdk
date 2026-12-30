@@ -217,6 +217,8 @@ const STEPS: Record<string, Step> = {
   DOCTOR_CHECKS_FAILED: 'certen status',
   // The account cannot be changed or pay any more, or never could: only a new one helps.
   KERNEL_UPDATE_PASSED: 'certen kernel create --help',
+  // Not lost: what the list does not name has to be found out first.
+  KERNEL_VERIFIERS_UNKNOWN: 'certen kernel next --help',
   // Not given up on one node's word: the same question to a second one.
   KERNEL_PARTITION_MOVED: 'certen kernel next --help',
   // Nothing can be done for that account; the way on is a new one.

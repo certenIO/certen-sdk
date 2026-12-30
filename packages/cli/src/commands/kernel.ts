@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import type { Command } from 'commander';
 import {
-  CertenClient, CertenError, DEFAULT_ACCUMULATE_RPC, KERNEL_ERROR_CODES, chainInfo, describeKernelControl, readKernelAccountAuthorities, writeKernelIntent, openKernelAccounts, giveKernelOwnAuthority, separateKernelControl, buildKernelIntent, kernelEvmReaderFromRpc, isScopeRefusal, kernelNext, kernelFleet, readKernelChangeFacts, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
+  CertenClient, CertenError, DEFAULT_ACCUMULATE_RPC, KERNEL_ERROR_CODES, KERNEL_MAX_WINDOW_S, KERNEL_OP_ADD, KERNEL_RELEASE_WINDOW_AHEAD_S, KERNEL_SHORT_WINDOW_S, chainInfo, describeKernelControl, readKernelAccountAuthorities, writeKernelIntent, openKernelAccounts, giveKernelOwnAuthority, separateKernelControl, buildKernelIntent, kernelEvmReaderFromRpc, isScopeRefusal, kernelNext, kernelFleet, type KernelNext, readKernelChangeFacts, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
   type BuildKernelIntentParams, type KernelIntent, type KernelFleetAccount, type KernelFleetRow, type KernelReleaseList, type KernelReviewContext, type KernelReviewFinding,
 } from '@certen.io/sdk';
 import { printOutput, hint, human, isJsonMode } from '../output.js';
@@ -12,6 +12,7 @@ import { assertChain } from '../chains.js';
 import { resolveSigner } from '../signer.js';
 import { commandPrompter } from '../prompt.js';
 import { parseRpc } from '../flag-parsers.js';
+import { parseSpanMs } from '../duration.js';
 import { printable } from '../gateway-text.js';
 import { signingDeclined } from '../card.js';
 import { ACCEPT_VOIDS_OPTION, askBeforeKernelSign, askBeforeVoids, confirmed } from '../kernel-plan.js';
@@ -42,6 +43,11 @@ import { controlParams, withControlOptions, type ControlFlags } from '../control
  * `review` reads nothing. Both exit 1 when any finding refuses, and `build` then writes no intent. No release list is published yet:
  * pass one with --release (kernel-spec release/LAUNCH_SETS.md shape), or a control intent is refused and a payment warned.
  */
+
+/** `--short` in seconds. */
+const shortOf = (text: string | undefined): number | undefined => (text === undefined ? undefined : Math.floor(parseSpanMs(text, 'minutes', '--short', 'INVALID_ARGUMENT') / 1000));
+/** What it waits for, and what else can run first: `say` begins with one sentence for each wait, and the one about `rivals` stands after them. */
+const heard = (n: KernelNext): string[] => n.say.slice(0, n.waits.length + (n.rivals.length ? 1 : 0));
 
 function minutesOf(text: string, flag = '--timeout'): number {
   const minutes = Number(text);
@@ -353,7 +359,8 @@ export function registerKernelCommands(program: Command): void {
   kernel
     .command('build')
     .description('Build a kernel intent from a spec file, review it, and print the findings and the intent')
-    .requiredOption('--spec <file>', 'JSON: { principalOrControlUrl, legs: [{ chainId, kernel, calls | ops | payment | change, ... }], writeToState?, notBefore?, notAfter? }')
+    .requiredOption('--spec <file>', 'JSON: { principalOrControlUrl, legs: [{ chainId, kernel, calls | ops | payment | change, ... }], writeToState?, notBefore?, notAfter?, windowSeconds? }')
+    .option('--window <time>', 'How long the intent can run from now, e.g. 7d, 36h: at most 7d, which is taken as an hour less, as nothing longer is proven. Default: what the spec says, else 24h. Take 7d for a change that moves an account to new adapters; the spec of `kernel next` has it already')
     .option('--rpc <chainId=url>', 'A node you trust for one chain, read for each kernel\'s code and epoch(); repeat per chain', collect, [])
     .option('--midnight-indexer <chainId=url>', 'A Midnight indexer you trust for one network, read for each kernel\'s state; repeat per network', collect, [])
     .option('--midnight-node <chainId=url>', 'A Midnight node you trust: the indexer must have the node\'s blocks', collect, [])
@@ -362,8 +369,14 @@ export function registerKernelCommands(program: Command): void {
     .option(...PARTITION_OPTION)
     .option(...LEVEL_NODE_OPTION)
     .option('--out <file>', 'Also write the intent JSON to this file')
-    .action(async (opts: { spec: string; rpc: string[]; midnightIndexer: string[]; midnightNode: string[]; release?: string; context?: string; partition?: string; accumulateRpc?: string; out?: string }) => {
+    .action(async (opts: { spec: string; rpc: string[]; midnightIndexer: string[]; midnightNode: string[]; release?: string; context?: string; partition?: string; accumulateRpc?: string; window?: string; out?: string }) => {
       const { writtenBy: _writtenBy, ...spec } = readJson(opts.spec, 'spec') as Omit<BuildKernelIntentParams, 'evm' | 'midnight'> & { writtenBy?: string };
+      if (opts.window !== undefined) {
+        const seconds = Math.floor(parseSpanMs(opts.window, 'minutes', '--window', 'INVALID_ARGUMENT') / 1000);
+        if (seconds < 1 || seconds > KERNEL_MAX_WINDOW_S) throw new UsageError('--window takes at most 7d: the verifiers take nothing longer', 'INVALID_ARGUMENT');
+        if (spec.notAfter !== undefined || (Array.isArray(spec.legs) && spec.legs.some((l) => l?.notAfter !== undefined))) throw new UsageError('--window and notAfter in the spec both say when the window ends; leave one out', 'INVALID_ARGUMENT');
+        spec.windowSeconds = Math.min(seconds, KERNEL_RELEASE_WINDOW_AHEAD_S);
+      }
       const rpcs = urlsByChain(opts.rpc, '--rpc');
       const nodes = urlsByChain(opts.midnightNode, '--midnight-node');
       const midnight = Object.fromEntries(Object.entries(urlsByChain(opts.midnightIndexer, '--midnight-indexer')).map(([id, indexer]) => [id, { indexer, ...(nodes[id] ? { node: nodes[id] } : {}) }]));
@@ -379,6 +392,8 @@ export function registerKernelCommands(program: Command): void {
       if (kernelReviewRefuses(findings)) refuse(findings);
       const json = kernelIntentToJson(intent);
       if (opts.out) writeFileSync(opts.out, JSON.stringify(json, null, 2) + '\n');
+      const now = Math.floor(Date.now() / 1000), ends = intent.legs.filter((l) => l.ops?.some((o) => o.kind === KERNEL_OP_ADD)).map((l) => Number(l.notAfter));
+      if (ends.some((e) => e - now < KERNEL_SHORT_WINDOW_S)) hint('This change adds a verifier, and its window ends in less than three days: it has to be signed, proven and run before that. `--window 7d` gives it just under 7 days.');
       if (!isJsonMode()) human('');
       printOutput({ findings, intent: json }, { forceJson: true });
     });
@@ -403,22 +418,23 @@ export function registerKernelCommands(program: Command): void {
     .option('--accept-unseen', 'Go on although more entries wait on an account than are looked at (1000). Anybody can put them there; ask the signers of the account first whether they have signed another one')
     .option('--wait <minutes>', 'When it is not yet time for the next change, ask again until it is, at most this long')
     .option('--every <seconds>', 'How often to ask while waiting', '30')
+    .option('--short <time>', 'With less than this left of its window, a change that waits is called short, e.g. 72h, 24h. Default 72h: each proof takes about half an hour, and those of many accounts are made one after the other')
     .option('--spec-out <file>', 'Write the change for `kernel build --spec`: a new file, or the one this command wrote the last time')
     .option('--context-out <file>', 'Write what was read for `--context` of `kernel build`, `kernel send`, `pending sign` and `keys sign`: a new file, or the one this command wrote the last time')
-    .action(async (address: string, opts: { control: string; account?: string; chainId: string; rpc: string; release: string; voidPayments?: boolean; acceptUnseen?: boolean; wait?: string; every: string; anchor?: string; paymentsAdapter?: string; controlAdapter?: string; accumulateRpc?: string; secondAccumulateRpc?: string; movingTo?: string; keepAnchor?: string; specOut?: string; contextOut?: string }) => {
+    .action(async (address: string, opts: { control: string; account?: string; chainId: string; rpc: string; release: string; voidPayments?: boolean; acceptUnseen?: boolean; wait?: string; every: string; anchor?: string; paymentsAdapter?: string; controlAdapter?: string; accumulateRpc?: string; secondAccumulateRpc?: string; movingTo?: string; keepAnchor?: string; short?: string; specOut?: string; contextOut?: string }) => {
       if (!/^\d+$/.test(opts.chainId)) throw new UsageError('--chain-id takes a number, e.g. 84532', 'INVALID_ARGUMENT');
       const chainId = String(BigInt(opts.chainId));
       // Before a file is touched: an unset variable would else ask the ordinary question, whose answer takes away what was got ready.
       if (opts.movingTo !== undefined && opts.movingTo.trim() === '') throw new UsageError('--moving-to names no partition. Name the one that the people who run Accumulate have told you, e.g. BVN2, or leave it out when no move is coming.', 'KERNEL_MOVING_TO');
       if (opts.keepAnchor !== undefined && opts.movingTo === undefined) throw new UsageError('--keep-anchor says which pair stays until a move, so it needs --moving-to', 'INVALID_ARGUMENT');
       const release = readJson(opts.release, 'release list') as KernelReleaseList;
-      const second = parseRpc(opts.secondAccumulateRpc);
+      const second = parseRpc(opts.secondAccumulateRpc), shortSeconds = shortOf(opts.short);
       const until = opts.wait === undefined ? 0 : Date.now() + minutesOf(opts.wait, '--wait') * 60_000;
       const every = Number(opts.every);
       if (!(every > 0 && every <= 3600)) throw new UsageError('--every takes seconds, at most 3600', 'INVALID_ARGUMENT');
       const ask = () => kernelNext({
         chainId, kernel: address, control: opts.control, ...(opts.account ? { account: opts.account } : {}), evm: kernelEvmReaderFromRpc({ [chainId]: opts.rpc }), release,
-        accumulateRpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC, ...(opts.anchor ? { anchor: opts.anchor } : {}), voidPayments: opts.voidPayments === true, acceptUnseen: opts.acceptUnseen === true, ...(second ? { secondAccumulateRpc: second } : {}), ...(opts.movingTo !== undefined ? { movingTo: opts.movingTo } : {}),
+        accumulateRpc: parseRpc(opts.accumulateRpc) ?? DEFAULT_ACCUMULATE_RPC, ...(opts.anchor ? { anchor: opts.anchor } : {}), voidPayments: opts.voidPayments === true, acceptUnseen: opts.acceptUnseen === true, ...(shortSeconds === undefined ? {} : { shortSeconds }), ...(second ? { secondAccumulateRpc: second } : {}), ...(opts.movingTo !== undefined ? { movingTo: opts.movingTo } : {}),
         ...(opts.keepAnchor ? { keepAnchor: opts.keepAnchor } : {}), ...(opts.paymentsAdapter ? { paymentsAdapter: opts.paymentsAdapter } : {}), ...(opts.controlAdapter ? { controlAdapter: opts.controlAdapter } : {}),
       });
       // A spec of the change before must not be built once more, so it goes before anything is asked. The context stays until there is a new one: while a change waits, its other signers check it with this file.
@@ -428,7 +444,7 @@ export function registerKernelCommands(program: Command): void {
       const tell = (now: string): void => { if (now !== told && !isJsonMode()) human(now.split('\n').map((l) => `  ${l}`)); told = now; };
       let told = '';
       while (step.waits.length && Date.now() < until) {
-        tell(step.say.slice(0, step.waits.length).join('\n'));
+        tell(heard(step).join('\n'));
         await new Promise((r) => setTimeout(r, Math.min(every * 1000, Math.max(0, until - Date.now()))));
         // Hundreds of questions to somebody's node: one without an answer ends nothing. The last one that failed is said when the time is over.
         try { step = await ask(); } catch (e) {
@@ -441,7 +457,7 @@ export function registerKernelCommands(program: Command): void {
       const current = Object.values(context.currentVerifiers)[0]!;
       // Not yet is a failure, so that a script does not build on: with a spec file of the change before, it would make that one a second time.
       if (step.waits.length || (state !== 'done' && !step.ready)) {
-        throw new CliError(`${state === 'done' ? 'it cannot be said yet that all is done' : `the ${state === 'clear' ? 'change that makes room' : state === 'add' ? 'first change' : 'second change'} cannot be made yet`}. ${step.say.slice(0, step.waits.length).join(' ')} No spec was written.`, 'KERNEL_NEXT_NOT_YET', EXIT.FAILED, true, { state, waits: step.waits, notYours: step.notYours, differing: step.differing, updateLevel: step.updateLevel, current, partition });
+        throw new CliError(`${step.waits.some((x) => x.rulesFrom !== undefined) ? 'the change that moves the account is signed and has not run' : state === 'done' ? 'it cannot be said yet that all is done' : `the ${state === 'clear' ? 'change that makes room' : state === 'add' ? 'first change' : 'second change'} cannot be made yet`}. ${heard(step).join(' ')} No spec was written.`, 'KERNEL_NEXT_NOT_YET', EXIT.FAILED, true, { state, waits: step.waits, notYours: step.notYours, differing: step.differing, newPair: step.newPair, rivals: step.rivals, updateLevel: step.updateLevel, current, partition, notes: step.notes });
       }
       if (spec && opts.specOut) writeOwn(opts.specOut, '--spec-out', spec);
       if (opts.contextOut) { dropOwn(opts.contextOut, '--context-out'); writeOwn(opts.contextOut, '--context-out', context); }
@@ -463,7 +479,9 @@ export function registerKernelCommands(program: Command): void {
     .option('--gone <chainId:kernel>', 'An account of the last look that may be missing from the list: it is left out from now on; repeat', collect, [])
     .option('--accumulate-rpc <url>', 'The Accumulate node that says which partition each account is on. Default: the public Kermit node')
     .option('--second-accumulate-rpc <url>', 'An Accumulate node of somebody else: where each account is and which level of Accumulate runs then has to be the same at both')
-    .action(async (opts: { kernels: string; release: string; dir: string; rpc: string[]; under: string[]; anchor: string[]; gone: string[]; movingTo: string[]; notMoving: string[]; accumulateRpc?: string; secondAccumulateRpc?: string }) => {
+    .option('--short <time>', 'With less than this left of its window, a change that waits is called short, e.g. 72h, 24h. Default 72h: each proof takes about half an hour, and those of many accounts are made one after the other')
+    .action(async (opts: { kernels: string; release: string; dir: string; rpc: string[]; under: string[]; anchor: string[]; gone: string[]; movingTo: string[]; notMoving: string[]; accumulateRpc?: string; secondAccumulateRpc?: string; short?: string }) => {
+      const shortSeconds = shortOf(opts.short);
       const under = [...new Set(opts.under.map(identityOf))].sort();
       const { accounts: listed, notLookedAt, givenUp } = fleetAccounts(opts.kernels, under);
       const notKernels = notLookedAt.length;
@@ -491,7 +509,7 @@ export function registerKernelCommands(program: Command): void {
         if (was) g.was = was;
       }
       const f = await kernelFleet({
-        accounts, evm: kernelEvmReaderFromRpc(rpcs), hasNode: (id) => rpcs[id] !== undefined, release, ...(last ? { before: last.rows } : {}), accumulateRpc: first,
+        accounts, evm: kernelEvmReaderFromRpc(rpcs), hasNode: (id) => rpcs[id] !== undefined, release, ...(last ? { before: last.rows } : {}), accumulateRpc: first, ...(shortSeconds === undefined ? {} : { shortSeconds }),
         ...(opts.anchor.length ? { anchors: opts.anchor } : {}), gone: [...opts.gone, ...givenUp.map((g) => `${g.chainId}:${g.kernel}`)], ...(second ? { secondAccumulateRpc: second } : {}),
       });
       mkdirSync(opts.dir, { recursive: true });
@@ -505,6 +523,7 @@ export function registerKernelCommands(program: Command): void {
         }
       }
       writeFileSync(join(opts.dir, 'fleet.json'), JSON.stringify({ writtenBy: FLEET_BY, under, files, ...f, givenUp, notLookedAt }, null, 2) + '\n');
+      const hours = Math.round((shortSeconds ?? KERNEL_SHORT_WINDOW_S) / 360) / 10;
       if (!isJsonMode()) {
         for (const r of f.rows) {
           human(`  ${r.state.padEnd(8)} ${printable(r.chainId, 40).padEnd(9)} ${printable(r.kernel, 80)}  ${printable(r.control, 200)}${r.change ? `  ${r.movingTo === undefined ? CHANGE[r.change].toLowerCase() : `${r.change === 'remove' ? 'after' : 'before'} the move to ${printable(r.movingTo, 40)}: ${BEFORE_MOVE[r.change]}`}` : ''}${r.since === null ? '' : `, due since ${new Date(r.since * 1000).toISOString().slice(0, 10)}`}`);
@@ -514,21 +533,26 @@ export function registerKernelCommands(program: Command): void {
           if (r.others?.length) human(`           It trusts ${r.others.join(' and ')} too, for which the validators sign: whoever has their keys can move what the account holds.`);
           if (r.unsigned?.length) human(`           It has ${r.unsigned.join(' and ')} too, for which nobody signs any more: it proves nothing, and whoever still has its keys can move what the account holds.`);
           for (const n of r.notes ?? []) human(`           ${printable(n, 600)}`);
+          if (r.rivals?.length) human(`           ${r.pair === 'contested' ? 'Another change of this account can still run, so do not count on the new pair' : 'Other changes'}: ${r.rivals.map((x) => `${x.txHash} (${x.signed ? 'signed' : 'waits for signatures'}${x.leaves === 'locked' ? ', and would LOCK the account for good' : x.leaves === 'unknown' ? ', and what it leaves is not known' : ''})`).join(', ')}.`);
+          if (r.short) human(`           Less than ${hours} hours are left of the window of its change: have it proven and run first.`);
+          if (r.toRemove?.length) human(`           It has the new pair. The change that is left removes ${r.toRemove.join(' and ')}.`);
         }
         for (const g of givenUp) human(`  given up ${g.chainId.padEnd(9)} ${g.kernel}: ${printable(g.reason, 400)}. CERTEN serves it no more. Send no money to it.${g.was?.change ? ` At the last look that saw it, it was in the middle: ${CHANGE[g.was.change].toLowerCase()} (${g.was.state}).` : ''}`);
         if (f.rows.length === 0) human(`  There is nothing to move: ${givenUp.length > 1 ? `all ${givenUp.length} accounts` : 'the one account'}${under.length ? ` under ${under.join(' or ')}` : ' of the list'} ${givenUp.length > 1 ? 'are' : 'is'} given up.`);
+        const { seated, coming, contested, missing, lost, unknown } = f.pairs;
+        human(`  New pair: ${seated} of ${f.rows.length} accounts have it${f.toRemove ? ` (${f.toRemove} of them still have older adapters to remove)` : ''}${coming ? `, ${coming} have it on the way (written in time on Accumulate, not run yet${f.short ? `; ${f.short} of them with less than ${hours} hours left` : ''})` : ''}${contested ? `, ${contested} not sure: another change can run first` : ''}, ${missing} not yet${lost ? `, ${lost} can never get it` : ''}${unknown ? `, ${unknown} not known` : ''}.`);
         const alone = second ? f.rows.filter((r) => r.nodes && r.nodes.length < 2).length : 0;
         human(`  ${f.count.done} of ${f.rows.length} done, ${f.left} left, ${f.changesLeft} changes to go${f.changesUnknown ? `, and ${f.changesUnknown} accounts whose next change is not known` : ''}${givenUp.length ? `, ${givenUp.length} given up and not counted` : ''}${alone ? `; ${alone} ${alone > 1 ? 'rest' : 'rests'} on the word of one Accumulate node alone` : ''}. The files are in ${opts.dir}.${notKernels ? ` ${notKernels} entries of the list are no kernel account by its own verdict and were not looked at; fleet.json names them (notLookedAt).` : ''}`);
       }
       if (f.count.unread > 0) {
         throw new CliError(`${f.count.unread} of ${f.rows.length} accounts could not be read, so nobody can say yet who is left. Everything else is in ${JSON.stringify(join(opts.dir, 'fleet.json'))}.`, 'KERNEL_FLEET_UNREAD', EXIT.FAILED, false,
-          { count: f.count, unread: f.rows.filter((r) => r.state === 'unread').map((r) => ({ chainId: r.chainId, kernel: r.kernel, code: r.code, why: r.say[0] })) });
+          { count: f.count, pairs: f.pairs, short: f.short, toRemove: f.toRemove, unread: f.rows.filter((r) => r.state === 'unread').map((r) => ({ chainId: r.chainId, kernel: r.kernel, code: r.code, why: r.say[0] })) });
       }
       // An account on Midnight is moved in another way, and says nothing against this list.
       const refused = f.rows.filter((r) => r.state === 'refused' && r.code !== 'KERNEL_FLEET_MIDNIGHT');
       if (refused.length > 0) {
         throw new CliError(`${refused.length} of ${f.rows.length} accounts cannot be moved as they are, each for its own reason. Everything is in ${JSON.stringify(join(opts.dir, 'fleet.json'))}.`, 'KERNEL_FLEET_REFUSED', EXIT.FAILED, false,
-          { count: f.count, refused: refused.map((r) => ({ chainId: r.chainId, kernel: r.kernel, code: r.code, why: r.say[0] })) });
+          { count: f.count, pairs: f.pairs, short: f.short, toRemove: f.toRemove, refused: refused.map((r) => ({ chainId: r.chainId, kernel: r.kernel, code: r.code, why: r.say[0] })) });
       }
       printOutput({ ...f, notKernels, notLookedAt, givenUp, dir: opts.dir, files } as unknown as Record<string, unknown>, { machineOnly: true });
     });
