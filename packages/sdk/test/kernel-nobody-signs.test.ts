@@ -51,7 +51,7 @@ describe('a list that marks a verifier of the pair to move to', () => {
 
 describe('beside others it is held and never able', () => {
   it('beside version 4: a deadline before KourouPatch1, and given up after it', () => {
-    expect(step([V1, OLD], { updateLevel: 0 })).toMatchObject({ state: 'add', waitsFor: null, deadline: expect.stringMatching(/has to have RUN before KourouPatch1/), others: [expect.stringMatching(/^V1/)], unsigned: [expect.stringMatching(/^V1/)] });
+    expect(step([V1, OLD], { updateLevel: 0 })).toMatchObject({ state: 'add', waitsFor: null, deadline: expect.stringMatching(/Have it RUN before KourouPatch1/), others: [expect.stringMatching(/^V1/)], unsigned: [expect.stringMatching(/^V1/)] });
     expect(step([V1, OLD], { updateLevel: 0 }).say.join('\n')).toMatch(/A4 \(0x(d4)+\) proves it\.[^]*V1 \(0x(b1)+\), for which nobody signs any more, and keeps it: it proves nothing/);
     expect(why([V1, OLD], { updateLevel: 2 })).toMatchObject({ code: 'KERNEL_UPDATE_PASSED', message: expect.stringMatching(/only A4 .*, and nobody signs for V1/) });
   });

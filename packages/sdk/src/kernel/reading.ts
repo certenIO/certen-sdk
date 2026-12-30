@@ -10,6 +10,7 @@ import { readKernelEntry } from './signing.js';
 import { encodeKernelHeader, kernelEntryHash, kernelTxHash, kernelFail, type Hex } from './wire.js';
 import { sha256 } from '../sha256.js';
 import type { KernelIntentLeg } from './build.js';
+import { samePartition } from './partition.js';
 
 export type Read<T> = { readonly known: true; readonly value: T } | { readonly known: false; readonly why: string };
 
@@ -385,17 +386,42 @@ const BEFORE_KOUROU = new Set(['v1', 'v1-signatureanchoring', 'v1-doublehashentr
  * The KourouPatch level that Accumulate runs at on this partition, by the partition's own ledger; 0 before the first. The ledger lists every change of the rules, and nothing leaves that list (the gateway reads it too,
  * account-facts.ts updateActive). A version that is not known here may have any rules, so it is no level. Accumulate leaves an empty list out, so without one the ledger has to name the version it runs.
  */
-export const readLevel = (node: AccumulateNode, partition: string, now: number): Promise<Read<number>> => reading(async () => {
+export const readLevel = async (node: AccumulateNode, partition: string, now: number): Promise<Read<number>> => {
+  const r = await readRules(node, partition, now);
+  return r.known ? { known: true, value: r.value.level } : r;
+};
+
+/** The level, and with which block of the partition the first change of the rules that its ledger lists began; null: it lists none. That block can be unknown although the level is known. */
+export interface Rules { level: number; from: Read<number | null> }
+export const readRules = (node: AccumulateNode, partition: string, now: number): Promise<Read<Rules>> => reading(async () => {
   const url = /^(directory|dn)$/i.test(partition) ? 'acc://dn.acme/ledger' : `acc://bvn-${partition.replace(/^bvn-/i, '')}.acme/ledger`;
   const a = await accountAt(node, url, 'systemLedger', now);
   const version = (v: unknown): string => (typeof v === 'string' ? v.toLowerCase() : '');
-  if (a.activations === undefined) return version(a.executorVersion) === KOUROU || BEFORE_KOUROU.has(version(a.executorVersion)) ? 0 : unknown(`${url} does not list the updates of Accumulate`);
+  if (a.activations === undefined) return version(a.executorVersion) === KOUROU || BEFORE_KOUROU.has(version(a.executorVersion)) ? { level: 0, from: { known: true, value: null } } : unknown(`${url} does not list the updates of Accumulate`);
   if (!Array.isArray(a.activations)) return unknown(`${url} does not list the updates of Accumulate`);
   let level = 0;
+  const blocks: unknown[] = [];
   for (const x of a.activations as unknown[]) {
     const patch = rec(x) ? (x.kourouPatch === undefined ? 0 : x.kourouPatch) : undefined;
     if (!rec(x) || !count(patch) || !(version(x.version) === KOUROU || (patch === 0 && BEFORE_KOUROU.has(version(x.version))))) return unknown(`${url} names an update of Accumulate that is not known here: ${cut(x)}`);
     level = Math.max(level, patch);
+    blocks.push(x.blockIndex);
   }
-  return level;
+  const said = (b: unknown): b is number => count(b) && b > 0;
+  return { level, from: !blocks.length ? { known: true, value: null } : blocks.every(said) ? { known: true, value: Math.min(...blocks) } : { known: false, why: `${url} at ${node.host} does not say with which block the rules changed` } };
+});
+
+/**
+ * In which block of its partition an entry was written: that in which it got its last signature, not that in which it was first seen (`received`). Which statement version can carry it hangs on that block
+ * (accumulate-zk-lightclient tools/v5/block_rules.py). The node says it with the receipt of the entry in the main chain of the account.
+ */
+export const readWrittenBlock = (node: AccumulateNode, account: string, hash: string, partition: string, now: number): Promise<Read<number>> => reading(async () => {
+  const no = (why: string): never => unknown(`the Accumulate node ${node.host} does not say in which block ${hash} was written: ${why}`);
+  const r = await answer(node, lower(account), now, { queryType: 'chain', name: 'main', entry: hash, includeReceipt: true });
+  if (r === null || r.recordType !== 'chainEntry' || String(r.entry).toLowerCase() !== hash) return no('it does not have the entry');
+  const receipt = r.receipt;
+  if (!rec(receipt) || String(receipt.start).toLowerCase() !== hash || !count(receipt.localBlock) || receipt.localBlock < 1) return no('it gives no receipt with a block');
+  // An entry of before a change of the partitions has a block of another one.
+  if (receipt.partition !== undefined && !(typeof receipt.partition === 'string' && samePartition(receipt.partition.replace(/^bvn-/i, ''), partition.replace(/^bvn-/i, '')))) return no(`the block is one of ${cut(receipt.partition)} and not of ${partition}`);
+  return receipt.localBlock;
 });

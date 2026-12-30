@@ -1,5 +1,17 @@
 # Changelog — @certen.io/sdk
 
+## Unreleased — a change that was written before Accumulate's update still counts
+
+- **An account of statement version 4 is not called lost while a change that saves it can still run.** After KourouPatch1 `kernelNext` answered `KERNEL_UPDATE_PASSED` and advised a new account, also when the change to the
+  new pair was signed, written two blocks or more before the update, and waited to be run. A verifier of version 4 still proves such a change, until its window ends. Now `kernelNext` looks for it on the control account and compares the block in
+  which it was written with the block with which the new rules began: `waits` has it as `execution` with `block` and `rulesFrom` (new), and `say` tells what to do and what cannot be seen from here. `KERNEL_UPDATE_PASSED` now
+  comes only when there is no such change, and `details.changes` says what was found: `ran_out`, `too_late`, `unsigned`, `cannot_run`, `other`. When a block or the entries cannot be read it is `KERNEL_ACCOUNT_UNREADABLE`. No payment is let
+  through that was refused before.
+- **The deadline is told as it is**: the change has to be written, with its last signature, two blocks or more before the update (`KERNEL_V4_BLOCKS_BEFORE`). It said that it had to have run.
+- **A window of just under seven days for a change to the next adapters**: the `spec` of `kernelNext` asks for it (`windowSeconds`, new in `buildKernelIntent`; `KERNEL_RELEASE_WINDOW_AHEAD_S`). The default for all else stays 24
+  hours. `short` marks a waiting change with less than a day left.
+- **`kernelFleet` tells who has the new pair apart from who is done**: `pair` in each row (`seated`, `coming`, `missing`, `lost`, `unknown`, `none`) and `pairs` for all; `toRemove` has the older adapters that such an account still has.
+
 ## 0.22.0 — further approvers of one payment, an account that Accumulate is about to move, and nothing dropped without a word (unreleased; tag sdk-v0.22.0 publishes it)
 
 Requires `@certen.io/proof-verify` `^0.9.0` for `@certen.io/sdk/verify`.

@@ -449,7 +449,7 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
         } else if (level !== null && can === 'special') {
           out.push({ rule: 'update_level', level: 'warn', leg: i, message: `Accumulate runs ${patchName(level)}${on}, and of the verifiers that stay only the one for changes of control can prove this change: by a proof that gives no results, or in the usual way from the next level on. An ordinary proof is refused on the chain. Sign it only when such a proof is made for it` });
         } else if (level !== null && (can === 'later' || can === 'never')) {
-          out.push({ rule: 'update_level', level: 'refuse', leg: i, message: `Accumulate runs ${level === 0 ? 'without a patch' : patchName(level)}${on}, and no verifier that stays after this change can prove it at that level: one of statement version 4 proves nothing from ${patchName(KERNEL_V4_ENDS_AT_LEVEL)} on, one of version 5 nothing before ${patchName(KERNEL_V5_BEGINS_AT_LEVEL)}. Ask what comes next (kernelNext, \`certen kernel next\`)` });
+          out.push({ rule: 'update_level', level: 'refuse', leg: i, message: `Accumulate runs ${level === 0 ? 'without a patch' : patchName(level)}${on}, and no verifier that stays after this change can prove it at that level: one of statement version 4 proves nothing from ${patchName(KERNEL_V4_ENDS_AT_LEVEL)} on, one of version 5 nothing before ${patchName(KERNEL_V5_BEGINS_AT_LEVEL)}. So it must not be signed now; one that had all its signatures before can still run. Ask what comes next (kernelNext, \`certen kernel next\`)` });
         }
       }
       const epochNow = context.currentEpochs?.[key];

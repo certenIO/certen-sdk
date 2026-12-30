@@ -6,7 +6,7 @@
 import { CertenError } from '../errors.js';
 import { kernelNext, type KernelNext, type KernelNextParams } from './context.js';
 import { isKernelMidnightChain } from './midnight.js';
-import { KERNEL_MOVING_TO, samePartition } from './partition.js';
+import { KERNEL_MOVING_TO, KERNEL_NOBODY_SIGNS, KERNEL_UPDATE_PASSED, releaseRows, samePartition } from './partition.js';
 import { usualAccount } from './context.js';
 import { checkKernelUrl, kernelFail } from './wire.js';
 import type { KernelEvmReader } from './build.js';
@@ -32,6 +32,14 @@ export interface KernelFleetAccount {
  */
 export type KernelFleetState = 'sign' | 'signing' | 'running' | 'waiting' | 'done' | 'refused' | 'unread';
 
+/**
+ * Whether the account has the new pair of adapters. `seated`: it has, also when older ones are still to be removed (`toRemove`). `coming`: the change that adds it has all its signatures, was written on Accumulate in
+ * the block that `waits` names, and has not run; what version 4 proves of it can still run after KourouPatch1. `missing`: no such change is written, or it does something else. `lost`: nobody can add it any more.
+ * `unknown`: it could not be told. `none`: the account has no adapters (Midnight). Before the level of Accumulate is raised, every account has to be `seated` or `coming`. That the prover has kept the block of
+ * one that is `coming` is not seen here.
+ */
+export type KernelFleetPair = 'seated' | 'coming' | 'missing' | 'lost' | 'unknown' | 'none';
+
 export interface KernelFleetRow {
   chainId: string;
   kernel: string;
@@ -44,6 +52,10 @@ export interface KernelFleetRow {
   /** What the change that is due would take away of adapters for another partition, and why that may be wrong (`NextAdapterStep.elsewhere`). */
   elsewhere?: KernelNext['elsewhere'];
   state: KernelFleetState;
+  /** Whether it has the new pair. `done` is more: that nothing older is left. */
+  pair?: KernelFleetPair;
+  /** With the new pair `seated`: the older adapters that are still to be removed, by name. There is no hurry with one of version 4. */
+  toRemove?: string[];
   /** Which change is due (`NextAdapterStep.state`). Null when all is done, or when that is not known. */
   change: 'clear' | 'add' | 'remove' | null;
   /** Unix seconds: since when this change is due, as far as the looks before this one know. */
@@ -76,7 +88,11 @@ export interface KernelFleet {
   rows: KernelFleetRow[];
   /** How many are in each state. */
   count: Record<KernelFleetState, number>;
-  /** The accounts that are not done, whatever the reason. */
+  /** How many have the new pair, and how many do not (`KernelFleetRow.pair`). */
+  pairs: Record<KernelFleetPair, number>;
+  /** Of those that have it, how many still have older adapters to be removed. */
+  toRemove: number;
+  /** The accounts that are not done, whatever the reason: also those that have the new pair and still an older one. */
   left: number;
   /** How many changes of control still have to run, over the accounts whose next change is known: each needs a proof of its own. */
   changesLeft: number;
@@ -99,6 +115,9 @@ export interface KernelFleetParams extends Omit<KernelNextParams, 'chainId' | 'k
   atOnce?: number;
 }
 
+const PAIRS: readonly KernelFleetPair[] = ['seated', 'coming', 'missing', 'lost', 'unknown', 'none'];
+/** Nobody can add a pair to such an account any more. */
+const LOST = new Set<string>([KERNEL_UPDATE_PASSED, KERNEL_NOBODY_SIGNS]);
 const STATES: readonly KernelFleetState[] = ['sign', 'signing', 'running', 'waiting', 'refused', 'unread', 'done'];
 /** A node that did not answer, or an account that changed while it was read: the next look may see it. Everything else that has a name is about the account. */
 const LATER = new Set(['KERNEL_ACCOUNT_UNREADABLE', 'KERNEL_PARTITION_UNKNOWN', 'EVM_RPC_UNREADABLE', 'EVM_RPC_ERROR', 'KERNEL_EPOCH_UNREADABLE']);
@@ -135,7 +154,7 @@ export async function kernelFleet(p: KernelFleetParams): Promise<KernelFleet> {
     const unsaid = a.movingTo === undefined ? was?.movingTo ?? was?.moveUnsaid : undefined;
     const base = { chainId: String(a.chainId), kernel: a.kernel.toLowerCase(), control: a.control, ...(a.account ? { account: a.account } : {}), ...(word !== undefined ? { movingTo: word } : {}), waits: [], spec: null };
     // What was due stays due, and since when, although it cannot be seen today.
-    const blind = (state: 'refused' | 'unread', code: string, why: string): KernelFleetRow => ({ ...base, ...(unsaid === undefined ? {} : { moveUnsaid: unsaid }), state, code, say: [why], change: was?.change ?? null, since: was?.since ?? null });
+    const blind = (state: 'refused' | 'unread', code: string, why: string): KernelFleetRow => ({ ...base, ...(unsaid === undefined ? {} : { moveUnsaid: unsaid }), state, code, pair: code === 'KERNEL_FLEET_MIDNIGHT' ? 'none' : LOST.has(code) ? 'lost' : 'unknown', say: [why], change: was?.change ?? null, since: was?.since ?? null });
     if (a.problem) return blind('refused', 'KERNEL_FLEET_LIST', a.problem);
     if (twice.has(keyOf(a))) return blind('refused', 'KERNEL_FLEET_LIST', twice.get(keyOf(a))!);
     if (!a.control) return blind('refused', 'KERNEL_FLEET_LIST', 'The list names no control account for this kernel, so nobody can be asked. Find out which data account it obeys.');
@@ -159,8 +178,11 @@ export async function kernelFleet(p: KernelFleetParams): Promise<KernelFleet> {
       // Ready for a move: what is left is the change after it.
       const change = n.state !== 'done' ? n.state : n.move ? 'remove' : null, others = n.others.filter((x) => !n.unknown.includes(x) && !n.unsigned.includes(x));
       const told = [...moved, ...(forgotten === undefined ? [] : [`An earlier look was told that Accumulate will move this account to partition ${forgotten}, and this one was not. Nobody is asked for anything before that is clear: name the partition again (movingTo, --moving-to), or say that no move is coming (movingTo: null, --not-moving).`])];
+      // By the step alone, not by what is waited for: with version 4 beside it the pair is there, and only the removal waits for the level.
+      const pair: KernelFleetPair = n.state === 'remove' || n.state === 'done' ? 'seated' : n.state === 'add' && n.waits.some((w) => w.why === 'execution') ? (n.waits.some((w) => w.why === 'execution' && w.block !== undefined) ? 'coming' : 'unknown') : 'missing';
+      const names = releaseRows(rest.release, a.chainId), toRemove = n.state !== 'remove' ? [] : n.ops.map((o) => `${names.find((r) => r.address.toLowerCase() === o.addr.toLowerCase())?.name ?? ''} (${o.addr.toLowerCase()})`.trim());
       const { movingTo: _over, ...plain } = base, known: typeof base = there ? plain : base, notes = [...moved, ...n.notes];
-      return { ...known, ...(forgotten === undefined ? {} : { moveUnsaid: forgotten }), state, change, since: change === null ? null : was?.change === change && (was.movingTo ?? was.moveUnsaid) === (there ? undefined : word ?? forgotten) && was.since !== null ? was.since : now, say: [...told, ...n.say], ...(n.elsewhere ? { elsewhere: n.elsewhere } : {}), ...(n.unknown.length ? { unknown: n.unknown } : {}), ...(others.length ? { others } : {}), ...(n.unsigned.length ? { unsigned: n.unsigned } : {}), ...(notes.length ? { notes } : {}), nodes: n.nodes, ...(n.deadline ? { deadline: n.deadline } : {}), waits: n.waits, spec: forgotten === undefined ? n.spec : null, context: n.context };
+      return { ...known, ...(forgotten === undefined ? {} : { moveUnsaid: forgotten }), state, pair, ...(toRemove.length ? { toRemove } : {}), change, since: change === null ? null : was?.change === change && (was.movingTo ?? was.moveUnsaid) === (there ? undefined : word ?? forgotten) && was.since !== null ? was.since : now, say: [...told, ...n.say], ...(n.elsewhere ? { elsewhere: n.elsewhere } : {}), ...(n.unknown.length ? { unknown: n.unknown } : {}), ...(others.length ? { others } : {}), ...(n.unsigned.length ? { unsigned: n.unsigned } : {}), ...(notes.length ? { notes } : {}), nodes: n.nodes, ...(n.deadline ? { deadline: n.deadline } : {}), waits: n.waits, spec: forgotten === undefined ? n.spec : null, context: n.context };
     } catch (e) {
       const code = e instanceof CertenError ? e.code : 'KERNEL_FLEET_UNREAD', why = e instanceof Error ? e.message : String(e);
       return blind(e instanceof CertenError && !LATER.has(code) ? 'refused' : 'unread', code, why);
@@ -174,14 +196,15 @@ export async function kernelFleet(p: KernelFleetParams): Promise<KernelFleet> {
   for (const [k, r] of earlier) {
     if (wanted.has(k) || letGo.has(k)) continue;
     rows.push({
-      chainId: r.chainId, kernel: r.kernel, control: r.control, ...(r.account ? { account: r.account } : {}), ...(r.movingTo !== undefined ? { movingTo: r.movingTo } : {}), ...(r.moveUnsaid !== undefined ? { moveUnsaid: r.moveUnsaid } : {}), state: 'unread', code: 'KERNEL_FLEET_GONE', change: r.change, since: r.since,
+      chainId: r.chainId, kernel: r.kernel, control: r.control, ...(r.account ? { account: r.account } : {}), ...(r.movingTo !== undefined ? { movingTo: r.movingTo } : {}), ...(r.moveUnsaid !== undefined ? { moveUnsaid: r.moveUnsaid } : {}), state: 'unread', pair: 'unknown', code: 'KERNEL_FLEET_GONE', change: r.change, since: r.since,
       say: ['The list no longer names this account, and an earlier look did. Find out why. When it is right that it is gone, say so (gone, --gone), and it is left out from then on.'], waits: [], spec: null,
     });
   }
   rows.sort((x, y) => STATES.indexOf(x.state) - STATES.indexOf(y.state) || (x.since ?? Infinity) - (y.since ?? Infinity) || (keyOf(x) < keyOf(y) ? -1 : 1));
   const count = Object.fromEntries(STATES.map((s) => [s, rows.filter((r) => r.state === s).length])) as Record<KernelFleetState, number>;
+  const pairs = Object.fromEntries(PAIRS.map((s) => [s, rows.filter((r) => r.pair === s).length])) as Record<KernelFleetPair, number>;
   return {
-    at: now, rows, count, left: rows.length - count.done, changesLeft: rows.reduce((n, r) => n + (r.change === 'clear' ? 3 : r.change === 'add' ? 2 : r.change === 'remove' ? 1 : 0), 0),
+    at: now, rows, count, pairs, toRemove: rows.filter((r) => r.toRemove?.length).length, left: rows.length - count.done, changesLeft: rows.reduce((n, r) => n + (r.change === 'clear' ? 3 : r.change === 'add' ? 2 : r.change === 'remove' ? 1 : 0), 0),
     changesUnknown: rows.filter((r) => r.state !== 'done' && r.change === null).length, notices: noticesOf(rows, now),
   };
 }

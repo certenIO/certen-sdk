@@ -285,7 +285,7 @@ describe('kernelNext and the levels of Accumulate', () => {
     w.has = [OLD]; w.level = 0;
     const first = await next();
     expect(first).toMatchObject({ state: 'add', ready: true, updateLevel: 0 });
-    expect(first.say.join(' ')).toMatch(/It has to have RUN before KourouPatch1 comes on partition BVN1: signed is not enough.*can then neither pay nor be changed.*until KourouPatch1 comes, A2 and C2 from KourouPatch2 on, and between the two nothing is proven/);
+    expect(first.say.join(' ')).toMatch(/Have it RUN before KourouPatch1 comes on partition BVN1\. At the least everybody has to have signed it.*2 blocks or more before that.*can then neither pay nor be changed.*until KourouPatch1 comes, A2 and C2 from KourouPatch2 on, and between the two nothing is proven/);
     expect(first.say.join(' ')).not.toMatch(/both pairs work|stop here for a while/);
     for (const level of [1, 2, 3]) {
       w.level = level;
@@ -309,7 +309,7 @@ describe('kernelNext and the levels of Accumulate', () => {
   });
   it('version 4 beside an adapter for changes of control alone: nothing is given that nobody can prove', async () => {
     w.has = [OLD, C2]; w.level = 0;
-    expect(await next()).toMatchObject({ state: 'add', ready: true, say: expect.arrayContaining([expect.stringMatching(/has to have RUN/)]) });
+    expect(await next()).toMatchObject({ state: 'add', ready: true, say: expect.arrayContaining([expect.stringMatching(/Have it RUN before KourouPatch1/)]) });
     for (const has of [[OLD, C2], [C2], [C]]) {
       w.has = has; w.level = 1;
       expect(await next()).toMatchObject({ ready: false, waits: [{ why: 'update' }], say: expect.arrayContaining([expect.stringMatching(/^Not yet: .*The account is not lost: C2? .*by a proof that gives no results/)]) });
@@ -360,7 +360,7 @@ describe('kernelNext and the levels of Accumulate', () => {
     const guide = readFileSync(new URL('../../../docs/guides/kernel-intents.md', import.meta.url), 'utf8'), part = guide.slice(guide.indexOf('**Coming from statement version 4'), guide.indexOf('```bash\ncerten kernel next'));
     expect(part).toContain(`| before KourouPatch${KERNEL_V4_ENDS_AT_LEVEL} | proves payments and changes | proves nothing |`);
     expect(part).toContain(`| from KourouPatch${KERNEL_V5_BEGINS_AT_LEVEL} on | proves nothing | proves payments and changes |`);
-    expect(part).toContain(`must have **run** before KourouPatch${KERNEL_V4_ENDS_AT_LEVEL};`);
+    expect(part).toContain(`must be **written on Accumulate two blocks or more before** KourouPatch${KERNEL_V4_ENDS_AT_LEVEL}`);
     const llms = readFileSync(new URL('../../../tools/agentgen/templates/llms.head.md', import.meta.url), 'utf8');
     expect(llms).toMatch(new RegExp(`version 4 proves nothing from KourouPatch${KERNEL_V4_ENDS_AT_LEVEL} .*version 5 proves nothing before KourouPatch${KERNEL_V5_BEGINS_AT_LEVEL}\\.`));
   });

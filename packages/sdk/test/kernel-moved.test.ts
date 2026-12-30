@@ -297,7 +297,7 @@ describe('before Accumulate moves an account (movingTo)', () => {
   });
   it('an account that has only version 4 has a second end: KourouPatch1 where it is now', () => {
     const s = at1([OLD], { updateLevel: 0 });
-    expect(s.deadline).toMatch(/before Accumulate moves the account[^]*has to have RUN before KourouPatch1 comes on partition BVN1 too: A4 .* proves nothing from KourouPatch1 on, and from there until the move the account can neither pay nor be changed[^]*ask again without a partition to move to: the pair for BVN1 keeps the account going/);
+    expect(s.deadline).toMatch(/before Accumulate moves the account[^]*has to be written on Accumulate 2 blocks or more before KourouPatch1 comes on partition BVN1 too: A4 .* proves nothing from KourouPatch1 on, and from there until the move the account can neither pay nor be changed[^]*ask again without a partition to move to: the pair for BVN1 keeps the account going/);
     expect(s.say).toContain(s.deadline);
     expect(said([OLD, A9, C9], { updateLevel: 0 })).toMatch(/pays as before[^]*ends with KourouPatch1 on partition BVN1[^]*neither pay nor be changed/);
     expect(at1([OLD, C], { updateLevel: 0 }).deadline).toMatch(/cannot pay; it can still be changed, by C /);
