@@ -47,13 +47,28 @@ describe('certen_kernel_next', () => {
   });
   it('after the update a change that was written in time is waited for, with its blocks, and the change that it gives has just under 7 days', async () => {
     const first = await next();
-    expect(Number(first.intent.legs[0].notAfter) - Date.now() / 1000).toBeGreaterThan(7 * 86_400 - 900);
+    expect(Number(first.intent.legs[0].notAfter) - Date.now() / 1000).toBeGreaterThan(7 * 86_400 - 3900);
     w.has = [PAIRS.OLD];
     const e = await w.change([A2, C2].map((x) => ({ kind: 'add', addr: x.address, codeHash: x.codeHash })), 5 * 3600);
     w.written = [e]; w.blocks[e.hash] = w.turned - 2; w.level = 2;
     expect(await next()).toMatchObject({ state: 'not_yet', intent: null, waits: [{ why: 'execution', tx_hash: e.hash, block: 1998, rules_from: 2000, short: true }], say: expect.arrayContaining([expect.stringMatching(/do not give the account up/)]) });
     w.written = [];
     await expect(next()).rejects.toMatchObject({ code: 'KERNEL_UPDATE_PASSED' });
+  });
+  it('says whether the account is shown to get the new pair, and what else can run first', async () => {
+    w.has = [PAIRS.OLD]; w.level = 0;
+    const add = (...v: { address: string; codeHash: string }[]) => v.map((x) => ({ kind: 'add', addr: x.address, codeHash: x.codeHash }));
+    const e = await w.change(add(A2, C2), 100 * 3600), other = await w.change(add(A, C), 100 * 3600);
+    w.written = [e];
+    expect(await next()).toMatchObject({ state: 'not_yet', new_pair: 'coming', rivals: [], waits: [{ why: 'execution', provable: true }] });
+    w.written = [e, other];
+    expect(await next()).toMatchObject({ state: 'not_yet', new_pair: 'contested', rivals: [{ tx_hash: other.hash, signed: true, leaves: 'other' }] });
+  });
+  it('waits for the change that makes room, when one is under way', async () => {
+    w.has = [PAIRS.OLD, { address: `0x${'ca'.repeat(20)}` }, { address: `0x${'3e'.repeat(20)}` }]; w.level = 0;
+    await expect(next()).rejects.toMatchObject({ code: 'KERNEL_NEXT_PAIR' });
+    w.written = [await w.change([{ kind: 'remove', addr: `0x${'ca'.repeat(20)}` }], 100 * 3600)];
+    expect(await next()).toMatchObject({ state: 'not_yet', change: 'clear', intent: null, new_pair: 'missing', waits: [{ why: 'execution' }] });
   });
   it('says that more wait than are looked at, and goes on when the person has said so', async () => {
     const e = w.signed(await w.payment(), STRANGER);

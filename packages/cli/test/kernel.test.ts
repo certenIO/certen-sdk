@@ -128,7 +128,7 @@ describe('certen kernel build --window', () => {
   it('gives just under seven days, a shorter one as named, and 24 hours without it, which it says', async () => {
     const long = await build({}, '--window', '7d'), usual = await build({}), short = await build({ windowSeconds: 600_000 }, '--window', '36h');
     expect([long.code, usual.code, short.code], long.stdout + long.stderr).toEqual([0, 0, 0]);
-    expect(hours(long)).toBeGreaterThan(167.7); expect(hours(long)).toBeLessThan(167.9);
+    expect(hours(long)).toBeGreaterThan(166.9); expect(hours(long)).toBeLessThanOrEqual(167);
     expect(hours(usual)).toBeCloseTo(24, 1); expect(hours(short)).toBeCloseTo(36, 1);
     expect(usual.stderr).toMatch(/--window 7d/); expect(long.stderr).not.toMatch(/--window 7d/);
   }, 90_000);
@@ -515,7 +515,7 @@ describe('certen kernel next', () => {
     expect([r.code, error.code, existsSync(join(home, 'spec.json'))]).toEqual([1, 'KERNEL_NEXT_NOT_YET', false]);
     expect(error.message).toMatch(/do not give the account up/);
     expect(JSON.stringify(error)).not.toMatch(/kernel create|cannot be said/);
-    expect(error.details).toMatchObject({ waits: [{ why: 'execution', txHash: e.hash, block: 1998, rulesFrom: 2000 }] });
+    expect(error.details).toMatchObject({ waits: [{ why: 'execution', txHash: e.hash, block: 1998, rulesFrom: 2000, provable: true }], newPair: 'coming', rivals: [] });
     w.blocks[e.hash] = w.turned - 1;
     expect(envelope(await next(...to, ...files)).error).toMatchObject({ code: 'KERNEL_UPDATE_PASSED', details: { changes: [{ why: 'too_late', block: 1999 }] } });
   }, 90_000);

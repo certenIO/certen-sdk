@@ -371,11 +371,11 @@ describe('kernelNext and the levels of Accumulate', () => {
 
 describe('what else the account trusts', () => {
   const X = { address: `0x${'f7'.repeat(20)}` };
-  it.each([['V1', V1, 'V1 \\('], ['one that is not on the list', X, X.address]])('%s is named at the removal and at the end, and the new adapter is not said to work', async (_what, other, name) => {
+  it.each([['V1', V1, 'V1 \\(', 'can'], ['one that is not on the list', X, X.address, 'may, for all that is known,']])('%s is named at the removal and at the end, and the new adapter is not said to work', async (_what, other, name, does) => {
     w.has = [other, A, A2, C2];
     const r = await next();
     expect(r).toMatchObject({ state: 'remove', others: [expect.stringMatching(name)] });
-    expect(r.say.join(' ')).toMatch(new RegExp(`${name}.*stays too and can prove it in the place of A2.*does not show that A2 works. Let one payment`));
+    expect(r.say.join(' ')).toMatch(new RegExp(`${name}.*stays too and ${does} prove it in the place of A2.*does not show that A2 works. Let one payment`));
     expect(r.say.join(' ')).not.toMatch(/has to be proven through/);
     ran(w, [other, A2, C2]);
     const done = await next();

@@ -152,9 +152,9 @@ describe('before the level', () => {
   });
   it('a written change says in which block, and from which block on the level does it no harm', async () => {
     const e = await written(1234), r = await next();
-    expect(r.waits).toEqual([{ why: 'execution', txHash: e.hash, account: MOVING.control, until: expect.any(Number), block: 1234 }]);
+    expect(r.waits).toEqual([{ why: 'execution', txHash: e.hash, account: MOVING.control, until: expect.any(Number), block: 1234, provable: true }]);
     expect(r.say[0]).toMatch(/written in block 1234 of partition BVN1\. Should KourouPatch1 come there before it has run, it can still be proven through A4, if KourouPatch1 begins with block 1236 or a later one/);
-    expect((await fleet()).pairs).toEqual({ seated: 0, coming: 1, missing: 0, lost: 0, unknown: 0, none: 0 });
+    expect((await fleet()).pairs).toEqual({ seated: 0, coming: 1, contested: 0, missing: 0, lost: 0, unknown: 0, none: 0 });
     w.alter = (x, q) => { if (q.query?.entry) delete x.receipt; return x; };
     const blind = await next();
     expect(blind.waits[0]).not.toHaveProperty('block');
@@ -192,7 +192,7 @@ describe('the window', () => {
     expect(spec).toMatchObject({ windowSeconds: KERNEL_RELEASE_WINDOW_AHEAD_S });
     expect(say.join(' ')).toMatch(/just under 7 days/);
     const leg = (await buildKernelIntent({ ...spec!, evm, now })).legs[0]!;
-    expect(Number(leg.notAfter)).toBe(now + 7 * 86_400 - 600);
+    expect(Number(leg.notAfter)).toBe(now + 7 * 86_400 - 3600);
     expect(Number(leg.notAfter - leg.notBefore)).toBeLessThan(KERNEL_MAX_WINDOW_S);
     // An end that is named goes before it, and without either it stays 24 hours.
     expect(Number((await buildKernelIntent({ ...spec!, evm, now, notAfter: now + 500 })).legs[0]!.notAfter)).toBe(now + 500);

@@ -51,7 +51,7 @@ import {
 import { KERNEL_MIDNIGHT_MAX_SHIELDED, type KernelMidnightPayload } from './midnight.js';
 import { decodeKernelIntent, type KernelIntent, type KernelIntentCall } from './build.js';
 import { kernelOwnAuthorityProblem } from './lightclient.js';
-import { KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, isPaired, isValidatorVerifier, changeProof, forUpdate, patchName, readsElsewhere, releaseRows, unsignedOf, verifierProblems } from './partition.js';
+import { KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, isPaired, isValidatorVerifier, changeProof, forUpdate, patchName, readsElsewhere, releaseRows, unlistedOf, unsignedOf, verifierProblems } from './partition.js';
 import { claimsWords, readClaims } from './claims.js';
 import { describeKernelOrder, kernelOrderOf, kernelOrderProblem, type KernelLegOrder } from './order.js';
 import { chainInfo } from '../chains.js';
@@ -441,7 +441,7 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
         const rows = rowsHere, gone = new Set(ops.filter((o) => o.kind === KERNEL_OP_REMOVE).map((o) => o.addr.toLowerCase()));
         const stay = current?.map((a) => a.toLowerCase()).filter((a) => a !== '0x' + '00'.repeat(20) && !gone.has(a));
         const level = context.updateLevel, on = context.partition === undefined ? '' : ` on partition ${context.partition}`;
-        // Those that prove at every level: what the validators sign for, and what is not on the list.
+        // Those that prove at every level: what the validators sign for.
         const always = stay?.some((a) => [KERNEL_V4_ENDS_AT_LEVEL - 1, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL].every((n) => changeProof(rows, [a], n) === 'proves'));
         const can = level !== null && stay && !moved && !silent ? changeProof(rows, context.partition === undefined ? stay : stay.filter((a) => readsElsewhere(rows, [a], context.partition!).length === 0), level) : null;
         if (level === null && !always && !silent) {
@@ -449,7 +449,7 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
         } else if (level !== null && can === 'special') {
           out.push({ rule: 'update_level', level: 'warn', leg: i, message: `Accumulate runs ${patchName(level)}${on}, and of the verifiers that stay only the one for changes of control can prove this change: by a proof that gives no results, or in the usual way from the next level on. An ordinary proof is refused on the chain. Sign it only when such a proof is made for it` });
         } else if (level !== null && (can === 'later' || can === 'never')) {
-          out.push({ rule: 'update_level', level: 'refuse', leg: i, message: `Accumulate runs ${level === 0 ? 'without a patch' : patchName(level)}${on}, and no verifier that stays after this change can prove it at that level: one of statement version 4 proves nothing from ${patchName(KERNEL_V4_ENDS_AT_LEVEL)} on, one of version 5 nothing before ${patchName(KERNEL_V5_BEGINS_AT_LEVEL)}. So it must not be signed now; one that had all its signatures before can still run. Ask what comes next (kernelNext, \`certen kernel next\`)` });
+          out.push({ rule: 'update_level', level: 'refuse', leg: i, message: `Accumulate runs ${level === 0 ? 'without a patch' : patchName(level)}${on}, and no verifier that stays after this change can prove it at that level: one of statement version 4 proves nothing from ${patchName(KERNEL_V4_ENDS_AT_LEVEL)} on, one of version 5 nothing before ${patchName(KERNEL_V5_BEGINS_AT_LEVEL)}${stay && unlistedOf(rows, stay).length ? `, and nobody can say whether ${unlistedOf(rows, stay).join(' and ')}, which the release list does not name, proves anything` : ''}. So it must not be signed now; one that had all its signatures before can still run. Ask what comes next (kernelNext, \`certen kernel next\`)` });
         }
       }
       const epochNow = context.currentEpochs?.[key];

@@ -16,7 +16,7 @@ async function call(name: string, args: Record<string, unknown>, tx: Pending, le
     // The operator's Accumulate node: no test asks the public one.
     if (q.method === 'network-status') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: q.id, result: { routing: { routes: [{ length: 1, partition: 'BVN1' }, { length: 1, value: 1, partition: 'BVN1' }] } } }));
     if (q.method === 'query') {
-      const url = q.params.scope, activations = [{ block: 3, version: 'v2-jiuquan' }, ...Array.from({ length: level ?? 0 }, (_, i) => ({ block: 5 + i, version: 'v2-kourou', kourouPatch: i + 1 }))];
+      const url = q.params.scope, activations = [...Array.from({ length: level ?? 0 }, (_, i) => ({ blockIndex: 5 + i, version: 'v2-kourou', kourouPatch: i + 1 }))];
       return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: q.id, result: { account: { type: 'systemLedger', url, activations: level === null ? 'x' : activations }, lastBlockTime: new Date().toISOString() } }));
     }
     const v = q.vote;

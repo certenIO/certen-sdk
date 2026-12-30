@@ -46,10 +46,10 @@ export const KERNEL_DEFAULT_CHECK_RETURN = true;
 export const KERNEL_DEFAULT_NOT_BEFORE_OFFSET_S = 60;
 export const KERNEL_DEFAULT_WINDOW_AHEAD_S = 24 * 3600;
 /**
- * The window for a change that moves an account to the next pair of adapters: ten minutes less than the seven days that the verifiers take. Many accounts are moved at once, and each needs a proof of its own.
+ * The window for a change that moves an account to the next pair of adapters: an hour less than the seven days that the verifiers take, for they count from the time of a block, and the clock here can be ahead of it. Many accounts are moved at once, and each needs a proof of its own.
  * `kernelNext` puts it into the change that it gives (`windowSeconds`).
  */
-export const KERNEL_RELEASE_WINDOW_AHEAD_S = KERNEL_MAX_WINDOW_S - 600;
+export const KERNEL_RELEASE_WINDOW_AHEAD_S = KERNEL_MAX_WINDOW_S - 3600;
 /** `epoch()` selector. */
 export const KERNEL_EPOCH_SELECTOR = '0x' + bytesToHex(keccak256(utf8('epoch()')).subarray(0, 4));
 const SEL_APPROVE_HASH = '0x' + bytesToHex(keccak256(utf8('approveHash(bytes32,address,uint64)')).subarray(0, 4));
@@ -319,7 +319,7 @@ function buildMidnight(leg: KernelLegInput, chainId: bigint, where: string): Ker
 /** The end of a window that nobody named. */
 function usualEnd(p: BuildKernelIntentParams, now: number): number {
   const s = p.windowSeconds ?? KERNEL_DEFAULT_WINDOW_AHEAD_S;
-  if (!Number.isSafeInteger(s) || s < 1 || s > KERNEL_RELEASE_WINDOW_AHEAD_S) fail(KERNEL_ERROR_CODES.window, `windowSeconds is a whole number of seconds, at most ${KERNEL_RELEASE_WINDOW_AHEAD_S} (ten minutes less than 7 days), and not ${String(s)}`, { rule: 'window_seconds' });
+  if (!Number.isSafeInteger(s) || s < 1 || s > KERNEL_RELEASE_WINDOW_AHEAD_S) fail(KERNEL_ERROR_CODES.window, `windowSeconds is a whole number of seconds, at most ${KERNEL_RELEASE_WINDOW_AHEAD_S} (an hour less than 7 days), and not ${String(s)}`, { rule: 'window_seconds' });
   return now + s;
 }
 

@@ -10,7 +10,7 @@ import { readKernelEntry } from './signing.js';
 import { encodeKernelHeader, kernelEntryHash, kernelTxHash, kernelFail, type Hex } from './wire.js';
 import { sha256 } from '../sha256.js';
 import type { KernelIntentLeg } from './build.js';
-import { samePartition } from './partition.js';
+import { KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, samePartition } from './partition.js';
 
 export type Read<T> = { readonly known: true; readonly value: T } | { readonly known: false; readonly why: string };
 
@@ -383,7 +383,7 @@ const KOUROU = 'v2-kourou';
 const BEFORE_KOUROU = new Set(['v1', 'v1-signatureanchoring', 'v1-doublehashentries', 'v1-halt', 'v2', 'v2-baikonur', 'v2-vandenberg', 'v2-jiuquan']);
 
 /**
- * The KourouPatch level that Accumulate runs at on this partition, by the partition's own ledger; 0 before the first. The ledger lists every change of the rules, and nothing leaves that list (the gateway reads it too,
+ * The KourouPatch level that Accumulate runs at on this partition, by the partition's own ledger; 0 while it lists no change of the rules at all, and at least 1 from the first that it lists, also one without a patch. The ledger lists every change of the rules, and nothing leaves that list (the gateway reads it too,
  * account-facts.ts updateActive). A version that is not known here may have any rules, so it is no level. Accumulate leaves an empty list out, so without one the ledger has to name the version it runs.
  */
 export const readLevel = async (node: AccumulateNode, partition: string, now: number): Promise<Read<number>> => {
@@ -391,24 +391,29 @@ export const readLevel = async (node: AccumulateNode, partition: string, now: nu
   return r.known ? { known: true, value: r.value.level } : r;
 };
 
-/** The level, and with which block of the partition the first change of the rules that its ledger lists began; null: it lists none. That block can be unknown although the level is known. */
-export interface Rules { level: number; from: Read<number | null> }
+/**
+ * The level, and with which block of the partition the first change of the rules that its ledger lists began; null: it lists none. That block can be unknown although the level is known. `fifth`: the same for the
+ * level at which version 5 begins. A listed change without a KourouPatch ends version 4 as KourouPatch1 does (block_rules.py), so it counts as that level, and `plain` says so.
+ */
+export interface Rules { level: number; from: Read<number | null>; fifth: Read<number | null>; plain: boolean }
 export const readRules = (node: AccumulateNode, partition: string, now: number): Promise<Read<Rules>> => reading(async () => {
   const url = /^(directory|dn)$/i.test(partition) ? 'acc://dn.acme/ledger' : `acc://bvn-${partition.replace(/^bvn-/i, '')}.acme/ledger`;
   const a = await accountAt(node, url, 'systemLedger', now);
   const version = (v: unknown): string => (typeof v === 'string' ? v.toLowerCase() : '');
-  if (a.activations === undefined) return version(a.executorVersion) === KOUROU || BEFORE_KOUROU.has(version(a.executorVersion)) ? { level: 0, from: { known: true, value: null } } : unknown(`${url} does not list the updates of Accumulate`);
+  if (a.activations === undefined) return version(a.executorVersion) === KOUROU || BEFORE_KOUROU.has(version(a.executorVersion)) ? { level: 0, from: { known: true, value: null }, fifth: { known: true, value: null }, plain: false } : unknown(`${url} does not list the updates of Accumulate`);
   if (!Array.isArray(a.activations)) return unknown(`${url} does not list the updates of Accumulate`);
   let level = 0;
-  const blocks: unknown[] = [];
+  const blocks: unknown[] = [], tagged: unknown[] = [];
   for (const x of a.activations as unknown[]) {
     const patch = rec(x) ? (x.kourouPatch === undefined ? 0 : x.kourouPatch) : undefined;
     if (!rec(x) || !count(patch) || !(version(x.version) === KOUROU || (patch === 0 && BEFORE_KOUROU.has(version(x.version))))) return unknown(`${url} names an update of Accumulate that is not known here: ${cut(x)}`);
     level = Math.max(level, patch);
     blocks.push(x.blockIndex);
+    if (patch >= KERNEL_V5_BEGINS_AT_LEVEL) tagged.push(x.blockIndex);
   }
   const said = (b: unknown): b is number => count(b) && b > 0;
-  return { level, from: !blocks.length ? { known: true, value: null } : blocks.every(said) ? { known: true, value: Math.min(...blocks) } : { known: false, why: `${url} at ${node.host} does not say with which block the rules changed` } };
+  const first = (list: unknown[]): Read<number | null> => (!list.length ? { known: true, value: null } : list.every(said) ? { known: true, value: Math.min(...list) } : { known: false, why: `${url} at ${node.host} does not say with which block the rules changed` });
+  return { level: blocks.length ? Math.max(level, KERNEL_V4_ENDS_AT_LEVEL) : 0, from: first(blocks), fifth: first(tagged), plain: blocks.length > 0 && level === 0 };
 });
 
 /**

@@ -47,9 +47,9 @@ export class Moving {
   levels: Record<string, number | null> = {};
   /** The partitions that the node lists beside the directory; null: it gives no list. */
   all: string[] | null = ['BVN1', 'BVN2', 'BVN3'];
-  /** The block with which the first level began, and the block in which each written entry stands (by hash; else `block`). As on the network of T-498 the ledger lists nothing before the first level. */
+  /** The block with which the first level began, and the block in which each written entry stands (by hash; else `block`, else one long after that first block, or long before it while the level is 0). As on the network of T-498 the ledger lists nothing before the first level. */
   turned = 2000;
-  block = 1000;
+  block?: number;
   blocks: Record<string, number> = {};
   /** That list as it is, in the place of `level`. */
   activations?: unknown;
@@ -145,7 +145,7 @@ export class Moving {
       const index = at(this.written).findIndex((t) => t.hash === params.query.entry), t = at(this.written)[index];
       if (!t) return undefined;
       // `received` is the block in which it was first seen, long before its last signature.
-      return { recordType: 'chainEntry', name: 'main', index: index + 1, entry: t.hash, value: { ...message(t), received: 7 }, ...(params.query.includeReceipt ? { receipt: { start: t.hash, end: t.hash, anchor: 'ee'.repeat(32), entries: [], localBlock: this.blocks[t.hash] ?? this.block, majorBlock: 3 } } : {}) };
+      return { recordType: 'chainEntry', name: 'main', index: index + 1, entry: t.hash, value: { ...message(t), received: 7 }, ...(params.query.includeReceipt ? { receipt: { start: t.hash, end: t.hash, anchor: 'ee'.repeat(32), entries: [], localBlock: this.blocks[t.hash] ?? this.block ?? (this.level === 0 ? 1000 : this.turned + 500), majorBlock: 3 } } : {}) };
     }
     if (queryType === 'chain') {
       // First of all stands the transaction that made the account, and its principal is the identity, not the account.
