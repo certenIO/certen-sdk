@@ -1,6 +1,8 @@
 # Changelog — @certen.io/sdk
 
-## Unreleased — a change that was written before Accumulate's update still counts
+## 0.23.0 — a change that was written before Accumulate's update still counts (unreleased; tag sdk-v0.23.0 publishes it)
+
+Requires `@certen.io/proof-verify` `^0.9.0` for `@certen.io/sdk/verify`.
 
 - **An account of statement version 4 is not called lost while a change that saves it can still run.** After KourouPatch1 `kernelNext` answered `KERNEL_UPDATE_PASSED` and advised a new account, also when the change to the
   new pair was signed, written two blocks or more before the update, and waited to be run. A verifier of version 4 still proves such a change, until its window ends. Now `kernelNext` looks for it on the control account and compares the block in

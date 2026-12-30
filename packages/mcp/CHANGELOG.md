@@ -1,6 +1,8 @@
 # Changelog — @certen.io/mcp
 
-## Unreleased — a change that was written before Accumulate's update still counts
+## 0.18.0 — a change that was written before Accumulate's update still counts (unreleased; tag mcp-v0.18.0 publishes it)
+
+Requires `@certen.io/sdk` `^0.23.0` and `@certen.io/proof-verify` `^0.9.0`.
 
 - **`certen_kernel_next` does not call an account of version 4 lost while a change that saves it can still run.** `waits` has `block`, `rules_from`, `provable` and `short` (new), `new_pair` says whether
   the account has the new pair or is shown to get it, and `rivals` which other changes can run first (both new and always there). `change` can be `clear`: the change that makes room is under way; and `state` is `clear` when it can be made now, which the output schema did not allow. The `intent` that it gives has a window of just under seven days

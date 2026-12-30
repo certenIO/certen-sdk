@@ -1,6 +1,8 @@
 # Changelog — @certen.io/cli
 
-## Unreleased — a change that was written before Accumulate's update still counts
+## 0.24.0 — a change that was written before Accumulate's update still counts (unreleased; tag cli-v0.24.0 publishes it)
+
+Requires `@certen.io/sdk` `^0.23.0` and `@certen.io/proof-verify` `^0.9.0`.
 
 - **`certen kernel next` does not call an account of version 4 lost while a change that saves it can still run**: it is `KERNEL_NEXT_NOT_YET` with the block of the change, and `KERNEL_UPDATE_PASSED` says what was found
   (`details.changes`). See the sdk's notes.
