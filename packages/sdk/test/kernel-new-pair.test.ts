@@ -3,7 +3,7 @@ import { KERNEL_MAX_WINDOW_S, KERNEL_RELEASE_WINDOW_AHEAD_S, buildKernelIntent, 
 import { MOVING, Moving, PAIRS, RELEASE } from './helpers/kernel-moving.js';
 
 /** T-504, second round: `coming` and `seated` are said only for what is shown. One who raises the level of Accumulate on a word that was too good locks accounts for good. */
-const { A, C, A2, C2, OLD, V1 } = PAIRS, B = 2000, HOUR = 3600;
+const { A, C, A2, C2, OLD, V1, A9, C9 } = PAIRS, B = 2000, HOUR = 3600, DAY = 24 * HOUR;
 const add = (...v: { address: string; codeHash: string }[]) => v.map((x) => ({ kind: 'add' as const, addr: x.address, codeHash: x.codeHash as `0x${string}` }));
 const remove = (...v: { address: string }[]) => v.map((x) => ({ kind: 'remove' as const, addr: x.address }));
 /** Two that the list does not name, as account 0xe20a4be2 on Base Sepolia has. */
@@ -75,6 +75,22 @@ describe('coming only when the change is shown to be in time', () => {
     w.alter = (r, q) => { if (q.query?.entry) delete r.receipt; return r; };
     expect((await row()).pair).toBe('unknown');
   });
+  it('the control half alone: an ordinary proof is taken only for what was written beyond KourouPatch2, whatever runs today', async () => {
+    w.has = [OLD, C2]; w.activations = [1, 2, 3].map((k) => ({ version: 'v2-kourou', kourouPatch: k, blockIndex: B + k * 100 }));
+    const e = await write(B + 250, add(A2)), r = await row();
+    expect(r).toMatchObject({ pair: 'unknown', waits: [{ why: 'execution', txHash: e.hash }] });
+    expect(r.waits[0]).not.toHaveProperty('provable');
+    w.blocks[e.hash] = B + 300;
+    expect(await row()).toMatchObject({ pair: 'coming', waits: [{ provable: true }] });
+  });
+  it('a stranger beside it does not make it known, nor does a verifier of another partition or one for which nobody signs', async () => {
+    // C2 alone proves it only by a special proof, so the word hangs on the one beside it.
+    for (const [beside, list] of [[X, release], [A9, release], [V1, { ...release, chains: { [MOVING.chainId]: { verifiers: release.chains[MOVING.chainId]!.verifiers } } }]] as const) {
+      w.has = [C2, beside]; w.written = []; await write(B + 500, add(A2));
+      const r = await row({ release: list });
+      expect([beside.address, r.pair, r.waits.some((x) => x.why === 'execution'), r.waits.some((x) => 'provable' in x)]).toEqual([beside.address, 'unknown', true, false]);
+    }
+  });
   it('a pair of version 5 proves nothing that was written before KourouPatch2', async () => {
     w.has = [A, C]; const e = await write(B);
     expect(await row()).toMatchObject({ pair: 'missing', waits: [{ why: 'execution', provable: false }] });
@@ -83,7 +99,90 @@ describe('coming only when the change is shown to be in time', () => {
   });
 });
 
+describe('the window counts from the block in which the change was written', () => {
+  const clock = () => Math.floor(Date.now() / 1000);
+  it.each([0, 2])('level %i: one that ends more than seven days after its block is taken by no verifier, so it is not coming', async (level) => {
+    w.level = level; const e = await write(B - 9), until = Number((await next()).waits[0]!.until);
+    w.times[e.hash] = until - 7 * DAY;
+    expect(await row()).toMatchObject({ pair: 'coming', waits: [{ provable: true }] });
+    w.times[e.hash] = until - 7 * DAY - 1;
+    if (level) {
+      expect(await row()).toMatchObject({ pair: 'lost', code: 'KERNEL_UPDATE_PASSED' });
+      await expect(next()).rejects.toMatchObject({ message: expect.stringMatching(/never runs: its window ends at .*more than the 7 days/), details: { changes: [{ txHash: e.hash, why: 'window', block: B - 9 }] } });
+    } else {
+      expect(await row()).toMatchObject({ pair: 'missing', waits: [{ why: 'execution', provable: false }] });
+      expect((await next()).say[0]).toMatch(/does not run: its window ends at .*more than the 7 days/);
+    }
+  });
+  it.each([0, 2])('level %i: the one of the review, made by the builder with a named beginning, and looked at when it has begun', async (level) => {
+    w.level = level; await write(B - 9, add(A2, C2), 9 * DAY);
+    const now = clock() + 9 * DAY - 1800; w.age = clock() - now;
+    expect((await row({ now })).pair).toBe(level ? 'lost' : 'missing');
+  });
+  it.each([0, 2])('level %i: without the time of the block it is not known, and nobody gives the account up', async (level) => {
+    w.level = level; const e = await write(B - 9); w.times[e.hash] = null;
+    const r = await row();
+    expect(r).toMatchObject({ pair: 'unknown', state: 'running', waits: [{ why: 'execution', txHash: e.hash }] });
+    expect(r.waits[0]).not.toHaveProperty('provable');
+    expect(r.say[0]).toMatch(/The time of that block is not known/);
+  });
+  it('it holds for every verifier, also for one that the validators sign for', async () => {
+    w.has = [OLD, V1]; const e = await write(B - 1); w.times[e.hash] = clock() - 4 * DAY;
+    expect((await row()).pair).toBe('missing');
+    w.times[e.hash] = null;
+    expect((await row()).pair).toBe('unknown');
+  });
+  it('two nodes have to say the same time', async () => {
+    const e = await write(B - 2), other = await new Moving().start(); w.times[e.hash] = clock();
+    try {
+      Object.assign(other, { has: [OLD], turned: B, written: [e], blocks: { [e.hash]: B - 2 }, times: { [e.hash]: clock() - 100 } });
+      await expect(next(twoNodes(other))).rejects.toMatchObject({ code: 'KERNEL_ACCOUNT_UNREADABLE', message: expect.stringMatching(/says that block 1998 is of 20/) });
+      other.times[e.hash] = null;
+      expect((await row(twoNodes(other))).pair).toBe('unknown');
+      other.times[e.hash] = w.times[e.hash]!;
+      expect((await row(twoNodes(other))).pair).toBe('coming');
+    } finally { other.stop(); }
+  });
+});
+
+describe('an account that is got ready for a move', () => {
+  const moving = () => ({ accounts: [{ chainId: MOVING.chainId, kernel: MOVING.kernel, control: MOVING.control, movingTo: 'BVN2' }] });
+  it.each([0, 1, 2])('level %i: the pair of the partition to come proves nothing here, so it is neither seated nor coming', async (level) => {
+    w.level = level; w.has = [OLD, A9, C9];
+    const r = await row(moving());
+    expect(r.pair).toBe('missing');
+    expect(r.notes!.join(' ')).toMatch(/A9 and C9, which the account has, read partition BVN2, and the account is on partition BVN1: they prove nothing before it is moved/);
+    if (level === 1) return;
+    w.has = [OLD]; await write(B - 9, add(A9, C9));
+    const way = await row(moving());
+    expect(way.pair).toBe('missing');
+    expect(way.notes!.join(' ')).toMatch(/A9 and C9, which the account is about to get, read partition BVN2/);
+  });
+  it('one that has a pair for the partition where it is now is seated, until a change takes that away', async () => {
+    w.has = [A2, C2]; const e = await write(B + 500, add(A9, C9));
+    expect((await row(moving())).pair).toBe('seated');
+    w.written = []; w.has = [A2, C2, A9, C9];
+    expect((await row(moving())).pair).toBe('seated');
+    const away = await write(B + 500, remove(C2));
+    expect(away.hash).not.toBe(e.hash);
+    const r = await row(moving());
+    expect(r).toMatchObject({ pair: 'contested', rivals: [{ txHash: away.hash, leaves: 'unknown' }] });
+    expect(r.say.join(' ')).toMatch(/After it the account has no pair for partition BVN1, where it is now/);
+  });
+});
+
 describe('another change of the same epoch', () => {
+  it.each([0, 2])('level %i: a second copy, or another one that leaves the pair too, is no rival', async (level) => {
+    w.level = level; const e = await write(B - 9), copy = await write(B - 8, add(A2, C2), 101 * HOUR);
+    expect(copy.hash).not.toBe(e.hash);
+    expect(await row()).toMatchObject({ pair: 'coming', state: 'running', waits: [{ txHash: e.hash }, { txHash: copy.hash }] });
+    expect(await row()).not.toHaveProperty('rivals');
+    // One of them is enough, also when it is the second.
+    w.times[e.hash] = null;
+    expect((await row()).pair).toBe('coming');
+    w.written.push(await w.change(add(AGAIN), 99 * HOUR)); w.blocks[w.written[2]!.hash] = B - 8;
+    expect(await row()).toMatchObject({ pair: 'contested', rivals: [{ txHash: w.written[2]!.hash, leaves: 'locked' }] });
+  });
   it.each([0, 2])('level %i: another signed pair can run first, so it is contested, with the hash', async (level) => {
     w.level = level; await write(B - 9); const other = await write(B - 8, add(A, C));
     expect(await row()).toMatchObject({ pair: 'contested', state: 'waiting', rivals: [{ txHash: other.hash, signed: true, leaves: 'other' }] });
@@ -202,6 +301,31 @@ describe('no room, and the change that makes room is under way', () => {
       w.written = []; const e = await write(B - 9, ops);
       expect(await next()).toMatchObject({ state: 'clear', ready: false, waits: [{ why: 'different', txHash: e.hash }], differing: [{ txHash: e.hash }] });
     }
+  });
+  it('one that makes no room is not one to sign, and what it leaves is said', async () => {
+    w.waiting = [w.signed(await w.change(remove(OLD), 90 * HOUR))];
+    const n = await next();
+    expect(n).toMatchObject({ state: 'clear', waits: [{ why: 'different' }] });
+    expect(n.say[0]).toMatch(/let nobody sign it further, or vote no.*After it the account has only 0x(ca)+ and 0x(3e)+, and nobody can say whether anything of that proves.*It makes no room/);
+    expect(n.say[0]).not.toMatch(/certen pending list/);
+    // The one that does make room is still to be signed.
+    w.waiting = [w.signed(await w.change(remove(X), 90 * HOUR))];
+    expect((await next()).say[0]).toMatch(/whoever still has to sign finds it with `certen pending list`/);
+  });
+  it('a full account has to lose two: the first one makes no room yet, and is not turned down', async () => {
+    w.has = [X, Y, OLD, V1]; w.waiting = [w.signed(await w.change(remove(X), 90 * HOUR))];
+    const n = await next();
+    expect(n).toMatchObject({ state: 'clear', waits: [{ why: 'different' }] });
+    expect(n.say[0]).toMatch(/there is no room yet after it: another one has to go too/);
+    expect(n.say[0]).not.toMatch(/let nobody sign it/);
+  });
+  it('only strangers, and the change to the new pair is signed: whether one of them proves it is not known', async () => {
+    w.has = [X]; await write(B - 9);
+    const n = await next();
+    expect(n).toMatchObject({ newPair: 'unknown', ready: false, waits: [{ why: 'different' }] });
+    expect(n.say[0]).toMatch(/After it the account has the new pair too\. Nothing that it keeps and that the release list knows proves it, so whether it can run is not known/);
+    w.written = []; w.waiting = [w.signed(await w.change(add(A2, C2), 90 * HOUR))];
+    expect((await next()).say[0]).toMatch(/let nobody sign it further, or vote no, until it is known who proves it/);
   });
   it('with none under way the refusal is as before', async () => {
     await expect(next()).rejects.toMatchObject({ code: 'KERNEL_NEXT_PAIR', message: expect.stringMatching(/Remove one of these/) });

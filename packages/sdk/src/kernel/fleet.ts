@@ -34,7 +34,7 @@ export type KernelFleetState = 'sign' | 'signing' | 'running' | 'waiting' | 'don
 
 /**
  * Whether the account has the new pair of adapters: `KernelNewPair`, which says a good word only for what is shown, and `lost`: nobody can add it any more; `none`: the account has no adapters (Midnight).
- * `seated` also when older adapters are still to be removed (`toRemove`). An account is ready for a new level of Accumulate only when it is `seated` or `coming`. That is no permission to raise the level: whether the
+ * `seated` also when older adapters are still to be removed (`toRemove`). An account is ready for a new level of Accumulate only when it is `seated` or `coming`; with `movingTo` both are about a pair for the partition where it is now. That is no permission to raise the level: whether the
  * prover has kept the state of the block of one that is `coming` is not seen here, and that account hangs on it.
  */
 export type KernelFleetPair = KernelNewPair | 'lost' | 'none';

@@ -5,10 +5,10 @@
 import { KERNEL_RELEASE_WINDOW_AHEAD_S, type KernelEvmReader, type KernelIntent, type KernelIntentLeg } from './build.js';
 import { KERNEL_ACCOUNT_UNREADABLE, accumulateNode, extraOf, type AccumulateNode } from './node.js';
 import { WRITTEN, known, readEntries, readLevel, readRules, readWrittenBlock, type AccountEntries, type Entry, type KernelEntry, type Read } from './reading.js';
-import { KERNEL_MOVING_TO, KERNEL_NEXT_PAIR, KERNEL_PARTITION_UNKNOWN, KERNEL_TWO_PARTITIONS, KERNEL_UPDATE_PASSED, KERNEL_V4_BLOCKS_BEFORE, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, KERNEL_VERIFIERS_UNKNOWN, NOT_LOOKED_FOR, changeProof, isPaired, isValidatorVerifier, nextAdapterStep, ofVersion4, partitionToMoveTo, patchName, readsElsewhere, refuseTwoPartitions, releaseRows, samePartition, unlistedOf, unsignedOf, verifiersAfter, type NextAdapterParams, type NextAdapterStep } from './partition.js';
+import { KERNEL_MOVING_TO, KERNEL_NEXT_PAIR, KERNEL_PARTITION_UNKNOWN, KERNEL_TWO_PARTITIONS, KERNEL_UPDATE_PASSED, KERNEL_V4_BLOCKS_BEFORE, KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, KERNEL_VERIFIERS_UNKNOWN, NOT_LOOKED_FOR, changeProof, isPaired, isValidatorVerifier, nextAdapterStep, ofVersion4, partitionToMoveTo, patchName, readsElsewhere, refuseTwoPartitions, releaseRows, samePartition, unlistedOf, unsignedOf, verifiersAfter, type NextAdapterParams, type NextAdapterStep, type ReleaseRow } from './partition.js';
 import type { KernelReleaseList } from './review.js';
 import { readKernelVerifiers } from './rpc.js';
-import { KERNEL_ERROR_CODES, KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_MEMO, KERNEL_OP_ADD, KERNEL_OP_REMOVE, address20, checkKernelUrl, encodeKernelControl, encodeKernelIndex, isZero32, kernelAccountId, kernelFail, kernelKeccak, type Hex } from './wire.js';
+import { KERNEL_ERROR_CODES, KERNEL_KIND_CONTROL, KERNEL_KIND_EXECUTE, KERNEL_MAX_WINDOW_S, KERNEL_MEMO, KERNEL_OP_ADD, KERNEL_OP_REMOVE, address20, checkKernelUrl, encodeKernelControl, encodeKernelIndex, isZero32, kernelAccountId, kernelFail, kernelKeccak, type Hex } from './wire.js';
 import { bytesToHex, utf8 } from '../bytes.js';
 import { CertenError } from '../errors.js';
 
@@ -161,7 +161,7 @@ export interface KernelNextWait {
   rulesFrom?: number;
   /**
    * `execution`, `different`: whether a verifier that the account keeps, and that the release list knows, can prove the change by the block in which it was written. True for one of version 4 only when that block is
-   * `KERNEL_V4_BLOCKS_BEFORE` or more before the new rules, or when the ledger lists no change of the rules yet. False: none can, so it does not run. Not there: not known.
+   * `KERNEL_V4_BLOCKS_BEFORE` or more before the new rules, or when the ledger lists no change of the rules yet. And only when `until` is at most `KERNEL_MAX_WINDOW_S` after the time of that block: no verifier takes a longer window. False: none can, so it does not run. Not there: not known.
    */
   provable?: boolean;
   /** There is less left until `until` than `shortSeconds`. */
@@ -173,22 +173,23 @@ export const KERNEL_SHORT_WINDOW_S = 72 * 3600;
 
 /**
  * Whether the account has the new pair of adapters, said only as far as it is shown. `seated`: it has, and no other change that can still run takes it away. `coming`: the change that adds it has all its signatures,
- * is SHOWN to have been written early enough for a verifier that the account keeps, and no other change of this epoch can run. `contested`: another change that the account has accepted can run first and void it, or
+ * is SHOWN to have been written early enough for a verifier that the account keeps, and with a window that this one takes, and no other change of this epoch that does not leave the pair can run. `contested`: another change that the account has accepted can run first and void it, or
  * takes a pair away that is there (`rivals`). `missing`: no such change is written, or it cannot run. `unknown`: something that this hangs on could not be read, or is not known.
+ * With `movingTo` the two good words are about a pair for the partition where the account is NOW: one for the partition to come proves nothing before the move, so an account that has only that one is `missing`, and `notes` says why.
  */
 export type KernelNewPair = 'seated' | 'coming' | 'contested' | 'missing' | 'unknown';
-/** Another change of verifiers that the account has accepted and that can still run, as far as is known. */
+/** Another change of verifiers that the account has accepted and that can still run, as far as is known, and after which the account does not have the pair. */
 export interface KernelRival {
   txHash: string;
   /** All of its signatures are there. */
   signed: boolean;
   /** Unix seconds; not there when the entry cannot be read. */
   until?: number;
-  /** What the account has after it. `pair`: the new pair too. `other`: something else that works under the new rules. `locked`: nothing that proves under the new rules, so nobody could then pay from it or change it. `unknown`: that is not known. */
+  /** What the account has after it. `pair`: the new pair too (no longer given: such a one takes nothing away). `other`: something else that works under the new rules. `locked`: nothing that proves under the new rules, so nobody could then pay from it or change it. `unknown`: that is not known. */
   leaves: 'pair' | 'other' | 'locked' | 'unknown';
 }
-/** In `details.changes` of `KERNEL_UPDATE_PASSED`: a change of this kernel that the account has accepted, and why it does not save the account. `other`: it could still run, and leaves the account without a verifier that is known to prove, or nobody can say what proves it. */
-export interface KernelPassedChange { txHash: string; why: 'ran_out' | 'too_late' | 'unsigned' | 'cannot_run' | 'other'; until: number; block?: number; rulesFrom?: number }
+/** In `details.changes` of `KERNEL_UPDATE_PASSED`: a change of this kernel that the account has accepted, and why it does not save the account. `other`: it could still run, and leaves the account without a verifier that is known to prove, or nobody can say what proves it. `window`: its window ends more than `KERNEL_MAX_WINDOW_S` after the block in which it was written, and no verifier takes that. */
+export interface KernelPassedChange { txHash: string; why: 'ran_out' | 'too_late' | 'window' | 'unsigned' | 'cannot_run' | 'other'; until: number; block?: number; rulesFrom?: number }
 
 /** A change that the account has accepted and that is not exactly the one that comes now. */
 export interface KernelDifferingChange {
@@ -379,15 +380,15 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
         if (step.state !== 'done') late.push(`An earlier change, ${t.hash}, ran out at ${at(until)} and changed nothing. It has to be made and signed again.`);
         continue;
       }
-      const { ops, form, may, provable, w: written } = judged!;
+      const { ops, form, may, provable, tooLong, w: written } = judged!;
       // While version 4 still proves, a second change beside one that can run in some form is how an account gets locked: so that one ends first.
       const waitsHere = step.state !== 'done' && (form.length === 0 || (t.signed && may && reading.level === 0)), short = until - now < shortS, hangs = byOld(l);
       if (written?.known === false) notes.push(`In which block ${t.hash} was written is not known: ${written.why}.${hangs ? ` Only what is written ${KERNEL_V4_BLOCKS_BEFORE} blocks or more before ${ends} can be proven through ${olds}, so that is to be known before ${ends} comes.` : ''}`);
       const block = written?.known ? { block: written.value.block } : {};
       // Beside version 4 an adapter for changes of control alone: what was written in time runs through version 4, and nothing else has to be waited for.
-      if (written?.known && hangs && !ops && form.length === 0 && reading.level !== null && reading.level >= KERNEL_V4_ENDS_AT_LEVEL && written.value.inTime) {
+      if (written?.known && hangs && !ops && form.length === 0 && reading.level !== null && reading.level >= KERNEL_V4_ENDS_AT_LEVEL && written.value.inTime && !tooLong) {
         for (let i = waits.length - 1; i >= 0; i--) if (waits[i]!.why === 'update' || waits[i]!.why === 'special_proof') { waits.splice(i, 1); told.splice(i, 1); }
-        waits.push({ why: 'execution', txHash: t.hash, account: context.controlAccount, until, ...block, rulesFrom: written.value.from!, provable: true, ...(short ? { short: true as const } : {}) });
+        waits.push({ why: 'execution', txHash: t.hash, account: context.controlAccount, until, ...block, rulesFrom: written.value.from!, ...(provable ? { provable } : {}), ...(short ? { short: true as const } : {}) });
         told.push(inTimeText(t.hash, written.value, until));
         overtaken = { waitsFor: null, deadline: `The change has to have RUN by ${at(until)}.` };
         continue;
@@ -396,8 +397,8 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
       if (!ops && form.length === 0) {
         const left = short ? ` ${hoursLeft(until)} left of its window: ${t.signed ? 'whoever makes the proofs should take it first' : 'have it signed at once, or let it run out and make a new one with a window of just under 7 days (the change that this gives has one)'}.` : '';
         const atLevel0 = hangs && reading.level! < KERNEL_V4_ENDS_AT_LEVEL, never = t.signed && provable === false;
-        told.push(never ? `Not yet: the change ${t.hash} has all its signatures and does not run: it was written in block ${written?.known ? written.value.block : '?'} of ${on}, and nothing that the account has and the release list knows proves a change of that block. It is over at ${at(until)}; ask again then.`
-          : t.signed ? `Not yet: the change ${t.hash} is signed and has not run on chain ${chainId}. There is nothing to do but to ask again; it runs by ${at(until)} or never.${written?.known ? ` It was written in block ${written.value.block} of ${on}.${atLevel0 ? ` Should ${ends} come there before it has run, it can still be proven through ${olds}, if ${ends} begins with block ${written.value.block + KERNEL_V4_BLOCKS_BEFORE} or a later one.` : ''}` : ''}${left}`
+        told.push(never ? `Not yet: the change ${t.hash} has all its signatures and does not run: ${tooLong ? tooLongText(written!, until) : `it was written in block ${written?.known ? written.value.block : '?'} of ${on}, and nothing that the account has and the release list knows proves a change of that block`}. It is over at ${at(until)}; ask again then.`
+          : t.signed ? `Not yet: the change ${t.hash} is signed and has not run on chain ${chainId}. There is nothing to do but to ask again; it runs by ${at(until)} or never.${written?.known ? ` It was written in block ${written.value.block} of ${on}.${atLevel0 ? ` Should ${ends} come there before it has run, it can still be proven through ${olds}, if ${ends} begins with block ${written.value.block + KERNEL_V4_BLOCKS_BEFORE} or a later one.` : ''}${noTime(written.value)}` : ''}${left}`
           : `Not yet: the change ${t.hash}, which the account has accepted, waits on ${context.controlAccount} for more signatures. Whoever still has to sign finds it with \`certen pending list\`. Make no second one: only one of them can run. Unsigned, it is over at ${at(until)}.${atLevel0 ? ` The last signature has to be there ${KERNEL_V4_BLOCKS_BEFORE} blocks or more before ${ends} comes on ${on}: after that nothing that the account has proves it.` : ''}${left}`);
         continue;
       }
@@ -465,7 +466,8 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
       if (n === node && reading.level !== null && rules.value.level !== reading.level) throw new RulesChanged();
       const from = rules.value.from.value;
       if (from === null && reading.level !== 0) return { known: false, why: `${n.host} lists no change of the rules, and ${reading.why ?? 'another level was read before'}` };
-      return { known: true, value: { block: block.value, from, fifth: rules.value.fifth.known ? rules.value.fifth.value : null, inTime: from === null || block.value + KERNEL_V4_BLOCKS_BEFORE <= from, by: [n.host] } };
+      const { block: at, time } = block.value, { fifth, after } = rules.value;
+      return { known: true, value: { block: at, time, from, fifth: fifth.known ? fifth.value : null, after: after.known ? after.value : null, inTime: from === null || at + KERNEL_V4_BLOCKS_BEFORE <= from, by: [n.host] } };
     };
     const one = await read(node), second = p.secondAccumulateRpc ? accumulateNode(p.secondAccumulateRpc, p.fetch ? { fetch: p.fetch } : {}) : undefined;
     if (!one.known || !second || second.host === node.host) return one;
@@ -473,13 +475,22 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
     if (!two.known) return one.value.inTime || (one.value.fifth !== null && one.value.block >= one.value.fifth) ? one : two;
     // The rules can have begun between the two questions; asked again they say the same.
     if (two.value.block !== one.value.block || two.value.from !== one.value.from || two.value.fifth !== one.value.fifth) return { known: false, why: `${node.host} says block ${one.value.block}, and new rules from block ${one.value.from ?? 'none'} on; ${second.host} says block ${two.value.block}, and new rules from block ${two.value.from ?? 'none'} on${two.value.fifth === one.value.fifth ? '' : `; and ${patchName(KERNEL_V5_BEGINS_AT_LEVEL)} from block ${one.value.fifth ?? 'none'} on by the first, ${two.value.fifth ?? 'none'} by the second`}` };
-    return { known: true, value: { ...one.value, by: [node.host, second.host] } };
+    const [t1, t2] = [one.value.time, two.value.time];
+    if (t1 !== null && t2 !== null && t1 !== t2) return { known: false, why: `${node.host} says that block ${one.value.block} is of ${at(t1)}, and ${second.host} says ${at(t2)}` };
+    return { known: true, value: { ...one.value, time: t1 === null || t2 === null ? null : t1, after: one.value.after === two.value.after ? one.value.after : null, by: [node.host, second.host] } };
+  }
+  /** Why no verifier takes a change whose window ends too long after its block. */
+  function tooLongText(w: Read<Timely>, until: number): string {
+    return `its window ends at ${at(until)}, and it was written in block ${w.known ? `${w.value.block} of ${on}, of ${at(w.value.time!)}` : '?'}: that is more than the ${KERNEL_MAX_WINDOW_S / 86_400} days which the verifiers take, counted from that block`;
+  }
+  function noTime(w: Timely): string {
+    return w.time === null ? ` The time of that block is not known, so neither is whether its window is one that the verifiers take: it has to end at most ${KERNEL_MAX_WINDOW_S / 86_400} days after that block.` : '';
   }
 
   /** The first line for a change that version 4 still proves although the new rules run. It stands alone in some answers, so all that matters is in it. */
   function inTimeText(hash: string, w: Timely, until: number): string {
     return `Not yet, and do not give the account up: the change ${hash} has all its signatures and was written in block ${w.block} of ${on}, and the new rules began there with block ${w.from}. ${olds} proves what was written up to block ${w.from! - KERNEL_V4_BLOCKS_BEFORE}, so by its block this change can still be proven and run on chain ${chainId}, until ${at(until)}, if the prover has kept the state of that block. That is not seen from here: ask CERTEN whether ${hash.slice(0, 12)}... was captured. `
-      + `Make no new account and sign no second change; ask again. Until it has run, send nothing to the account and sign no payment from it: nothing proves one that is written now. `
+      + `Make no new account and sign no second change; ask again. Until it has run, send nothing to the account and sign no payment from it: nothing proves one that is written now.${noTime(w)} `
       + `${until - now < shortS ? `${hoursLeft(until)} left: have it proven and run first. ` : ''}When it ends without having run, nobody can change the account any more.`
       + (w.by.length > 1 ? ` ${w.by.join(' and ')} both say these blocks.` : ` The blocks are the word of ${w.by[0]} alone.`);
   }
@@ -498,21 +509,29 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
         // A verifier cannot prove its own removal, and one of another partition or without signers proves nothing.
         const stay = held.filter((x) => !gone.has(x) && !unsignedOf(rows, [x]).length && !readsElsewhere(rows, [x], context.partition).length), after = verifiersAfter(rows, held, l.ops ?? []);
         const w = t.signed ? await timely(t.hash) : undefined;
+        // Every verifier counts the seven days of a window from the block in which the change was written.
+        const time = w?.known ? w.value.time : null, tooLong = time !== null && until > time + KERNEL_MAX_WINDOW_S;
         const proves = stay.map((x): boolean | undefined => {
           const r = rows.find((y) => y.address.toLowerCase() === x);
           if (!r) return undefined;
+          if (tooLong) return false;
+          const v = byBlock(r);
+          return v && time === null ? undefined : v;
+        });
+        function byBlock(r: ReleaseRow): boolean | undefined {
           if (isValidatorVerifier(r)) return true;
           if (!w?.known) return undefined;
           if (!isPaired(r)) return w.value.inTime;
           if (w.value.fifth === null) return level !== null && level < KERNEL_V5_BEGINS_AT_LEVEL ? false : undefined;
-          return w.value.block < w.value.fifth ? false : r.role === 'payments' || (level !== null && level > KERNEL_V5_BEGINS_AT_LEVEL) ? true : undefined;
-        });
+          // The adapter for changes of control takes an ordinary proof only for what was written beyond that level, whatever runs today.
+          return w.value.block < w.value.fifth ? false : r.role === 'payments' || (w.value.after !== null && w.value.block >= w.value.after) ? true : undefined;
+        }
         const provable = !w ? undefined : proves.includes(true) ? true : proves.includes(undefined) ? undefined : false;
         // One without all its signatures is written with the last of them: now, or when version 5 has begun.
         const may = after !== null && (t.signed ? provable !== false : stay.length > 0 && (level === null || unlistedOf(rows, stay).length > 0 || [level, Math.max(level, KERNEL_V5_BEGINS_AT_LEVEL)].some((n) => changeProof(rows, stay, n) !== 'never')));
         const useful = (after ?? []).filter((x) => !unsignedOf(rows, [x]).length && readsElsewhere(rows, [x], context.partition).every((r) => movingTo !== undefined && samePartition(r.partition!, movingTo)));
         const leaves: Judged['leaves'] = after !== null && wanted.length > 0 && wanted.every((x) => after.includes(x)) ? 'pair' : changeProof(rows, useful, Math.max(level ?? 0, KERNEL_V5_BEGINS_AT_LEVEL)) !== 'never' ? 'other' : unlistedOf(rows, useful).length ? 'unknown' : 'locked';
-        out.push({ hash: t.hash, signed: t.signed, until, l, ops, form, ...(w ? { w } : {}), ...(provable === undefined ? {} : { provable }), may, after, leaves });
+        out.push({ hash: t.hash, signed: t.signed, until, l, ops, form, ...(w ? { w } : {}), ...(provable === undefined ? {} : { provable }), ...(tooLong ? { tooLong } : {}), may, after, leaves });
       }
     }
     return out;
@@ -523,35 +542,52 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
     const may = seen.filter((x) => x.may), whole = control.waitingInAll === undefined && !control.writtenCut, seated = step.state === 'remove' || step.state === 'done';
     /** A second node was asked for the blocks as well, and gave none: one alone does not show it. */
     const half = (x: Judged): boolean => p.secondAccumulateRpc !== undefined && x.w?.known === true && x.w.value.by.length < 2;
-    const good = seated ? undefined : may.find((x) => x.signed && x.leaves === 'pair' && !x.ops && x.form.length === 0);
-    const against = seated ? may.filter((x) => x.leaves !== 'pair') : good ? may.filter((x) => x !== good) : [];
-    const newPair: KernelNewPair = against.length ? 'contested' : !whole ? 'unknown' : seated ? 'seated' : !good ? (reading.level === null ? 'unknown' : 'missing') : good.provable === true && reading.level !== null && !half(good) ? 'coming' : 'unknown';
+    const shown = (x: Judged): boolean => x.provable === true && reading.level !== null && !half(x);
+    // Of several copies any one brings the pair, so one that is shown to run is enough.
+    const goods = seated ? [] : may.filter((x) => x.signed && x.leaves === 'pair' && !x.ops && x.form.length === 0), good = goods.find(shown) ?? goods[0];
+    const has = away ? pairHere(held) : seated;
+    const against = has ? may.filter((x) => (away ? !pairHere(x.after ?? []) : x.leaves !== 'pair')) : good && !away ? may.filter((x) => x.leaves !== 'pair') : [];
+    // One that brings the pair and is not the change that comes now, or that nobody can say who proves.
+    const perhaps = may.some((x) => x.signed && x.leaves === 'pair' && x.form.length === 0);
+    const newPair: KernelNewPair = against.length ? 'contested' : !whole ? 'unknown' : has ? 'seated' : away ? 'missing' : !good ? (reading.level === null || perhaps ? 'unknown' : 'missing') : shown(good) ? 'coming' : 'unknown';
+    if (away && !has && (seated || perhaps)) notes.push(`${step.pair.payments} and ${step.pair.control}, which the account ${seated ? 'has' : 'is about to get'}, read partition ${movingTo}, and the account is on ${on}: they prove nothing before it is moved. So it does not count as having the new pair (${newPair}): if ${ends} comes before the move, or the move does not come, nothing of that pair pays from the account or changes it.`);
     if (!against.length) return { newPair, rivals: [], contest: [] };
-    const level0 = reading.level !== null && reading.level < KERNEL_V4_ENDS_AT_LEVEL;
-    const tell = (x: Judged): string => {
-      const rest = (x.after ?? []).map(nameOf).join(' and ') || 'no verifier at all';
-      const end = x.leaves === 'locked' ? level0 ? ` After it the account has only ${rest}, and unless the new pair is added before ${ends} comes on ${on}, it is then LOCKED FOR GOOD: nobody can pay from it or change it, CERTEN included.` : ` After it the account has only ${rest} and is LOCKED FOR GOOD: nobody can pay from it or change it, CERTEN included.`
-        : x.leaves === 'unknown' ? ' Whether the account has anything after it that works is not known.' : x.leaves === 'other' ? ` After it the account does not have ${step.pair.payments} and ${step.pair.control}.` : ' After it the account has the new pair too.';
-      return `${x.hash} ${x.signed ? 'has all its signatures' : 'waits for more signatures: let nobody sign it further, or vote no'}${x.l ? `, and does ${opsText(x.l.ops ?? []).join(', ')}${x.form.length ? ` (${x.form.join('; ')})` : ''}${x.until === undefined ? '' : `, until ${at(x.until)}`}` : ', and cannot be read, so what it does is not known'}.${end}`;
-    };
+    const tell = (x: Judged): string => `${x.hash} ${x.signed ? 'has all its signatures' : 'waits for more signatures: let nobody sign it further, or vote no'}${x.l ? `, and does ${opsText(x.l.ops ?? []).join(', ')}${x.form.length ? ` (${x.form.join('; ')})` : ''}${x.until === undefined ? '' : `, until ${at(x.until)}`}` : ', and cannot be read, so what it does is not known'}.${leavesText(x)}`;
     return {
-      newPair, rivals: against.map((x) => ({ txHash: x.hash, signed: x.signed, ...(x.until === undefined ? {} : { until: x.until }), leaves: x.leaves })),
-      contest: [`${good ? `Do not count on ${good.hash}: another change of this account can run first. Only one can run in this epoch of the kernel, and it voids the others.` : `The account has the new pair, and a change that takes it away can still run.`} ${against.map(tell).join(' ')}${good ? ` See to it that ${good.hash.slice(0, 12)}... is proven and run first.` : ''}`],
+      newPair, rivals: against.map((x) => ({ txHash: x.hash, signed: x.signed, ...(x.until === undefined ? {} : { until: x.until }), leaves: away && x.leaves === 'pair' ? 'unknown' : x.leaves })),
+      contest: [`${good && !has ? `Do not count on ${good.hash}: another change of this account can run first. Only one can run in this epoch of the kernel, and it voids the others.` : `The account has the new pair, and a change that takes it away can still run.`} ${against.map(tell).join(' ')}${good && !has ? ` See to it that ${good.hash.slice(0, 12)}... is proven and run first.` : ''}`],
     };
+  }
+
+  /** Both halves of a pair for the partition where the account is now, and somebody makes proofs for them. */
+  function pairHere(list: readonly string[]): boolean {
+    const here = rows.filter((r) => list.includes(r.address.toLowerCase()) && isPaired(r) && !r.nobodySigns && samePartition(r.partition!, context.partition));
+    return here.some((x) => x.role === 'payments' && here.some((y) => y.role === 'control' && y.anchor!.toLowerCase() === x.anchor!.toLowerCase()));
+  }
+
+  /** What the account has after a change that can still run. */
+  function leavesText(x: Judged): string {
+    const level0 = reading.level !== null && reading.level < KERNEL_V4_ENDS_AT_LEVEL, rest = (x.after ?? []).map(nameOf).join(' and ') || 'no verifier at all';
+    if (x.after === null) return ' What the account has after it is not known.';
+    return x.leaves === 'locked' ? level0 ? ` After it the account has only ${rest}, and unless the new pair is added before ${ends} comes on ${on}, it is then LOCKED FOR GOOD: nobody can pay from it or change it, CERTEN included.` : ` After it the account has only ${rest} and is LOCKED FOR GOOD: nobody can pay from it or change it, CERTEN included.`
+        : x.leaves === 'unknown' ? ` After it the account has only ${rest}, and nobody can say whether anything of that proves a change or a payment${level0 ? ` once ${ends} is on` : ''}: it may then be locked for good.` : x.leaves === 'other' ? ` After it the account does not have ${step.pair.payments} and ${step.pair.control}.` : away ? ` After it the account has no pair for ${on}, where it is now.` : ' After it the account has the new pair too.';
   }
 
   /** Nobody can add the pair for want of room, or it is not known who proves anything. A change that is under way comes before a new one is asked for. */
   function makingRoom(e: CertenError): KernelNext {
     for (const x of seen.filter((y) => y.may)) {
       const l = x.l, ops = l?.ops ?? [], left = x.after, missing = (step.pairAddresses ?? []).filter((y) => !left?.includes(y)).length;
-      // It is the change that makes room when it only removes, there is room after it, and somebody known proves the next one.
-      const room = step.state === 'clear' && left !== null && x.form.length === 0 && ops.length > 0 && ops.every((o) => o.kind === KERNEL_OP_REMOVE) && left.length + missing <= 4
-        && changeProof(rows, left.filter((y) => !readsElsewhere(rows, [y], context.partition).length), reading.level ?? 0) !== 'never';
+      // Somebody known, whom it leaves, proves it and the next one.
+      const sure = left !== null && x.form.length === 0 && changeProof(rows, held.filter((y) => left.includes(y) && !readsElsewhere(rows, [y], context.partition).length), reading.level ?? 0) !== 'never';
+      // It is the change that makes room when it only removes, and there is room after it. A full account can need two of them (`part`).
+      const takes = step.state === 'clear' && sure && ops.length > 0 && ops.every((o) => o.kind === KERNEL_OP_REMOVE), room = takes && left!.length + missing <= 4, part = takes && !room;
+      const brings = x.leaves === 'pair' && x.form.length === 0, nobody = !takes && !(brings && sure);
       const does = l ? `which does ${opsText(ops).join(', ')}` : 'which cannot be read, so what it does is not known', until = x.until;
       waits.push({ why: !room ? 'different' : x.signed ? 'execution' : 'signatures', txHash: x.hash, account: context.controlAccount, ...(until === undefined ? {} : { until }), ...(x.w?.known ? { block: x.w.value.block, ...(x.w.value.from === null ? {} : { rulesFrom: x.w.value.from }) } : {}),
         ...(x.signed && x.provable !== undefined ? { provable: x.provable } : {}), ...(until !== undefined && until - now < shortS ? { short: true as const } : {}) });
       if (!room) differing.push({ txHash: x.hash, account: context.controlAccount, signed: x.signed, until: until ?? 0, differs: [l ? `it does ${opsText(ops).join(', ')}` : 'it cannot be read as an entry for a kernel', ...(l ? x.form : [])] });
-      told.push(`Not yet: ${room ? 'the change that makes room is under way' : 'the account has accepted a change already'}: ${x.hash}, ${does}. ${x.signed ? 'It has all its signatures and has not run' : 'It waits for more signatures; whoever still has to sign finds it with `certen pending list`'}. Sign no second one: only one can run in this epoch of the kernel, and it voids the others.${until === undefined ? '' : ` It is over at ${at(until)}.`} Ask again then, or when it has run.`);
+      told.push(`Not yet: ${room ? 'the change that makes room is under way' : 'the account has accepted a change already'}: ${x.hash}, ${does}. ${x.signed ? 'It has all its signatures and has not run' : nobody ? `It waits for more signatures: let nobody sign it further, or vote no${brings ? ', until it is known who proves it' : ''}` : 'It waits for more signatures; whoever still has to sign finds it with `certen pending list`'}.`
+        + `${part ? ` It takes one away, and there is no room yet after it: another one has to go too, in a change of its own.` : room ? '' : `${leavesText(x)}${brings && !sure ? ' Nothing that it keeps and that the release list knows proves it, so whether it can run is not known.' : brings ? '' : ' It makes no room.'}`} Sign no second one: only one can run in this epoch of the kernel, and it voids the others.${until === undefined ? '' : ` It is over at ${at(until)}.`} Ask again then, or when it has run.`);
     }
     if (!waits.length) throw e;
     const only = waits.every((x) => x.why === 'unseen');
@@ -594,6 +630,11 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
           return kernelFail(KERNEL_ACCOUNT_UNREADABLE, `Accumulate runs ${level} on ${on}, and the change ${t.hash} has all its signatures and has not run. Whether it still can hangs on the block in which it was written, and that is not known: ${w.why}. Do not give the account up, make no new one on this, and send nothing to it. Ask again, or name another node; it can run until ${at(until)} at the latest.`, { partition: context.partition, level: reading.level, txHash: t.hash, until });
         }
         const blocks = { block: w.value.block, rulesFrom: w.value.from! };
+        if (x.tooLong) {
+          changes.push({ ...about, why: 'window', ...blocks });
+          found.push(`The change ${t.hash} has all its signatures and ${unlisted ? `does not run, unless ${unlisted}, which the release list does not name, proves it` : 'never runs'}: ${tooLongText(w, until)}.`);
+          continue;
+        }
         if (!w.value.inTime) {
           changes.push({ ...about, why: 'too_late', ...blocks });
           found.push(`The change ${t.hash} has all its signatures and ${unlisted ? `does not run, unless ${unlisted}, which the release list does not name, proves it` : 'never runs'}: it was written in block ${w.value.block} of ${on}, and the new rules began there with block ${w.value.from}. ${olds} proves only what was written up to block ${w.value.from! - KERNEL_V4_BLOCKS_BEFORE}.`);
@@ -606,7 +647,7 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
         }
         const odd = ops !== null || form.length > 0, short = until - now < shortS ? { short: true as const } : {};
         if (odd) differ();
-        waits.push({ why: odd ? 'different' : 'execution', txHash: t.hash, account: context.controlAccount, until, ...blocks, provable: true, ...short });
+        waits.push({ why: odd ? 'different' : 'execution', txHash: t.hash, account: context.controlAccount, until, ...blocks, ...(x.provable ? { provable: true } : {}), ...short });
         told.push(`${inTimeText(t.hash, w.value, until)}${ops ? ` It is not the change that would come now: ${ops}. After it, ask again.` : ''}${form.length ? ` It is not written as this SDK writes one, so whether the verifiers take it is not known: ${form.join('; ')}.` : ''}`);
       }
     }
@@ -624,7 +665,7 @@ async function nextInEpoch(p: KernelNextParams, epoch: Hex): Promise<KernelNext>
 }
 
 /** By a node's word: the block in which a change was written, the block with which the new rules began (null: they have not), and whether version 4 can prove it. */
-interface Timely { block: number; from: number | null; /** The block with which the rules of version 5 began; null: not yet, or not known. */ fifth: number | null; inTime: boolean; by: string[] }
+interface Timely { block: number; /** Unix seconds; null: not known. */ time: number | null; from: number | null; /** The block with which the rules of version 5 began; null: not yet, or not known. */ fifth: number | null; /** That of the first level beyond; null: the same. */ after: number | null; inTime: boolean; by: string[] }
 
 /** A change of this epoch whose window has not ended. */
 interface Judged {
@@ -636,6 +677,8 @@ interface Judged {
   w?: Read<Timely>;
   /** Whether a verifier that stays and that the list knows can prove it from that block; undefined: not known. */
   provable?: boolean;
+  /** Its window ends later than any verifier takes for that block. */
+  tooLong?: true;
   /** Whether it can still run, as far as is known: only what is shown not to is left out. */
   may: boolean;
   /** The verifiers after it; null: the kernel refuses it. */

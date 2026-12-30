@@ -189,6 +189,7 @@ The two never work at the same time.
 | a change written in time waits to run | not yet, `execution`, with `block`, `rulesFrom` and `until`: do not give the account up, make no new one, send nothing to it and sign nothing until it has run. It cannot see whether the prover has kept the state of that block, and says so: ask CERTEN |
 | such a change is past the end of its window | `KERNEL_UPDATE_PASSED`: it ran out |
 | its change was written one block before the new rules, or later | `KERNEL_UPDATE_PASSED`: too late, it never runs |
+| its change has a window that ends more than 7 days after the block in which it was written | `KERNEL_UPDATE_PASSED` (`window`): no verifier takes it |
 | its change still waits for a signature | `KERNEL_UPDATE_PASSED`: let nobody sign it further |
 | there is no change | `KERNEL_UPDATE_PASSED`: nobody can move it any more |
 | none of these, and the account has a verifier that the release list does not name | `KERNEL_VERIFIERS_UNKNOWN`: nobody can say from here whether that one proves. Sign nothing, do not give the account up, find out what it is |
@@ -197,13 +198,13 @@ The two never work at the same time.
   `details.changes` of `KERNEL_UPDATE_PASSED` has each change with its reason. No payment from such an account can be proven, also while its change waits. The answer says on how many Accumulate nodes it rests. Do not give an
   account up on the word of one: name a second one, of somebody else, with `--second-accumulate-rpc`.
 - Give the first change a **window of just under 7 days**; the usual one is 24 hours. The spec of `kernel next` asks for it (`windowSeconds`), `kernel build --window 7d` does it for a spec of your own, and `notAfter` in the
-  spec goes before both. "Just under" is an hour less: the verifiers count from the time of a block, and the clock of your computer can be ahead of it. When less than 72 hours are left of the window of a change that waits, `kernel next` says
+  spec goes before both. "Just under" is an hour less: the verifiers count from the time of a block, and the clock of your computer can be ahead of it. A window that ends more than 7 days after the block in which the change was written is taken by no verifier, whatever `notBefore` says: such a change never runs, and `kernel next` says so. When less than 72 hours are left of the window of a change that waits, `kernel next` says
   so (`short`); `--short 24h` sets another limit.
-- **Have only one change under way.** Only one can run in an epoch of the kernel, and the first to run voids the others. `kernel next` names every other change that the account has accepted and that can still run (`rivals`). One that leaves
+- **Have only one change under way.** Only one can run in an epoch of the kernel, and the first to run voids the others. `kernel next` names every other change that the account has accepted, that can still run, and after which the account does not have the new pair (`rivals`). A second copy of the same change does no harm. One that leaves
   the account with version 4 alone is the worst: after KourouPatch1 nobody can pay from such an account or change it. Let nobody sign it further; when it has all its signatures, see to it that the right one is proven first.
   Before KourouPatch1 a signed change in a form that this SDK does not write holds the next one up too, until its window ends.
 - A verifier that the release list does not name is not known to prove anything. So it is never the reason to call a change provable, and the last verifier that is known to prove is never named as one that can go. When the account is full and
-  the change that makes room is signed or waits for signatures already, `kernel next` says to wait for it and not to sign a second one.
+  the change that makes room is signed or waits for signatures already, `kernel next` says to wait for it and not to sign a second one. When a change that waits there makes no room, it says what the account has after it, and to let nobody sign it further.
 - A change of the rules that a ledger lists without a KourouPatch ends version 4 as KourouPatch1 does.
 - The second change can be proven only from KourouPatch2 on: until then `kernel next` says not yet, `update`. After it there is no hurry; the old verifier proves nothing any more.
 - An account that holds an adapter for changes of control of version 5 (C) is never given up, also without its partner. Until KourouPatch2 `kernel next` says not yet, `update`. At KourouPatch2 it says not yet, `special_proof`: C
@@ -308,14 +309,20 @@ named with the reason and what they were in the middle of, and are not counted. 
 | `pair` | Means |
 |---|---|
 | `seated` | the account has the new pair, and no other change that can still run takes it away. With `toRemove` it still has older adapters, and is not `done` |
-| `coming` | the change that adds it has all its signatures, was shown to be written in time for a verifier that stays, and no other change of this account can run first. `short` beside it: less than 72 hours of its window are left (`--short` sets another limit); `short` of the report counts them |
+| `coming` | the change that adds it has all its signatures, was shown to be written in time for a verifier that stays, with a window that this one takes, and no other change of this account that leaves it without the pair can run first. `short` beside it: less than 72 hours of its window are left (`--short` sets another limit); `short` of the report counts them |
 | `contested` | another change can still run first, or takes the pair away: `rivals` has each by its hash, and what it leaves the account with (`pair`, `other`, `locked`, `unknown`) |
-| `missing` | no such change is written, or it cannot run |
+| `missing` | no such change is written, or it cannot run. Also an account that is got ready for a move and has only the pair for the partition to come: that one proves nothing before the move (`notes` says so) |
 | `lost` | nobody can add it any more |
 | `unknown` | something that this hangs on could not be read, or is not known |
 
 **The word of the fleet alone is no permission to raise the level of Accumulate.** Before that every account has to be `seated`, or `coming` and not `short`; any other word is a no, and so is an account that is not on the list. And for each one that is
-`coming` somebody has to have seen that the prover has kept the state of its block, which cannot be seen from here: without it that account is locked for good. No go, unless it is shown safe. With `--second-accumulate-rpc` the last line says how many rows rest on the word of one node alone. `notices` in
+`coming` somebody has to have seen that the prover has kept the state of its block, which cannot be seen from here: without it that account is locked for good. No go, unless it is shown safe.
+
+Strangers can put entries on an account. They change nothing, but when more than 1000 wait there, nobody sees from here whether one of the account's own is among them: the word is then `unknown`, also for an account that has the new pair, and
+`--accept-unseen` does not change that. Do not give such an account up, and do not count it as ready either. Ask everybody who can sign for its control account whether they have signed another change, have the whole list of what waits there read at an
+Accumulate node of your own, and let a person decide for this one account and write down why. Look again when fewer entries wait.
+
+With `--second-accumulate-rpc` the last line says how many rows rest on the word of one node alone. `notices` in
 `move/fleet.json` has the words to send to each owner. In code: `kernelFleet`.
 
 When Accumulate is to move some of the owners, name them, `--moving-to harbor.acme=BVN2`, once for each identity: their accounts are got ready, and an account that is ready is `waiting` until the move. Without that, the fleet asks an

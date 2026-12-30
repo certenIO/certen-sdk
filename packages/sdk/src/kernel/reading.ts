@@ -393,34 +393,36 @@ export const readLevel = async (node: AccumulateNode, partition: string, now: nu
 
 /**
  * The level, and with which block of the partition the first change of the rules that its ledger lists began; null: it lists none. That block can be unknown although the level is known. `fifth`: the same for the
- * level at which version 5 begins. A listed change without a KourouPatch ends version 4 as KourouPatch1 does (block_rules.py), so it counts as that level, and `plain` says so.
+ * level at which version 5 begins, and `after` for the first level beyond that one. A listed change without a KourouPatch ends version 4 as KourouPatch1 does (block_rules.py), so it counts as that level, and `plain` says so.
  */
-export interface Rules { level: number; from: Read<number | null>; fifth: Read<number | null>; plain: boolean }
+export interface Rules { level: number; from: Read<number | null>; fifth: Read<number | null>; after: Read<number | null>; plain: boolean }
 export const readRules = (node: AccumulateNode, partition: string, now: number): Promise<Read<Rules>> => reading(async () => {
   const url = /^(directory|dn)$/i.test(partition) ? 'acc://dn.acme/ledger' : `acc://bvn-${partition.replace(/^bvn-/i, '')}.acme/ledger`;
   const a = await accountAt(node, url, 'systemLedger', now);
   const version = (v: unknown): string => (typeof v === 'string' ? v.toLowerCase() : '');
-  if (a.activations === undefined) return version(a.executorVersion) === KOUROU || BEFORE_KOUROU.has(version(a.executorVersion)) ? { level: 0, from: { known: true, value: null }, fifth: { known: true, value: null }, plain: false } : unknown(`${url} does not list the updates of Accumulate`);
+  if (a.activations === undefined) return version(a.executorVersion) === KOUROU || BEFORE_KOUROU.has(version(a.executorVersion)) ? { level: 0, from: { known: true, value: null }, fifth: { known: true, value: null }, after: { known: true, value: null }, plain: false } : unknown(`${url} does not list the updates of Accumulate`);
   if (!Array.isArray(a.activations)) return unknown(`${url} does not list the updates of Accumulate`);
   let level = 0;
-  const blocks: unknown[] = [], tagged: unknown[] = [];
+  const blocks: unknown[] = [], tagged: unknown[] = [], later: unknown[] = [];
   for (const x of a.activations as unknown[]) {
     const patch = rec(x) ? (x.kourouPatch === undefined ? 0 : x.kourouPatch) : undefined;
     if (!rec(x) || !count(patch) || !(version(x.version) === KOUROU || (patch === 0 && BEFORE_KOUROU.has(version(x.version))))) return unknown(`${url} names an update of Accumulate that is not known here: ${cut(x)}`);
     level = Math.max(level, patch);
     blocks.push(x.blockIndex);
     if (patch >= KERNEL_V5_BEGINS_AT_LEVEL) tagged.push(x.blockIndex);
+    if (patch > KERNEL_V5_BEGINS_AT_LEVEL) later.push(x.blockIndex);
   }
   const said = (b: unknown): b is number => count(b) && b > 0;
   const first = (list: unknown[]): Read<number | null> => (!list.length ? { known: true, value: null } : list.every(said) ? { known: true, value: Math.min(...list) } : { known: false, why: `${url} at ${node.host} does not say with which block the rules changed` });
-  return { level: blocks.length ? Math.max(level, KERNEL_V4_ENDS_AT_LEVEL) : 0, from: first(blocks), fifth: first(tagged), plain: blocks.length > 0 && level === 0 };
+  return { level: blocks.length ? Math.max(level, KERNEL_V4_ENDS_AT_LEVEL) : 0, from: first(blocks), fifth: first(tagged), after: first(later), plain: blocks.length > 0 && level === 0 };
 });
 
 /**
  * In which block of its partition an entry was written: that in which it got its last signature, not that in which it was first seen (`received`). Which statement version can carry it hangs on that block
- * (accumulate-zk-lightclient tools/v5/block_rules.py). The node says it with the receipt of the entry in the main chain of the account.
+ * (accumulate-zk-lightclient tools/v5/block_rules.py). The node says it with the receipt of the entry in the main chain of the account. `time`: the time of that block in Unix seconds, from which the verifiers count
+ * the seven days that a window can last; null: the receipt does not say it.
  */
-export const readWrittenBlock = (node: AccumulateNode, account: string, hash: string, partition: string, now: number): Promise<Read<number>> => reading(async () => {
+export const readWrittenBlock = (node: AccumulateNode, account: string, hash: string, partition: string, now: number): Promise<Read<{ block: number; time: number | null }>> => reading(async () => {
   const no = (why: string): never => unknown(`the Accumulate node ${node.host} does not say in which block ${hash} was written: ${why}`);
   const r = await answer(node, lower(account), now, { queryType: 'chain', name: 'main', entry: hash, includeReceipt: true });
   if (r === null || r.recordType !== 'chainEntry' || String(r.entry).toLowerCase() !== hash) return no('it does not have the entry');
@@ -428,5 +430,6 @@ export const readWrittenBlock = (node: AccumulateNode, account: string, hash: st
   if (!rec(receipt) || String(receipt.start).toLowerCase() !== hash || !count(receipt.localBlock) || receipt.localBlock < 1) return no('it gives no receipt with a block');
   // An entry of before a change of the partitions has a block of another one.
   if (receipt.partition !== undefined && !(typeof receipt.partition === 'string' && samePartition(receipt.partition.replace(/^bvn-/i, ''), partition.replace(/^bvn-/i, '')))) return no(`the block is one of ${cut(receipt.partition)} and not of ${partition}`);
-  return receipt.localBlock;
+  const time = typeof receipt.localBlockTime === 'string' ? Math.floor(Date.parse(receipt.localBlockTime) / 1000) : NaN;
+  return { block: receipt.localBlock, time: Number.isSafeInteger(time) && time > 0 ? time : null };
 });

@@ -51,6 +51,8 @@ export class Moving {
   turned = 2000;
   block?: number;
   blocks: Record<string, number> = {};
+  /** The time of that block, in Unix seconds; null: the receipt does not say it. Else it is now. */
+  times: Record<string, number | null> = {};
   /** That list as it is, in the place of `level`. */
   activations?: unknown;
   has: { address: string }[] = [PAIRS.A, PAIRS.C];
@@ -145,7 +147,7 @@ export class Moving {
       const index = at(this.written).findIndex((t) => t.hash === params.query.entry), t = at(this.written)[index];
       if (!t) return undefined;
       // `received` is the block in which it was first seen, long before its last signature.
-      return { recordType: 'chainEntry', name: 'main', index: index + 1, entry: t.hash, value: { ...message(t), received: 7 }, ...(params.query.includeReceipt ? { receipt: { start: t.hash, end: t.hash, anchor: 'ee'.repeat(32), entries: [], localBlock: this.blocks[t.hash] ?? this.block ?? (this.level === 0 ? 1000 : this.turned + 500), majorBlock: 3 } } : {}) };
+      return { recordType: 'chainEntry', name: 'main', index: index + 1, entry: t.hash, value: { ...message(t), received: 7 }, ...(params.query.includeReceipt ? { receipt: { start: t.hash, end: t.hash, anchor: 'ee'.repeat(32), entries: [], localBlock: this.blocks[t.hash] ?? this.block ?? (this.level === 0 ? 1000 : this.turned + 500), ...(this.times[t.hash] === null ? {} : { localBlockTime: new Date((this.times[t.hash] ?? Math.floor(Date.now() / 1000)) * 1000).toISOString().replace('.000Z', 'Z') }), majorBlock: 3 } } : {}) };
     }
     if (queryType === 'chain') {
       // First of all stands the transaction that made the account, and its principal is the identity, not the account.
