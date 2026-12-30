@@ -180,8 +180,23 @@ The next pair takes two changes, never one, because a verifier cannot prove its 
 
 The two never work at the same time.
 
-- The first change must have **run** before KourouPatch1; signed is not enough. An account that then has only version 4 can neither pay nor be changed, by anybody. `kernel next` says so (`KERNEL_UPDATE_PASSED`) and
-  gives no change. It says too on how many Accumulate nodes that rests. Do not give an account up on the word of one: name a second one, of somebody else, with `--second-accumulate-rpc`.
+- The first change must be **written on Accumulate two blocks or more before** KourouPatch1 begins on the account's partition: the last signature counts, not the first. Better, it has run by then. Written in time it can
+  still be proven and run afterwards, until its window ends, 7 days at most.
+- After KourouPatch1 `kernel next` looks for such a change, by the block in which it was written and the block with which the new rules began on that partition, as your Accumulate node gives them, and says one of these:
+
+| The account has only version 4, and | `kernel next` says |
+|---|---|
+| a change written in time waits to run | not yet, `execution`, with `block`, `rulesFrom` and `until`: do not give the account up, make no new one, send nothing to it and sign nothing until it has run. It cannot see whether the prover has kept the state of that block, and says so: ask CERTEN |
+| such a change is past the end of its window | `KERNEL_UPDATE_PASSED`: it ran out |
+| its change was written one block before the new rules, or later | `KERNEL_UPDATE_PASSED`: too late, it never runs |
+| its change still waits for a signature | `KERNEL_UPDATE_PASSED`: let nobody sign it further |
+| there is no change | `KERNEL_UPDATE_PASSED`: nobody can move it any more |
+| a block, or what is on the control account, could not be read | `KERNEL_ACCOUNT_UNREADABLE`: nothing is known, ask again or name another node |
+
+  `details.changes` of `KERNEL_UPDATE_PASSED` has each change with its reason. No payment from such an account can be proven, also while its change waits. The answer says on how many Accumulate nodes it rests. Do not give an
+  account up on the word of one: name a second one, of somebody else, with `--second-accumulate-rpc`.
+- Give the first change a **window of just under 7 days**; the usual one is 24 hours. The spec of `kernel next` asks for it (`windowSeconds`), `kernel build --window 7d` does it for a spec of your own, and `notAfter` in the
+  spec goes before both. When less than a day is left of the window of a change that waits, `kernel next` says so (`short`).
 - The second change can be proven only from KourouPatch2 on: until then `kernel next` says not yet, `update`. After it there is no hurry; the old verifier proves nothing any more.
 - An account that holds an adapter for changes of control of version 5 (C) is never given up, also without its partner. Until KourouPatch2 `kernel next` says not yet, `update`. At KourouPatch2 it says not yet, `special_proof`: C
   then takes a change only by a proof that gives no results, which an ordinary proof is not. Have such a proof made for the change that it names, or ask again at the level after it, from which C proves it as usual.
@@ -275,12 +290,13 @@ account is in exactly one state:
 | `sign` | the change can be made now, nobody has begun; `move/<chain>-<kernel>.change.json` and `.context.json` go to `kernel build` and `kernel send` as above |
 | `signing`, `running` | it waits for more signatures; it is signed and has not run |
 | `waiting` | something else has to end first, for example Accumulate's update, or the move that the account is ready for; or an earlier look was told of a move and this one was not |
-| `refused` | this account cannot be moved as it is, and why; `KERNEL_UPDATE_PASSED` means that nobody can move it any more, `KERNEL_NOBODY_SIGNS` the same, because nobody signs any more for the verifiers that it has (make a new account), `KERNEL_PARTITION_MOVED` that Accumulate has it on a partition which none of its verifiers reads, `KERNEL_FLEET_LIST` that the list is wrong about it. Exit 1, `KERNEL_FLEET_REFUSED`, except for an account on Midnight, which is moved with `change` |
+| `refused` | this account cannot be moved as it is, and why; `KERNEL_UPDATE_PASSED` means that nobody can move it any more, and that no change written in time waits either, `KERNEL_NOBODY_SIGNS` the same, because nobody signs any more for the verifiers that it has (make a new account), `KERNEL_PARTITION_MOVED` that Accumulate has it on a partition which none of its verifiers reads, `KERNEL_FLEET_LIST` that the list is wrong about it. Exit 1, `KERNEL_FLEET_REFUSED`, except for an account on Midnight, which is moved with `change` |
 | `unread` | it could not be looked at, has no `--rpc`, or was there at the last look and is gone from the list (`--gone 84532:0x...` when that is right). Exit 1, `KERNEL_FLEET_UNREAD` |
 | `done` | nothing is left |
 
 With more than one pair for a partition name the anchor to move to, `--anchor`, once for each partition and chain: each is used where it fits. No account is left out, whatever happens to it. Run it again with the same `--dir`: it reads everything anew, replaces its files, and says since when each change is due, so an owner who does not sign is seen. Accounts that CERTEN has given up are
-named with the reason and what they were in the middle of, and are not counted. With `--second-accumulate-rpc` the last line says how many rows rest on the word of one node alone. `notices` in
+named with the reason and what they were in the middle of, and are not counted. The report says apart who has the new pair (`pair` of each row, `pairs` for all): `seated`, `coming` (written on Accumulate and not run yet), `missing`, `lost`, `unknown`, or `none` for Midnight. An account that has it and still an older adapter is
+`seated` with `toRemove`, and not `done`. Before Accumulate is updated every account has to be `seated` or `coming`; that the prover has kept the block of one that is `coming` is not seen here. With `--second-accumulate-rpc` the last line says how many rows rest on the word of one node alone. `notices` in
 `move/fleet.json` has the words to send to each owner. In code: `kernelFleet`.
 
 When Accumulate is to move some of the owners, name them, `--moving-to harbor.acme=BVN2`, once for each identity: their accounts are got ready, and an account that is ready is `waiting` until the move. Without that, the fleet asks an
