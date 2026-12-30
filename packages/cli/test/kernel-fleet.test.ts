@@ -16,6 +16,22 @@ beforeEach(async () => { w = await new Moving().start(); home = newHome(); put('
 afterEach(() => { w.stop(); });
 
 describe('certen kernel fleet', () => {
+  it('tells who has the new pair apart from who is done, on the screen and in the file, before and after the update', async () => {
+    w.has = [PAIRS.OLD]; w.level = 0;
+    expect((await fleet()).stdout).toContain('New pair: 0 of 3 accounts have it, 3 not yet.');
+    w.has = [PAIRS.OLD, A2, C2];
+    const seated = await fleet();
+    expect(seated.stdout).toContain('New pair: 3 of 3 accounts have it (3 of them still have older adapters to remove), 0 not yet.');
+    expect(seated.stdout).toMatch(/It has the new pair\. The change that is left removes A4 \(0xd4/);
+    expect(report()).toMatchObject({ left: 3, toRemove: 3, pairs: { seated: 3, coming: 0, missing: 0, lost: 0, unknown: 0, none: 0 }, rows: KERNELS.map(() => ({ pair: 'seated', state: 'waiting' })) });
+    w.has = [PAIRS.OLD]; w.level = 2;
+    const e = await w.change([A2, C2].map((x) => ({ kind: 'add', addr: x.address, codeHash: x.codeHash })), 100 * 3600);
+    w.written = [e]; w.blocks[e.hash] = w.turned - 2;
+    expect(envelope(await fleet('--json')).error).toMatchObject({ code: 'KERNEL_FLEET_REFUSED', details: { toRemove: 0, pairs: { coming: 1, lost: 2 } } });
+    const after = report();
+    expect(after.rows.find((r: { kernel: string }) => r.kernel === MOVING.kernel)).toMatchObject({ state: 'running', pair: 'coming' });
+    expect(after.pairs).toMatchObject({ coming: 1, lost: 2 });
+  }, 90_000);
   it('leads every account of the list through both changes; what it writes builds, and an old change does not stay', async () => {
     const first = await fleet('--json');
     expect(first.code, first.stdout + first.stderr).toBe(0);

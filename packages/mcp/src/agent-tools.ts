@@ -223,7 +223,7 @@ export async function runKernelNext(client: CertenClient, args: Record<string, u
   const intent = next.spec ? kernelIntentToJson(await buildKernelIntent({ ...next.spec, evm })) : null;
   return {
     state: next.waits.length ? 'not_yet' : next.state === 'done' ? 'done' : next.ready ? next.state : 'not_yet', change: next.state, say: next.say,
-    waits: next.waits.map((w) => ({ why: w.why, account: w.account, ...(w.txHash === undefined ? {} : { tx_hash: w.txHash }), ...(w.until === undefined ? {} : { until: w.until }) })),
+    waits: next.waits.map((w) => ({ why: w.why, account: w.account, ...(w.txHash === undefined ? {} : { tx_hash: w.txHash }), ...(w.until === undefined ? {} : { until: w.until }), ...(w.block === undefined ? {} : { block: w.block }), ...(w.rulesFrom === undefined ? {} : { rules_from: w.rulesFrom }), ...(w.short ? { short: true } : {}) })),
     not_yours: next.notYours.slice(0, 20).map((x) => ({ tx_hash: x.txHash, account: x.account })), not_yours_count: next.notYours.length, update_level: next.updateLevel, others: next.others, unsigned: next.unsigned,
     differing: next.differing.map((d) => ({ tx_hash: d.txHash, account: d.account, signed: d.signed, until: d.until, differs: d.differs, ...(d.forPartition === undefined ? {} : { for_partition: d.forPartition }) })),
     pair: next.pair, context: next.context, intent,

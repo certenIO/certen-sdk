@@ -115,6 +115,31 @@ describe('certen kernel build', () => {
   });
 });
 
+describe('certen kernel build --window', () => {
+  let w: Moving, home: string;
+  beforeEach(async () => { w = await new Moving().start(); home = newHome(); writeFileSync(join(home, 'release.json'), JSON.stringify(RELEASE)); });
+  afterEach(() => { w.stop(); });
+  const legs = (more: object = {}) => [{ chainId: MOVING.chainId, kernel: MOVING.kernel, ops: [PAIRS.A2, PAIRS.C2].map((x) => ({ kind: 'add', addr: x.address, codeHash: x.codeHash })), ...more }];
+  const build = async (spec: object, ...more: string[]) => {
+    writeFileSync(join(home, 'spec.json'), JSON.stringify({ principalOrControlUrl: MOVING.control, legs: legs(), ...spec }));
+    return certen(['--json', 'kernel', 'build', '--spec', 'spec.json', '--rpc', `84532=${w.url}`, '--accumulate-rpc', w.url, '--release', 'release.json', ...more], { home });
+  };
+  const hours = (r: Awaited<ReturnType<typeof build>>) => (Number(envelope(r).data!.intent.legs[0].notAfter) - Date.now() / 1000) / 3600;
+  it('gives just under seven days, a shorter one as named, and 24 hours without it, which it says', async () => {
+    const long = await build({}, '--window', '7d'), usual = await build({}), short = await build({ windowSeconds: 600_000 }, '--window', '36h');
+    expect([long.code, usual.code, short.code], long.stdout + long.stderr).toEqual([0, 0, 0]);
+    expect(hours(long)).toBeGreaterThan(167.7); expect(hours(long)).toBeLessThan(167.9);
+    expect(hours(usual)).toBeCloseTo(24, 1); expect(hours(short)).toBeCloseTo(36, 1);
+    expect(usual.stderr).toMatch(/--window 7d/); expect(long.stderr).not.toMatch(/--window 7d/);
+  }, 90_000);
+  it('refuses more than seven days, no time at all, and two ends', async () => {
+    for (const [spec, window] of [[{}, '8d'], [{}, 'soon'], [{ notAfter: 1_900_000_000 }, '7d'], [{ legs: legs({ notAfter: 1_900_000_000 }) }, '7d']] as const) {
+      const r = await build(spec, '--window', window);
+      expect([r.code, envelope(r).error!.code]).toEqual([2, 'INVALID_ARGUMENT']);
+    }
+  }, 90_000);
+});
+
 describe('certen kernel review', () => {
   it('refuses an entry whose items do not match its index', async () => {
     const home = newHome();
@@ -481,6 +506,18 @@ describe('certen kernel next', () => {
     try { expect(envelope(await next(...to, '--second-accumulate-rpc', other.url)).error!.message).toMatch(/both say so/); } finally { other.stop(); }
     const r = await next(...to, ...files);
     expect([r.code, envelope(r).error, existsSync(join(home, 'spec.json'))]).toEqual([1, expect.objectContaining({ code: 'KERNEL_UPDATE_PASSED', message: expect.stringMatching(/do not give the account up on it/), next: expect.stringContaining('kernel create') }), false]);
+  }, 90_000);
+  it('a change that was written two blocks before the update can still run: not yet, and the account is not to be given up', async () => {
+    w.has = [PAIRS.OLD];
+    const e = await w.change([A2, C2].map((x) => ({ kind: 'add', addr: x.address, codeHash: x.codeHash })), 100 * 3600);
+    w.written = [e]; w.blocks[e.hash] = w.turned - 2;
+    const r = await next(...to, ...files), error = envelope(r).error!;
+    expect([r.code, error.code, existsSync(join(home, 'spec.json'))]).toEqual([1, 'KERNEL_NEXT_NOT_YET', false]);
+    expect(error.message).toMatch(/do not give the account up/);
+    expect(JSON.stringify(error)).not.toMatch(/kernel create|cannot be said/);
+    expect(error.details).toMatchObject({ waits: [{ why: 'execution', txHash: e.hash, block: 1998, rulesFrom: 2000 }] });
+    w.blocks[e.hash] = w.turned - 1;
+    expect(envelope(await next(...to, ...files)).error).toMatchObject({ code: 'KERNEL_UPDATE_PASSED', details: { changes: [{ why: 'too_late', block: 1999 }] } });
   }, 90_000);
   it('a level that cannot be read is not yet: no spec, exit 1, and --wait asks again', async () => {
     w.has = [PAIRS.OLD, A2, C2]; w.level = null;

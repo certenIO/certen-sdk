@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import type { Command } from 'commander';
 import {
-  CertenClient, CertenError, DEFAULT_ACCUMULATE_RPC, KERNEL_ERROR_CODES, chainInfo, describeKernelControl, readKernelAccountAuthorities, writeKernelIntent, openKernelAccounts, giveKernelOwnAuthority, separateKernelControl, buildKernelIntent, kernelEvmReaderFromRpc, isScopeRefusal, kernelNext, kernelFleet, readKernelChangeFacts, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
+  CertenClient, CertenError, DEFAULT_ACCUMULATE_RPC, KERNEL_ERROR_CODES, KERNEL_MAX_WINDOW_S, KERNEL_OP_ADD, KERNEL_RELEASE_WINDOW_AHEAD_S, chainInfo, describeKernelControl, readKernelAccountAuthorities, writeKernelIntent, openKernelAccounts, giveKernelOwnAuthority, separateKernelControl, buildKernelIntent, kernelEvmReaderFromRpc, isScopeRefusal, kernelNext, kernelFleet, readKernelChangeFacts, kernelMidnightReader, kernelIntentFromJson, kernelIntentToJson, kernelReviewRefuses, reviewKernelIntent,
   type BuildKernelIntentParams, type KernelIntent, type KernelFleetAccount, type KernelFleetRow, type KernelReleaseList, type KernelReviewContext, type KernelReviewFinding,
 } from '@certen.io/sdk';
 import { printOutput, hint, human, isJsonMode } from '../output.js';
@@ -12,6 +12,7 @@ import { assertChain } from '../chains.js';
 import { resolveSigner } from '../signer.js';
 import { commandPrompter } from '../prompt.js';
 import { parseRpc } from '../flag-parsers.js';
+import { parseSpanMs } from '../duration.js';
 import { printable } from '../gateway-text.js';
 import { signingDeclined } from '../card.js';
 import { ACCEPT_VOIDS_OPTION, askBeforeKernelSign, askBeforeVoids, confirmed } from '../kernel-plan.js';
@@ -353,7 +354,8 @@ export function registerKernelCommands(program: Command): void {
   kernel
     .command('build')
     .description('Build a kernel intent from a spec file, review it, and print the findings and the intent')
-    .requiredOption('--spec <file>', 'JSON: { principalOrControlUrl, legs: [{ chainId, kernel, calls | ops | payment | change, ... }], writeToState?, notBefore?, notAfter? }')
+    .requiredOption('--spec <file>', 'JSON: { principalOrControlUrl, legs: [{ chainId, kernel, calls | ops | payment | change, ... }], writeToState?, notBefore?, notAfter?, windowSeconds? }')
+    .option('--window <time>', 'How long the intent can run from now, e.g. 7d, 36h: at most 7d, which is taken as ten minutes less, as nothing longer is proven. Default: what the spec says, else 24h. Take 7d for a change that moves an account to new adapters; the spec of `kernel next` has it already')
     .option('--rpc <chainId=url>', 'A node you trust for one chain, read for each kernel\'s code and epoch(); repeat per chain', collect, [])
     .option('--midnight-indexer <chainId=url>', 'A Midnight indexer you trust for one network, read for each kernel\'s state; repeat per network', collect, [])
     .option('--midnight-node <chainId=url>', 'A Midnight node you trust: the indexer must have the node\'s blocks', collect, [])
@@ -362,8 +364,14 @@ export function registerKernelCommands(program: Command): void {
     .option(...PARTITION_OPTION)
     .option(...LEVEL_NODE_OPTION)
     .option('--out <file>', 'Also write the intent JSON to this file')
-    .action(async (opts: { spec: string; rpc: string[]; midnightIndexer: string[]; midnightNode: string[]; release?: string; context?: string; partition?: string; accumulateRpc?: string; out?: string }) => {
+    .action(async (opts: { spec: string; rpc: string[]; midnightIndexer: string[]; midnightNode: string[]; release?: string; context?: string; partition?: string; accumulateRpc?: string; window?: string; out?: string }) => {
       const { writtenBy: _writtenBy, ...spec } = readJson(opts.spec, 'spec') as Omit<BuildKernelIntentParams, 'evm' | 'midnight'> & { writtenBy?: string };
+      if (opts.window !== undefined) {
+        const seconds = Math.floor(parseSpanMs(opts.window, 'minutes', '--window', 'INVALID_ARGUMENT') / 1000);
+        if (seconds < 1 || seconds > KERNEL_MAX_WINDOW_S) throw new UsageError('--window takes at most 7d: the verifiers take nothing longer', 'INVALID_ARGUMENT');
+        if (spec.notAfter !== undefined || (Array.isArray(spec.legs) && spec.legs.some((l) => l?.notAfter !== undefined))) throw new UsageError('--window and notAfter in the spec both say when the window ends; leave one out', 'INVALID_ARGUMENT');
+        spec.windowSeconds = Math.min(seconds, KERNEL_RELEASE_WINDOW_AHEAD_S);
+      }
       const rpcs = urlsByChain(opts.rpc, '--rpc');
       const nodes = urlsByChain(opts.midnightNode, '--midnight-node');
       const midnight = Object.fromEntries(Object.entries(urlsByChain(opts.midnightIndexer, '--midnight-indexer')).map(([id, indexer]) => [id, { indexer, ...(nodes[id] ? { node: nodes[id] } : {}) }]));
@@ -379,6 +387,8 @@ export function registerKernelCommands(program: Command): void {
       if (kernelReviewRefuses(findings)) refuse(findings);
       const json = kernelIntentToJson(intent);
       if (opts.out) writeFileSync(opts.out, JSON.stringify(json, null, 2) + '\n');
+      const now = Math.floor(Date.now() / 1000), ends = intent.legs.filter((l) => l.ops?.some((o) => o.kind === KERNEL_OP_ADD)).map((l) => Number(l.notAfter));
+      if (ends.some((e) => e - now <= 86_400)) hint('This change adds a verifier, and its window ends in a day or less: it has to be signed, proven and run before that. `--window 7d` gives it just under 7 days.');
       if (!isJsonMode()) human('');
       printOutput({ findings, intent: json }, { forceJson: true });
     });
@@ -441,7 +451,7 @@ export function registerKernelCommands(program: Command): void {
       const current = Object.values(context.currentVerifiers)[0]!;
       // Not yet is a failure, so that a script does not build on: with a spec file of the change before, it would make that one a second time.
       if (step.waits.length || (state !== 'done' && !step.ready)) {
-        throw new CliError(`${state === 'done' ? 'it cannot be said yet that all is done' : `the ${state === 'clear' ? 'change that makes room' : state === 'add' ? 'first change' : 'second change'} cannot be made yet`}. ${step.say.slice(0, step.waits.length).join(' ')} No spec was written.`, 'KERNEL_NEXT_NOT_YET', EXIT.FAILED, true, { state, waits: step.waits, notYours: step.notYours, differing: step.differing, updateLevel: step.updateLevel, current, partition });
+        throw new CliError(`${step.waits.some((x) => x.rulesFrom !== undefined) ? 'the change that moves the account is signed and has not run' : state === 'done' ? 'it cannot be said yet that all is done' : `the ${state === 'clear' ? 'change that makes room' : state === 'add' ? 'first change' : 'second change'} cannot be made yet`}. ${step.say.slice(0, step.waits.length).join(' ')} No spec was written.`, 'KERNEL_NEXT_NOT_YET', EXIT.FAILED, true, { state, waits: step.waits, notYours: step.notYours, differing: step.differing, updateLevel: step.updateLevel, current, partition, notes: step.notes });
       }
       if (spec && opts.specOut) writeOwn(opts.specOut, '--spec-out', spec);
       if (opts.contextOut) { dropOwn(opts.contextOut, '--context-out'); writeOwn(opts.contextOut, '--context-out', context); }
@@ -514,21 +524,24 @@ export function registerKernelCommands(program: Command): void {
           if (r.others?.length) human(`           It trusts ${r.others.join(' and ')} too, for which the validators sign: whoever has their keys can move what the account holds.`);
           if (r.unsigned?.length) human(`           It has ${r.unsigned.join(' and ')} too, for which nobody signs any more: it proves nothing, and whoever still has its keys can move what the account holds.`);
           for (const n of r.notes ?? []) human(`           ${printable(n, 600)}`);
+          if (r.toRemove?.length) human(`           It has the new pair. The change that is left removes ${r.toRemove.join(' and ')}.`);
         }
         for (const g of givenUp) human(`  given up ${g.chainId.padEnd(9)} ${g.kernel}: ${printable(g.reason, 400)}. CERTEN serves it no more. Send no money to it.${g.was?.change ? ` At the last look that saw it, it was in the middle: ${CHANGE[g.was.change].toLowerCase()} (${g.was.state}).` : ''}`);
         if (f.rows.length === 0) human(`  There is nothing to move: ${givenUp.length > 1 ? `all ${givenUp.length} accounts` : 'the one account'}${under.length ? ` under ${under.join(' or ')}` : ' of the list'} ${givenUp.length > 1 ? 'are' : 'is'} given up.`);
+        const { seated, coming, missing, lost, unknown } = f.pairs;
+        human(`  New pair: ${seated} of ${f.rows.length} accounts have it${f.toRemove ? ` (${f.toRemove} of them still have older adapters to remove)` : ''}${coming ? `, ${coming} have it on the way (written on Accumulate, not run yet)` : ''}, ${missing} not yet${lost ? `, ${lost} can never get it` : ''}${unknown ? `, ${unknown} not known` : ''}.`);
         const alone = second ? f.rows.filter((r) => r.nodes && r.nodes.length < 2).length : 0;
         human(`  ${f.count.done} of ${f.rows.length} done, ${f.left} left, ${f.changesLeft} changes to go${f.changesUnknown ? `, and ${f.changesUnknown} accounts whose next change is not known` : ''}${givenUp.length ? `, ${givenUp.length} given up and not counted` : ''}${alone ? `; ${alone} ${alone > 1 ? 'rest' : 'rests'} on the word of one Accumulate node alone` : ''}. The files are in ${opts.dir}.${notKernels ? ` ${notKernels} entries of the list are no kernel account by its own verdict and were not looked at; fleet.json names them (notLookedAt).` : ''}`);
       }
       if (f.count.unread > 0) {
         throw new CliError(`${f.count.unread} of ${f.rows.length} accounts could not be read, so nobody can say yet who is left. Everything else is in ${JSON.stringify(join(opts.dir, 'fleet.json'))}.`, 'KERNEL_FLEET_UNREAD', EXIT.FAILED, false,
-          { count: f.count, unread: f.rows.filter((r) => r.state === 'unread').map((r) => ({ chainId: r.chainId, kernel: r.kernel, code: r.code, why: r.say[0] })) });
+          { count: f.count, pairs: f.pairs, toRemove: f.toRemove, unread: f.rows.filter((r) => r.state === 'unread').map((r) => ({ chainId: r.chainId, kernel: r.kernel, code: r.code, why: r.say[0] })) });
       }
       // An account on Midnight is moved in another way, and says nothing against this list.
       const refused = f.rows.filter((r) => r.state === 'refused' && r.code !== 'KERNEL_FLEET_MIDNIGHT');
       if (refused.length > 0) {
         throw new CliError(`${refused.length} of ${f.rows.length} accounts cannot be moved as they are, each for its own reason. Everything is in ${JSON.stringify(join(opts.dir, 'fleet.json'))}.`, 'KERNEL_FLEET_REFUSED', EXIT.FAILED, false,
-          { count: f.count, refused: refused.map((r) => ({ chainId: r.chainId, kernel: r.kernel, code: r.code, why: r.say[0] })) });
+          { count: f.count, pairs: f.pairs, toRemove: f.toRemove, refused: refused.map((r) => ({ chainId: r.chainId, kernel: r.kernel, code: r.code, why: r.say[0] })) });
       }
       printOutput({ ...f, notKernels, notLookedAt, givenUp, dir: opts.dir, files } as unknown as Record<string, unknown>, { machineOnly: true });
     });

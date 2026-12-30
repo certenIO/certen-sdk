@@ -335,7 +335,9 @@ export const CUSTOM_OUTPUT_SCHEMAS: Readonly<Record<string, Schema>> = {
       waits: {
         type: 'array',
         items: {
-          type: 'object', properties: { why: { type: 'string', enum: ['signatures', 'execution', 'different', 'payment', 'unseen', 'update', 'update_unknown', 'special_proof'] }, tx_hash: str, account: str, until: { type: 'integer' } },
+          type: 'object', properties: { why: { type: 'string', enum: ['signatures', 'execution', 'different', 'payment', 'unseen', 'update', 'update_unknown', 'special_proof'] }, tx_hash: str, account: str, until: { type: 'integer' },
+            // The block in which a change was written, that with which the new rules began, and whether less than a day of its window is left.
+            block: { type: 'integer' }, rules_from: { type: 'integer' }, short: { type: 'boolean' } },
           required: ['why', 'account'], additionalProperties: false,
         },
       },

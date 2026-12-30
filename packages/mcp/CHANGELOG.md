@@ -1,5 +1,10 @@
 # Changelog — @certen.io/mcp
 
+## Unreleased — a change that was written before Accumulate's update still counts
+
+- **`certen_kernel_next` does not call an account of version 4 lost while a change that saves it can still run.** `waits` has `block`, `rules_from` and `short` (new). The `intent` that it gives has a window of just under seven days
+  in place of 24 hours.
+
 ## 0.17.0 — an argument that a tool does not have is refused (unreleased; tag mcp-v0.17.0 publishes it)
 
 Requires `@certen.io/sdk` `^0.22.0` and `@certen.io/proof-verify` `^0.9.0`.
