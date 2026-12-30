@@ -101,11 +101,11 @@ describe('coming only when the change is shown to be in time', () => {
 
 describe('the window counts from the block in which the change was written', () => {
   const clock = () => Math.floor(Date.now() / 1000);
-  it.each([0, 2])('level %i: one that ends more than seven days after its block is taken by no verifier, so it is not coming', async (level) => {
+  it.each([0, 2])('level %i: one that ends more than an hour beyond seven days after its block is taken by no verifier, so it is not coming', async (level) => {
     w.level = level; const e = await write(B - 9), until = Number((await next()).waits[0]!.until);
     w.times[e.hash] = until - 7 * DAY;
     expect(await row()).toMatchObject({ pair: 'coming', waits: [{ provable: true }] });
-    w.times[e.hash] = until - 7 * DAY - 1;
+    w.times[e.hash] = until - 7 * DAY - HOUR - 1;
     if (level) {
       expect(await row()).toMatchObject({ pair: 'lost', code: 'KERNEL_UPDATE_PASSED' });
       await expect(next()).rejects.toMatchObject({ message: expect.stringMatching(/never runs: its window ends at .*more than the 7 days/), details: { changes: [{ txHash: e.hash, why: 'window', block: B - 9 }] } });
@@ -132,6 +132,34 @@ describe('the window counts from the block in which the change was written', () 
     w.times[e.hash] = null;
     expect((await row()).pair).toBe('unknown');
   });
+  it.each([0, 2])('level %i: the verifiers count from the block after it, so one second beyond is not known, and nobody gives the account up', async (level) => {
+    w.level = level; const e = await write(B - 9), until = Number((await next()).waits[0]!.until);
+    for (const beyond of [1, HOUR]) {
+      w.times[e.hash] = until - 7 * DAY - beyond;
+      const r = await row();
+      expect([beyond, r.pair, r.state, r.waits.map((x) => x.why), 'provable' in r.waits[0]!]).toEqual([beyond, 'unknown', 'running', ['execution'], false]);
+      expect(r.say[0]).toMatch(/Its window ends more than 7 days after that block.*not known/);
+    }
+  });
+  it('a removal whose window ends in that gap can still run', async () => {
+    w.level = 2; w.has = [OLD, A2, C2]; const e = await write(B - 9, remove(A2, C2)), until = clock() + 100 * HOUR;
+    for (const beyond of [30, HOUR - 30]) {
+      w.times[e.hash] = until - 7 * DAY - beyond;
+      expect(await row()).toMatchObject({ pair: 'contested', rivals: [{ txHash: e.hash }] });
+    }
+  });
+  it.each([0, 2])('level %i: the time that one node says ends no account while the other one is silent', async (level) => {
+    w.level = level; const other = await new Moving().start(), e = await write(B - 9); w.times[e.hash] = clock() - 4 * DAY;
+    try {
+      Object.assign(other, { has: w.has, level, turned: B });
+      expect(await row(twoNodes(other))).toMatchObject({ pair: 'unknown', state: 'running', waits: [{ why: 'execution', txHash: e.hash }] });
+      const { say } = await next(twoNodes(other));
+      expect(say.join(' ')).not.toMatch(/both say|new kernel account/);
+      // Nor does it make an account safe, when the change takes the pair away.
+      w.has = other.has = [OLD, A2, C2]; w.written = []; const away = await write(B - 9, remove(A2, C2)); w.times[away.hash] = clock() - 4 * DAY;
+      expect(await row(twoNodes(other))).toMatchObject({ pair: 'contested', rivals: [{ txHash: away.hash }] });
+    } finally { other.stop(); }
+  });
   it('two nodes have to say the same time', async () => {
     const e = await write(B - 2), other = await new Moving().start(); w.times[e.hash] = clock();
     try {
@@ -157,6 +185,12 @@ describe('an account that is got ready for a move', () => {
     const way = await row(moving());
     expect(way.pair).toBe('missing');
     expect(way.notes!.join(' ')).toMatch(/A9 and C9, which the account is about to get, read partition BVN2/);
+  });
+  it('a row of the list that has a role and no partition is no half of a pair for here', async () => {
+    const strip = JSON.parse(JSON.stringify(release)) as typeof release;
+    delete strip.chains[MOVING.chainId]!.verifiers.find((v) => v.address.toLowerCase() === A.address.toLowerCase())!.partition;
+    w.has = [OLD, A9, C9, A];
+    expect(await row({ ...moving(), release: strip })).toMatchObject({ pair: 'missing', state: 'waiting' });
   });
   it('one that has a pair for the partition where it is now is seated, until a change takes that away', async () => {
     w.has = [A2, C2]; const e = await write(B + 500, add(A9, C9));
