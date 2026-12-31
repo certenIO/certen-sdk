@@ -321,21 +321,32 @@ export function forUpdate(c: Leaving): ForUpdate {
 
 /**
  * What a change does to verifiers that the list does not name (T-543). Such a one can be what keeps the account alive, a pair that a list of before does not know yet, or a stranger's: nobody can tell from the
- * list, so it is neither taken away nor left alone without a word. `goes`: one is taken away, and no whole pair that the list knows stays. `alone`: something is taken away, and of what stays the list knows none
- * that works. `unknown`: what the account has is not known, so nobody can say what stays. `fine`: none of these. `who`: the verifiers it is about. A list knows one also by naming it in `nobodySigns`: with that
- * word a stranger's is taken away. No list has to be the right one for this. The approval console and the policy signer judge by the same rule (`unlisted`, kernel-update.ts).
+ * list, so it is neither taken away nor left alone without a word. `goes`: one is taken away, and no whole pair that the list knows stays. `room`: the same, and there is no other way on: the account is full, so
+ * the pair that the list names for its partition cannot come first; one goes, in a change of its own, and one that the list knows to work stays (T-552; `nextAdapterStep` says to do so). `alone`: something is taken
+ * away, and of what stays the list knows none that works. `unknown`: what the account has is not known, so nobody can say what stays; or its partition is not, and `who` goes and nothing that stays reads the same
+ * one. `fine`: none of these. `who`: the verifiers it is about. A list knows one also by naming it in `nobodySigns`: with that word a stranger's is taken away. No list has to be the right one for this. The approval
+ * console and the policy signer judge by the same rule (`unlisted`, kernel-update.ts).
  */
-export interface UnlistedLeft { verdict: 'fine' | 'goes' | 'alone' | 'unknown'; who: string[] }
+export interface UnlistedLeft { verdict: 'fine' | 'room' | 'goes' | 'alone' | 'unknown'; who: string[] }
 export function unlistedLeft(c: Leaving): UnlistedLeft {
   const last = new Map(c.ops.filter((o) => o.kind === KERNEL_OP_ADD || o.kind === KERNEL_OP_REMOVE).map((o) => [low(o.addr), o.kind === KERNEL_OP_ADD]));
   const gone = [...last].filter(([, there]) => !there).map(([a]) => a), adds = [...last].filter(([, there]) => there).map(([a]) => a);
   if (gone.length === 0 || c.rows.every((r) => r.codeHash === '')) return { verdict: 'fine', who: [] };
-  const { here, whole } = lastingFor(c);
-  const after = [...new Set([...(c.current ?? []).map(low).filter((a) => a !== NOBODY && last.get(a) !== false), ...adds])];
+  const { homes, here, next, whole } = lastingFor(c);
+  const now = c.current && [...new Set(c.current.map(low).filter((a) => a !== NOBODY))];
+  const after = [...new Set([...(now ?? []).filter((a) => last.get(a) !== false), ...adds])];
+  const live = (a: string): ReleaseRow[] => c.rows.filter((r) => low(r.address) === a && r.nobodySigns !== true);
+  const works = after.some((a) => live(a).some((r) => r.partition === undefined || here(r.partition)));
   const strange = unlistedOf(c.rows, gone);
-  if (strange.length > 0 && !whole(after)) return { verdict: 'goes', who: strange };
-  if (after.some((a) => c.rows.some((r) => low(r.address) === a && r.nobodySigns !== true && (r.partition === undefined || here(r.partition))))) return { verdict: 'fine', who: [] };
-  return c.current === undefined ? { verdict: 'unknown', who: [] } : { verdict: 'alone', who: after };
+  if (strange.length > 0 && !whole(after)) {
+    const full = now !== undefined && next.some((r) => partnersOf(c.rows, r).some((x) => now.length + [r, x].filter((v) => !now.includes(low(v.address))).length > 4));
+    return { verdict: full && works && homes.length > 0 && gone.length === 1 && adds.length === 0 ? 'room' : 'goes', who: strange };
+  }
+  if (!works) return now === undefined ? { verdict: 'unknown', who: [] } : { verdict: 'alone', who: after };
+  // Without the partition one of any counts, and what stays can read another one than what goes.
+  const read = (r: ReleaseRow): boolean => after.some((a) => live(a).some((x) => x.partition === undefined || samePartition(x.partition, r.partition!)));
+  const lost = homes.length > 0 ? [] : gone.filter((a) => live(a).some((r) => r.partition !== undefined && !read(r)));
+  return lost.length > 0 ? { verdict: 'unknown', who: lost } : { verdict: 'fine', who: [] };
 }
 
 /** Of `held`, those that the list does not name: whether they prove anything is not known. */

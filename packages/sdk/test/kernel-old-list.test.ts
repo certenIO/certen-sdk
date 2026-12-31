@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { buildKernelIntent, checkCosigning, reviewKernelIntent, type KernelReleaseList, type KernelReviewContext } from '../src/index.js';
+import { nextAdapterStep, releaseRows, unlistedLeft } from '../src/kernel/partition.js';
 import { SECOND, cosignData, pending } from './helpers/kernel-pending.js';
 
 /**
@@ -11,11 +12,14 @@ const V = JSON.parse(readFileSync(new URL('./fixtures/kernel/update-coming.json'
 const K = `0x${'ab'.repeat(20)}`, CONTROL = 'acc://harbor.acme/control';
 const evm = { getCode: async () => '0x6080' as const, call: async () => `0x${'07'.repeat(32)}` as `0x${string}` };
 const row = (n: string) => V.lists.all!.find((r) => r.name === n)!;
-const at = (n: string) => (n === 'stranger' ? V.stranger : row(n).address).toLowerCase();
+const UNLISTED: Record<string, string> = { stranger: V.stranger, other: `0x${'6f'.repeat(20)}`, third: `0x${'7f'.repeat(20)}` };
+/** Of version 4 for the partition BVN2, which the shared cases do not have. */
+const OLD9 = { ...row('OLD'), name: 'OLD9', address: `0x${'09'.repeat(20)}`, partition: 'BVN2' };
+const at = (n: string) => (UNLISTED[n] ?? (n === 'OLD9' ? OLD9 : row(n)).address).toLowerCase();
 const BEFORE = 'version 4 only', NEXT = 'all';
-const listOf = (list: string, marks: object = {}): KernelReleaseList => ({ kernelCreationHash: `0x${'aa'.repeat(32)}`, chains: { [V.chainId]: { verifiers: V.lists[list]!, ...marks } } });
+const listOf = (list: string, marks: object = {}): KernelReleaseList => ({ kernelCreationHash: `0x${'aa'.repeat(32)}`, chains: { [V.chainId]: { verifiers: [...V.lists[list]!, OLD9], ...marks } } });
 const change = (add: string[], remove: string[]) => buildKernelIntent({ principalOrControlUrl: CONTROL, evm, legs: [{ chainId: V.chainId, kernel: K, ops: [
-  ...add.map((n) => ({ kind: 'add' as const, addr: at(n), codeHash: (n === 'stranger' ? `0x${'5e'.repeat(32)}` : row(n).codeHash) as `0x${string}` })), ...remove.map((n) => ({ kind: 'remove' as const, addr: at(n) }))] }] });
+  ...add.map((n) => ({ kind: 'add' as const, addr: at(n), codeHash: (UNLISTED[n] ? `0x${'5e'.repeat(32)}` : row(n).codeHash) as `0x${string}` })), ...remove.map((n) => ({ kind: 'remove' as const, addr: at(n) }))] }] });
 const held = (has: string[]) => ({ [`${V.chainId}:${K}`]: has.map(at) });
 /** What the review refuses, and what it only tells about verifiers that the list does not name. `has` null: nobody said what the account has. */
 async function review(release: KernelReleaseList, has: string[] | null, add: string[], remove: string[], more: KernelReviewContext = {}) {
@@ -71,6 +75,69 @@ describe('with the list that names the pair', () => {
   });
   it('is not said beside a refusal that says the same: the pair that the list knows is taken away', async () => {
     expect((await review(listOf(NEXT), ['OLD', 'A', 'C'], [], ['A', 'C'])).refused).toEqual(['update_coming']);
+  });
+});
+
+describe('of what stays', () => {
+  it('one that reads another partition does not count, nor one for which nobody signs', async () => {
+    for (const other of ['OLD9', 'V1']) {
+      const r = await review(listOf(BEFORE), ['OLD', other, 'stranger'], [], ['OLD']);
+      expect(r.refused, other).toEqual(['verifiers_unknown']);
+      expect(r.message).toContain(`only ${at(other)} and ${at('stranger')}`);
+    }
+  });
+  it('one that reads another partition than the one that goes is told by name, when nobody said where the account is', async () => {
+    const nobodySaid = { partition: undefined, paymentPartition: undefined } as unknown as KernelReviewContext;
+    for (const [has, gone] of [[['OLD', 'OLD9'], 'OLD'], [['OLD', 'OLD9', 'V1'], 'OLD9']] as [string[], string][]) {
+      const r = await review(listOf(BEFORE), has, [], [gone], nobodySaid);
+      expect(r.refused).toEqual([]);
+      expect(r.told).toHaveLength(1);
+      expect(r.message).toMatch(new RegExp(`${at(gone)}.*\\(partition\\)`));
+    }
+    for (const [has, gone, more] of [[['OLD', 'OLD2', 'OLD9'], 'OLD', nobodySaid], [['OLD', 'OLD9'], 'OLD9', {}], [['OLD', 'OLD9'], 'V1', nobodySaid]] as [string[], string, KernelReviewContext][]) expect((await review(listOf(BEFORE), has, [], [gone], more)).told, `${has} -${gone}`).toEqual([]);
+    expect((await review(listOf(BEFORE, { somebodySigns: [at('V1')] }), ['OLD', 'OLD9', 'V1'], [], ['OLD9'], nobodySaid)).told).toEqual([]);          // the validators' reads them all
+  });
+});
+
+describe('an account that has no room for the pair', () => {
+  const FULL = [['OLD', 'stranger', 'other'], ['OLD', 'OLD2', 'stranger', 'other'], ['OLD', 'stranger', 'other', 'third']];
+  const left = (list: KernelReleaseList, has: string[] | undefined, add: string[], gone: string[], partition?: string) =>
+    unlistedLeft({ ops: [...add.map((n) => ({ kind: 1, addr: at(n) })), ...gone.map((n) => ({ kind: 2, addr: at(n) }))] as never, rows: releaseRows(list, V.chainId), current: has?.map(at), partition } as never);
+  const step = (has: string[], updateLevel: number) => {
+    try { return nextAdapterStep({ chainId: V.chainId, kernel: K, current: has.map(at), release: listOf(NEXT), partition: 'BVN1', updateLevel, anchor: row('A').anchor! }).say.join(' '); } catch (e) { return (e as Error).message; }
+  };
+  it('may make it: one that the list does not name goes in a change of its own, as `certen kernel next` says, and it is told which', async () => {
+    for (const has of FULL) for (const more of LEVELS) for (const gone of has.filter((n) => UNLISTED[n])) {
+      expect(step(has, 0), `${has}`).toMatch(new RegExp(`Remove one of these in a change of its own first, and nothing else: .*${at(gone)}`));
+      const r = await review(listOf(NEXT), has, [], [gone], more);
+      expect(r.refused, `${has} -${gone}`).toEqual([]);
+      expect(r.told).toHaveLength(1);
+      expect(r.message).toMatch(new RegExp(`${at(gone)}.*room for four`));
+    }
+  });
+  it('after the update nothing that works is left, and the level says it', async () => {
+    expect((await review(listOf(NEXT), FULL[0]!, [], ['stranger'], { updateLevel: 2 })).refused).toEqual(['update_level']);
+  });
+  it.each<[string, KernelReleaseList, string[], string[], string[], KernelReviewContext]>([
+    ['the list of before names no pair', listOf(BEFORE), ['OLD', 'A', 'C'], [], ['A'], {}],
+    ['the list names a pair for another partition alone', listOf('pair of BVN2 only'), ['OLD', 'stranger', 'other'], [], ['stranger'], {}],
+    ['nobody signs for one of the pair', listOf(NEXT, { nobodySigns: ['A', 'A2'].map(at) }), ['OLD', 'stranger', 'other'], [], ['stranger'], {}],
+    ['two go at once, which can be the pair of the account', listOf(NEXT), ['OLD', 'stranger', 'other'], [], ['stranger', 'other'], {}],
+    ['there is room', listOf(NEXT), ['OLD', 'stranger'], [], ['stranger'], {}],
+    ['there is room for the half that is missing', listOf(NEXT, { nobodySigns: ['A2', 'C2'].map(at) }), ['OLD', 'A', 'stranger'], [], ['stranger'], {}],
+    ['what stays reads another partition', listOf(NEXT), ['OLD9', 'stranger', 'other'], [], ['stranger'], {}],
+    ['nobody signs for what stays', listOf(NEXT), ['V1', 'stranger', 'other'], [], ['stranger'], {}],
+    ['another comes in its place, which makes no room', listOf(NEXT), ['OLD', 'stranger', 'other'], ['OLD2'], ['stranger'], {}],
+    ['nobody said what the account has', listOf(NEXT), [], [], ['stranger'], { currentVerifiers: undefined } as unknown as KernelReviewContext],
+    ['nobody said where the account is', listOf(NEXT), ['OLD', 'stranger', 'other'], [], ['stranger'], { partition: undefined } as unknown as KernelReviewContext],
+  ])('is refused as before when %s', async (_n, list, has, add, gone, more) => {
+    expect((await review(list, has, add, gone, more)).refused).not.toEqual([]);
+    // Another rule can say it in the review. This one does not rely on that.
+    expect(left(list, 'currentVerifiers' in more ? undefined : has, add, gone, 'partition' in more ? undefined : 'BVN1')).toEqual({ verdict: 'goes', who: gone.map(at) });
+  });
+  it('counts what is there of the pair already', () => {
+    const one = listOf(NEXT, { nobodySigns: ['A2', 'C2'].map(at) });
+    for (const [has, verdict] of [[['OLD', 'A', 'stranger', 'other'], 'room'], [['OLD', 'A', 'stranger'], 'goes'], [['OLD', 'stranger', 'other'], 'room'], [['OLD', 'stranger'], 'goes']] as [string[], string][]) expect(left(one, has, [], ['stranger'], 'BVN1').verdict, `${has}`).toBe(verdict);
   });
 });
 
