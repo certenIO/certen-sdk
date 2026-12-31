@@ -11,7 +11,7 @@ import { FIELD, inSubgroup, isIdentity, onCurve, type Point } from './jubjub.js'
 import { checkRecord, emptyRecord, eq, isZeroBytes, recordIdOf, type Record8 } from './leaf.js';
 import { refuse } from './refusal.js';
 import { decodeGoUtf8 } from '../s3/jsonx.js';
-import { bindingAddress, STATEMENT_ID, STATEMENT_ID_V5, validateStatementRelease, type StatementRelease } from './statement.js';
+import { bindingAddress, STATEMENT_ID, STATEMENT_ID_BATCH, STATEMENT_ID_V5, validateStatementRelease, type StatementRelease } from './statement.js';
 import { readDec, readHex } from './wire.js';
 
 export const RELEASE_FORMAT = 'certen-mn-release/1';
@@ -33,6 +33,11 @@ const FILE = e({
   statement: e({ statementId: S, guestVersion: INT, length: INT, knownFlags: INT, requiredFlags: INT, executorVersions: slice(U32), programIds: e({ intentA: S, intentB: S }), source: S }),
   // Blocks from KourouPatch2 on. A release without it serves version 4 only, as every release before it did.
   statementV5: ptr(e({ statementId: S, guestVersion: INT, length: INT, knownFlags: INT, requiredFlags: INT, rules: slice(U32), programIds: e({ intentA: S, intentB: S }), source: S })),
+  // One proof for many payments. A release without it refuses them.
+  batch: ptr(e({
+    statementId: S, guestVersion: INT, length: INT, sectionLength: INT, leafLength: INT, knownFlags: INT, requiredFlags: INT, rules: slice(U32),
+    programIds: e({ intentA: S, intentB: S }), source: S,
+  })),
   midnight: e({ genesisHash: S, source: S, nodes: slice(e({ slot: INT, operator: S, endpoint: S })), independentNodes: S }),
   proofLengths: e({ sp1: INT, risc0: INT, source: S }),
   verifiers: e({ sp1: VERIFIER, risc0: VERIFIER }),
@@ -57,6 +62,11 @@ interface File {
   statement: { statementId: string; guestVersion: bigint; length: bigint; knownFlags: bigint; requiredFlags: bigint; executorVersions: bigint[] | null; programIds: { intentA: string; intentB: string }; source: string };
   /** `rules`: executor version + 65536 * patch level, the examined ones. */
   statementV5: { statementId: string; guestVersion: bigint; length: bigint; knownFlags: bigint; requiredFlags: bigint; rules: bigint[] | null; programIds: { intentA: string; intentB: string }; source: string } | null;
+  /** `rules` as in statementV5; the lengths are those of the public values, of a section and of a payment in it. */
+  batch: {
+    statementId: string; guestVersion: bigint; length: bigint; sectionLength: bigint; leafLength: bigint; knownFlags: bigint; requiredFlags: bigint; rules: bigint[] | null;
+    programIds: { intentA: string; intentB: string }; source: string;
+  } | null;
   midnight: { genesisHash: string; source: string; nodes: { slot: bigint; operator: string; endpoint: string }[] | null; independentNodes: string };
   proofLengths: { sp1: bigint; risc0: bigint; source: string };
   verifiers: { sp1: Verifier; risc0: Verifier };
@@ -80,8 +90,8 @@ export interface ProgramPair { a: Uint8Array; b: Uint8Array }
 export interface MnRelease {
   sha256: Uint8Array;
   statement: StatementRelease;
-  /** The program ids of the statement, by its version; those of version 5 are null where it is not served. */
-  intent: { v4: ProgramPair; v5: ProgramPair | null };
+  /** The program ids of the statement, by its version; those of version 5 and of shared proofs are null where they are not served. */
+  intent: { v4: ProgramPair; v5: ProgramPair | null; batch: ProgramPair | null };
   partition: PartitionConfig;
   sharedNode: boolean;
   proofLenSP1: number;
@@ -214,6 +224,23 @@ function check(b: Uint8Array, errs: ReleaseErrors): MnRelease | null {
     if ((s5.rules ?? []).length === 0) errs.add('release: statementV5 names no rules');
     errs.add(needSource('statementV5', s5.source));
   }
+  const sb = f.batch;
+  let batch: ProgramPair | null = null;
+  if (sb !== null) {
+    if (sb.guestVersion !== 1n || sb.length !== 96n || sb.sectionLength !== 416n || sb.leafLength !== 320n || sb.knownFlags !== 109n || sb.requiredFlags !== 13n) {
+      errs.add('release: batch must be P_batch v1, 96 bytes, sections of 416 and leaves of 320 bytes, flags 109/13');
+    }
+    const id = readHex(sb.statementId, 32);
+    if (typeof id === 'string') errs.add('batch.statementId: ' + id);
+    else if (!eq(id, STATEMENT_ID_BATCH)) errs.add('release: batch.statementId is not sha256("ZKLC/P_batch/v1")');
+    batch = { a: h32(errs, 'batch.programIds.intentA', sb.programIds.intentA), b: h32(errs, 'batch.programIds.intentB', sb.programIds.intentB) };
+    const others = [intentA, intentB, ...(v5 === null ? [] : [v5.a, v5.b])];
+    if (isZeroBytes(batch.a) || isZeroBytes(batch.b) || eq(batch.a, batch.b) || others.some((x) => eq(x, batch!.a) || eq(x, batch!.b))) {
+      errs.add('release: batch.programIds must be set and differ, and none of them is one of another statement');
+    }
+    if ((sb.rules ?? []).length === 0) errs.add('release: batch names no rules');
+    errs.add(needSource('batch', sb.source));
+  }
   const m = f.midnight;
   h32(errs, 'midnight.genesisHash', m.genesisHash);
   errs.add(needSource('midnight', m.source));
@@ -276,7 +303,7 @@ function check(b: Uint8Array, errs: ReleaseErrors): MnRelease | null {
   for (const a of p.anchored ?? []) {
     if (typeof readDec(a.chainId) === 'string' || typeof readHex(a.lightClient, 20) === 'string') errs.add('anchored');
   }
-  const statement: StatementRelease = { network: net, bindingId: bid, bindingAddress: want, chainIdHash: chain, executorVersions: s.executorVersions ?? [], rules: s5?.rules ?? [] };
+  const statement: StatementRelease = { network: net, bindingId: bid, bindingAddress: want, chainIdHash: chain, executorVersions: s.executorVersions ?? [], rules: s5?.rules ?? [], batchRules: sb?.rules ?? [] };
   errs.add(validateStatementRelease(statement));
   const ops = f.kernel.opsSha256;
   for (const h of [ops.execute, ops.control, ops.deposit, ops.depositShielded]) h32(errs, 'kernel.opsSha256', h);
@@ -337,7 +364,7 @@ function check(b: Uint8Array, errs: ReleaseErrors): MnRelease | null {
   for (const k of f.servedKernels ?? []) h32(errs, 'servedKernels', k);
   if (f.writeBack.principal === '' || f.writeBack.signer === '') errs.add('release: writeBack principal and signer required');
   return {
-    sha256: sha256(b), statement, intent: { v4: { a: intentA, b: intentB }, v5 }, partition: cfg, sharedNode,
+    sha256: sha256(b), statement, intent: { v4: { a: intentA, b: intentB }, v5, batch }, partition: cfg, sharedNode,
     proofLenSP1: Number(pl.sp1), proofLenRISC0: Number(pl.risc0),
     codeSha256SP1: f.verifiers.sp1.codeSha256, codeKeccakSP1: f.verifiers.sp1.codeKeccak,
     codeSha256Risc0: f.verifiers.risc0.codeSha256, codeKeccakRisc0: f.verifiers.risc0.codeKeccak,

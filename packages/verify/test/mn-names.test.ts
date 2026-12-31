@@ -7,10 +7,12 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { canonParse } from '../src/mn/canon.js';
 import { MIDNIGHT_ENTRY_REFUSALS } from '../src/mn/verify.js';
-import { blob, fixture, XVEC, XVEC_RAW, XVEC_REVIEW1 } from './helpers/mn-xvec.js';
+import { blob, fixture, XVEC, XVEC_BATCH, XVEC_RAW, XVEC_REVIEW1 } from './helpers/mn-xvec.js';
 
 const manifest = JSON.parse(fixture('MANIFEST.json').toString('utf8')) as { sha256: Record<string, string> };
 const HEADER_RULES_BEYOND_NAMES: string[] = [];
+/** What Go answers for a shared proof that names another header than the bundle proves. Its Names (midnight-attestor 58dafa6) do not list it. */
+const BEYOND_NAMES = ['header_fork'];
 
 describe('Midnight entry fixtures and names', () => {
   it('holds every fixture byte for byte as the manifest names it', () => {
@@ -21,13 +23,13 @@ describe('Midnight entry fixtures and names', () => {
     expect(XVEC.canon.length).toBe(4);
   });
 
-  it("answers by the Go module's Names, in its order", () => {
-    expect([...MIDNIGHT_ENTRY_REFUSALS]).toEqual(XVEC.names);
+  it("answers by the Go module's Names, in its order, and after them the name that Go answers without listing it", () => {
+    expect([...MIDNIGHT_ENTRY_REFUSALS]).toEqual([...XVEC.names, ...BEYOND_NAMES]);
   });
 
   it('has a Go-written vector for every name, and no answer outside Names but the light-client rules', () => {
     const answered = new Set<string>();
-    for (const v of [...XVEC.vectors, ...XVEC_REVIEW1.vectors]) for (const r of [v.authorization.reason, v.execution.reason]) if (r !== '') answered.add(r);
+    for (const v of [...XVEC.vectors, ...XVEC_REVIEW1.vectors, ...XVEC_BATCH.vectors]) for (const r of [v.authorization.reason, v.execution.reason]) if (r !== '') answered.add(r);
     expect(MIDNIGHT_ENTRY_REFUSALS.filter((n) => !answered.has(n))).toEqual([]);
     expect([...answered].filter((n) => !MIDNIGHT_ENTRY_REFUSALS.includes(n)).sort()).toEqual(HEADER_RULES_BEYOND_NAMES);
   });

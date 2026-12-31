@@ -186,7 +186,8 @@ import { verifyMidnightEntry } from '@certen.io/proof-verify';
 const v = verifyMidnightEntry(entry, releaseFile, { releaseSha256, bundles });
 ```
 
-No network. `releaseSha256` comes from the release notes, not from the file. There are two separate answers. `v.authorization` is `verified` when both
+No network. `releaseSha256` comes from the release notes, not from the file. The entry names its release in `core.attestors.release`, and is checked with that one: `12a5e26f…1ca8` for entries signed before 31 December 2026, 02:30 UTC,
+`c8862907…51c5` for those since (whole in `CHANGELOG.md`, 0.9.2). There are two separate answers. `v.authorization` is `verified` when both
 zero-knowledge proofs, the header bundles and the entry's items show that the intent was authorized on Accumulate; its label `headers:bundle` says the
 headers came from bundles, and `kernel_state` stays listed in `unverifiable`, because no file can show the state of the kernel on Midnight.
 `v.execution` is `attested`, never `verified`: a threshold of the release's attestors signed the outcome. Without a bundle the entry needs, the
@@ -202,6 +203,9 @@ read the same node. The first real payment carries this label.
 A refusal carries a name: one from `MIDNIGHT_ENTRY_REFUSALS` (the light-client `header:` rules such as `header:NotForward` included), or `options:unknown`
 for an option the function does not have. The proof check cannot be replaced by an option.
 Handle a name you do not know as a refusal. JSON nested thousands of levels deep may be refused as `internal`, where the Go verifier gives another name.
+
+**A payment can share its proof with others.** Then the entry holds the public values of the shared proof with the payment's place in it, and everything above is checked for this payment. `v.authorization.detail` then says what is
+not: whether the header where the shared proof begins was recent enough when the attestors signed, and still under the partition's newest validators. Only they could check that, against their clock.
 
 ## Agent-payment evidence packs
 

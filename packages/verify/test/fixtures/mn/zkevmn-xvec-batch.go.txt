@@ -1,0 +1,475 @@
+package zkevmn
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"math/big"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/certen/midnight-attestor/pkg/headers"
+	"github.com/certen/midnight-attestor/pkg/release"
+	"github.com/certen/midnight-attestor/pkg/statement"
+	"github.com/certen/midnight-attestor/pkg/wire"
+	"github.com/certen/midnight-attestor/pkg/writeback"
+)
+
+type xAuth struct {
+	Result       string   `json:"result"`
+	Reason       string   `json:"reason"`
+	Missing      string   `json:"missing"`
+	Labels       []string `json:"labels"`
+	Unverifiable []string `json:"unverifiable"`
+}
+type xExec struct {
+	Result    string   `json:"result"`
+	Reason    string   `json:"reason"`
+	Threshold int      `json:"threshold"`
+	Power     int      `json:"power"`
+	RecordID  string   `json:"recordId"`
+	Labels    []string `json:"labels"`
+}
+type xVec struct {
+	Name          string            `json:"name"`
+	Entry         string            `json:"entry"`
+	Release       string            `json:"release"`
+	ReleaseSha256 string            `json:"releaseSha256"`
+	Bundles       []string          `json:"bundles"`
+	Checker       map[string]string `json:"checker"`
+	Authorization xAuth             `json:"authorization"`
+	Execution     xExec             `json:"execution"`
+}
+
+type yes struct{}
+
+func (yes) CheckPair(_, _ [32]byte, _, _, _ []byte) error { return nil }
+
+func list(x []string) []string { return append([]string{}, x...) }
+func sum(s string) []byte      { h := sha256.Sum256([]byte(s)); return h[:] }
+
+// xBatch is an opening before it is put together (pkg/statement/batch.go). finish fills in the root of the own section and the hash of the sections.
+type xBatch struct {
+	values, section, leaf []byte
+	before, after         [][]byte // other sections
+	steps                 []byte
+	at                    int // -1: where the section stands
+	count                 int // -1: how many sections there are
+	nsteps                int // -1: how many steps there are
+}
+
+func word(b []byte, i int) []byte { return b[32*i : 32*i+32] }
+func num(b []byte, i int, v uint64) {
+	new(big.Int).SetUint64(v).FillBytes(word(b, i))
+}
+func high(b []byte, i int) { b[32*i+23] |= 1 } // 2^64 more
+
+func (x *xBatch) finish() {
+	v := sha256.Sum256(append([]byte{0}, x.leaf...))
+	for i := 0; i+33 <= len(x.steps); i += 33 {
+		pair := append(append([]byte{1}, x.steps[i+1:i+33]...), v[:]...)
+		if x.steps[i] != 0 {
+			pair = append(append([]byte{1}, v[:]...), x.steps[i+1:i+33]...)
+		}
+		v = sha256.Sum256(pair)
+	}
+	copy(word(x.section, 11), v[:])
+	x.seal()
+}
+func (x *xBatch) all() []byte {
+	return bytes.Join(append(append(append([][]byte{}, x.before...), x.section), x.after...), nil)
+}
+func (x *xBatch) seal() { h := sha256.Sum256(x.all()); copy(word(x.values, 2), h[:]) }
+func (x *xBatch) bytes() []byte {
+	n, at, k := x.count, x.at, x.nsteps
+	if n < 0 {
+		n = len(x.before) + 1 + len(x.after)
+	}
+	if at < 0 {
+		at = len(x.before)
+	}
+	if k < 0 {
+		k = len(x.steps) / 33
+	}
+	out := append(append(append([]byte{}, x.values...), byte(n)), x.all()...)
+	out = append(append(append(out, byte(at)), x.leaf...), byte(k))
+	return append(out, x.steps...)
+}
+
+// Writes test/fixtures/mn/zkevmn-xvec-batch.json of @certen.io/proof-verify: put this file into pkg/zkevmn of midnight-attestor 58dafa6 and run
+// XVEC_BATCH_OUT=<file> go test ./pkg/zkevmn/ -run TestXvecBatch -count=1
+// Entries that rest on a shared proof (P_batch version 1), and releases with `batch`. No shared proof for Midnight exists yet: a checker that accepts every
+// proof stands in ("acceptAll"), or the real one.
+func TestXvecBatch(t *testing.T) {
+	blobs := map[string]string{}
+	put := func(b []byte) string {
+		h := sha256.Sum256(b)
+		k := hex.EncodeToString(h[:])
+		blobs[k] = base64.StdEncoding.EncodeToString(b)
+		return k
+	}
+	vecs, results := []xVec{}, map[string]int{}
+	recordWith := func(name, kind string, w *world, entry []byte, bundles ...[]byte) {
+		var ck ProofChecker = yes{}
+		if kind == "real" {
+			ck = nil
+		}
+		v := Verify(entry, w.relBytes, Options{ReleaseSha256: w.rel.Sha256, Bundles: bundles, Checker: ck, TempDir: t.TempDir()})
+		a, e := v.Authorization, v.Execution
+		named := []string{}
+		for _, b := range bundles {
+			named = append(named, put(b))
+		}
+		vecs = append(vecs, xVec{name, put(entry), put(w.relBytes), hex.EncodeToString(w.rel.Sha256[:]), named, map[string]string{"kind": kind},
+			xAuth{string(a.Result), a.Reason, a.Missing, list(a.Labels), list(a.Unverifiable)},
+			xExec{string(e.Result), e.Reason, int(e.Threshold), int(e.Power), hex.EncodeToString(e.RecordID[:]), list(e.Labels)}})
+		results[a.Result+" "+a.Reason]++
+		t.Logf("%-44s %s %s%s / %s %s", name, a.Result, a.Reason, a.Missing, e.Result, e.Reason)
+	}
+	record := func(name, kind string, w *world, entry []byte) { recordWith(name, kind, w, entry, w.bundle) }
+	id := func(s string) string { return "0x" + hex.EncodeToString(sum(s)) }
+	five := func(f *release.File) {
+		f.StatementV5 = &release.StatementV5{StatementID: wire.HexOf(statement.StatementIDV5[:]), GuestVersion: 5, Length: 544, KnownFlags: 45, RequiredFlags: 13,
+			Rules: []uint32{131081}, ProgramIDs: release.ProgramPair{IntentA: id("a5"), IntentB: id("b5")}, Source: "TEST"}
+	}
+	shared := func(mod func(*release.Batch)) func(*release.File) {
+		return func(f *release.File) {
+			five(f)
+			b := &release.Batch{StatementID: wire.HexOf(statement.StatementIDBatch[:]), GuestVersion: 1, Length: 96, SectionLength: 416, LeafLength: 320, KnownFlags: 109,
+				RequiredFlags: 13, Rules: []uint32{131081}, ProgramIDs: release.ProgramPair{IntentA: id("ab"), IntentB: id("bb")}, Source: "TEST"}
+			if mod != nil {
+				mod(b)
+			}
+			f.Batch = b
+		}
+	}
+	const label = "execute-unshielded-0"
+	w := newWorldR(t, label, 0, nil, shared(nil))
+	v4 := w.ev.PublicValues
+	// the headers that the bundle proves: the checkpoint, where the batch begins, and the one after it
+	hs, _, cleanup, err := replay(w.rel.Partition, w.ev.HeaderBundle, [][]byte{w.bundle}, yes{}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	from, next := w.rel.Partition.Checkpoint, headers.Record{}
+	next, err = hs.Lookup(w.rel.Partition.ChainIDHash, from.Height+1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	far := from.Height + 40
+	begin := func(s []byte, r headers.Record) {
+		num(s, 2, r.Height)
+		copy(word(s, 3), r.HeaderHash[:])
+		copy(word(s, 4), r.NextValsHash[:])
+		num(s, 5, r.TimeSeconds)
+		num(s, 6, uint64(r.TimeNanos))
+	}
+	make1 := func() *xBatch {
+		x := &xBatch{values: make([]byte, 96), section: make([]byte, 416), leaf: make([]byte, 320), at: -1, count: -1, nsteps: -1}
+		copy(x.values, statement.StatementIDBatch[:])
+		num(x.values, 1, 1)
+		copy(word(x.section, 0), word(v4, 2))
+		copy(word(x.section, 1), word(v4, 6))
+		begin(x.section, from)
+		num(x.section, 7, next.TimeSeconds+90) // the latest time in it
+		num(x.section, 8, far+1)               // the header of the ledger state
+		copy(word(x.section, 9), sum("ledger header"))
+		copy(word(x.section, 10), sum("word 10"))
+		copy(word(x.section, 12), word(v4, 5))
+		for at, i := range map[int]int{0: 8, 1: 7, 2: 9, 3: 14, 7: 10} {
+			copy(word(x.leaf, at), word(v4, i))
+		}
+		num(x.leaf, 4, far)
+		copy(word(x.leaf, 5), sum("payment header"))
+		num(x.leaf, 6, next.TimeSeconds+80)
+		num(x.leaf, 8, 131081)
+		num(x.leaf, 9, 13|64)
+		return x
+	}
+	step := func(side byte, s string) []byte { return append([]byte{side}, sum(s)...) }
+	refsTo := func(rs ...headers.Record) []writeback.HeaderRef {
+		var out []writeback.HeaderRef
+		for _, r := range rs {
+			out = append(out, writeback.HeaderRef{ChainIDHash: w.rel.Partition.ChainIDHash, Height: r.Height, Hash: r.HeaderHash})
+		}
+		return out
+	}
+	entryRefs := func(w *world, pv []byte, refs []writeback.HeaderRef) []byte {
+		ev := cloneEv(w.ev)
+		ev.PublicValues, ev.Headers = pv, refs
+		return w.withCore(w.good(), w.outcome, ev)
+	}
+	entry := func(w *world, pv []byte) []byte { return entryRefs(w, pv, refsTo(from)) }
+
+	// what is taken
+	plain := make1()
+	plain.finish()
+	record("one payment", "acceptAll", w, entry(w, plain.bytes()))
+	record("one payment, the real checker", "real", w, entry(w, plain.bytes()))
+	big1 := make1()
+	big1.steps = bytes.Join([][]byte{step(0, "1"), step(1, "2"), step(0, "3"), step(1, "4"), step(1, "5"), step(0, "6")}, nil)
+	for i := 0; i < 5; i++ {
+		big1.before = append(big1.before, bytes.Repeat([]byte{byte(i + 1)}, 416))
+	}
+	big1.after = [][]byte{bytes.Repeat([]byte{9}, 416), bytes.Repeat([]byte{10}, 416)}
+	big1.finish()
+	record("the sixth section of eight, six steps", "acceptAll", w, entry(w, big1.bytes()))
+	for _, c := range []struct {
+		name string
+		mod  func(*xBatch)
+	}{
+		{"without flag 64", func(x *xBatch) { num(x.leaf, 9, 13) }},
+		{"it begins at the later header of the bundle", func(x *xBatch) { begin(x.section, next) }},
+		{"the payment's header is in the bundle too", func(x *xBatch) {
+			num(x.leaf, 4, next.Height)
+			copy(word(x.leaf, 5), next.HeaderHash[:])
+			num(x.leaf, 6, next.TimeSeconds)
+		}},
+		{"payment and ledger under one header", func(x *xBatch) { num(x.section, 8, far); copy(word(x.section, 9), word(x.leaf, 5)) }},
+		{"section word 10 is not judged", func(x *xBatch) { copy(word(x.section, 10), sum("other")) }},
+		{"the latest time is far ahead: there is no clock", func(x *xBatch) { num(x.section, 7, 1<<62) }},
+	} {
+		x := make1()
+		c.mod(x)
+		x.finish()
+		e := entry(w, x.bytes())
+		if strings.Contains(c.name, "later header") {
+			e = entryRefs(w, x.bytes(), refsTo(next))
+		}
+		record(c.name, "acceptAll", w, e)
+	}
+
+	// one word wrong, everything else as it has to be
+	for _, c := range []struct {
+		name string
+		mod  func(*xBatch)
+	}{
+		{"guest version 2", func(x *xBatch) { num(x.values, 1, 2) }},
+		{"guest version, high bits", func(x *xBatch) { high(x.values, 1) }},
+		{"another partition", func(x *xBatch) { word(x.section, 0)[0] ^= 1 }},
+		{"another network", func(x *xBatch) { num(x.section, 12, 1) }},
+		{"an EVM anchor", func(x *xBatch) { word(x.section, 1)[31] ^= 1 }},
+		{"section word 2 above 64 bits", func(x *xBatch) { high(x.section, 2) }},
+		{"section word 5 above 64 bits", func(x *xBatch) { high(x.section, 5) }},
+		{"section word 6 above 64 bits", func(x *xBatch) { high(x.section, 6) }},
+		{"section word 7 above 64 bits", func(x *xBatch) { high(x.section, 7) }},
+		{"section word 8 above 64 bits", func(x *xBatch) { high(x.section, 8) }},
+		{"nanoseconds above 32 bits", func(x *xBatch) { num(x.section, 6, 1<<32|uint64(from.TimeNanos)) }},
+		{"leaf word 4 above 64 bits", func(x *xBatch) { high(x.leaf, 4) }},
+		{"leaf word 6 above 64 bits", func(x *xBatch) { high(x.leaf, 6) }},
+		{"leaf word 7 above 64 bits", func(x *xBatch) { high(x.leaf, 7) }},
+		{"rules above 32 bits", func(x *xBatch) { num(x.leaf, 8, 1<<32|131081) }},
+		{"flag 2", func(x *xBatch) { num(x.leaf, 9, 13|2) }},
+		{"flag 16", func(x *xBatch) { num(x.leaf, 9, 13|16) }},
+		{"flag 128", func(x *xBatch) { num(x.leaf, 9, 13|128) }},
+		{"a flag above 64 bits", func(x *xBatch) { high(x.leaf, 9) }},
+		{"level 1", func(x *xBatch) { num(x.leaf, 8, 9+65536) }},
+		{"level 3", func(x *xBatch) { num(x.leaf, 8, 9+3*65536) }},
+		{"executor version 10", func(x *xBatch) { num(x.leaf, 8, 10+2*65536) }},
+		{"unread fields", func(x *xBatch) { num(x.leaf, 9, 13|32) }},
+		{"no results", func(x *xBatch) { num(x.leaf, 9, 12|64) }},
+		{"no own authority", func(x *xBatch) { num(x.leaf, 9, 9|64) }},
+		{"no kernel url", func(x *xBatch) { num(x.leaf, 9, 5|64) }},
+		{"it begins at a height that no proof reaches", func(x *xBatch) { num(x.section, 2, from.Height+9) }},
+		{"it begins at another header", func(x *xBatch) { word(x.section, 3)[0] ^= 1 }},
+		{"it begins under other validators", func(x *xBatch) { word(x.section, 4)[0] ^= 1 }},
+		{"it begins at another second", func(x *xBatch) { num(x.section, 5, from.TimeSeconds+1) }},
+		{"it begins at another nanosecond", func(x *xBatch) { num(x.section, 6, uint64(from.TimeNanos)+1) }},
+		{"two headers at one height", func(x *xBatch) { num(x.section, 8, far) }},
+		{"another header for the payment than in the bundle", func(x *xBatch) { num(x.leaf, 4, next.Height) }},
+		{"another time for the payment's header than in the bundle", func(x *xBatch) {
+			num(x.leaf, 4, next.Height)
+			copy(word(x.leaf, 5), next.HeaderHash[:])
+			num(x.leaf, 6, next.TimeSeconds+1)
+		}},
+		{"another header for the ledger than in the bundle", func(x *xBatch) { num(x.section, 8, next.Height) }},
+		{"another transaction", func(x *xBatch) { word(x.leaf, 0)[0] ^= 1 }},
+		{"another entry", func(x *xBatch) { word(x.leaf, 2)[0] ^= 1 }},
+		{"another account", func(x *xBatch) { word(x.leaf, 3)[0] ^= 1 }},
+		{"another url", func(x *xBatch) { word(x.leaf, 1)[0] ^= 1 }},
+		{"a time after every window", func(x *xBatch) { num(x.leaf, 6, 1<<62) }},
+		{"two faults: rules and flags", func(x *xBatch) { num(x.leaf, 8, 9); num(x.leaf, 9, 12) }},
+		{"two faults: the beginning and the transaction", func(x *xBatch) { word(x.section, 3)[0] ^= 1; word(x.leaf, 0)[0] ^= 1 }},
+		{"two faults: two headers and the transaction", func(x *xBatch) { num(x.section, 8, far); word(x.leaf, 0)[0] ^= 1 }},
+	} {
+		x := make1()
+		x.steps = step(1, "brother")
+		c.mod(x)
+		x.finish()
+		record(c.name, "acceptAll", w, entry(w, x.bytes()))
+	}
+
+	// the opening does not fit what was proven
+	for _, c := range []struct {
+		name string
+		mod  func(*xBatch)
+	}{
+		{"another leaf than the root's", func(x *xBatch) { word(x.leaf, 7)[31] ^= 1 }},
+		{"a brother on the other side", func(x *xBatch) { x.steps[0] ^= 1 }},
+		{"another brother", func(x *xBatch) { x.steps[1] ^= 1 }},
+		{"a step less", func(x *xBatch) { x.steps = nil }},
+		{"another section than the proven", func(x *xBatch) { word(x.section, 10)[0] ^= 1 }},
+		{"another hash of the sections", func(x *xBatch) { word(x.values, 2)[0] ^= 1 }},
+		{"sections in another order", func(x *xBatch) {
+			x.before = [][]byte{bytes.Repeat([]byte{1}, 416)}
+			x.seal()
+			x.before, x.after = nil, x.before
+		}},
+		{"the place of another section", func(x *xBatch) { x.before = [][]byte{bytes.Repeat([]byte{1}, 416)}; x.seal(); x.at = 0 }},
+		// no opening at all
+		{"the id of version 5", func(x *xBatch) { copy(x.values, statement.StatementIDV5[:]) }},
+		{"no section", func(x *xBatch) { x.count = 0 }},
+		{"nine sections", func(x *xBatch) {
+			x.after = make([][]byte, 8)
+			for i := range x.after {
+				x.after[i] = make([]byte, 416)
+			}
+			x.seal()
+		}},
+		{"more sections said than there are", func(x *xBatch) { x.count = 2 }},
+		{"a place beyond the sections", func(x *xBatch) { x.at = 1 }},
+		{"seven steps", func(x *xBatch) { x.steps = bytes.Repeat(step(0, "x"), 7) }},
+		{"a step more said than there is", func(x *xBatch) { x.nsteps = 2 }},
+		{"a step less said than there is", func(x *xBatch) { x.nsteps = 0 }},
+		{"a side that is neither", func(x *xBatch) { x.steps[0] = 2 }},
+	} {
+		x := make1()
+		x.steps = step(1, "brother")
+		x.finish()
+		c.mod(x)
+		record(c.name, "acceptAll", w, entry(w, x.bytes()))
+	}
+	pv := plain.bytes()
+	record("a byte less", "acceptAll", w, entry(w, pv[:len(pv)-1]))
+	record("a byte more", "acceptAll", w, entry(w, append(append([]byte{}, pv...), 0)))
+	record("the 96 bytes alone", "acceptAll", w, entry(w, pv[:96]))
+
+	// headers and bundles
+	record("no ref", "acceptAll", w, entryRefs(w, pv, nil))
+	record("a ref too many", "acceptAll", w, entryRefs(w, pv, refsTo(from, next)))
+	record("a ref to another header", "acceptAll", w, entryRefs(w, pv, refsTo(next)))
+	recordWith("no bundle given", "acceptAll", w, entry(w, pv))
+	{
+		x := make1()
+		begin(x.section, next)
+		x.finish()
+		recordWith("no bundle given, and it begins at a header of one", "acceptAll", w, entryRefs(w, x.bytes(), refsTo(next)))
+	}
+	ev := cloneEv(w.ev)
+	ev.PublicValues, ev.Headers, ev.ProofA = pv, refsTo(from), ev.ProofA[:len(ev.ProofA)-1]
+	record("a short proof", "real", w, w.withCore(w.good(), w.outcome, ev))
+
+	// what other releases say of the same entry, and this one of the others
+	record("version 4 beside it", "acceptAll", w, w.good())
+	b5 := append([]byte(nil), v4[:544]...)
+	copy(b5, statement.StatementIDV5[:])
+	num(b5, 1, 5)
+	num(b5, 11, 131081)
+	num(b5, 12, 13)
+	ev5 := cloneEv(w.ev)
+	ev5.PublicValues = b5
+	record("version 5 beside it", "acceptAll", w, w.withCore(w.good(), w.outcome, ev5))
+	for _, c := range []struct {
+		name string
+		mod  func(*release.File)
+	}{
+		{"release without version 5", func(f *release.File) { shared(nil)(f); f.StatementV5 = nil }},
+		{"release without shared proofs", five},
+		{"release with neither", nil},
+		{"release: more rules", shared(func(b *release.Batch) { b.Rules = []uint32{10, 131081, 9 + 3*65536} })},
+		{"release: other rules", shared(func(b *release.Batch) { b.Rules = []uint32{10} })},
+	} {
+		x := newWorldR(t, label, 0, nil, c.mod)
+		record(c.name, "acceptAll", x, entry(x, pv))
+		record(c.name+", an entry of version 5", "acceptAll", x, x.withCore(x.good(), x.outcome, ev5))
+	}
+
+	// release files
+	file := func(name string, raw []byte) {
+		x, r := *w, *w.rel
+		r.Sha256 = sha256.Sum256(raw)
+		x.relBytes, x.rel = raw, &r
+		record(name, "acceptAll", &x, entry(&x, pv))
+	}
+	for _, c := range []struct {
+		name string
+		mod  func(*release.Batch)
+	}{
+		{"id", func(b *release.Batch) { b.StatementID = wire.HexOf(statement.StatementIDV5[:]) }},
+		{"no id", func(b *release.Batch) { b.StatementID = "" }},
+		{"version", func(b *release.Batch) { b.GuestVersion = 2 }},
+		{"length", func(b *release.Batch) { b.Length = 97 }},
+		{"section length", func(b *release.Batch) { b.SectionLength = 384 }},
+		{"leaf length", func(b *release.Batch) { b.LeafLength = 288 }},
+		{"known flags", func(b *release.Batch) { b.KnownFlags = 45 }},
+		{"asked flags", func(b *release.Batch) { b.RequiredFlags = 12 }},
+		{"no rules", func(b *release.Batch) { b.Rules = nil }},
+		{"empty rules", func(b *release.Batch) { b.Rules = []uint32{} }},
+		{"level 1", func(b *release.Batch) { b.Rules = []uint32{65545} }},
+		{"level or more", func(b *release.Batch) { b.Rules = []uint32{0xffff0009} }},
+		{"rules twice", func(b *release.Batch) { b.Rules = []uint32{131081, 131081} }},
+		{"no program A", func(b *release.Batch) { b.ProgramIDs.IntentA = "0x" + strings.Repeat("0", 64) }},
+		{"no program B", func(b *release.Batch) { b.ProgramIDs.IntentB = "" }},
+		{"program A of version 4", func(b *release.Batch) { b.ProgramIDs.IntentA = intentA }},
+		{"A is B of version 4", func(b *release.Batch) { b.ProgramIDs.IntentA = intentB }},
+		{"B is A of version 5", func(b *release.Batch) { b.ProgramIDs.IntentB = id("a5") }},
+		{"program B of version 5", func(b *release.Batch) { b.ProgramIDs.IntentB = id("b5") }},
+		{"both programs the same", func(b *release.Batch) { b.ProgramIDs.IntentB = b.ProgramIDs.IntentA }},
+		{"no source", func(b *release.Batch) { b.Source = " " }},
+	} {
+		var f release.File
+		if err := json.Unmarshal(w.relBytes, &f); err != nil {
+			t.Fatal(err)
+		}
+		c.mod(f.Batch)
+		file("release file: "+c.name, canonical(t, f))
+	}
+	b := func(m map[string]any) map[string]any { return m["batch"].(map[string]any) }
+	for _, k := range []string{"statementId", "guestVersion", "length", "sectionLength", "leafLength", "knownFlags", "requiredFlags", "rules", "programIds", "source"} {
+		m := generic(t, w.relBytes)
+		delete(b(m), k)
+		file("release JSON: without "+k, canonical(t, m))
+	}
+	for _, c := range []struct {
+		name string
+		mod  func(map[string]any)
+	}{
+		{"null", func(m map[string]any) { m["batch"] = nil }},
+		{"an unknown member", func(m map[string]any) { b(m)["extra"] = 1 }},
+		{"an unknown member in programIds", func(m map[string]any) { b(m)["programIds"].(map[string]any)["intentC"] = id("c") }},
+		{"an unknown member beside it", func(m map[string]any) { m["batch2"] = m["batch"] }},
+		{"a rule as text", func(m map[string]any) { b(m)["rules"] = []any{"131081"} }},
+		{"a rule above 32 bits", func(m map[string]any) { b(m)["rules"] = []any{json.Number("4294967296")} }},
+		{"a length as text", func(m map[string]any) { b(m)["length"] = "96" }},
+		{"a length with a fraction", func(m map[string]any) { b(m)["length"] = json.Number("96.0") }},
+		{"a list", func(m map[string]any) { m["batch"] = []any{} }},
+		{"empty", func(m map[string]any) { m["batch"] = map[string]any{} }},
+		{"another case", func(m map[string]any) { m["Batch"] = m["batch"]; delete(m, "batch") }},
+		{"a member in another case", func(m map[string]any) { b(m)["leaflength"] = b(m)["leafLength"]; delete(b(m), "leafLength") }},
+	} {
+		m := generic(t, w.relBytes)
+		c.mod(m)
+		file("release JSON: "+c.name, canonical(t, m))
+	}
+	for _, c := range [][3]string{{"batch twice", `"batch":`, `"batch":null,"batch":`}, {"a member twice", `"leafLength":320`, `"leafLength":320,"leafLength":320`},
+		{"a member twice, another value first", `"sectionLength":416`, `"sectionLength":417,"sectionLength":416`}} {
+		if n := bytes.Count(w.relBytes, []byte(c[1])); n != 1 {
+			t.Fatalf("%s: %d places", c[0], n)
+		}
+		file("release JSON: "+c[0], bytes.Replace(w.relBytes, []byte(c[1]), []byte(c[2]), 1))
+	}
+	t.Logf("%d vectors: %v", len(vecs), results)
+	if out := os.Getenv("XVEC_BATCH_OUT"); out != "" {
+		raw, err := json.MarshalIndent(map[string]any{"format": "certen-mn4-xvec/1", "source": "midnight-attestor 58dafa6 pkg/zkevmn", "vectors": vecs, "blobs": blobs}, "", " ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(out, append(raw, '\n'), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

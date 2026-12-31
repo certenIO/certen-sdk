@@ -1,11 +1,12 @@
 /**
- * The offline verifier's Midnight module (midnight-attestor DESIGN_SPEC 10, 15.4; Go reference pkg/zkevmn.Verify at 221bec1): given a
+ * The offline verifier's Midnight module (midnight-attestor DESIGN_SPEC 10, 15.4; Go reference pkg/zkevmn.Verify at 58dafa6): given a
  * write-back entry `certen-exec-result/1` module `mn`, the trusted release list and the release notes' SHA-256 of it, two separate verdicts.
  *
  *   - authorization: verified, refused{reason} or unverifiable{missing}. Verified means DESIGN 4.4 rules 1-7 and 9, rules 3 and 5 against
  *     headers authenticated offline from the header bundles the entry names (labelled headers:bundle), the header refs equal to the
  *     statement's, both proofs of the statement through the checker, 4.6 steps 1-5 and 9 re-derived from the embedded items, step 8's
  *     foreign-record rule and the derived leaf equal to the outcome's. Rule 8 needs Midnight state: it is listed as kernel_state.
+ *     A payment of a shared proof is judged the same way; what only the attestors could judge of it stands in the detail (SHARED_PROOF_NOT_JUDGED).
  *   - execution: attested{threshold, power, recordId} or refused{reason}, never verified: the entry is what threshold attestors of the
  *     release signed, and the signed outcome is tied to the embedded evidence (its leaf re-derived from the items). sharedNode while the
  *     release says the attestors' Midnight nodes are not independent.
@@ -17,12 +18,12 @@
 import { canonEncode, canonParse, JsonError, type JValue } from './canon.js';
 import { decode, GoDecodeError, RAW, S, slice, struct, U8 } from './gojson.js';
 import { MISSING, replay, type ProofChecker } from './headers.js';
-import { beBig, control, derive, eq, word, type OutcomeMN } from './leaf.js';
+import { control, derive, eq, type OutcomeMN } from './leaf.js';
 import { MnRefusal, nameOf, refuse, type CheckerError } from './refusal.js';
 import { PROOF_LEN_RISC0, PROOF_LEN_SP1, trustedRelease, type MnRelease } from './release.js';
-import { checkStatement, headerWords, isV5, PV_LENGTH, PV_LENGTH_V5, servesV5 } from './statement.js';
+import { checkStatement, facts, heldHeaders, isBatch, isV5, open, proofValues, PV_LENGTH, PV_LENGTH_V5, servesBatch, servesV5, type StatementRelease } from './statement.js';
 import { readDec, readHex } from './wire.js';
-import { checkEntry, coreValue, FORMAT, MODULE, type Evidence, type HeaderRef, type JOutcome } from './writeback.js';
+import { checkEntry, coreValue, FORMAT, MODULE, type Evidence, type JOutcome } from './writeback.js';
 import { verifyRisc0, verifySp1 } from '../zk/groth16/index.js';
 
 export type { ProofChecker } from './headers.js';
@@ -32,9 +33,12 @@ export const LABEL_HEADERS_BUNDLE = 'headers:bundle';
 export const LABEL_SHARED_NODE = 'sharedNode';
 export const MISSING_HEADERS = 'headers';
 export const PART_KERNEL_STATE = 'kernel_state';
+/** The detail of a verified authorization that rests on a shared proof: the two rules of the attestors that need their clock. */
+export const SHARED_PROOF_NOT_JUDGED = "The payment is one of a shared proof. Whether the header where that proof begins was recent enough when the attestors signed, and still under the partition's newest validators, only they could check: no file shows it.";
 
 /**
- * The Go module's Names, in its order, the thirteen `header:` rules of the light client included (midnight-attestor T-32).
+ * The Go module's Names, in its order, the thirteen `header:` rules of the light client included (midnight-attestor T-32). header_fork,
+ * which Go answers for a shared proof but does not list, comes after them.
  * verifyMidnightEntry adds options:unknown.
  */
 export const MIDNIGHT_ENTRY_REFUSALS: readonly string[] = Object.freeze([
@@ -50,6 +54,7 @@ export const MIDNIGHT_ENTRY_REFUSALS: readonly string[] = Object.freeze([
   'header:ValueOutOfRange', 'header:WrongGuestVersion', 'header:WrongStatement',
   'commitment', 'derivation:index', 'derivation:count', 'no_midnight_leg', 'derivation:D-8', 'derivation:D-11', 'payload',
   'bad_record', 'foreign_attestor_record',
+  'header_fork',
 ]);
 
 export interface MnAuthorization {
@@ -209,13 +214,17 @@ const MAX64 = (1n << 64n) - 1n;
 class TieError extends Error {}
 
 /** The outcome's leaf re-derived from the items for the outcome's own action, with the statement's entry hash and account id (R3-8). */
-function tie(f: Facts, v5: boolean): void {
+function tie(f: Facts, rel: StatementRelease): void {
   const o = f.outcome;
   const pv = f.ev.publicValues;
-  if (pv.length !== PV_LENGTH && !(v5 && isV5(pv))) throw new TieError(`the evidence has no statement: ${pv.length} bytes, want ${PV_LENGTH}${v5 ? ` or ${PV_LENGTH_V5}` : ''}`);
+  const [v5, batch] = [servesV5(rel), servesBatch(rel)];
+  if (pv.length !== PV_LENGTH && !(v5 && isV5(pv)) && !(batch && open(pv) !== null)) {
+    throw new TieError(`the evidence has no statement: ${pv.length} bytes, want ${PV_LENGTH}${v5 ? ` or ${PV_LENGTH_V5}` : ''}${batch ? ' or the opening of a shared proof' : ''}`);
+  }
+  const { commitment, accountId } = facts(pv);
   let d;
   try {
-    d = derive({ txHash: o.txHash, commitment: word(pv, 9), accountId: word(pv, 14), headerTime: MAX64 }, { network: o.network, kernel: o.kernel, kind: o.kind, items: f.ev.items });
+    d = derive({ txHash: o.txHash, commitment, accountId, headerTime: MAX64 }, { network: o.network, kernel: o.kernel, kind: o.kind, items: f.ev.items });
   } catch (e) {
     if (e instanceof MnRefusal) throw new TieError(`the items do not derive a leaf for the outcome's action: ${e.refusalName}`);
     throw e;
@@ -233,7 +242,7 @@ function execution(entry: Uint8Array, rel: MnRelease, f: Facts): MnExecution {
     throw e;
   }
   try {
-    tie(f, servesV5(rel.statement));
+    tie(f, rel.statement);
   } catch (e) {
     if (e instanceof TieError) return refused('leaf_mismatch', e.message);
     throw e;
@@ -243,34 +252,23 @@ function execution(entry: Uint8Array, rel: MnRelease, f: Facts): MnExecution {
 
 // ── authorization ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** The evidence's header refs are exactly the statement's headers (word 2's chain; 3 with 4, 16 with 15 and, in version 4, 18 with 17), one per height, ascending. */
+/** The evidence's header refs are exactly the headers that a reader of the statement must hold (heldHeaders), one per height, ascending. */
 function refs(ev: Evidence): void {
-  const pv = ev.publicValues;
-  const chain = word(pv, 2);
-  const want: HeaderRef[] = [];
-  const seen = new Set<bigint>();
-  for (const [hi, hh] of headerWords(pv)) {
-    const h = beBig(word(pv, hi).subarray(24));
-    if (seen.has(h)) continue;
-    seen.add(h);
-    want.push({ chainIdHash: chain, height: h, hash: word(pv, hh) });
-  }
-  for (let i = 1; i < want.length; i++) {
-    for (let j = i; j > 0 && want[j]!.height < want[j - 1]!.height; j--) [want[j], want[j - 1]] = [want[j - 1]!, want[j]!];
-  }
+  const { chain, refs: want } = heldHeaders(ev.publicValues);
   if (want.length !== ev.headers.length) refuse('headers:refs', `${ev.headers.length} header refs, the statement names ${want.length} headers`);
   want.forEach((x, i) => {
     const y = ev.headers[i]!;
-    if (!eq(x.chainIdHash, y.chainIdHash) || x.height !== y.height || !eq(x.hash, y.hash)) refuse('headers:refs', `header ref ${i} is not the statement's header`);
+    if (!eq(chain, y.chainIdHash) || x.height !== y.height || !eq(x.hash, y.hash)) refuse('headers:refs', `header ref ${i} is not the statement's header`);
   });
 }
 
 /** Both stacks through the checker (DESIGN 4.3); a wrong length is request:proof_length (P3). */
 function proofs(ck: ProofChecker, rel: MnRelease, ev: Evidence): void {
-  const ids = isV5(ev.publicValues) ? rel.intent.v5 : rel.intent.v4;
-  // The statement was checked before: a release that does not serve version 5 has refused it there.
-  if (ids === null) return refuse('statement:2', 'the release does not serve version 5');
-  const err = ck.checkPair(ids.a, ids.b, ev.publicValues, ev.proofA, ev.proofB);
+  const pv = ev.publicValues;
+  const ids = isBatch(pv) ? rel.intent.batch : isV5(pv) ? rel.intent.v5 : rel.intent.v4;
+  // The statement was checked before: a release that does not serve it has refused it there.
+  if (ids === null) return refuse('statement:2', 'the release does not serve this statement');
+  const err = ck.checkPair(ids.a, ids.b, proofValues(pv), ev.proofA, ev.proofB);
   if (err === null) return;
   const n = err.refusalName ?? 'internal';
   if (n === 'proof_length' || n === 'request:proof_length') refuse('request:proof_length', err.message);
@@ -297,7 +295,7 @@ function authorization(f: Facts, rel: MnRelease, ck: ProofChecker, bundles: read
     const d = derive(inn, { network: o.network, kernel: o.kernel, kind: o.kind, items: ev.items });
     control(d.payload, rel.foreign);
     if (!eq(d.leaf, o.leaf)) refuse('leaf_mismatch', 'the derived leaf is not core.outcome.leaf');
-    return { result: 'verified', reason: '', missing: '', labels: used > 0 ? [LABEL_HEADERS_BUNDLE] : [], unverifiable: [PART_KERNEL_STATE], detail: '' };
+    return { result: 'verified', reason: '', missing: '', labels: used > 0 ? [LABEL_HEADERS_BUNDLE] : [], unverifiable: [PART_KERNEL_STATE], detail: isBatch(ev.publicValues) ? SHARED_PROOF_NOT_JUDGED : '' };
   } catch (e) {
     if (e instanceof MnRefusal) return refused(e);
     throw e;

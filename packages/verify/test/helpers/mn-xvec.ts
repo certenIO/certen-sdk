@@ -28,13 +28,15 @@ export const XVEC = JSON.parse(XVEC_RAW.toString('utf8')) as { format: string; s
 export const XVEC_REVIEW1 = JSON.parse(readFileSync(new URL('zkevmn-xvec-review1.json', fixtures), 'utf8')) as { format: string; vectors: XVec[]; blobs: Record<string, string> };
 /** Statement version 5, Go-written by the file beside it (midnight-attestor 0574622). */
 export const XVEC_V5 = JSON.parse(readFileSync(new URL('zkevmn-xvec-v5.json', fixtures), 'utf8')) as { format: string; vectors: XVec[]; blobs: Record<string, string> };
+/** Shared proofs and releases with `batch`, Go-written by the file beside it (midnight-attestor 58dafa6). */
+export const XVEC_BATCH = JSON.parse(readFileSync(new URL('zkevmn-xvec-batch.json', fixtures), 'utf8')) as { format: string; vectors: XVec[]; blobs: Record<string, string> };
 export const fixture = (name: string): Buffer => readFileSync(new URL(name, fixtures));
 
 const blobCache = new Map<string, Uint8Array>();
 export function blob(k: string): Uint8Array {
   let b = blobCache.get(k);
   if (b === undefined) {
-    b = new Uint8Array(Buffer.from((XVEC.blobs[k] ?? XVEC_REVIEW1.blobs[k] ?? XVEC_V5.blobs[k])!, 'base64'));
+    b = new Uint8Array(Buffer.from((XVEC.blobs[k] ?? XVEC_REVIEW1.blobs[k] ?? XVEC_V5.blobs[k] ?? XVEC_BATCH.blobs[k])!, 'base64'));
     blobCache.set(k, b);
   }
   return b;
