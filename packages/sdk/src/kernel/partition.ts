@@ -660,8 +660,9 @@ export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
     const bySaver = `${list(savers)} proves a change at ${begins} only by a proof that gives no results, which the usual way does not make, and in the usual way from the level after it on`;
     if (!clear && held.length + missing.length > 4) {
       const all = held.filter((x) => { const r = rows.find((y) => low(y.address) === x); return !(r && isPaired(r)) && changeProof(rows, able.filter((y) => y !== x), level) === 'proves'; });
-      // The last one that the list does not name stays while another can go: the review refuses to take it away (unlistedLeft).
-      const known = strangers.length === 1 ? all.filter((x) => x !== strangers[0]) : all, spare = known.length ? known : all;
+      // Of these, what the review lets go: neither the last one that the list does not name (unlistedLeft) nor what alone would work after the update (forUpdate).
+      const allowed = all.filter((x) => { const c: Leaving = { ops: [{ kind: KERNEL_OP_REMOVE, addr: x, codeHash: '' }], rows, current: held, partition: p.partition }; return unlistedLeft(c).verdict !== 'goes' && forUpdate(c) !== 'lost'; });
+      const spare = allowed.length ? allowed : all;
       return noRoom(`the account has ${held.length} verifiers and room for four, so ${both} do not fit. ${spare.length ? `Remove one of these in a change of its own first, and nothing else: ${list(spare)}.` : 'None of them can go now without leaving the account with nobody who can prove the next change.'}`);
     }
     const wait = between || can !== 'proves';

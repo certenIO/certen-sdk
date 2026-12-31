@@ -104,8 +104,8 @@ describe('an account that has no room for the pair', () => {
   const FULL = [['OLD', 'stranger', 'other'], ['OLD', 'OLD2', 'stranger', 'other'], ['OLD', 'stranger', 'other', 'third']];
   const left = (list: KernelReleaseList, has: string[] | undefined, add: string[], gone: string[], partition?: string) =>
     unlistedLeft({ ops: [...add.map((n) => ({ kind: 1, addr: at(n) })), ...gone.map((n) => ({ kind: 2, addr: at(n) }))] as never, rows: releaseRows(list, V.chainId), current: has?.map(at), partition } as never);
-  const step = (has: string[], updateLevel: number) => {
-    try { return nextAdapterStep({ chainId: V.chainId, kernel: K, current: has.map(at), release: listOf(NEXT), partition: 'BVN1', updateLevel, anchor: row('A').anchor! }).say.join(' '); } catch (e) { return (e as Error).message; }
+  const step = (has: string[], updateLevel: number, marks: object = {}) => {
+    try { return nextAdapterStep({ chainId: V.chainId, kernel: K, current: has.map(at), release: listOf(NEXT, marks), partition: 'BVN1', updateLevel, anchor: row('A').anchor! }).say.join(' '); } catch (e) { return (e as Error).message; }
   };
   it('may make it: one that the list does not name goes in a change of its own, as `certen kernel next` says, and it is told which', async () => {
     for (const has of FULL) for (const more of LEVELS) for (const gone of has.filter((n) => UNLISTED[n])) {
@@ -150,12 +150,13 @@ describe('an account that has no room for the pair', () => {
     const names = ['OLD', 'OLD2', 'OLD9', 'V1', 'stranger', 'other', 'third'];
     const accounts = names.reduce<string[][]>((all, n) => [...all, ...all.map((s) => [...s, n])], [[]]).filter((s) => (s.length === 3 || s.length === 4) && (s.includes('OLD') || s.includes('OLD2')));
     expect(accounts).toHaveLength(55);
-    for (const has of accounts) {
+    // where somebody still signs for the validators' verifier, it works after the update too, and the last unlisted one beside it can go
+    for (const marks of [{}, { somebodySigns: [at('V1')] }]) for (const has of accounts) {
       // one is a change that is ready to sign, more than one is a choice
-      const said = /(?:Remove one of these in a change of its own first, and nothing else: |This change removes )([^.]*?)(?:[.]|, to make room)/.exec(step(has, 0))?.[1] ?? '';
+      const said = /(?:Remove one of these in a change of its own first, and nothing else: |This change removes )([^.]*?)(?:[.]|, to make room)/.exec(step(has, 0, marks))?.[1] ?? '';
       const advised = has.filter((n) => said.includes(at(n)) || said === n);
       expect(advised.length, `${has}`).toBeGreaterThan(0);
-      for (const gone of advised) for (const more of LEVELS) expect((await review(listOf(NEXT), has, [], [gone], more)).refused, `${has} -${gone}`).toEqual([]);
+      for (const gone of advised) for (const more of LEVELS) expect((await review(listOf(NEXT, marks), has, [], [gone], more)).refused, `${has} -${gone}`).toEqual([]);
     }
   });
   it('counts what is there of the pair already', () => {
