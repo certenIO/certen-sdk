@@ -284,23 +284,29 @@ export function changeProof(rows: readonly KernelReleaseVerifier[], held: readon
  * (`somebodySigns`). It asks nothing of the level that runs today: the day before the update is when it matters.
  */
 export type ForUpdate = 'kept' | 'elsewhere' | 'unprepared' | 'lost' | 'unknown' | 'unlisted';
-export function forUpdate(c: Pick<VerifierChange, 'ops' | 'rows' | 'current' | 'partition' | 'movingTo'>): ForUpdate {
+type Leaving = Pick<VerifierChange, 'ops' | 'rows' | 'current' | 'partition' | 'movingTo'>;
+/** For a change: the rows that last over the update, whether one is of a partition that the change is about, whether somebody signs for one of the validators, and whether some verifiers hold a whole pair that lasts. */
+function lastingFor(c: Leaving) {
+  const homes = [c.partition, c.movingTo].filter((p) => p !== undefined);
+  const here = (p: string): boolean => homes.length === 0 || homes.some((h) => samePartition(h, p));
+  const lasting = c.rows.filter((r) => r.role !== undefined && r.partition !== undefined && r.nobodySigns !== true), next = lasting.filter((r) => here(r.partition!));
+  const row = (a: string): ReleaseRow | undefined => c.rows.find((r) => low(r.address) === a);
+  // What the validators sign for reads no level, for as long as they sign.
+  const signed = (a: string): boolean => { const r = row(a); return r !== undefined && isValidatorVerifier(r) && r.somebodySigns === true && r.nobodySigns !== true; };
+  const whole = (set: readonly string[]): boolean => set.some(signed) || next.some((r) => set.includes(low(r.address)) && partnersOf(c.rows, r).some((x) => set.includes(low(x.address))));
+  return { homes, here, lasting, next, row, signed, whole };
+}
+export function forUpdate(c: Leaving): ForUpdate {
   const last = new Map(c.ops.filter((o) => o.kind === KERNEL_OP_ADD || o.kind === KERNEL_OP_REMOVE).map((o) => [low(o.addr), o.kind === KERNEL_OP_ADD]));
   if (last.size === 0) return 'kept';
   // A row that only a mark made (`releaseRows`) has no code hash.
   if (c.rows.every((r) => r.codeHash === '')) return 'unlisted';
-  const homes = [c.partition, c.movingTo].filter((p) => p !== undefined);
-  const here = (p: string): boolean => homes.length === 0 || homes.some((h) => samePartition(h, p));
-  const lasting = c.rows.filter((r) => r.role !== undefined && r.partition !== undefined && r.nobodySigns !== true), next = lasting.filter((r) => here(r.partition!));
+  const { homes, here, lasting, next, row, signed, whole } = lastingFor(c);
   if (lasting.length === 0) return 'kept';
   if (next.length === 0) return 'elsewhere';
-  const row = (a: string): ReleaseRow | undefined => c.rows.find((r) => low(r.address) === a);
-  // What the validators sign for reads no level, for as long as they sign.
-  const signed = (a: string): boolean => { const r = row(a); return r !== undefined && isValidatorVerifier(r) && r.somebodySigns === true && r.nobodySigns !== true; };
   const lasts = (a: string): boolean => next.some((r) => low(r.address) === a) || signed(a);
   // Of version 4, and somebody signs: it proves today, so it can still bring in a pair.
   const today = (a: string): boolean => { const r = row(a); return r !== undefined && !isPaired(r) && readsOnePartition(r) && (r.partition === undefined || here(r.partition)); };
-  const whole = (set: readonly string[]): boolean => set.some(signed) || next.some((r) => set.includes(low(r.address)) && partnersOf(c.rows, r).some((x) => set.includes(low(x.address))));
   const adds = [...last].filter(([, there]) => there).map(([a]) => a), takes = [...last].some(([a, there]) => !there && lasts(a));
   const now = c.current?.map(low).filter((a) => a !== NOBODY);
   const after = [...(now ?? []).filter((a) => last.get(a) !== false), ...adds];
@@ -311,6 +317,25 @@ export function forUpdate(c: Pick<VerifierChange, 'ops' | 'rows' | 'current' | '
   }
   if (!now) return !takes && adds.length === 0 ? 'kept' : 'unknown';
   return adds.length === 0 && !whole(now) && after.some(today) ? 'unprepared' : 'lost';
+}
+
+/**
+ * What a change does to verifiers that the list does not name (T-543). Such a one can be what keeps the account alive, a pair that a list of before does not know yet, or a stranger's: nobody can tell from the
+ * list, so it is neither taken away nor left alone without a word. `goes`: one is taken away, and no whole pair that the list knows stays. `alone`: something is taken away, and of what stays the list knows none
+ * that works. `unknown`: what the account has is not known, so nobody can say what stays. `fine`: none of these. `who`: the verifiers it is about. A list knows one also by naming it in `nobodySigns`: with that
+ * word a stranger's is taken away. No list has to be the right one for this. The approval console and the policy signer judge by the same rule (`unlisted`, kernel-update.ts).
+ */
+export interface UnlistedLeft { verdict: 'fine' | 'goes' | 'alone' | 'unknown'; who: string[] }
+export function unlistedLeft(c: Leaving): UnlistedLeft {
+  const last = new Map(c.ops.filter((o) => o.kind === KERNEL_OP_ADD || o.kind === KERNEL_OP_REMOVE).map((o) => [low(o.addr), o.kind === KERNEL_OP_ADD]));
+  const gone = [...last].filter(([, there]) => !there).map(([a]) => a), adds = [...last].filter(([, there]) => there).map(([a]) => a);
+  if (gone.length === 0 || c.rows.every((r) => r.codeHash === '')) return { verdict: 'fine', who: [] };
+  const { here, whole } = lastingFor(c);
+  const after = [...new Set([...(c.current ?? []).map(low).filter((a) => a !== NOBODY && last.get(a) !== false), ...adds])];
+  const strange = unlistedOf(c.rows, gone);
+  if (strange.length > 0 && !whole(after)) return { verdict: 'goes', who: strange };
+  if (after.some((a) => c.rows.some((r) => low(r.address) === a && r.nobodySigns !== true && (r.partition === undefined || here(r.partition))))) return { verdict: 'fine', who: [] };
+  return c.current === undefined ? { verdict: 'unknown', who: [] } : { verdict: 'alone', who: after };
 }
 
 /** Of `held`, those that the list does not name: whether they prove anything is not known. */

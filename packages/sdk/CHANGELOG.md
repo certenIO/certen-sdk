@@ -1,5 +1,11 @@
 # Changelog — @certen.io/sdk
 
+## Unreleased
+
+- **`reviewKernelIntent` refuses a change that takes a verifier away which the release list does not name, unless a whole pair of the list stays** (`verifiers_unknown`, new), and one after which the list names none of the verifiers that stay as one that works. With a list of before
+  the update, and with no level or level 0, the pair for the next rules could be taken away and version 4 left alone: from the update on the account would have been locked for good. A stranger's verifier goes when a whole pair of the list is there, or when the list names it in
+  `nobodySigns`. Without `currentVerifiers` the review tells that it was not checked what stays. `checkCosigning` and `openKernelIntent` refuse such a change too, also with `acceptUnlistedVerifiers`: that word is about what is put in. A no is never held up.
+
 ## 0.23.0 — a change that was written before Accumulate's update still counts (unreleased; tag sdk-v0.23.0 publishes it)
 
 Requires `@certen.io/proof-verify` `^0.9.0` for `@certen.io/sdk/verify`.
