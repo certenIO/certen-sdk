@@ -350,6 +350,12 @@ export function unlistedLeft(c: Leaving): UnlistedLeft {
   return lost.length > 0 ? { verdict: 'unknown', who: lost } : { verdict: 'fine', who: [] };
 }
 
+/** Whether the review lets this one go in a change of its own: it is neither the last one that the list does not name (`unlistedLeft`) nor what alone would work after the update (`forUpdate`). */
+function mayGo(x: string, c: Omit<Leaving, 'ops'>): boolean {
+  const alone: Leaving = { ...c, ops: [{ kind: KERNEL_OP_REMOVE, addr: x, codeHash: '' }] };
+  return unlistedLeft(alone).verdict !== 'goes' && forUpdate(alone) !== 'lost';
+}
+
 /** Of `held`, those that the list does not name: whether they prove anything is not known. */
 export const unlistedOf = (rows: readonly KernelReleaseVerifier[], held: readonly string[]): string[] => held.map(low).filter((x) => x !== NOBODY && !rows.some((r) => low(r.address) === x));
 
@@ -536,14 +542,18 @@ function beforeMove({ p, rows, held, able, dead, nobody, missing, a, c, target, 
     }
     if (level === null) return noRoom(`the account has ${held.length} verifiers and room for four, so ${both} for partition ${target} do not fit beside them. Which can go hangs on the level of Accumulate ${here}, and that could not be read. Ask again. ${lateAdd}`);
     // What still pays or proves on this partition stays: a whole pair, and whatever is alone in being able to.
-    // And what is there already of the new pair is what the account is to have.
-    const wanted = (x: string): boolean => { const r = row(x); return r?.partition !== undefined && readsOnePartition(r) && samePartition(r.partition, target); };
+    // And what is there already of the new pair is what the account is to have. Version 4 of that partition works there until its end: it goes when nothing else can, and only when that makes the room.
+    const wanted = (x: string): boolean => { const r = row(x); return r?.partition !== undefined && readsOnePartition(r) && samePartition(r.partition, target) && (isPaired(r) || !dead.has(x)); };
     const spareAt = (l: number): string[] => {
-      const all = held.filter((x) => { const stay = able.filter((y) => y !== x); return !home.has(x) && !wanted(x) && changeProof(rows, stay, l) === 'proves' && (pays(rows, able, l).length === 0 || pays(rows, stay, l).length > 0); }), idle = all.filter((x) => dead.has(x));
-      return idle.length ? idle : all;
+      const can = held.filter((x) => { const stay = able.filter((y) => y !== x); return !home.has(x) && changeProof(rows, stay, l) === 'proves' && (pays(rows, able, l).length === 0 || pays(rows, stay, l).length > 0); });
+      const all = can.filter((x) => !wanted(x)), allowed = can.filter((x) => mayGo(x, { rows, current: held, partition: p.partition, movingTo: target }));
+      const last = held.length + missing.length > 5 ? [] : allowed.filter((x) => wanted(x) && !isPaired(row(x)!)), first = allowed.filter((x) => !wanted(x));
+      const spare = first.length ? first : last.length ? last : all, idle = spare.filter((x) => dead.has(x));
+      return idle.length ? idle : spare;
     };
     const spare = spareAt(level), later = spare.length || level >= KERNEL_V5_BEGINS_AT_LEVEL ? [] : spareAt(KERNEL_V5_BEGINS_AT_LEVEL);
-    return noRoom(`the account has ${held.length} verifiers and room for four, so ${both} for partition ${target} do not fit beside them. ${spare.length ? `Remove one of these in a change of its own first, and nothing else: ${list(spare)}.` : `None of them can go now without leaving the account with nothing that works until the move.${later.length ? ` Ask again when ${begins} runs ${here}: then ${list(later)} can go. Do not let the account be moved before that.` : ''}`} ${lateAdd}`);
+    const early = spare.some(wanted) ? ` ${list(spare)} ${spare.length > 1 ? 'are of version 4 and work' : 'is of version 4 and works'} on partition ${target} only until ${ends}, so ${spare.length > 1 ? 'one' : 'it'} can go although the review of that change warns of it. ${reach.join(' ')}`.trimEnd() : '';
+    return noRoom(`the account has ${held.length} verifiers and room for four, so ${both} for partition ${target} do not fit beside them. ${spare.length ? `Remove one of these in a change of its own first, and nothing else: ${list(spare)}.${early}` : `None of them can go now without leaving the account with nothing that works until the move.${later.length ? ` Ask again when ${begins} runs ${here}: then ${list(later)} can go. Do not let the account be moved before that.` : ''}`} ${lateAdd}`);
   }
   if (can === 'never') return passed();
   const waitsFor = waitOf(can), by = untilEnds ? `${late} And it has to be written on Accumulate ${KERNEL_V4_BLOCKS_BEFORE} blocks or more before ${ends} comes ${here} too: ${halts}` : late;
@@ -660,8 +670,7 @@ export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
     const bySaver = `${list(savers)} proves a change at ${begins} only by a proof that gives no results, which the usual way does not make, and in the usual way from the level after it on`;
     if (!clear && held.length + missing.length > 4) {
       const all = held.filter((x) => { const r = rows.find((y) => low(y.address) === x); return !(r && isPaired(r)) && changeProof(rows, able.filter((y) => y !== x), level) === 'proves'; });
-      // Of these, what the review lets go: neither the last one that the list does not name (unlistedLeft) nor what alone would work after the update (forUpdate).
-      const allowed = all.filter((x) => { const c: Leaving = { ops: [{ kind: KERNEL_OP_REMOVE, addr: x, codeHash: '' }], rows, current: held, partition: p.partition }; return unlistedLeft(c).verdict !== 'goes' && forUpdate(c) !== 'lost'; });
+      const allowed = all.filter((x) => mayGo(x, { rows, current: held, partition: p.partition }));
       const spare = allowed.length ? allowed : all;
       return noRoom(`the account has ${held.length} verifiers and room for four, so ${both} do not fit. ${spare.length ? `Remove one of these in a change of its own first, and nothing else: ${list(spare)}.` : 'None of them can go now without leaving the account with nobody who can prove the next change.'}`);
     }

@@ -104,8 +104,13 @@ describe('an account that has no room for the pair', () => {
   const FULL = [['OLD', 'stranger', 'other'], ['OLD', 'OLD2', 'stranger', 'other'], ['OLD', 'stranger', 'other', 'third']];
   const left = (list: KernelReleaseList, has: string[] | undefined, add: string[], gone: string[], partition?: string) =>
     unlistedLeft({ ops: [...add.map((n) => ({ kind: 1, addr: at(n) })), ...gone.map((n) => ({ kind: 2, addr: at(n) }))] as never, rows: releaseRows(list, V.chainId), current: has?.map(at), partition } as never);
-  const step = (has: string[], updateLevel: number, marks: object = {}) => {
-    try { return nextAdapterStep({ chainId: V.chainId, kernel: K, current: has.map(at), release: listOf(NEXT, marks), partition: 'BVN1', updateLevel, anchor: row('A').anchor! }).say.join(' '); } catch (e) { return (e as Error).message; }
+  const step = (has: string[], updateLevel: number, marks: object = {}, more: object = { anchor: row('A').anchor! }) => {
+    try { return nextAdapterStep({ chainId: V.chainId, kernel: K, current: has.map(at), release: listOf(NEXT, marks), partition: 'BVN1', updateLevel, ...more }).say.join(' '); } catch (e) { return (e as Error).message; }
+  };
+  /** Of what the account has, what this advice takes away: one is a change that is ready to sign, more than one is a choice. */
+  const advised = (has: string[], say: string) => {
+    const said = /(?:Remove one of these in a change of its own first, and nothing else: |This change removes )([^.]*?)(?:[.]|, to make room)/.exec(say)?.[1] ?? '';
+    return has.filter((n) => said.includes(at(n)) || said === n);
   };
   it('may make it: one that the list does not name goes in a change of its own, as `certen kernel next` says, and it is told which', async () => {
     for (const has of FULL) for (const more of LEVELS) for (const gone of has.filter((n) => UNLISTED[n])) {
@@ -146,18 +151,32 @@ describe('an account that has no room for the pair', () => {
       expect((await review(listOf(NEXT), ['OLD', other, 'other'], [], [other])).refused, other).toEqual([]);                  // the way on is one that the list names
     }
   });
-  it('every full account without a half of a pair is told by `certen kernel next` which one can go, and the review lets each of these go', async () => {
+  it.each([['', {}], [', also before Accumulate moves the account', { movingTo: 'BVN2', movingToLevel: 0 }]])('every full account without a half of a pair is told by `certen kernel next` which one can go, and the review lets each of these go%s', async (_n, move) => {
     const names = ['OLD', 'OLD2', 'OLD9', 'V1', 'stranger', 'other', 'third'];
     const accounts = names.reduce<string[][]>((all, n) => [...all, ...all.map((s) => [...s, n])], [[]]).filter((s) => (s.length === 3 || s.length === 4) && (s.includes('OLD') || s.includes('OLD2')));
     expect(accounts).toHaveLength(55);
     // where somebody still signs for the validators' verifier, it works after the update too, and the last unlisted one beside it can go
     for (const marks of [{}, { somebodySigns: [at('V1')] }]) for (const has of accounts) {
-      // one is a change that is ready to sign, more than one is a choice
-      const said = /(?:Remove one of these in a change of its own first, and nothing else: |This change removes )([^.]*?)(?:[.]|, to make room)/.exec(step(has, 0, marks))?.[1] ?? '';
-      const advised = has.filter((n) => said.includes(at(n)) || said === n);
-      expect(advised.length, `${has}`).toBeGreaterThan(0);
-      for (const gone of advised) for (const more of LEVELS) expect((await review(listOf(NEXT, marks), has, [], [gone], more)).refused, `${has} -${gone}`).toEqual([]);
+      const can = advised(has, step(has, 0, marks, 'movingTo' in move ? move : undefined));
+      expect(can.length, `${has}`).toBeGreaterThan(0);
+      for (const gone of can) for (const more of LEVELS) expect((await review(listOf(NEXT, marks), has, [], [gone], { ...more, ...('movingTo' in move ? { movingTo: move.movingTo } : {}) })).refused, `${has} -${gone}`).toEqual([]);
     }
+  });
+  it('before a move, version 4 of the partition to come goes only where nothing else can, and it is said what hangs on it', () => {
+    const move = { movingTo: 'BVN2', movingToLevel: 0 };
+    for (const [has, can] of [
+      [['OLD', 'OLD9', 'stranger'], ['OLD9']], [['OLD', 'OLD9', 'other'], ['OLD9']], [['OLD', 'OLD9', 'third'], ['OLD9']],
+      [['OLD', 'OLD9', 'stranger', 'other'], ['stranger', 'other']], [['OLD', 'OLD2', 'OLD9', 'stranger'], ['OLD', 'OLD2']], [['OLD', 'OLD9', 'V1'], ['V1']],
+    ] as [string[], string[]][]) {
+      const say = step(has, 0, {}, move);
+      expect(advised(has, say), `${has}`).toEqual(can);
+      expect(/OLD9 [^ ]* is of version 4 and works on partition BVN2 only until KourouPatch1.*do not let the account be moved before that/.test(say), `${has}: ${say}`).toBe(can.includes('OLD9'));
+    }
+    expect(advised(['OLD9', 'A', 'C'], step(['OLD9', 'A', 'C'], 2, {}, { ...move, movingToLevel: 2 }))).toEqual(['OLD9']);
+    // One for which nobody signs works nowhere, whatever it reads: it goes first.
+    expect(advised(['OLD', 'OLD9', 'stranger', 'other'], step(['OLD', 'OLD9', 'stranger', 'other'], 0, { nobodySigns: [at('OLD9')] }, move))).toEqual(['OLD9']);
+    // One place more is not enough here: version 4 of this partition has to go too, and can only at the next level.
+    expect(step(['OLD', 'OLD9', 'A', 'C'], 0, {}, move)).toMatch(/None of them can go now.*Ask again when KourouPatch2 runs on partition BVN1: then OLD /);
   });
   it('counts what is there of the pair already', () => {
     const one = listOf(NEXT, { nobodySigns: ['A2', 'C2'].map(at) });
