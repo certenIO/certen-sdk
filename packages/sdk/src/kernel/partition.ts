@@ -321,8 +321,9 @@ export function forUpdate(c: Leaving): ForUpdate {
 
 /**
  * What a change does to verifiers that the list does not name (T-543). Such a one can be what keeps the account alive, a pair that a list of before does not know yet, or a stranger's: nobody can tell from the
- * list, so it is neither taken away nor left alone without a word. `goes`: one is taken away, and no whole pair that the list knows stays. `room`: the same, and there is no other way on: the account is full, so
- * the pair that the list names for its partition cannot come first; one goes, in a change of its own, and one that the list knows to work stays (T-552; `nextAdapterStep` says to do so). `alone`: something is taken
+ * list, so it is neither taken away nor left alone without a word. `goes`: one is taken away, and no whole pair that the list knows stays. `room`: the same, and the account is full, so
+ * the pair that the list names for its partition cannot come first; one goes, in a change of its own, and one that the list knows to work stays (T-552; `nextAdapterStep` says to do so). Only while there are two or more
+ * that the list does not name: the last one stays, and what makes room is one that the list names, or two changes would take a pair away that the list does not know. `alone`: something is taken
  * away, and of what stays the list knows none that works. `unknown`: what the account has is not known, so nobody can say what stays; or its partition is not, and `who` goes and nothing that stays reads the same
  * one. `fine`: none of these. `who`: the verifiers it is about. A list knows one also by naming it in `nobodySigns`: with that word a stranger's is taken away. No list has to be the right one for this. The approval
  * console and the policy signer judge by the same rule (`unlisted`, kernel-update.ts).
@@ -339,7 +340,7 @@ export function unlistedLeft(c: Leaving): UnlistedLeft {
   const works = after.some((a) => live(a).some((r) => r.partition === undefined || here(r.partition)));
   const strange = unlistedOf(c.rows, gone);
   if (strange.length > 0 && !whole(after)) {
-    const full = now !== undefined && next.some((r) => partnersOf(c.rows, r).some((x) => now.length + [r, x].filter((v) => !now.includes(low(v.address))).length > 4));
+    const full = now !== undefined && unlistedOf(c.rows, now).length > 1 && next.some((r) => partnersOf(c.rows, r).some((x) => now.length + [r, x].filter((v) => !now.includes(low(v.address))).length > 4));
     return { verdict: full && works && homes.length > 0 && gone.length === 1 && adds.length === 0 ? 'room' : 'goes', who: strange };
   }
   if (!works) return now === undefined ? { verdict: 'unknown', who: [] } : { verdict: 'alone', who: after };
@@ -658,7 +659,9 @@ export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
     const paysLater = able.some((x) => rows.some((r) => low(r.address) === x && r.role === 'payments' && readsOnePartition(r)));
     const bySaver = `${list(savers)} proves a change at ${begins} only by a proof that gives no results, which the usual way does not make, and in the usual way from the level after it on`;
     if (!clear && held.length + missing.length > 4) {
-      const spare = held.filter((x) => { const r = rows.find((y) => low(y.address) === x); return !(r && isPaired(r)) && changeProof(rows, able.filter((y) => y !== x), level) === 'proves'; });
+      const all = held.filter((x) => { const r = rows.find((y) => low(y.address) === x); return !(r && isPaired(r)) && changeProof(rows, able.filter((y) => y !== x), level) === 'proves'; });
+      // The last one that the list does not name stays while another can go: the review refuses to take it away (unlistedLeft).
+      const known = strangers.length === 1 ? all.filter((x) => x !== strangers[0]) : all, spare = known.length ? known : all;
       return noRoom(`the account has ${held.length} verifiers and room for four, so ${both} do not fit. ${spare.length ? `Remove one of these in a change of its own first, and nothing else: ${list(spare)}.` : 'None of them can go now without leaving the account with nobody who can prove the next change.'}`);
     }
     const wait = between || can !== 'proves';

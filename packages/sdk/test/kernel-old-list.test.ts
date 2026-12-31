@@ -94,6 +94,7 @@ describe('of what stays', () => {
       expect(r.told).toHaveLength(1);
       expect(r.message).toMatch(new RegExp(`${at(gone)}.*\\(partition\\)`));
     }
+    expect((await review(listOf(BEFORE, { nobodySigns: [at('OLD9')] }), ['OLD', 'OLD9'], [], ['OLD9'], nobodySaid)).told).toEqual([]);                      // nothing is lost with a dead one
     for (const [has, gone, more] of [[['OLD', 'OLD2', 'OLD9'], 'OLD', nobodySaid], [['OLD', 'OLD9'], 'OLD9', {}], [['OLD', 'OLD9'], 'V1', nobodySaid]] as [string[], string, KernelReviewContext][]) expect((await review(listOf(BEFORE), has, [], [gone], more)).told, `${has} -${gone}`).toEqual([]);
     expect((await review(listOf(BEFORE, { somebodySigns: [at('V1')] }), ['OLD', 'OLD9', 'V1'], [], ['OLD9'], nobodySaid)).told).toEqual([]);          // the validators' reads them all
   });
@@ -124,6 +125,9 @@ describe('an account that has no room for the pair', () => {
     ['nobody signs for one of the pair', listOf(NEXT, { nobodySigns: ['A', 'A2'].map(at) }), ['OLD', 'stranger', 'other'], [], ['stranger'], {}],
     ['two go at once, which can be the pair of the account', listOf(NEXT), ['OLD', 'stranger', 'other'], [], ['stranger', 'other'], {}],
     ['there is room', listOf(NEXT), ['OLD', 'stranger'], [], ['stranger'], {}],
+    ['it is the only one that the list does not name, beside one for which nobody signs', listOf(NEXT), ['OLD', 'V1', 'stranger'], [], ['stranger'], {}],
+    ['it is the only one that the list does not name, beside one of another partition', listOf(NEXT), ['OLD', 'OLD9', 'stranger'], [], ['stranger'], {}],
+    ['it is the only one that the list does not name, beside another of version 4', listOf(NEXT), ['OLD', 'OLD2', 'V1', 'stranger'], [], ['stranger'], {}],
     ['there is room for the half that is missing', listOf(NEXT, { nobodySigns: ['A2', 'C2'].map(at) }), ['OLD', 'A', 'stranger'], [], ['stranger'], {}],
     ['what stays reads another partition', listOf(NEXT), ['OLD9', 'stranger', 'other'], [], ['stranger'], {}],
     ['nobody signs for what stays', listOf(NEXT), ['V1', 'stranger', 'other'], [], ['stranger'], {}],
@@ -134,6 +138,25 @@ describe('an account that has no room for the pair', () => {
     expect((await review(list, has, add, gone, more)).refused).not.toEqual([]);
     // Another rule can say it in the review. This one does not rely on that.
     expect(left(list, 'currentVerifiers' in more ? undefined : has, add, gone, 'partition' in more ? undefined : 'BVN1')).toEqual({ verdict: 'goes', who: gone.map(at) });
+  });
+  it('two that the list does not name do not both go, whatever useless one stands beside them: they can be the pair of the account, and version 4 would be left alone', async () => {
+    for (const other of ['V1', 'OLD9', 'OLD2']) {
+      expect((await review(listOf(NEXT), ['OLD', other, 'stranger', 'other'], [], ['stranger'])).refused, other).toEqual([]);
+      expect((await review(listOf(NEXT), ['OLD', other, 'other'], [], ['other'])).refused, other).toEqual(['verifiers_unknown']);
+      expect((await review(listOf(NEXT), ['OLD', other, 'other'], [], [other])).refused, other).toEqual([]);                  // the way on is one that the list names
+    }
+  });
+  it('every full account without a half of a pair is told by `certen kernel next` which one can go, and the review lets each of these go', async () => {
+    const names = ['OLD', 'OLD2', 'OLD9', 'V1', 'stranger', 'other', 'third'];
+    const accounts = names.reduce<string[][]>((all, n) => [...all, ...all.map((s) => [...s, n])], [[]]).filter((s) => (s.length === 3 || s.length === 4) && (s.includes('OLD') || s.includes('OLD2')));
+    expect(accounts).toHaveLength(55);
+    for (const has of accounts) {
+      // one is a change that is ready to sign, more than one is a choice
+      const said = /(?:Remove one of these in a change of its own first, and nothing else: |This change removes )([^.]*?)(?:[.]|, to make room)/.exec(step(has, 0))?.[1] ?? '';
+      const advised = has.filter((n) => said.includes(at(n)) || said === n);
+      expect(advised.length, `${has}`).toBeGreaterThan(0);
+      for (const gone of advised) for (const more of LEVELS) expect((await review(listOf(NEXT), has, [], [gone], more)).refused, `${has} -${gone}`).toEqual([]);
+    }
   });
   it('counts what is there of the pair already', () => {
     const one = listOf(NEXT, { nobodySigns: ['A2', 'C2'].map(at) });
