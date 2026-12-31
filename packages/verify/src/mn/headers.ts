@@ -270,6 +270,13 @@ export class OfflineHeaders implements Headers {
     if (!this.complete) refuse(MISSING, String(height));
     return refuse('header_unknown', String(height));
   }
+  start(chain: Uint8Array, from: HeaderRecord): void {
+    if (!sameRecord(this.lookup(chain, from.height), from)) refuse('header_unknown', String(from.height));
+  }
+  agrees(height: bigint, hash: Uint8Array, seconds?: bigint): void {
+    const r = this.store.accepted.get(height);
+    if (r !== undefined && (!eq(r.headerHash, hash) || (seconds !== undefined && seconds !== r.timeSeconds))) refuse('header_fork', String(height));
+  }
 }
 
 const hexKey = (b: Uint8Array): string => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
