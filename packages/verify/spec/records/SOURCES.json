@@ -1,12 +1,12 @@
 {
  "checkpoints.json": {
-  "date": "2026-12-19",
-  "sha256": "0xaacafdaf9afc62b61a7dea2c96cd80c1ada55df58ccdffa73e99d84eac3e4d22",
+  "date": "2026-12-30",
+  "sha256": "0x0a56c3e89da8a6aeadf45ec55388d5d21b1375d67ebe8aa5ff94b0545091b327",
   "tool": "tools/zkev/snapshot.mjs"
  },
  "code-hashes.json": {
-  "date": "2026-12-19",
-  "sha256": "0x48439a462bc1ebb212c48831a25699672fdd08ee463c6dfc03a8ae1dc66559c7",
+  "date": "2026-12-30",
+  "sha256": "0x0197a0bc87a12b841cf7f16aebbab5d6631ca4d14d0041fd60b9a6b0b108b383",
   "tool": "tools/zkev/snapshot.mjs"
  },
  "kernel-build-test.json": {
@@ -26,11 +26,11 @@
  },
  "kernel-deployment.json": {
   "commit": "b8a2b69371716f75ecf8bacb7c6f44f308c535c2",
+  "note": "line ends changed to LF, nothing else",
+  "originalSha256": "0xa95925ab4d379271ca322dae9404a963a0a7c5015a0c5b3eea0ae3428c786096",
   "path": "kernel-spec/release/testnet_kernel_deployment.json",
   "repository": "certen-contracts",
-  "sha256": "0x1d8ab4862ca4878d006c13e1af3bfb872021ade2a435dd0d3ec032a3f0ae5cc6",
-  "originalSha256": "0xa95925ab4d379271ca322dae9404a963a0a7c5015a0c5b3eea0ae3428c786096",
-  "note": "line ends changed to LF, nothing else"
+  "sha256": "0x1d8ab4862ca4878d006c13e1af3bfb872021ade2a435dd0d3ec032a3f0ae5cc6"
  },
  "testnet-v4-bvn2.json": {
   "commit": "111ab34f623bedbde4c259f3e8155a923b00abe8",
@@ -52,5 +52,26 @@
   "path": "deployments/testnet-v4.json",
   "repository": "accumulate-zk-lightclient",
   "sha256": "0x168be51abb76e7266966d1986d646f52417ae164f7102b302b6dd6517693e33b"
+ },
+ "testnet-v5-bvn1.json": {
+  "commit": "0d3eadb588475ba351451e6f848cbc440c95559e",
+  "originalSha256": "0xc1b08a936c135f87d28bf85b3345fb1e7d02bc64ab6f1cb5349c35d05c4cf830",
+  "path": "deployments/testnet-v5-bvn1.json",
+  "repository": "accumulate-zk-lightclient",
+  "sha256": "0x7cf90856a62ea5e54cf15cabd156eadfff09cbfd6b37c637d9ced05dd498f004"
+ },
+ "testnet-v5-bvn2.json": {
+  "commit": "0d3eadb588475ba351451e6f848cbc440c95559e",
+  "originalSha256": "0x75d55d21ab80496ff1ef644cc55dec973ac8eb8f573a94bbcbd6e060f7c902fc",
+  "path": "deployments/testnet-v5-bvn2.json",
+  "repository": "accumulate-zk-lightclient",
+  "sha256": "0x1fd784b3d0f5a7206c65e53ac97e4d5e903e8ad0f3707752c96fba6a0a505493"
+ },
+ "testnet-v5-bvn3.json": {
+  "commit": "0d3eadb588475ba351451e6f848cbc440c95559e",
+  "originalSha256": "0x2cff6cd14fe5eec9be1b399b9f34ad7dfbc30112f8a63772bc7ead682612149a",
+  "path": "deployments/testnet-v5-bvn3.json",
+  "repository": "accumulate-zk-lightclient",
+  "sha256": "0x35324ac763364296a9b83bb9fdf6f4cef47ef2b80aa5a19321e99093f7105e2b"
  }
 }

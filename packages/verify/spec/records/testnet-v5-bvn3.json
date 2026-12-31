@@ -1,0 +1,53 @@
+{
+ "name": "testnet-v5-bvn3",
+ "partition": "DevNet.BVN3",
+ "statementVersion": 5,
+ "stepStatementVersion": 3,
+ "create2Proxy": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
+ "addresses": {
+  "AccumulateLightClient": "0xcDDb7d433BE83EE2C476323b1F80a6b68AEAB461",
+  "CertenAnchorZKV5": "0x8431C0AE507d058Fa94CA7C23aeAE10ACE48Febc",
+  "KernelAdapterV9": "0xf24794932650fD94Fa9604fe5d8fC6169d1683c4",
+  "KernelAdapterV9Control": "0xfA3DeC07ae9cE19A32c9D538e4a0Ac5CB30c301b"
+ },
+ "rules": [
+  131081
+ ],
+ "minHeaderHeight": "1",
+ "programIds": {
+  "intentA": "0x0081e78aa787a51492da50515ee0255045105df9f36e21cc0f4ec500da5115e9",
+  "intentB": "0xaf61f409ede649924dfb76f0661d98f6ddf0361cca9b7c9f8600ef2e78eadeea",
+  "batchA": "0x001c711bd4e09ad35f657813edd4d494bdd66252f48fcf0a0444e9811e0b5c05",
+  "batchB": "0xc783b69dcbb602dfdc6092bf35090f198023172c2093c36ae7af8135e57f19c5"
+ },
+ "chains": {
+  "2017": {
+   "deployTx": {
+    "CertenAnchorZKV5": null,
+    "KernelAdapterV9": null,
+    "KernelAdapterV9Control": null
+   }
+  },
+  "84532": {
+   "deployTx": {
+    "CertenAnchorZKV5": null,
+    "KernelAdapterV9": null,
+    "KernelAdapterV9Control": null
+   }
+  },
+  "421614": {
+   "deployTx": {
+    "CertenAnchorZKV5": null,
+    "KernelAdapterV9": null,
+    "KernelAdapterV9Control": null
+   }
+  },
+  "11155111": {
+   "deployTx": {
+    "CertenAnchorZKV5": null,
+    "KernelAdapterV9": null,
+    "KernelAdapterV9Control": null
+   }
+  }
+ }
+}

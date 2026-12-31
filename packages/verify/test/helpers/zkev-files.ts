@@ -23,11 +23,14 @@ const apply = (base: any, ops: any[]): any => {
   return v;
 };
 
+/** The published list as it was when the vectors were judged: MANIFEST.json has its hash. How they fare with the list of today: zkev-shipped-list.test.ts. */
+export const LIST_OF_THE_VECTORS = 'test/fixtures/zk-release/list-of-the-vectors.json';
+
 export interface FileVector { name: string; base: string; expect: { verdict: string; reason: string | null }; answer: any; releaseList: string; require: string[]; trustedBlocks: { chainId: string; hash: string }[]; finality: any[] | null }
 /** set: `core`, the vectors of the specification, or a set of test/fixtures/zk-order, which has release lists of its own and the same bases. */
 export function fileVectors(load: Load, kept = new Map<string, any>(), set = 'core'): { vectors: FileVector[]; bytesOf: (v: FileVector) => Uint8Array; listOf: (v: FileVector) => any } {
   const bases = new Map<string, any>();
-  const lists = new Map<string, any>([['release', load('spec/release-list.json')]]);
+  const lists = new Map<string, any>([['release', load(LIST_OF_THE_VECTORS)]]);
   const get = (m: Map<string, any>, k: string, path: string): any => m.get(k) ?? m.set(k, load(path)).get(k);
   return {
     vectors: load(set === 'core' ? FIX + 'core-vectors.json' : `test/fixtures/zk-order/${set}-vectors.json`),

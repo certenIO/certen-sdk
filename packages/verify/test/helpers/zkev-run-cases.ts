@@ -11,11 +11,12 @@ import { decodeTransaction } from '../../src/zk/statement/transaction.js';
 import { EVENT, included, readHeader } from '../../src/zk/target/block.js';
 import { at, blockOf, blockOfTwo, callOf, makeTransaction, receiptOf, type TestLog } from './zkev-byte-cases.js';
 import { late, said, type Case } from './zkev-cases.js';
+import { LIST_OF_THE_VECTORS } from './zkev-files.js';
 
 const hexOf = (b: Uint8Array): Hex => '0x' + Buffer.from(b).toString('hex');
 
 export function runCases(load: (path: string) => any, prove: Prove): Case[] {
-  const published = late(() => checkReleaseList(load('spec/release-list.json')));
+  const published = late(() => checkReleaseList(load(LIST_OF_THE_VECTORS)));
   const forTests = late(() => checkReleaseList(load('test/fixtures/zk/release-lists/test-only-two-releases.json')));
   const base = (name: string): any => structuredClone(load(`test/fixtures/zk/bases/${name}.json`));
   const run = (): any => base('executed-7c69d584');
