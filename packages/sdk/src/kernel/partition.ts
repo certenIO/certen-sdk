@@ -284,23 +284,29 @@ export function changeProof(rows: readonly KernelReleaseVerifier[], held: readon
  * (`somebodySigns`). It asks nothing of the level that runs today: the day before the update is when it matters.
  */
 export type ForUpdate = 'kept' | 'elsewhere' | 'unprepared' | 'lost' | 'unknown' | 'unlisted';
-export function forUpdate(c: Pick<VerifierChange, 'ops' | 'rows' | 'current' | 'partition' | 'movingTo'>): ForUpdate {
+type Leaving = Pick<VerifierChange, 'ops' | 'rows' | 'current' | 'partition' | 'movingTo'>;
+/** For a change: the rows that last over the update, whether one is of a partition that the change is about, whether somebody signs for one of the validators, and whether some verifiers hold a whole pair that lasts. */
+function lastingFor(c: Leaving) {
+  const homes = [c.partition, c.movingTo].filter((p) => p !== undefined);
+  const here = (p: string): boolean => homes.length === 0 || homes.some((h) => samePartition(h, p));
+  const lasting = c.rows.filter((r) => r.role !== undefined && r.partition !== undefined && r.nobodySigns !== true), next = lasting.filter((r) => here(r.partition!));
+  const row = (a: string): ReleaseRow | undefined => c.rows.find((r) => low(r.address) === a);
+  // What the validators sign for reads no level, for as long as they sign.
+  const signed = (a: string): boolean => { const r = row(a); return r !== undefined && isValidatorVerifier(r) && r.somebodySigns === true && r.nobodySigns !== true; };
+  const whole = (set: readonly string[]): boolean => set.some(signed) || next.some((r) => set.includes(low(r.address)) && partnersOf(c.rows, r).some((x) => set.includes(low(x.address))));
+  return { homes, here, lasting, next, row, signed, whole };
+}
+export function forUpdate(c: Leaving): ForUpdate {
   const last = new Map(c.ops.filter((o) => o.kind === KERNEL_OP_ADD || o.kind === KERNEL_OP_REMOVE).map((o) => [low(o.addr), o.kind === KERNEL_OP_ADD]));
   if (last.size === 0) return 'kept';
   // A row that only a mark made (`releaseRows`) has no code hash.
   if (c.rows.every((r) => r.codeHash === '')) return 'unlisted';
-  const homes = [c.partition, c.movingTo].filter((p) => p !== undefined);
-  const here = (p: string): boolean => homes.length === 0 || homes.some((h) => samePartition(h, p));
-  const lasting = c.rows.filter((r) => r.role !== undefined && r.partition !== undefined && r.nobodySigns !== true), next = lasting.filter((r) => here(r.partition!));
+  const { homes, here, lasting, next, row, signed, whole } = lastingFor(c);
   if (lasting.length === 0) return 'kept';
   if (next.length === 0) return 'elsewhere';
-  const row = (a: string): ReleaseRow | undefined => c.rows.find((r) => low(r.address) === a);
-  // What the validators sign for reads no level, for as long as they sign.
-  const signed = (a: string): boolean => { const r = row(a); return r !== undefined && isValidatorVerifier(r) && r.somebodySigns === true && r.nobodySigns !== true; };
   const lasts = (a: string): boolean => next.some((r) => low(r.address) === a) || signed(a);
   // Of version 4, and somebody signs: it proves today, so it can still bring in a pair.
   const today = (a: string): boolean => { const r = row(a); return r !== undefined && !isPaired(r) && readsOnePartition(r) && (r.partition === undefined || here(r.partition)); };
-  const whole = (set: readonly string[]): boolean => set.some(signed) || next.some((r) => set.includes(low(r.address)) && partnersOf(c.rows, r).some((x) => set.includes(low(x.address))));
   const adds = [...last].filter(([, there]) => there).map(([a]) => a), takes = [...last].some(([a, there]) => !there && lasts(a));
   const now = c.current?.map(low).filter((a) => a !== NOBODY);
   const after = [...(now ?? []).filter((a) => last.get(a) !== false), ...adds];
@@ -311,6 +317,43 @@ export function forUpdate(c: Pick<VerifierChange, 'ops' | 'rows' | 'current' | '
   }
   if (!now) return !takes && adds.length === 0 ? 'kept' : 'unknown';
   return adds.length === 0 && !whole(now) && after.some(today) ? 'unprepared' : 'lost';
+}
+
+/**
+ * What a change does to verifiers that the list does not name (T-543). Such a one can be what keeps the account alive, a pair that a list of before does not know yet, or a stranger's: nobody can tell from the
+ * list, so it is neither taken away nor left alone without a word. `goes`: one is taken away, and no whole pair that the list knows stays. `room`: the same, and the account is full, so
+ * the pair that the list names for its partition cannot come first; one goes, in a change of its own, and one that the list knows to work stays (T-552; `nextAdapterStep` says to do so). Only while there are two or more
+ * that the list does not name: the last one stays, and what makes room is one that the list names, or two changes would take a pair away that the list does not know. `alone`: something is taken
+ * away, and of what stays the list knows none that works. `unknown`: what the account has is not known, so nobody can say what stays; or its partition is not, and `who` goes and nothing that stays reads the same
+ * one. `fine`: none of these. `who`: the verifiers it is about. A list knows one also by naming it in `nobodySigns`: with that word a stranger's is taken away. No list has to be the right one for this. The approval
+ * console and the policy signer judge by the same rule (`unlisted`, kernel-update.ts).
+ */
+export interface UnlistedLeft { verdict: 'fine' | 'room' | 'goes' | 'alone' | 'unknown'; who: string[] }
+export function unlistedLeft(c: Leaving): UnlistedLeft {
+  const last = new Map(c.ops.filter((o) => o.kind === KERNEL_OP_ADD || o.kind === KERNEL_OP_REMOVE).map((o) => [low(o.addr), o.kind === KERNEL_OP_ADD]));
+  const gone = [...last].filter(([, there]) => !there).map(([a]) => a), adds = [...last].filter(([, there]) => there).map(([a]) => a);
+  if (gone.length === 0 || c.rows.every((r) => r.codeHash === '')) return { verdict: 'fine', who: [] };
+  const { homes, here, next, whole } = lastingFor(c);
+  const now = c.current && [...new Set(c.current.map(low).filter((a) => a !== NOBODY))];
+  const after = [...new Set([...(now ?? []).filter((a) => last.get(a) !== false), ...adds])];
+  const live = (a: string): ReleaseRow[] => c.rows.filter((r) => low(r.address) === a && r.nobodySigns !== true);
+  const works = after.some((a) => live(a).some((r) => r.partition === undefined || here(r.partition)));
+  const strange = unlistedOf(c.rows, gone);
+  if (strange.length > 0 && !whole(after)) {
+    const full = now !== undefined && unlistedOf(c.rows, now).length > 1 && next.some((r) => partnersOf(c.rows, r).some((x) => now.length + [r, x].filter((v) => !now.includes(low(v.address))).length > 4));
+    return { verdict: full && works && homes.length > 0 && gone.length === 1 && adds.length === 0 ? 'room' : 'goes', who: strange };
+  }
+  if (!works) return now === undefined ? { verdict: 'unknown', who: [] } : { verdict: 'alone', who: after };
+  // Without the partition one of any counts, and what stays can read another one than what goes.
+  const read = (r: ReleaseRow): boolean => after.some((a) => live(a).some((x) => x.partition === undefined || samePartition(x.partition, r.partition!)));
+  const lost = homes.length > 0 ? [] : gone.filter((a) => live(a).some((r) => r.partition !== undefined && !read(r)));
+  return lost.length > 0 ? { verdict: 'unknown', who: lost } : { verdict: 'fine', who: [] };
+}
+
+/** Whether the review lets this one go in a change of its own: it is neither the last one that the list does not name (`unlistedLeft`) nor what alone would work after the update (`forUpdate`). */
+function mayGo(x: string, c: Omit<Leaving, 'ops'>): boolean {
+  const alone: Leaving = { ...c, ops: [{ kind: KERNEL_OP_REMOVE, addr: x, codeHash: '' }] };
+  return unlistedLeft(alone).verdict !== 'goes' && forUpdate(alone) !== 'lost';
 }
 
 /** Of `held`, those that the list does not name: whether they prove anything is not known. */
@@ -499,14 +542,18 @@ function beforeMove({ p, rows, held, able, dead, nobody, missing, a, c, target, 
     }
     if (level === null) return noRoom(`the account has ${held.length} verifiers and room for four, so ${both} for partition ${target} do not fit beside them. Which can go hangs on the level of Accumulate ${here}, and that could not be read. Ask again. ${lateAdd}`);
     // What still pays or proves on this partition stays: a whole pair, and whatever is alone in being able to.
-    // And what is there already of the new pair is what the account is to have.
-    const wanted = (x: string): boolean => { const r = row(x); return r?.partition !== undefined && readsOnePartition(r) && samePartition(r.partition, target); };
+    // And what is there already of the new pair is what the account is to have. Version 4 of that partition works there until its end: it goes when nothing else can, and only when that makes the room.
+    const wanted = (x: string): boolean => { const r = row(x); return r?.partition !== undefined && readsOnePartition(r) && samePartition(r.partition, target) && (isPaired(r) || !dead.has(x)); };
     const spareAt = (l: number): string[] => {
-      const all = held.filter((x) => { const stay = able.filter((y) => y !== x); return !home.has(x) && !wanted(x) && changeProof(rows, stay, l) === 'proves' && (pays(rows, able, l).length === 0 || pays(rows, stay, l).length > 0); }), idle = all.filter((x) => dead.has(x));
-      return idle.length ? idle : all;
+      const can = held.filter((x) => { const stay = able.filter((y) => y !== x); return !home.has(x) && changeProof(rows, stay, l) === 'proves' && (pays(rows, able, l).length === 0 || pays(rows, stay, l).length > 0); });
+      const all = can.filter((x) => !wanted(x)), allowed = can.filter((x) => mayGo(x, { rows, current: held, partition: p.partition, movingTo: target }));
+      const last = held.length + missing.length > 5 ? [] : allowed.filter((x) => wanted(x) && !isPaired(row(x)!)), first = allowed.filter((x) => !wanted(x));
+      const spare = first.length ? first : last.length ? last : all, idle = spare.filter((x) => dead.has(x));
+      return idle.length ? idle : spare;
     };
     const spare = spareAt(level), later = spare.length || level >= KERNEL_V5_BEGINS_AT_LEVEL ? [] : spareAt(KERNEL_V5_BEGINS_AT_LEVEL);
-    return noRoom(`the account has ${held.length} verifiers and room for four, so ${both} for partition ${target} do not fit beside them. ${spare.length ? `Remove one of these in a change of its own first, and nothing else: ${list(spare)}.` : `None of them can go now without leaving the account with nothing that works until the move.${later.length ? ` Ask again when ${begins} runs ${here}: then ${list(later)} can go. Do not let the account be moved before that.` : ''}`} ${lateAdd}`);
+    const early = spare.some(wanted) ? ` ${list(spare)} ${spare.length > 1 ? 'are of version 4 and work' : 'is of version 4 and works'} on partition ${target} only until ${ends}, so ${spare.length > 1 ? 'one' : 'it'} can go although the review of that change warns of it. ${reach.join(' ')}`.trimEnd() : '';
+    return noRoom(`the account has ${held.length} verifiers and room for four, so ${both} for partition ${target} do not fit beside them. ${spare.length ? `Remove one of these in a change of its own first, and nothing else: ${list(spare)}.${early}` : `None of them can go now without leaving the account with nothing that works until the move.${later.length ? ` Ask again when ${begins} runs ${here}: then ${list(later)} can go. Do not let the account be moved before that.` : ''}`} ${lateAdd}`);
   }
   if (can === 'never') return passed();
   const waitsFor = waitOf(can), by = untilEnds ? `${late} And it has to be written on Accumulate ${KERNEL_V4_BLOCKS_BEFORE} blocks or more before ${ends} comes ${here} too: ${halts}` : late;
@@ -622,7 +669,9 @@ export function nextAdapterStep(p: NextAdapterParams): NextAdapterStep {
     const paysLater = able.some((x) => rows.some((r) => low(r.address) === x && r.role === 'payments' && readsOnePartition(r)));
     const bySaver = `${list(savers)} proves a change at ${begins} only by a proof that gives no results, which the usual way does not make, and in the usual way from the level after it on`;
     if (!clear && held.length + missing.length > 4) {
-      const spare = held.filter((x) => { const r = rows.find((y) => low(y.address) === x); return !(r && isPaired(r)) && changeProof(rows, able.filter((y) => y !== x), level) === 'proves'; });
+      const all = held.filter((x) => { const r = rows.find((y) => low(y.address) === x); return !(r && isPaired(r)) && changeProof(rows, able.filter((y) => y !== x), level) === 'proves'; });
+      const allowed = all.filter((x) => mayGo(x, { rows, current: held, partition: p.partition }));
+      const spare = allowed.length ? allowed : all;
       return noRoom(`the account has ${held.length} verifiers and room for four, so ${both} do not fit. ${spare.length ? `Remove one of these in a change of its own first, and nothing else: ${list(spare)}.` : 'None of them can go now without leaving the account with nobody who can prove the next change.'}`);
     }
     const wait = between || can !== 'proves';

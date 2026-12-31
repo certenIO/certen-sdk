@@ -1,5 +1,10 @@
 # Changelog — @certen.io/mcp
 
+## Unreleased
+
+- **The text that a person says yes to in `certen_kernel_control_open` has two more warnings of the review** ("Mind: ..."): that the change takes a verifier away which the release list does not name (`verifiers_unknown`), and that the account has no whole pair for the next rules of
+  Accumulate after it (`update_coming`). They stood in `findings` alone, which the agent reads and the person does not.
+
 ## 0.18.0 — a change that was written before Accumulate's update still counts (unreleased; tag mcp-v0.18.0 publishes it)
 
 Requires `@certen.io/sdk` `^0.23.0` and `@certen.io/proof-verify` `^0.9.0`.

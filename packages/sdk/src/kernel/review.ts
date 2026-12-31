@@ -18,6 +18,8 @@
  * | `update_coming` | the list names adapters for the next rules of Accumulate, and after this change the account has no whole pair of them: from the update on it could not pay, or could never be changed again. Judged at every level, also without `updateLevel` | refuse, or warn when the change only takes away what does not last |
  * | `update_coming_elsewhere` | the list names adapters for the next rules of Accumulate only for other partitions than the account's, so nothing was compared | warn |
  * | `update_coming_unknown` | whether that is so hangs on `currentVerifiers` or `partition`, which are not given | refuse |
+ * | `verifiers_unknown` | the change takes a verifier away that the list does not name, and no whole pair of the list stays; or of what stays the list names none that works (an older list does not know the newest pair) | refuse |
+ * | `verifiers_unknown` | the account has no room for the pair that the list names for its partition, and one of several that the list does not name goes in a change of its own; or `currentVerifiers` is not given; or `partition` is not, and nothing that stays reads the one of what goes | warn |
  * | `epoch_passed` | the kernel is in another epoch than the one the change was made for (`currentEpochs`): another change ran since | refuse |
  * | `control_pair_incomplete` | adapter A without adapter C or C without A is what the account would have; a half that the change does not touch counts when no whole pair for the account's partition is there, or that partition is not given | refuse / warn when nothing is removed |
  * | `control_pair_order` | a new pair is added and verifiers are removed in one change; or the old pair is removed, and whether the new one is there is not known | refuse / warn |
@@ -51,7 +53,7 @@ import {
 import { KERNEL_MIDNIGHT_MAX_SHIELDED, type KernelMidnightPayload } from './midnight.js';
 import { decodeKernelIntent, type KernelIntent, type KernelIntentCall } from './build.js';
 import { kernelOwnAuthorityProblem } from './lightclient.js';
-import { KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, isPaired, isValidatorVerifier, changeProof, forUpdate, patchName, readsElsewhere, releaseRows, unlistedOf, unsignedOf, verifierProblems } from './partition.js';
+import { KERNEL_V4_ENDS_AT_LEVEL, KERNEL_V5_BEGINS_AT_LEVEL, isPaired, isValidatorVerifier, changeProof, forUpdate, patchName, readsElsewhere, releaseRows, unlistedLeft, unlistedOf, unsignedOf, verifierProblems } from './partition.js';
 import { claimsWords, readClaims } from './claims.js';
 import { describeKernelOrder, kernelOrderOf, kernelOrderProblem, type KernelLegOrder } from './order.js';
 import { chainInfo } from '../chains.js';
@@ -62,7 +64,7 @@ import { CertenError } from '../errors.js';
 export type KernelReviewRule =
   | 'control_change' | 'verifier_not_released' | 'helper_not_released' | 'release_list_missing' | 'call_defaults' | 'control_pending' | 'moment_sensitive'
   | 'control_authorities_equal' | 'kernel_no_code' | 'window' | 'header_forbidden' | 'index_rules' | 'account_busy' | 'own_authority' | 'shielded_amount'
-  | 'leg_order' | 'claims' | 'zero_target' | 'verifier_partition' | 'verifier_partition_unknown' | 'kernel_two_partitions' | 'payment_partition_unknown' | 'verifier_there' | 'verifier_not_there' | 'epoch_passed' | 'control_after_payment' | 'update_level' | 'update_level_unknown' | 'update_coming' | 'update_coming_elsewhere' | 'update_coming_unknown' | 'control_pair_incomplete' | 'control_pair_order' | 'verifier_set_full' | 'nobody_signs';
+  | 'leg_order' | 'claims' | 'zero_target' | 'verifier_partition' | 'verifier_partition_unknown' | 'kernel_two_partitions' | 'payment_partition_unknown' | 'verifier_there' | 'verifier_not_there' | 'epoch_passed' | 'control_after_payment' | 'update_level' | 'update_level_unknown' | 'update_coming' | 'update_coming_elsewhere' | 'update_coming_unknown' | 'control_pair_incomplete' | 'control_pair_order' | 'verifier_set_full' | 'nobody_signs' | 'verifiers_unknown';
 
 export interface KernelReviewFinding {
   rule: KernelReviewRule;
@@ -494,6 +496,23 @@ export function reviewKernelIntent(intent: KernelIntent, context: KernelReviewCo
         out.push(coming === 'unknown'
           ? { rule: 'update_coming_unknown', level: 'refuse', leg: i, message: `it is not known whether the account has a whole pair of adapters for the next rules of Accumulate after this change: ${current ? 'which partition it is on (partition) was not given' : 'which verifiers it has now (currentVerifiers) was not given'}. ${end}. Read both from the chain (kernelContext, \`certen kernel next --context-out\`) and ask again` }
           : { rule: 'update_coming', level: coming === 'lost' ? 'refuse' : 'warn', leg: i, message: `after this change the account has no whole pair of adapters for the next rules of Accumulate, though the release list names one${at}: one for payments and one for changes of control, over one anchor. ${end}. ${coming === 'lost' ? 'Add the pair, both halves in one change, and leave it there' : 'Add the pair before that'} (kernelNext, \`certen kernel next\`)` });
+      }
+      const left = leg.midnight || !release ? null : unlistedLeft({ ops, rows: rowsHere, current, partition: context.partition, movingTo: context.movingTo });
+      // Said once too. An added verifier that the list does not name is refused as such, and with the word of a signer who knows it (acceptUnlistedVerifiers) it may be what stays; that word says nothing about what goes.
+      const before = [...said, 'update_coming', 'update_coming_unknown', 'nobody_signs', 'release_list_missing', 'verifier_not_there', ...(left?.verdict === 'goes' ? [] : ['verifier_not_released'])];
+      if (left && left.verdict !== 'fine' && !out.some((f) => f.leg === i && f.level === 'refuse' && before.includes(f.rule))) {
+        const them = left.who.length === 1 ? 'it' : 'them', who = left.who.join(' and '), at = `chain ${leg.chainId}`;
+        const again = 'Review it with the present release list: an older one does not know the newest pair';
+        const rest = left.verdict === 'goes' || left.verdict === 'room' ? `Nobody can tell from it whether ${them === 'it' ? 'that is' : 'those are'} what the account needs after the next update of Accumulate, or a stranger's` : '';
+        out.push(left.verdict === 'unknown'
+          ? { rule: 'verifiers_unknown', level: 'warn', leg: i, message: who
+            ? `this change takes ${who} away, which reads one partition of Accumulate, and nothing that stays and works reads the same one. Whether the account is there is not known (partition): if it is, nothing is left that proves anything for it. Say where it is and ask again`
+            : 'it is not known which verifiers the account has now (currentVerifiers), so it was not checked whether one stays that the release list names. Read them from the chain (kernelContext, `certen kernel next --context-out`) and ask again' }
+          : left.verdict === 'room' ? { rule: 'verifiers_unknown', level: 'warn', leg: i, message: `this change takes ${who} away, and the release list does not name ${them} for ${at}. ${rest}. It makes the room that the pair of the list needs: an account has room for four. Be sure that you know what ${them} is, take nothing else away, and add that pair next. ${again}` }
+          : { rule: 'verifiers_unknown', level: 'refuse', leg: i, message: left.verdict === 'goes'
+            ? `this change takes ${who} away, and the release list does not name ${them} for ${at}, nor does a whole pair stay that it names. ${rest}. ${again}. To be rid of a stranger's, add a pair of the list first, and where there is no room for one take away one that the list names (or, of several that it does not name, a single one) in a change of its own; or take a list that names ${them} in nobodySigns`
+            : who ? `after this change the account has only ${who}, and the release list names none of them for ${at} as one that works${context.partition === undefined ? '' : ` on partition ${context.partition}`}. Nobody can tell from it whether the account could still pay, or ever be changed again. ${again}`
+              : 'after this change the account has no verifier, so it could neither pay nor ever be changed again. Add one of the release list first' });
       }
       const pending = (context.pendingControlIntents ?? []).filter((p) => legKey(p.chainId, p.kernel) === key);
       if (pending.length) {

@@ -273,8 +273,8 @@ export async function runKernelControlOpen(client: CertenClient, args: Record<st
   const changes = describeKernelControl(intent, review.release);
   const text = [
     `You are asked to change who controls a kernel account, by an entry on ${intent.account}`, ...changes.map((l) => `  ${l}`),
-    // Said by the review and not by the agent: a removal that may take away what the account was got ready for a move with.
-    ...findings.filter((f) => f.rule === 'verifier_partition').map((f) => `  Mind: ${f.message}`),
+    // Said by the review and not by the agent: a removal that may take away what the account was got ready for a move with, or one of which nobody knows what it is, and an account that has no pair for the next rules.
+    ...findings.filter((f) => ['verifier_partition', 'verifiers_unknown', 'update_coming'].includes(f.rule)).map((f) => `  Mind: ${f.message}`),
     `The account is held by ${authorities.filter((x) => !x.disabled).map((x) => x.url).join(', ')}, and the change runs only when each has signed.`,
     `Signed with the key ${key} on ${keyPage}`, `Entry ${intent.entryHash}`,
   ];

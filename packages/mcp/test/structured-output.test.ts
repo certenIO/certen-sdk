@@ -44,7 +44,7 @@ const controlArgs = async () => ({
     principalOrControlUrl: STEER, evm: { getCode: async () => '0x6080', call: async () => `0x${'07'.repeat(32)}` },
     legs: [{ chainId: 11155111, kernel: `0x${'1a'.repeat(20)}`, ops: [{ kind: 'remove', addr: `0x${'5a'.repeat(20)}` }] }],
   } as never)),
-  release: { kernelCreationHash: `0x${'aa'.repeat(32)}`, chains: { 11155111: { verifiers: [{ address: `0x${'ee'.repeat(20)}`, codeHash: `0x${'ef'.repeat(32)}`, name: 'another' }] } } },
+  release: { kernelCreationHash: `0x${'aa'.repeat(32)}`, chains: { 11155111: { verifiers: [{ address: `0x${'ee'.repeat(20)}`, codeHash: `0x${'ef'.repeat(32)}`, name: 'another' }], nobodySigns: [`0x${'5a'.repeat(20)}`] } } },
 });
 beforeAll(async () => { gateway = await startSpecGateway(); baseUrl = gateway.url; await world.start(); await moving.start(); world.accounts[STEER] = { type: 'dataAccount', url: STEER, authorities: [{ url: 'acc://harbor.acme/book' }] }; control = await controlArgs(); });
 afterAll(async () => { world.stop(); moving.stop(); await gateway.close(); });

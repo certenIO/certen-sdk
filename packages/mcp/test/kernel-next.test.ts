@@ -101,6 +101,17 @@ describe('certen_kernel_next', () => {
       expect(shown.text_hash).toBe(createHash('sha256').update(shown.text.join('\n')).digest('hex'));
     }
   });
+  it('nor that it takes a verifier away which the list does not name, nor that the account is not ready for the next rules', async () => {
+    const [one, two] = [`0x${'ca'.repeat(20)}`, `0x${'3e'.repeat(20)}`];
+    w.has = [PAIRS.OLD, { address: one }, { address: two }]; w.level = 0;
+    const k = await buildKernelIntent({ principalOrControlUrl: MOVING.control, evm: { getCode: async () => '0x6080', call: async () => `0x${'1'.padStart(64, '0')}` }, legs: [{ chainId: MOVING.chainId, kernel: MOVING.kernel, ops: [{ kind: 'remove', addr: one }] }] } as never);
+    const shown = await open({ intent: kernelIntentToJson(k) });
+    expect(shown.findings.filter((f: any) => f.level === 'warn').map((f: any) => f.rule)).toEqual(expect.arrayContaining(['verifiers_unknown', 'update_coming']));
+    const text = shown.text.join('\n');
+    expect(text).toMatch(new RegExp(`Mind: this change takes ${one} away, and the release list does not name it`));
+    expect(text).toMatch(/Mind: after this change the account has no whole pair of adapters for the next rules of Accumulate/);
+    expect(shown.text_hash).toBe(createHash('sha256').update(text).digest('hex'));
+  });
   it('a preparation for a move that some have signed is not called one to turn down', async () => {
     w.has = [A, C];
     const release = { ...RELEASE, chains: { [MOVING.chainId]: { verifiers: [A, C, PAIRS.A9, PAIRS.C9] } } };
