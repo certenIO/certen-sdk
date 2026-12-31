@@ -116,13 +116,21 @@ class Release(unittest.TestCase):
             edit(change, plan)
             return gen_release.generate(d, plan)
 
+    @staticmethod
+    def one(plan):
+        """The plan as it was with its first release alone, however many it has now: what a test adds comes second"""
+        del plan[1:]
+        return plan
+
     def refused(self, edit, text):
         with self.assertRaises(SystemExit) as e:
             self.run_with(edit)
         self.assertIn(text, str(e.exception))
 
-    def test_the_published_list_has_one_release_and_none_for_tests(self):
-        self.assertEqual([r["id"] for r in LIST["releases"]], ["testnet-2026-12-19"])
+    def test_the_published_list_has_two_releases_and_none_for_tests(self):
+        ids = [r["id"] for r in LIST["releases"]]
+        self.assertEqual((ids[0], len(ids)), ("testnet-2026-12-19", 2))
+        self.assertTrue(ids[1].startswith("testnet-"))
         self.assertTrue(sim.TWO.startswith("test-only") and TWO["releases"][0]["id"].startswith("test-only"))
         self.assertEqual(TWO["releases"][1:], LIST["releases"])
 
@@ -151,7 +159,7 @@ class Release(unittest.TestCase):
     def test_order_and_repeats(self):
         def two(second):
             def edit(change, plan):
-                plan.append(dict(copy.deepcopy(plan[0]), **second))
+                self.one(plan).append(dict(copy.deepcopy(plan[0]), **second))
             return edit
         earlier = {"id": "testnet-2026-12-09", "validFrom": "1796774400"}
         self.assertEqual([r["id"] for r in self.run_with(two(earlier))["releases"]], [LIST["releases"][0]["id"], earlier["id"]])  # the order of the account
@@ -160,7 +168,7 @@ class Release(unittest.TestCase):
 
     def test_the_id_is_the_day_of_valid_from(self):
         def at(i, t):
-            return lambda change, plan: plan.append(dict(copy.deepcopy(plan[0]), id=i, validFrom=t))
+            return lambda change, plan: self.one(plan).append(dict(copy.deepcopy(plan[0]), id=i, validFrom=t))
         got = self.run_with(at("testnet-2026-12-30", "1798653601"))["releases"][1]  # 18:00:01: the id is the day, validFrom has the second
         self.assertEqual((got["id"], got["validFrom"]), ("testnet-2026-12-30", "1798653601"))
         for i in ("testnet-v5", "testnet-2026-12-31", "testnet-2026-12-30-2", "testnet-2026-12-30T180001Z"):
@@ -206,7 +214,7 @@ class Release(unittest.TestCase):
             change("code-hashes.json", codes)
             change("checkpoints.json", marks)
         new = [{"record": "testnet-v5-bvn%s.json" % n, "partition": "DevNet.BVN" + n} for n in "123"]
-        plan.append(dict(copy.deepcopy(plan[0]), id="testnet-2026-12-30", validFrom="1798588800", deployments=(plan[0]["deployments"] if beside else []) + new))
+        self.one(plan).append(dict(copy.deepcopy(plan[0]), id="testnet-2026-12-30", validFrom="1798588800", deployments=(plan[0]["deployments"] if beside else []) + new))
 
     def test_records_of_version_5_stand_beside_those_of_version_4(self):
         got = self.run_with(self.version_5)

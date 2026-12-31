@@ -221,9 +221,12 @@ describe('release list', () => {
   const list = json(SPEC + 'release-list.json');
   const sources = json(SPEC + 'records/SOURCES.json');
 
-  it('is canonical, valid, and the one that the vectors were judged with', () => {
+  it('is canonical and valid, and goes on from the one that the vectors were judged with', () => {
     expect(file(SPEC + 'release-list.json').toString()).toBe(canonical(list) + '\n');
-    expect(sha(Buffer.from(canonical(list)))).toBe(manifest.releaseListSha256);
+    const before = json('./fixtures/zk-release/list-of-the-vectors.json');
+    expect(sha(Buffer.from(canonical(before)))).toBe(manifest.releaseListSha256);
+    expect(list.releases.slice(0, before.releases.length)).toEqual(before.releases);
+    expect(Number(list.readAt)).toBeGreaterThanOrEqual(Number(before.readAt));
     const valid = new Ajv2020({ strict: false }).compile(json(SPEC + 'release.schema.json'));
     expect(valid(list) || valid.errors).toBe(true);
   });

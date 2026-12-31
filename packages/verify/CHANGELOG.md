@@ -1,5 +1,13 @@
 # Changelog — @certen.io/proof-verify
 
+## 0.9.1 — the release that begins on 1 January 2027 at 18:00 UTC (unreleased; tag verify-v0.9.1 publishes it)
+
+- **Update before 1 January 2027, 18:00 UTC. An older version refuses the `zkev/1` file of every payment that is decided from then on**, with `release_unknown`, whatever the account's verifiers are. Such a file names the
+  release `testnet-2027-01-01`, and the list in 0.9.0 and before does not have it. Nothing is wrong with the payment or its file: this version verifies it. Files of payments decided before that time are judged as before.
+- The release list that this package carries has that second release. It keeps every verifier of the first one, and has two of statement version 5 (`payments` and `control`) beside them for each partition on each chain,
+  for Accumulate's update KourouPatch2. The first release is unchanged.
+- The list was read on 30 December 2026. So the answer on a payment decided between the reading of the old list and that of this one no longer has `release_list_older_than_block` under `notShown`.
+
 ## 0.9.0 — who else had to approve a payment (unreleased; tag verify-v0.9.0 publishes it)
 
 - **The signatures of a Grant.** `verifyGrantEnvelope` says whether enough of the grantor's officers signed a Grant, as Accumulate counts them. An officer counts by a key on the grantor's page or through

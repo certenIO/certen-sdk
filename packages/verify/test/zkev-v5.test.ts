@@ -107,7 +107,11 @@ describe('the release list with a deployment for version 5 (5.1)', () => {
     ['an anchor that is its own light client', no, (r) => [{ ...r, lightClient: r.anchor }]],
     ['the same anchor on another chain, with other rules', 'ok', (r) => [r, { ...r, chainId: '1', rules: [pair(10, 0)] }]],
   ] as [string, string, (r: any) => any[]][]) it(name, () => expect(given(rows)).toBe(want));
-  it('the list in this verifier names no deployment for version 5', () => expect(load('spec/release-list.json').releases.flatMap((r: any) => r.deployments).filter((r: any) => 'statementVersion' in r)).toEqual([]));
+  it('the list in this verifier names two deployments of version 5 for each partition and chain, in its last release only, and that keeps each row of version 4', () => {
+    const [first, last] = load('spec/release-list.json').releases.map((r: any) => [4, 5].map((v) => r.deployments.filter((d: any) => (d.statementVersion ?? 4) === v)));
+    expect([first[1].length, last[1].length]).toEqual([0, 24]);
+    expect(last[0]).toEqual(first[0]);
+  });
 });
 
 describe('the record that several proofs make', () => {
