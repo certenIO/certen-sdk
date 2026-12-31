@@ -21,6 +21,7 @@ certen proof open <share link> --out evidence                                   
 - A leg rests on the blocks its evidence names. Your own node confirms them, when it has them as final with the same hash; `--trusted-block chain:hash` names one
   you checked yourself. Without either the leg is `NOT CHECKED`, unless the file itself proves its block final.
 - On Midnight the outcome is what CERTEN's attestors signed. It counts only against the release you name with `--midnight-release <sha256>`, from its release notes.
+  There are two since 31 December 2026, and an entry is checked with the one that it names: without the option, the answer says which. Both sums are in the changelog of `@certen.io/proof-verify`, 0.9.2.
 - Each EVM leg says the finality level that was proven here: 1, its blocks are final on your word or your node's; 2, their data is in a batch in finalized Ethereum state;
   3, they are final under the rules of the chain itself. The gateway states a level too; it is not used.
 - The payment is `verified` only when every leg is. How many legs there are is read from the payment's own transaction, never from the gateway; with one missing or

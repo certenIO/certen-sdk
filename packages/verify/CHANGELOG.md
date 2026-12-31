@@ -1,5 +1,17 @@
 # Changelog — @certen.io/proof-verify
 
+## 0.9.2 — the Midnight attestors' release of 31 December 2026 (unreleased; tag verify-v0.9.2 publishes it)
+
+- **Update if you check Midnight payments. An older version refuses every write-back entry that names the attestors' new release**, with `release:parse: unknown field "batch"`
+  (0.8.0 to 0.9.1) or `"statementV5"` (0.7.0). Nothing is wrong with the payment or its entry: this version verifies it.
+- **There are two releases of the attestors now, and an entry is checked with the one that it names** (`core.attestors.release`): give `verifyMidnightEntry` that file and its SHA-256.
+  - `12a5e26f5de6598e16debbeeea8e0a841cb7af74671ce685811d9e22b1d41ca8`: every entry that was signed before 31 December 2026, 02:30 UTC.
+  - `c88629070db17e1956a7ca6afbd270f7be65125f909fe9bed7e38f0c525451c5`: the entries that were signed since. A payment from before that time can have a second entry that names it; both are good, each with its own release.
+  The second is the first with statement version 5 and shared proofs beside version 4: same attestors, same record id. An entry with the other release is refused as `entry`, a file that does not have the sum you gave as `release:sha256`.
+- **A payment that was proven together with others.** The new release allows one proof for many payments. `verifyMidnightEntry` checks such an entry whole, as the attestors' own verifier does: the proofs over the public
+  values of the shared proof, that the payment is in it, the rules, the headers against the bundles. A second header at one height is the new refusal `header_fork`. A release that does not allow shared proofs refuses them.
+  What no file can show stands in `authorization.detail`: whether the header where the shared proof begins was recent enough when the attestors signed, and still under the partition's newest validators.
+
 ## 0.9.1 — the release that begins on 1 January 2027 at 18:00 UTC (unreleased; tag verify-v0.9.1 publishes it)
 
 - **Update before 1 January 2027, 18:00 UTC. An older version refuses the `zkev/1` file of every payment that is decided from then on**, with `release_unknown`, whatever the account's verifiers are. Such a file names the
